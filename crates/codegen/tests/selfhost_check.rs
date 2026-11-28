@@ -154,6 +154,26 @@ fn native_proof() {
                 + support::FOCUSED_F5.len(),
         "F1 to F5 natively: at least 450 corpus programs, and the focused sets ({compared})"
     );
+    // Stage F6: programs of modules, through the resolver (the standard
+    // modules' directory the second argument).
+    let std_dir = root.join("src/std");
+    for (i, files) in support::FOCUSED_F6.iter().enumerate() {
+        let dir = scratch.path().join(format!("f6-{i}"));
+        let (path, want) = support::f6_program(&dir, files);
+        let output = Command::new(&executable)
+            .arg(&path)
+            .arg(&std_dir)
+            .env_remove("ELYA_RECORD")
+            .env_remove("ELYA_REPLAY")
+            .output()
+            .expect("run native checker");
+        assert!(output.status.success(), "F6-{:02}: {output:?}", i + 1);
+        let stdout = String::from_utf8(output.stdout).expect("UTF-8");
+        let got = stdout
+            .strip_suffix("0\n")
+            .expect("native runtime appends main's Unit value line");
+        parse_support::assert_dump(&format!("F6-{:02}", i + 1), got, &want);
+    }
     let (name, text, _) = largest.expect("a program in the built stages");
     let path = scratch.put(&text);
     let mut native = Vec::new();

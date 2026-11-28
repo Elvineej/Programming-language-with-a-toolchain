@@ -1140,6 +1140,7 @@ pub fn resolve_dump(file: String, std: String) -> String {
         RvLS(texts, _, us, _, _, ds, _, _) -> {
           let us = rev(us)
           let ds = grants(us, us, 0, ds)
+          let gs = f6_collect_grants(us, us, F6End)
           match merge(us, ds) {
             Merged(m, ds, rf) -> {
               let merged = buffer.finish(texts_joined(rev(texts), buffer.new(), True))
@@ -1155,11 +1156,63 @@ pub fn resolve_dump(file: String, std: String) -> String {
   }
 }
 
+// What each import grants, for the checker's E0606 (stage F6, Rust's
+// `modules::Grant`): every loaded user import in dependency order, the root
+// last, each in its file's order: the target module's path, its effect list
+// (none written: empty), the import's span, and the merged names of the
+// target's `pub` functions in declaration order; then the next. A chain,
+// not a `List`: the driver is near the back end's budget of type instances.
+// ChatGPT wrote this to Claude's brief.
+type F6Grants { F6End, F6Grant(String, List(Sp(String)), Int, Int, List(String), F6Grants) }
+fn f6_exports(path: String, ds: List(Sp(Decl))) -> List(String) {
+  match ds {
+    Nil -> Nil
+    Cons(Sp(DFn(True, name, _, _, _, _), _, _), rest) -> Cons(mangle(path, name), f6_exports(path, rest))
+    Cons(_, rest) -> f6_exports(path, rest)
+  }
+}
+// The exports of the loaded unit at a path, the root (the last) excepted;
+// none when it is not loaded (no grant can then be refused).
+fn f6_target(us: List(RUnit), target: String) -> List(String) {
+  match us {
+    Nil -> Nil
+    Cons(u, rest) -> match rest {
+      Nil -> Nil
+      _ -> if u_path(u) == target { f6_exports(target, u_decls(u)) } else { f6_target(rest, target) }
+    }
+  }
+}
+// One file's imports, newest first onto `acc`.
+fn f6_imports(all: List(RUnit), u: RUnit, imps: List(Sp(Import)), acc: F6Grants) -> F6Grants {
+  match imps {
+    Nil -> acc
+    Cons(Sp(Import(path, _, effs), a, b), rest) -> {
+      let target = join(path, "/")
+      let builtin = first_seg(path) == "elya" && !has_str(std_modules(), target)
+      if builtin || !has_str(u_imports(u), target) { f6_imports(all, u, rest, acc) } else {
+        let es = match effs { No -> Nil  Yes(xs) -> xs }
+        f6_imports(all, u, rest, F6Grant(target, es, a, b, f6_target(all, target), acc))
+      }
+    }
+  }
+}
+fn f6_reverse_grants(xs: F6Grants, acc: F6Grants) -> F6Grants {
+  match xs { F6End -> acc  F6Grant(t, es, a, b, ex, rest) -> f6_reverse_grants(rest, F6Grant(t, es, a, b, ex, acc)) }
+}
+fn f6_collect_grants(all: List(RUnit), us: List(RUnit), acc: F6Grants) -> F6Grants {
+  match us {
+    Nil -> f6_reverse_grants(acc, F6End)
+    Cons(u, rest) -> match u {
+      RUnit(_, Module(imps, _), _, _, _) -> f6_collect_grants(all, rest, f6_imports(all, u, imps, acc))
+    }
+  }
+}
+
 // The merged program itself, for the passes after resolution (the back end
 // in Elya, self-hosting part 5's stage B7): its tree, its text's length
 // (spans index the merged text) and whether loading or resolving it found
-// an error, and its diagnostics in the dump form.
-type Resolved { Resolved(Module, Int, Bool, String) }
+// an error, its diagnostics in the dump form, and what its imports grant.
+type Resolved { Resolved(Module, Int, Bool, String, F6Grants) }
 pub fn resolved(file: String, std: String) -> Resolved {
   let text = io.read_file(file)
   match parse.parse_full(text) {
@@ -1169,12 +1222,13 @@ pub fn resolved(file: String, std: String) -> Resolved {
         RvLS(texts, _, us, _, _, ds, _, _) -> {
           let us = rev(us)
           let ds = grants(us, us, 0, ds)
+          let gs = f6_collect_grants(us, us, F6End)
           match merge(us, ds) {
             Merged(m, ds, rf) -> {
               let merged = buffer.finish(texts_joined(rev(texts), buffer.new(), True))
               let rds = r3(resolve_check(m), rf)
               let bad = match ds { Nil -> match rds { Nil -> False  _ -> True }  _ -> True }
-              Resolved(m, string.length(merged), bad, buffer.finish(diag_lines(rds, diag_lines(rev(ds), buffer.new()))))
+              Resolved(m, string.length(merged), bad, buffer.finish(diag_lines(rds, diag_lines(rev(ds), buffer.new()))), gs)
             }
           }
         }
