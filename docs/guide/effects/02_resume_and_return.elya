@@ -1,0 +1,19 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+effect Input {
+  fn read_number() -> Int
+}
+
+pub fn main() {
+  let result = handle {
+    read_number() + 3
+  } with {
+    Input.read_number() -> {
+      let answer = resume(10)
+      answer + 1
+    }
+    return(x) -> x * 2
+  }
+  io.println(int.to_string(result))
+}

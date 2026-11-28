@@ -1,0 +1,42 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+effect Ask {
+  fn ask() -> Int
+}
+
+effect Scale {
+  fn factor() -> Int
+}
+
+fn calculate() / {Ask, Scale} -> Int {
+  ask() * factor()
+}
+
+pub fn main() {
+  let result = handle {
+    handle {
+      calculate()
+    } with {
+      Ask.ask() -> resume(7)
+      return(x) -> x
+    }
+  } with {
+    Scale.factor() -> resume(6)
+    return(x) -> x
+  }
+  io.println(int.to_string(result))
+
+  let inner = handle {
+    handle {
+      ask()
+    } with {
+      Ask.ask() -> resume(10)
+      return(x) -> x
+    }
+  } with {
+    Ask.ask() -> resume(100)
+    return(x) -> x
+  }
+  io.println(int.to_string(inner))
+}
