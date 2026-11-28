@@ -1,0 +1,41 @@
+# Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+# SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+# The Linux gate on GitHub's machines: the unmodified scripts/check.sh,
+# configurations A, B and C (the boards on QEMU), so a branch is gated here
+# while a session's own machine works on the next one (the maintainer,
+# 2026-11-28: "I think u can use GitHub Actions"). LLVM 18 is Ubuntu 24.04's.
+name: linux-gate
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['main', 'claude/**', 'codex/**']
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LLVM 18, clang and the boards' tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq llvm-18-dev libpolly-18-dev clang-18 libzstd-dev zlib1g-dev \
+            qemu-system-arm qemu-system-misc gcc-arm-none-eabi gcc-riscv64-unknown-elf
+          sudo ln -sf /usr/bin/clang-18 /usr/local/bin/clang
+          echo "LLVM_SYS_180_PREFIX=/usr/lib/llvm-18" >> "$GITHUB_ENV"
+          /usr/lib/llvm-18/bin/llvm-config --version
+          clang --version
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Gate (scripts/check.sh)
+        run: |
+          report() { echo "::error title=$1::$(tail -n 40 "$2" | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"; }
+          set +e
+          sh scripts/check.sh > gate.log 2>&1
+          rc=$?
+          cat gate.log
+          grep -E "^test result" gate.log | awk '{p+=$4;f+=$6} END{print "::notice title=tests::passed="p" failed="f}'
+          if [ $rc -ne 0 ]; then report "check.sh exit $rc" gate.log; exit $rc; fi
