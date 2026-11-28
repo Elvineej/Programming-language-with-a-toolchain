@@ -4,6 +4,20 @@ Runs working on `main` (on branch `auto/elya` until 2026-10-30) record their sta
 newest entry first.
 A run whose top entry says IN PROGRESS and started less than 3 hours ago is still active.
 
+## 2026-11-28 14:10 UTC — IN PROGRESS
+
+- **Landed:** effects in the back end in Elya, E1+E2 (9428122, 67a9b89):
+  one-shot handlers and direct `handle`s; gate 1718 / 223 as predicted;
+  Windows green (the first push was red: the driver past mono.rs's clone
+  budget, fixed by monomorphic helpers). Controls X1-X12, ten killed, two
+  unobservable in E2; an independent review's four defects fixed.
+- The container restarted once mid-gate (the gate rerun from scratch; the
+  work had been committed first since).
+- ChatGPT: Codex is out of usage until 2026-12-03 (F6 waits); three small
+  jobs went to ChatGPT chat at High (`elya/math`, an effects guide page,
+  `elya help`): chat cannot run code, so Claude builds, tests and commits
+  their files on `codex/*` branches.
+
 ## 2026-11-27 21:30 UTC — IN PROGRESS
 
 - **Landed:** 4c (c28986e: the resolver in Elya, its review's pins), then

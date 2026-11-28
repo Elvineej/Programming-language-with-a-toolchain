@@ -30,7 +30,7 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   that Ubuntu, so not the codegen suite). The VM's home goes with the session.
 - Parked, unmerged: `claude/outside-edit-tail-in-match` -- edits from another writer (not
   this session); superseded by `claude/tail-in-match`, kept until the maintainer says.
-- Linux gate at the tip of `main`: 1718 passed, 223 suites (2026-11-28), and configuration C
+- Linux gate at the tip of `main`: 1718 passed, 223 suites (2026-11-28, 67a9b89), and configuration C
   (the boards on QEMU; `check.sh` fails without its tools unless
   `ELYA_BOARDS=skip`) 8 passed, 2 suites. **Look at the Windows
   gate after every push** (`gh run list`): it was red from cf3f028 to 145b662
@@ -869,10 +869,22 @@ win64 cannot guarantee a tail call to a function of more than five). Since then 
 `2026-11-28-elya-retiring-rust-design.md` for the order): `io.exit` (the
 driver ends with its status), `io.os` (the driver's flags by platform, so the
 switch runs on Windows too, and passes there), and `Float` through the whole
-compiler in Elya (`float.parse`/`to_bits`/`of_bits`). Next for Claude:
-effects and handlers in the back end in Elya (spec
-`2026-11-28-elya-backend-effects-design.md`, stages E1-E6). Left
-before Rust can retire (spec D4): F6; handlers in the back end in Elya; a
+compiler in Elya (`float.parse`/`to_bits`/`of_bits`). **Effects E1+E2,
+done** (9428122, 67a9b89; spec `2026-11-28-elya-backend-effects-design.md`
+section 3): the partition, one-shot handlers and direct `handle`s in the back
+end in Elya, the Rust back end's protocol word for word (frames, handler
+frames, perform, resume as a jump in a clause's tail), a pre-pass naming the
+operands before a site; 24 new focused programs, a million tail resumes and a
+million effectful calls deep on a one-MiB stack, controls X1-X12 (X4 and X9
+unobservable until E3: re-run X9 there), a review's four defects fixed. **Mind
+mono.rs's MAX_TYPE_CLONES (256)**: the Rust back end builds the driver only
+under it, and the driver is near it (a generic `rev` at four new types broke
+the Windows switch test once): write monomorphic helpers in the self-hosted
+sources, or raise the budget on purpose. Next for Claude: E3 (leaking
+handles, effectful lambdas and closure calls; plan in the spec's stages), then
+E4-E6. Left
+before Rust can retire (spec D4): F6 (sent to Codex 2026-11-28; Codex is out of
+usage until 2026-12-03, rerun it then); handlers in the back end in Elya (E3-E6); a
 diagnostic renderer in Elya; the driver's platform flags and an exit status of
 its own; and the evaluator (`elya run`), or a decision that native `build` is
 the only way to run.
