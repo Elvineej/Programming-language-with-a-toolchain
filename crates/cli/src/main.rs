@@ -67,6 +67,39 @@ fn main() -> ExitCode {
     }
 }
 
+/// The full usage (2026-11-28; ChatGPT's text, checked here): `elya help` and
+/// `elya --help` print it on stdout with status 0, a wrong command on stderr
+/// with status 2, so the two cannot drift.
+fn usage() -> &'static str {
+    concat!(
+        "usage: elya <command> [options]\n",
+        "\n",
+        "Commands:\n",
+        "  elya run <file.elya> [-- <args>...]                  Run a program with the evaluator.\n",
+        "  elya run --value <file.elya> [-- <args>...]          Run a program and print main's value.\n",
+        "  elya run --record <trace> <file.elya> [-- <args>...] Run and record the host's answers.\n",
+        "  elya run --replay <trace> <file.elya>                Replay a recorded run from its trace.\n",
+        "  elya check <file.elya>                               Check a program without running it.\n",
+        "  elya build <file.elya> [-o <out>] [--target host|cortex-m3|riscv32]\n",
+        "                                                       Compile and link a program (needs codegen).\n",
+        "  elya parse --dump <file.elya>                        Print the syntax tree and diagnostics.\n",
+        "  elya check --dump <file.elya>                        Print the schemes, every node's type, diagnostics.\n",
+        "  elya resolve --dump <file.elya>                      Print the merged, resolved program.\n",
+        "  elya exhaust --dump <file.elya>                      Print the exhaustiveness diagnostics.\n",
+        "  elya affine --dump <file.elya>                       Print the affine analysis's facts.\n",
+        "  elya core --dump <file.elya>                         Print the typed Core.\n",
+        "  elya --version                                       Print the version, copyright and license.\n",
+        "  elya help, elya --help                               Print this text.\n",
+        "\n",
+        "Options:\n",
+        "  -- <args>...         The program's arguments (a live run only).\n",
+        "  -o <out>             The built program's path.\n",
+        "  --target host        Build for this machine (the default).\n",
+        "  --target cortex-m3   Build a Cortex-M3 ELF (needs the boards feature).\n",
+        "  --target riscv32     Build a 32-bit RISC-V ELF (needs the boards feature).\n",
+    )
+}
+
 /// `args` are `elya`'s own; `program`, what followed `--` after `run`.
 fn dispatch(args: &[String], program: Option<Vec<std::ffi::OsString>>) -> ExitCode {
     let host = elya::eval::Host {
@@ -74,6 +107,10 @@ fn dispatch(args: &[String], program: Option<Vec<std::ffi::OsString>>) -> ExitCo
         stdin: None,
     };
     match args.get(1).map(String::as_str) {
+        Some("help" | "--help") if args.len() == 2 => {
+            print!("{}", usage());
+            ExitCode::SUCCESS
+        }
         // The watermark (runtime.c's `elya_watermark` is the built program's).
         Some("--version") if args.len() == 2 => {
             println!(
@@ -116,18 +153,7 @@ fn dispatch(args: &[String], program: Option<Vec<std::ffi::OsString>>) -> ExitCo
         #[cfg(feature = "codegen")]
         Some("build") => build_cmd(args),
         _ => {
-            eprintln!("usage: elya <run|check|build> <file.elya>");
-            eprintln!("       elya run <file.elya> [-- <args>...]");
-            eprintln!("       elya build <file.elya> [-o <out>] [--target host|cortex-m3|riscv32]");
-            eprintln!("       elya run --value <file.elya> [-- <args>...]");
-            eprintln!("       elya run --record <trace> <file.elya> [-- <args>...]");
-            eprintln!("       elya run --replay <trace> <file.elya>");
-            eprintln!("       elya parse --dump <file.elya>");
-            eprintln!("       elya check --dump <file.elya>");
-            eprintln!("       elya resolve --dump <file.elya>");
-            eprintln!("       elya exhaust --dump <file.elya>");
-            eprintln!("       elya affine --dump <file.elya>");
-            eprintln!("       elya core --dump <file.elya>");
+            eprint!("{}", usage());
             ExitCode::from(2)
         }
     }
