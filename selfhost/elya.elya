@@ -32,16 +32,20 @@ fn say(s: String) -> Unit { if string.length(s) == 0 { Unit } else { io.println(
 fn build(o: Opts) -> Int {
   match o {
     Opts(file, out, runtime, std) -> match resolve.resolved(file, std) {
-      Resolved(m, size, bad, rtext) -> if bad { say(rtext)
+      Resolved(m, size, bad, rtext, grants) -> if bad { say(rtext)
         1 } else {
-        match check.diagnostics(m, size) {
-          Checked(ctext, cbad) -> if cbad { say(ctext)
+        // Rust's order (`front_end_with`): inference, and only without its
+        // errors exhaustiveness, the affine pass, the grants (E0606).
+        match check.check_parts(m, size, grants) {
+          Parts(itext, ibad, atext, abad, gtext, gbad) -> if ibad { say(itext)
             1 } else {
             match exhaust.diagnostics(m) {
               Exhausted(etext, ebad) -> {
-                say(ctext)
+                say(itext)
                 say(etext)
-                if ebad { 1 } else {
+                say(atext)
+                say(gtext)
+                if ebad || abad || gbad { 1 } else {
                   match emit.compile(m, size) {
                     NotBuilt(w) -> { io.println("elya: build: unsupported " <> w)
                       1 }

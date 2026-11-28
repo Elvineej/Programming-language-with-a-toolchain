@@ -7,6 +7,7 @@
 // pure builtins) and F2b (higher order, with the effect rows' tails).
 import parse / {IO}
 import affine / {IO}
+import resolve as resolver / {IO}
 
 // ---- Types, schemes, the state ------------------------------------------
 
@@ -4170,9 +4171,9 @@ fn schemes_of(s: St, fns: List(FnInfo), ms: List(Mem), env: List(Entry), lines: 
     }
   }
 }
-fn groups(s: St, fns: List(FnInfo), gs: List(List(Int)), env: List(Entry), lines: List(SchemeLine)) -> R(List(SchemeLine)) {
+fn groups(s: St, fns: List(FnInfo), gs: List(List(Int)), env: List(Entry), lines: List(SchemeLine)) -> R(Out) {
   match gs {
-    Nil -> R(lines, s)
+    Nil -> R(Out(env, lines), s)
     Cons(g, rest) -> match group(s, fns, g, env) {
       R(Out(env2, more), s2) -> groups(s2, fns, rest, env2, rev_onto(rev(more), lines))
     }
@@ -4394,8 +4395,9 @@ fn note_pats(s: St, ps: List(Sp(Pattern)), env: List(Entry)) -> St {
   match ps { Nil -> s  Cons(p, rest) -> note_pats(note_pat(s, p, env), rest, env) }
 }
 
-type Ran { Ran(List(SchemeLine), St) }
-// Inference over the whole module: the scheme lines and the final state.
+type Ran { Ran(List(SchemeLine), List(Entry), St) }
+// Inference over the whole module: the scheme lines, the top level's
+// schemes and the final state.
 fn infer_module(m: Module, size: Int) -> Ran {
   match m {
     Module(_, decls) -> {
@@ -4407,7 +4409,7 @@ fn infer_module(m: Module, size: Int) -> Ran {
       let st1 = set_hx(st0, Hx(Nil, Nil, 0, Nil, effect_names(decls, Nil), Nil, multi_names(decls, Nil), Gn(0, Nil, Nil), af0))
       let declared = match type_decls(st1, decls, Nil) { R(env0, s0) -> R(env0, effect_decls(s0, decls)) }
       match match declared { R(env0, s0) -> groups(s0, fns, order, env0, Nil) } {
-        R(lines, s) -> Ran(lines, s)
+        R(Out(env, lines), s) -> Ran(lines, env, s)
       }
     }
   }
@@ -4420,9 +4422,14 @@ fn all_diags(ds0: List(Diag), hx: Hx) -> List(Diag) {
   }
 }
 
-pub fn check_dump(m: Module, size: Int) -> String {
+pub fn check_dump(m: Module, size: Int) -> String { check_dump_with_grants(m, size, F6End) }
+// `elya check --dump` over a program of modules: a refused grant's errors
+// are printed alone, as Rust's CLI prints every error outside E04xx.
+pub fn check_dump_with_grants(m: Module, size: Int, grants: F6Grants) -> String {
   match infer_module(m, size) {
-    Ran(lines, s) -> match s {
+    Ran(lines, env, s0) -> match f6_pass(m, s0, env, grants) {
+     F6Diags(Cons(g, gs), s) -> match s { St(_, _, _, _, _, _, _, _, _, _) -> buffer.finish(dump_diags(Cons(g, gs), buffer.new())) }
+     F6Diags(Nil, s) -> match s {
       St(sub, lv, cur, ds0, rs, cx, rw, gx, eq, hx) -> {
         let ds = all_diags(ds0, hx)
         let b1 = dump_schemes(sort_by(rev(lines), line_le), buffer.new())
@@ -4431,6 +4438,7 @@ pub fn check_dump(m: Module, size: Int) -> String {
           R(b2, _) -> buffer.finish(dump_diags(ds, b2))
         }
       }
+     }
     }
   }
 }
@@ -4448,7 +4456,7 @@ fn resolve_recs(s: St, rs: List(Rec), acc: List(Rec)) -> List(Rec) {
 }
 pub fn typed(m: Module, size: Int) -> Typed {
   match infer_module(m, size) {
-    Ran(_, s) -> match s {
+    Ran(_, _, s) -> match s {
       St(sub, lv, cur, ds0, rs, cx, rw, gx, eq, hx) -> {
         let err = any_error(all_diags(ds0, hx))
         let recs = last_per_span(sort_by(rs, rec_le), 0 - 1, 0 - 1, Nil)
@@ -4464,7 +4472,7 @@ pub fn show_ty(t: Ty, names: Names) -> Shown { show(t, names) }
 type Checked { Checked(String, Bool) }
 pub fn diagnostics(m: Module, size: Int) -> Checked {
   match infer_module(m, size) {
-    Ran(_, s) -> match s {
+    Ran(_, _, s) -> match s {
       St(_, _, _, ds0, _, _, _, _, _, hx) -> {
         let ds = all_diags(ds0, hx)
         Checked(buffer.finish(dump_diags(ds, buffer.new())), any_error(ds))
@@ -4472,9 +4480,41 @@ pub fn diagnostics(m: Module, size: Int) -> Checked {
     }
   }
 }
+// The driver's three parts, each in the dump form with whether it has an
+// error: inference's, the affine pass's (none after an inference error),
+// and the grants' (E0606), for Rust's order with exhaustiveness between the
+// first two (`front_end_with`).
+type Parts { Parts(String, Bool, String, Bool, String, Bool) }
+pub fn check_parts(m: Module, size: Int, grants: F6Grants) -> Parts {
+  match infer_module(m, size) {
+    Ran(_, env, s0) -> match f6_pass(m, s0, env, grants) {
+      F6Diags(gds, s) -> match s {
+        St(_, _, _, ds0, _, _, _, _, _, Hx(_, _, _, _, _, _, _, _, Af(_, _, _, _, _, ad, _))) -> {
+          let ibad = any_error(ds0)
+          let affine = if ibad { Nil } else { rev(ad) }
+          Parts(buffer.finish(dump_diags(rev(ds0), buffer.new())), ibad, buffer.finish(dump_diags(affine, buffer.new())), any_error(affine),
+            buffer.finish(dump_diags(gds, buffer.new())), any_error(gds))
+        }
+      }
+    }
+  }
+}
 pub fn no_names() -> Names { Names(Nil, 0) }
 
+// One file, parsed alone; or with the standard modules' directory as the
+// second argument, a program of modules through the resolver (F6).
 pub fn main() / {IO} {
+  if io.arg_count() > 1 { main_modules() } else { main_file() }
+}
+fn main_modules() / {IO} -> Unit {
+  match resolver.resolved(io.arg(0), io.arg(1)) {
+    Resolved(m, size, bad, rtext, grants) -> {
+      let out = if bad { rtext } else { check_dump_with_grants(m, size, grants) }
+      if string.length(out) == 0 { Unit } else { io.println(string.slice(out, 0, string.length(out) - 1)) }
+    }
+  }
+}
+fn main_file() / {IO} -> Unit {
   let text = io.read_file(io.arg(0))
   match parse.parse_tree(text) {
     Parsed(m, _) -> {
@@ -4482,5 +4522,201 @@ pub fn main() / {IO} {
       if string.length(out) == 0 { Unit } else { io.println(string.slice(out, 0, string.length(out) - 1)) }
     }
     ParseError(_, _, _) -> Unit
+  }
+}
+
+// ---- Grants (stage F6, E0606: `modules::check_grants`) ---------------------
+
+// Rust's `Interface` walk: the effect labels at positive positions of each
+// exported function's type, through declared types' fields, effect labels'
+// type arguments (both polarities) and effects' operation signatures. The
+// declarations walked and their polarity (`seen`, one walk per function),
+// and the effects found, newest first (kept across one import's functions:
+// the first function exposing an effect is the one Rust keeps). ChatGPT
+// wrote this to Claude's brief.
+type F6Walk { F6Walk(List(String), List(String)) }
+fn f6_reverse_decls(ds: List(Sp(Decl)), acc: List(Sp(Decl))) -> List(Sp(Decl)) {
+  match ds { Nil -> acc  Cons(d, rest) -> f6_reverse_decls(rest, Cons(d, acc)) }
+}
+// A declaration found by name (monomorphic, not `Maybe`: the budget of
+// type instances), searched in reverse: Rust's maps keep the last one.
+type F6Found { F6Type(List(Sp(VariantDecl))), F6Effect(List(Sp(OpSig))), F6Missing }
+fn f6_find_type(ds: List(Sp(Decl)), name: String) -> F6Found {
+  match ds {
+    Nil -> F6Missing
+    Cons(Sp(DType(n, _, _, vs), _, _), rest) -> if n == name { F6Type(vs) } else { f6_find_type(rest, name) }
+    Cons(_, rest) -> f6_find_type(rest, name)
+  }
+}
+fn f6_find_effect(ds: List(Sp(Decl)), name: String) -> F6Found {
+  match ds {
+    Nil -> F6Missing
+    Cons(Sp(DEffect(n, _, _, ops), _, _), rest) -> if n == name { F6Effect(ops) } else { f6_find_effect(rest, name) }
+    Cons(_, rest) -> f6_find_effect(rest, name)
+  }
+}
+fn f6_seen_key(prefix: String, name: String, positive: Bool) -> String {
+  prefix <> (if positive { "+" } else { "-" }) <> name
+}
+fn f6_ty(ds: List(Sp(Decl)), t: Ty, positive: Bool, w: F6Walk) -> F6Walk {
+  match t {
+    TFn(ps, Row(labs, _), result) -> {
+      let w = f6_labs(ds, labs, positive, w)
+      let w = f6_tys(ds, ps, !positive, w)
+      f6_ty(ds, result, positive, w)
+    }
+    TCon(name, args) -> f6_declared(ds, name, positive, f6_tys(ds, args, positive, w))
+    _ -> w
+  }
+}
+fn f6_tys(ds: List(Sp(Decl)), ts: List(Ty), positive: Bool, w: F6Walk) -> F6Walk {
+  match ts { Nil -> w  Cons(t, rest) -> f6_tys(ds, rest, positive, f6_ty(ds, t, positive, w)) }
+}
+// Each argument at both polarities before the next.
+fn f6_ty_args_both(ds: List(Sp(Decl)), args: List(Ty), w: F6Walk) -> F6Walk {
+  match args {
+    Nil -> w
+    Cons(t, rest) -> f6_ty_args_both(ds, rest, f6_ty(ds, t, False, f6_ty(ds, t, True, w)))
+  }
+}
+fn f6_labs(ds: List(Sp(Decl)), labs: List(Lab), positive: Bool, w: F6Walk) -> F6Walk {
+  match labs {
+    Nil -> w
+    Cons(Lab(name, args, _, _), rest) -> f6_labs(ds, rest, positive, f6_ty_args_both(ds, args, f6_label(ds, name, positive, w)))
+  }
+}
+// A label counts when positive; either way its operations carry values.
+fn f6_label(ds: List(Sp(Decl)), name: String, positive: Bool, w: F6Walk) -> F6Walk {
+  match w {
+    F6Walk(seen, out) -> {
+      let out = if positive && !has_str(out, name) { Cons(name, out) } else { out }
+      match f6_find_effect(ds, name) {
+        F6Effect(ops) -> {
+          let key = f6_seen_key("effect ", name, positive)
+          if has_str(seen, key) { F6Walk(seen, out) } else { f6_ops(ds, ops, positive, F6Walk(Cons(key, seen), out)) }
+        }
+        _ -> F6Walk(seen, out)
+      }
+    }
+  }
+}
+fn f6_ops(ds: List(Sp(Decl)), ops: List(Sp(OpSig)), positive: Bool, w: F6Walk) -> F6Walk {
+  match ops {
+    Nil -> w
+    Cons(Sp(OpSig(_, _, params, Sp(result, _, _)), _, _), rest) ->
+      f6_ops(ds, rest, positive, f6_ann(ds, result, !positive, f6_anns(ds, params, positive, False, w)))
+  }
+}
+fn f6_declared(ds: List(Sp(Decl)), name: String, positive: Bool, w: F6Walk) -> F6Walk {
+  match f6_find_type(ds, name) {
+    F6Type(vs) -> match w {
+      F6Walk(seen, out) -> {
+        let key = f6_seen_key("type ", name, positive)
+        if has_str(seen, key) { F6Walk(seen, out) } else { f6_variants(ds, vs, positive, F6Walk(Cons(key, seen), out)) }
+      }
+    }
+    _ -> w
+  }
+}
+fn f6_variants(ds: List(Sp(Decl)), vs: List(Sp(VariantDecl)), positive: Bool, w: F6Walk) -> F6Walk {
+  match vs {
+    Nil -> w
+    Cons(Sp(VariantDecl(_, fields), _, _), rest) -> f6_variants(ds, rest, positive, f6_anns(ds, fields, positive, False, w))
+  }
+}
+fn f6_ann(ds: List(Sp(Decl)), a: TypeAnn, positive: Bool, w: F6Walk) -> F6Walk {
+  match a {
+    TypeAnn(name, args, row) -> if name == "fn" {
+      let w = match row { No -> w  Yes(RowAnn(labs, _)) -> f6_ann_labs(ds, labs, positive, w) }
+      f6_anns(ds, args, positive, True, w)
+    } else {
+      f6_declared(ds, name, positive, f6_anns(ds, args, positive, False, w))
+    }
+  }
+}
+// An arrow's arguments: its parameters flip the polarity, its result (the
+// last) keeps it; any other list keeps it.
+fn f6_anns(ds: List(Sp(Decl)), args: List(Sp(TypeAnn)), positive: Bool, arrow: Bool, w: F6Walk) -> F6Walk {
+  match args {
+    Nil -> w
+    Cons(Sp(a, _, _), rest) -> {
+      let p = if arrow { match rest { Nil -> positive  _ -> !positive } } else { positive }
+      f6_anns(ds, rest, positive, arrow, f6_ann(ds, a, p, w))
+    }
+  }
+}
+fn f6_ann_args_both(ds: List(Sp(Decl)), args: List(Sp(TypeAnn)), w: F6Walk) -> F6Walk {
+  match args {
+    Nil -> w
+    Cons(Sp(a, _, _), rest) -> f6_ann_args_both(ds, rest, f6_ann(ds, a, False, f6_ann(ds, a, True, w)))
+  }
+}
+// A written row's labels in their written order.
+fn f6_ann_labs(ds: List(Sp(Decl)), labs: List(LabelAnn), positive: Bool, w: F6Walk) -> F6Walk {
+  match labs {
+    Nil -> w
+    Cons(LabelAnn(Sp(name, _, _), args), rest) -> {
+      let w = f6_label(ds, name, positive, w)
+      let w = match args { No -> w  Yes(xs) -> f6_ann_args_both(ds, xs, w) }
+      f6_ann_labs(ds, rest, positive, w)
+    }
+  }
+}
+fn f6_has_grant(xs: List(Sp(String)), name: String) -> Bool {
+  match xs { Nil -> False  Cons(Sp(n, _, _), rest) -> n == name || f6_has_grant(rest, name) }
+}
+// What a pass gives with the state (not `R(..)`: the budget).
+type F6Names { F6Names(List(String), St) }
+type F6Diags { F6Diags(List(Diag), St) }
+// Each export's generalized type through the final substitution.
+fn f6_walk_exports(s: St, ds: List(Sp(Decl)), env: List(Entry), exports: List(String), out: List(String)) -> F6Names {
+  match exports {
+    Nil -> F6Names(out, s)
+    Cons(merged, rest) -> match lookup(env, merged) {
+      No -> f6_walk_exports(s, ds, env, rest, out)
+      Yes(Scheme(_, _, t)) -> match resolve(s, t) {
+        R(rt, s2) -> match f6_ty(ds, rt, True, F6Walk(Nil, out)) {
+          F6Walk(_, out2) -> f6_walk_exports(s2, ds, env, rest, out2)
+        }
+      }
+    }
+  }
+}
+fn f6_reverse_names(xs: List(String), acc: List(String)) -> List(String) {
+  match xs { Nil -> acc  Cons(x, rest) -> f6_reverse_names(rest, Cons(x, acc)) }
+}
+// One E0606 per exposed effect the import does not list, at the import.
+fn f6_emit(target: String, granted: List(Sp(String)), a: Int, b: Int, exposed: List(String), acc: List(Diag)) -> List(Diag) {
+  match exposed {
+    Nil -> acc
+    Cons(eff, rest) -> {
+      let acc = if f6_has_grant(granted, eff) { acc } else {
+        Cons(Diag("error", "E0606", "module `" <> target <> "` can perform `" <> eff <> "`, which this import does not grant", a, b), acc)
+      }
+      f6_emit(target, granted, a, b, rest, acc)
+    }
+  }
+}
+fn f6_checks(s: St, ds: List(Sp(Decl)), env: List(Entry), grants: F6Grants, acc: List(Diag)) -> F6Diags {
+  match grants {
+    F6End -> F6Diags(rev(acc), s)
+    F6Grant(target, granted, a, b, exports, rest) -> match f6_walk_exports(s, ds, env, exports, Nil) {
+      F6Names(exposed, s2) -> f6_checks(s2, ds, env, rest, f6_emit(target, granted, a, b, f6_reverse_names(exposed, Nil), acc))
+    }
+  }
+}
+// Only when inference found no error (Rust's `front_end_with`).
+fn f6_pass(m: Module, s: St, env: List(Entry), grants: F6Grants) -> F6Diags {
+  match grants {
+    F6End -> F6Diags(Nil, s)
+    _ -> match s {
+      St(sub, lv, cur, ds0, rs, cx, rw, gx, eq, hx) -> {
+        let bad = any_error(ds0)
+        let st = St(sub, lv, cur, ds0, rs, cx, rw, gx, eq, hx)
+        if bad { F6Diags(Nil, st) } else {
+          match m { Module(_, decls) -> f6_checks(st, f6_reverse_decls(decls, Nil), env, grants, Nil) }
+        }
+      }
+    }
   }
 }

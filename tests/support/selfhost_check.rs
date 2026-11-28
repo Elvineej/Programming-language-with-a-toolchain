@@ -788,3 +788,252 @@ impl Stage {
         }
     }
 }
+
+/// Stage F6's programs of modules (E0606, what each import grants): each a
+/// list of files, `main.elya` the root, the rest named by their module paths.
+/// ChatGPT wrote the first 40 to Claude's brief, with the number of E0606
+/// lines it predicted (every prediction held); the oracle is `elya check
+/// --dump`.
+pub const FOCUSED_F6: &[&[(&str, &str)]] = &[
+    // F6-01: 1 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "pub fn f() { io.println(\"x\") }\n"),
+    ],
+    // F6-02: 0 E0606.
+    &[
+        ("main.elya", "import m / {IO}\n"),
+        ("m.elya", "pub fn f() { io.println(\"x\") }\n"),
+    ],
+    // F6-03: 1 E0606.
+    &[
+        ("main.elya", "import m / {}\n"),
+        ("m.elya", "pub fn f() { io.println(\"x\") }\n"),
+    ],
+    // F6-04: 0 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "pub fn f(x: Int) -> Int { x + 1 }\n"),
+    ],
+    // F6-05: 0 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "fn hidden() { io.println(\"x\") }\npub fn f() { 1 }\n"),
+    ],
+    // F6-06: 1 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "fn hidden() { io.println(\"x\") }\npub fn f() { hidden() }\n"),
+    ],
+    // F6-07: 1 E0606.
+    &[
+        ("main.elya", "import m\npub fn main() { 0 }\n"),
+        ("m.elya", "pub fn unused() { io.println(\"x\") }\n"),
+    ],
+    // F6-08: 1 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "pub fn first() { io.println(\"a\") }\npub fn second() { io.println(\"b\") }\n"),
+    ],
+    // F6-09: 1 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "pub fn f() { fn() { io.println(\"x\") } }\n"),
+    ],
+    // F6-10: 0 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "pub fn f(k: fn() / {IO} -> Unit) { Unit }\n"),
+    ],
+    // F6-11: 1 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "pub fn f(k: fn(fn() / {IO} -> Unit) -> Unit) { Unit }\n"),
+    ],
+    // F6-12: 0 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "pub fn f() -> fn(fn() / {IO} -> Unit) -> Unit { fn(k) { Unit } }\n"),
+    ],
+    // F6-13: 1 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "pub fn f() { fn() { fn() { io.println(\"x\") } } }\n"),
+    ],
+    // F6-14: 0 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "effect E { fn ask() -> Int }\npub fn f() { handle { ask() } with { E.ask() -> resume(1) } }\n"),
+    ],
+    // F6-15: 1 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "type Job { Job(fn() / {IO} -> Unit) }\npub fn f() -> Job { Job(fn() { io.println(\"x\") }) }\n"),
+    ],
+    // F6-16: 0 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "type Job { Job(fn() / {IO} -> Unit) }\npub fn f(x: Job) { Unit }\n"),
+    ],
+    // F6-17: 1 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "type Inner { Inner(fn() / {IO} -> Unit) }\ntype Outer { Outer(Inner) }\npub fn f(x: Outer) -> Outer { x }\n"),
+    ],
+    // F6-18: 1 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "type Tree { Empty, Branch(Tree, fn() / {IO} -> Unit) }\npub fn f() -> Tree { Empty }\n"),
+    ],
+    // F6-19: 1 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "type Box(a) { Box(a) }\npub fn f() { Box(fn() { io.println(\"x\") }) }\n"),
+    ],
+    // F6-20: 1 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "type Job { Job(fn() / {IO} -> Unit) }\npub fn f(x: Job) -> Job { x }\n"),
+    ],
+    // F6-21: 1 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "effect E { fn ask() -> Int }\npub fn f() { ask() }\n"),
+    ],
+    // F6-22: 0 E0606.
+    &[
+        ("main.elya", "import m / {E}\n"),
+        ("m.elya", "effect E { fn ask() -> Int }\npub fn f() { ask() }\n"),
+    ],
+    // F6-23: 1 E0606.
+    &[
+        ("main.elya", "import m / {Give}\n"),
+        ("m.elya", "effect Give { fn give(f: fn() / {IO} -> Int) -> Int }\npub fn go() { give(fn() { io.println(\"x\")\n 1 }) }\n"),
+    ],
+    // F6-24: 0 E0606.
+    &[
+        ("main.elya", "import m / {Ask}\n"),
+        ("m.elya", "effect Ask { fn ask() -> fn() / {IO} -> Int }\npub fn f() { let k = ask()\n 1 }\n"),
+    ],
+    // F6-25: 1 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "effect Ask { fn ask() -> fn() / {IO} -> Int }\npub fn sandbox(body) { handle { body() } with { Ask.ask() -> resume(fn() { io.println(\"x\")\n 1 }) } }\n"),
+    ],
+    // F6-26: 0 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "effect Give { fn give(f: fn() / {IO} -> Unit) -> Unit }\npub fn f(k: fn() / {Give} -> Unit) { Unit }\n"),
+    ],
+    // F6-27: 1 E0606.
+    &[
+        ("main.elya", "import m / {St}\n"),
+        ("m.elya", "effect St(s) { fn get() -> s fn put(x: s) -> Unit }\npub fn go() { put(fn() { io.println(\"x\")\n 1 })\n 0 }\n"),
+    ],
+    // F6-28: 1 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "effect E(a) { fn e() -> a }\n type T { T(fn() / {E(fn() / {IO} -> Unit)} -> Unit) }\n pub fn f(x: T) { Unit }\n"),
+    ],
+    // F6-29: 1 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "effect E(a) { fn e() -> a }\n pub fn f(x: fn() / {E(fn() / {IO} -> Unit)} -> Unit) { Unit }\n"),
+    ],
+    // F6-30: 1 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "effect E(a) { fn e() -> a }\npub fn f(x: fn() / {E(fn(fn() / {IO} -> Unit) -> Unit)} -> Unit) { Unit }\n"),
+    ],
+    // F6-31: 1 E0606.
+    &[
+        ("main.elya", "import a/b as c\n"),
+        ("a/b.elya", "pub fn f() { io.println(\"x\") }\n"),
+    ],
+    // F6-32: 1 E0606.
+    &[
+        ("main.elya", "import m as x / {IO}\nimport m as y\n"),
+        ("m.elya", "pub fn f() { io.println(\"x\") }\n"),
+    ],
+    // F6-33: 2 E0606.
+    &[
+        ("main.elya", "import m as x\nimport m as y\n"),
+        ("m.elya", "pub fn f() { io.println(\"x\") }\n"),
+    ],
+    // F6-34: 2 E0606.
+    &[
+        ("main.elya", "import lib\n"),
+        ("lib.elya", "import m\npub fn go() { m.f() }\n"),
+        ("m.elya", "pub fn f() { io.println(\"x\") }\n"),
+    ],
+    // F6-35: 0 E0606.
+    &[
+        ("main.elya", "import lib as x\n"),
+        ("lib.elya", "import m / {IO}\npub fn pure() { 1 }\n"),
+        ("m.elya", "pub fn f() { io.println(\"x\") }\n"),
+    ],
+    // F6-36: 0 E0606.
+    &[
+        ("main.elya", "import lib as x\npub fn main() { x.f() }\n"),
+        ("lib.elya", "import m / {IO}\npub fn pure() { 1 }\n"),
+        ("m.elya", "pub fn f() { io.println(\"x\") }\n"),
+    ],
+    // F6-37: 2 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "effect Z { fn z() -> Unit }\neffect A { fn a() -> Unit }\npub fn f() { z()\n a() }\n"),
+    ],
+    // F6-38: 2 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "effect Z { fn z() -> Unit }\neffect A { fn a() -> Unit }\ntype T { T(fn() / {Z, A} -> Unit) }\npub fn f(x: T) -> T { x }\n"),
+    ],
+    // F6-39: 2 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "effect Z { fn z() -> Unit }\neffect A { fn a() -> Unit }\npub fn zebra() { z() }\npub fn apple() { a() }\n"),
+    ],
+    // F6-40: 0 E0606.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "pub fn f() { io.println(\"x\") }\npub fn bad() -> Int { True }\n"),
+    ],
+    // F6-41: 1 E0606. Claude's, for control K2.
+    &[
+        ("main.elya", "import m\n"),
+        ("m.elya", "effect E(a) { fn e() -> a }\ntype T { T(fn() / {E(fn(fn() / {IO} -> Unit) -> Unit)} -> Unit) }\npub fn f(x: T) { Unit }\n"),
+    ],
+];
+
+/// Writes F6 program `files` into `dir` (its root `main.elya`) and returns
+/// the root's path and what `elya check --dump` prints for it (the CLI's
+/// `check_dump_cmd`: an error outside E04xx, such as E0606, printed alone).
+#[allow(dead_code)] // each suite uses some of the helpers
+pub fn f6_program(dir: &std::path::Path, files: &[(&str, &str)]) -> (std::path::PathBuf, String) {
+    for (name, text) in files {
+        let path = dir.join(name);
+        std::fs::create_dir_all(path.parent().expect("a file's directory")).expect("mkdir");
+        std::fs::write(&path, text).expect("write a module");
+    }
+    let root = dir.join("main.elya");
+    let text = std::fs::read_to_string(&root).expect("the root");
+    let mut read = |module: &str| {
+        let file = dir.join(format!("{module}.elya"));
+        std::fs::read_to_string(&file)
+            .ok()
+            .map(|t| (file.display().to_string(), t))
+    };
+    let path = root.display().to_string();
+    let (module, diags, _) = elya::front_end_with(&path, &text, &mut read);
+    let before: Vec<_> = diags
+        .iter()
+        .filter(|d| d.severity == elya::diag::Severity::Error && !d.code.starts_with("E04"))
+        .cloned()
+        .collect();
+    let want = if before.is_empty() {
+        elya::check_dump::dump(&module)
+    } else {
+        elya::ast_dump::dump_diagnostics(&before)
+    };
+    (root, want)
+}

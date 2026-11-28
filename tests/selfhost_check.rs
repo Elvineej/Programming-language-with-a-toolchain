@@ -193,6 +193,18 @@
 //! focused F5 #33.
 //! K101, a handle's resumes not points: survived; focused F5 #34.
 //! K102, `Buffer` not a type name: selfhost/lex.elya.
+//! F6's (E0606, `the_checker_in_elya_agrees_on_what_imports_grant`; ChatGPT
+//! wrote the walk to Claude's brief; each control run natively over the
+//! F6 programs, reverted and compared byte for byte):
+//! K103, the walk's seen key without its polarity: F6-17, F6-20, F6-38.
+//! K104, an annotation label's arguments walked positively only: F6-41
+//! (written for it). K105, at the label's own polarity (the bug Codex's job
+//! found in Rust): F6-28. K106, the grants checked despite an inference
+//! error: F6-40. K107, E0606 not printed alone (the dump instead): every
+//! refusing program. K108, an operation's answer not flipped: F6-24, F6-25.
+//! K109, an inferred label's arguments not walked: F6-27, F6-29, F6-30.
+//! K110, an effect counted once per function, not per import: F6-08.
+//! K111, the grants in reverse order: F6-33, F6-34.
 
 #[path = "support/selfhost_parse.rs"]
 mod parse_support;
@@ -310,4 +322,36 @@ fn the_checker_in_elya_agrees_on_its_stages() {
                 + support::FOCUSED_F5.len(),
         "F1 to F5: at least 450 corpus programs, and the focused sets"
     );
+}
+
+/// Stage F6: on programs of modules, through the resolver in Elya, the
+/// checker prints what `elya check --dump` prints, E0606 included (the
+/// standard modules' directory as its second argument).
+#[test]
+fn the_checker_in_elya_agrees_on_what_imports_grant() {
+    let root = parse_support::root();
+    let checker = std::fs::read_to_string(root.join("selfhost/check.elya")).expect("the checker");
+    let (module, diagnostics, sources) =
+        elya::front_end_with("selfhost/check.elya", &checker, &mut support::reader);
+    assert!(
+        diagnostics.is_empty(),
+        "checker front end: {}",
+        elya::diag::render(&diagnostics, &sources)
+    );
+    let scratch = parse_support::Scratch::new("checker-f6");
+    let mut refused = 0;
+    for (i, files) in support::FOCUSED_F6.iter().enumerate() {
+        let dir = scratch.path().join(format!("f6-{i}"));
+        let (path, want) = support::f6_program(&dir, files);
+        refused += want.matches("E0606").count();
+        let host = Host {
+            args: vec![path.into_os_string(), root.join("src/std").into_os_string()],
+            ..Host::default()
+        };
+        let (interpreter, result) = elya::eval::run_module_keeping_host(&module, World::Live, host);
+        assert!(result.is_ok(), "F6-{:02}: {result:?}", i + 1);
+        parse_support::assert_dump(&format!("F6-{:02}", i + 1), interpreter.output(), &want);
+    }
+    assert_eq!(support::FOCUSED_F6.len(), 41);
+    assert_eq!(refused, 33, "the E0606 lines across the programs");
 }
