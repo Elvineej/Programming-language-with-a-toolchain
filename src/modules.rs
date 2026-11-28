@@ -71,6 +71,8 @@ const STD_SOURCES: &[(&str, &str)] = &[
     // A hash map from strings over arrays (spec
     // 2026-11-14-elya-arrays-and-borrowing D7).
     ("elya/map", include_str!("std/map.elya")),
+    // Integer and float helpers (2026-11-28; ChatGPT's, checked here).
+    ("elya/math", include_str!("std/math.elya")),
 ];
 
 fn std_source(path: &str) -> Option<&'static str> {

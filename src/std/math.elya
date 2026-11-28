@@ -1,0 +1,156 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/math: integer and IEEE-754 binary64 helpers, written in Elya.
+//
+// Integer arithmetic is checked: a result Int cannot hold fails by name
+// rather than wrapping, and intermediate values never overflow when the
+// result itself is representable. Floats are classified through their bits:
+// the magnitude mask 0x7fffffffffffffff, the exponent mask
+// 0x7ff0000000000000 and the fraction mask 0x000fffffffffffff.
+
+// The absolute value; Int's minimum fails with an integer overflow.
+pub fn abs(x: Int) -> Int { if x < 0 { 0 - x } else { x } }
+
+// The smaller of two integers.
+pub fn min(x: Int, y: Int) -> Int { if x < y { x } else { y } }
+
+// The larger of two integers.
+pub fn max(x: Int, y: Int) -> Int { if x > y { x } else { y } }
+
+// x clamped to [lo, hi]; when lo > hi, hi.
+pub fn clamp(x: Int, lo: Int, hi: Int) -> Int { min(max(x, lo), hi) }
+
+// -1, 0 or 1, as x's sign.
+pub fn sign(x: Int) -> Int { if x < 0 { 0 - 1 } else { if x > 0 { 1 } else { 0 } } }
+
+// A non-positive magnitude: Int's negative half holds one value more, so
+// Euclid's algorithm runs on negatives and reaches Int's minimum.
+fn negative_magnitude(x: Int) -> Int { if x > 0 { 0 - x } else { x } }
+
+// Euclid's algorithm over non-positive integers (a remainder by -1 is
+// never taken: its answer is known).
+fn gcd_negative(a: Int, b: Int) -> Int {
+  if b == 0 { a } else { if b == 0 - 1 { 0 - 1 } else { gcd_negative(b, a % b) } }
+}
+
+// The non-negative greatest common divisor; gcd(0, 0) is 0, and a result
+// Int cannot hold (gcd(min, 0)) fails.
+pub fn gcd(a: Int, b: Int) -> Int { 0 - gcd_negative(negative_magnitude(a), negative_magnitude(b)) }
+
+// The non-negative least common multiple; 0 when either is 0, dividing
+// before multiplying.
+pub fn lcm(a: Int, b: Int) -> Int {
+  if a == 0 || b == 0 { 0 } else { abs(a / gcd(a, b) * b) }
+}
+
+// Exponentiation by squaring (depth at most 63); the half power first, so a
+// negative odd power reaches Int's minimum without its positive magnitude.
+fn pow_nonnegative(base: Int, exp: Int) -> Int {
+  if exp == 0 { 1 } else {
+    if exp == 1 { base } else {
+      let half = pow_nonnegative(base, exp / 2)
+      let square = half * half
+      if exp % 2 == 0 { square } else { square * base }
+    }
+  }
+}
+
+// base to a non-negative power; 0^0 is 1, an overflow fails, a negative
+// exponent fails as a division by zero (outside the domain).
+pub fn pow(base: Int, exp: Int) -> Int { if exp < 0 { exp / 0 } else { pow_nonnegative(base, exp) } }
+
+// The largest r with r * r <= n, by binary search on 1 <= lo <= r <= hi <=
+// 3037000499, testing mid <= n / mid so nothing overflows; the upper
+// midpoint makes progress when hi == lo + 1.
+fn isqrt_search(n: Int, lo: Int, hi: Int) -> Int {
+  if lo == hi { lo } else {
+    let mid = lo + (hi - lo + 1) / 2
+    if mid <= n / mid { isqrt_search(n, mid, hi) } else { isqrt_search(n, lo, mid - 1) }
+  }
+}
+
+// The exact floor square root of a non-negative Int; a negative one fails
+// as a division by zero.
+pub fn isqrt(n: Int) -> Int {
+  if n < 0 { n / 0 } else { if n == 0 { 0 } else { isqrt_search(n, 1, min(n, 3037000499)) } }
+}
+
+// Whether a truncating remainder (the dividend's sign) needs moving to the
+// divisor's sign.
+fn needs_floor_adjustment(r: Int, b: Int) -> Bool { r < 0 && b > 0 || r > 0 && b < 0 }
+
+// Division rounding towards minus infinity; a zero divisor or a quotient
+// Int cannot hold fails.
+pub fn div_floor(a: Int, b: Int) -> Int {
+  let q = a / b
+  if needs_floor_adjustment(a % b, b) { q - 1 } else { q }
+}
+
+// The floor division's remainder, with the divisor's sign; a zero divisor
+// fails (Int's minimum modulo -1 is 0). r and b differ in sign and
+// |r| < |b| when it adjusts, so r + b cannot overflow.
+pub fn mod_floor(a: Int, b: Int) -> Int {
+  let r = a % b
+  if needs_floor_adjustment(r, b) { r + b } else { r }
+}
+
+// The float's absolute value: the sign bit cleared, for zeros, infinities
+// and NaNs too.
+pub fn fabs(x: Float) -> Float { float.of_bits(int.and(float.to_bits(x), 9223372036854775807)) }
+
+// Whether the exponent bits are all ones (an infinity or a NaN).
+fn exponent_all_ones(bits: Int) -> Bool { int.and(bits, 9218868437227405312) == 9218868437227405312 }
+
+// Whether x is a NaN, of either sign and any payload.
+pub fn is_nan(x: Float) -> Bool {
+  let bits = float.to_bits(x)
+  exponent_all_ones(bits) && int.and(bits, 4503599627370495) != 0
+}
+
+// Whether x is an infinity of either sign.
+pub fn is_infinite(x: Float) -> Bool {
+  let bits = float.to_bits(x)
+  exponent_all_ones(bits) && int.and(bits, 4503599627370495) == 0
+}
+
+// Whether x is neither an infinity nor a NaN.
+pub fn is_finite(x: Float) -> Bool { !exponent_all_ones(float.to_bits(x)) }
+
+// The smaller float, -0.0 before 0.0 and a number before a NaN; of two NaNs, y.
+pub fn fmin(x: Float, y: Float) -> Float {
+  if is_nan(x) { y } else {
+    if is_nan(y) { x } else {
+      if x <. y { x } else { if y <. x { y } else { if float.to_bits(x) < 0 { x } else { y } } }
+    }
+  }
+}
+
+// The larger float, 0.0 before -0.0 and a number before a NaN; of two NaNs, y.
+pub fn fmax(x: Float, y: Float) -> Float {
+  if is_nan(x) { y } else {
+    if is_nan(y) { x } else {
+      if x >. y { x } else { if y >. x { y } else { if float.to_bits(x) < 0 { y } else { x } } }
+    }
+  }
+}
+
+// Rounding towards minus infinity. A NaN, an infinity and every value of
+// magnitude 2^52 or more (already integral) are returned as they are, so
+// `float.truncate` is never asked for one it refuses; -0.0 stays -0.0.
+pub fn floor(x: Float) -> Float {
+  if !is_finite(x) || fabs(x) >=. 4503599627370496.0 { x } else {
+    let n = float.truncate(x)
+    let t = float.of_int(n)
+    if x <. t { float.of_int(n - 1) } else { if x >. t { t } else { x } }
+  }
+}
+
+// Rounding towards plus infinity, as `floor` for the values it returns as
+// they are; a value in (-1, 0) rounds to -0.0.
+pub fn ceil(x: Float) -> Float {
+  if !is_finite(x) || fabs(x) >=. 4503599627370496.0 { x } else {
+    let n = float.truncate(x)
+    let t = float.of_int(n)
+    if x >. t { float.of_int(n + 1) } else { if x <. t { if n == 0 { -0.0 } else { t } } else { x } }
+  }
+}

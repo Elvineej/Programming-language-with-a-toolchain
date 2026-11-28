@@ -51,7 +51,7 @@ fn builtin_modules() -> List(String) {
 // `<name>.elya` in the standard modules' directory.
 fn std_modules() -> List(String) {
   Cons("elya/replay", Cons("elya/console", Cons("elya/clock", Cons("elya/host", Cons("elya/files",
-  Cons("elya/async", Cons("elya/async_host", Cons("elya/map", Nil))))))))
+  Cons("elya/async", Cons("elya/async_host", Cons("elya/map", Cons("elya/math", Nil)))))))))
 }
 
 // ---- Lists and strings --------------------------------------------------
