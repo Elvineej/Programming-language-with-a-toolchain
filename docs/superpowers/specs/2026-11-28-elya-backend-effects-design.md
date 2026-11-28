@@ -121,3 +121,22 @@ reference disagrees with); a resume of a leaking handle in another handle's
 body. Evidence: seven new focused programs, the two E2 refusals that leaked
 now compared, nineteen more corpus programs compared, the guide's programs
 and `examples/05_replay.elya`; the E2 control X9 observable and killed here.
+
+### The review's two defects (2026-11-28), both refused
+
+A review of E3 against Rust's `cps.rs` found two programs the stage built
+wrong, without an error; both are now refused by name and kept as focused
+programs 106 and 107 (`REFUSED`):
+
+- A resume in an inner handle's return clause belongs to the enclosing
+  clause (the return clause is outside its handle's own clauses), but
+  `mark` marked it as no clause's, so a leaking handle's resume there was
+  emitted direct and the outer handler's return clause ran twice. It is
+  now marked with the enclosing clause's ownership, and a CPS resume in a
+  handle's return clause is refused as one in its body is (Rust makes the
+  inner handle leak through its `region_effects` fixpoint instead).
+- A lambda whose row is open is coded direct (D16); bound by a `let` and
+  used at an effectful type, it was called with the CPS convention and
+  never reached its continuation. A `let` of such a lambda whose name (or a
+  `let` of the name) is used at an effectful type is refused: effect
+  polymorphism is E5's.

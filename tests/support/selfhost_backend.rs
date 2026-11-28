@@ -11,7 +11,7 @@ pub const FLOOR: usize = 110;
 /// The focused programs refused on purpose, by index; every other one must
 /// be built and compared (a refusal is never a pass).
 #[allow(dead_code)]
-pub const REFUSED: &[usize] = &[35, 65, 89, 90, 91, 97, 98];
+pub const REFUSED: &[usize] = &[35, 65, 89, 90, 91, 97, 98, 106, 107];
 
 /// A program of one constructor of `fields` strings, each read back: 62 is
 /// the widest a row's one mask word holds, 63 is refused by name.
@@ -257,4 +257,8 @@ pub const FOCUSED: &[&str] = &[
     "effect Ask { fn ask() -> Int }\neffect Tell { fn tell(n: Int) -> Unit }\nfn inner() / {Ask, Tell} -> Int { let a = ask()\n  tell(a)\n  let b = ask()\n  tell(b)\n  a + b }\npub fn main() / {IO} -> Int {\n  let total = handle {\n    handle { inner() } with { Ask.ask() -> resume(5)  return(v) -> v * 100 }\n  } with { Tell.tell(n) -> { io.println(\"told \" <> int.to_string(n))\n    resume(Unit) } }\n  total + 1\n}\n",
     // Effects (E3): a CPS handle's saved values read in its clause after its caller has gone (the E2 control X9, observable here).
     "effect Ask { fn ask() -> Int }\neffect Log { fn log(s: String) -> Unit }\nfn body() / {Ask, Log} -> Int { log(\"one\")\n  let a = ask()\n  log(\"two\")\n  a + ask() }\nfn run(tag: String, n: Int) / {Log} -> Int {\n  handle { body() } with { Ask.ask() -> { log(tag <> \"-\" <> int.to_string(n))\n    resume(string.length(tag <> tag)) } }\n}\npub fn main() / {IO} -> Int {\n  handle { run(\"t\" <> int.to_string(7), 3) + run(\"u\", 4) } with { Log.log(s) -> { io.println(s)\n    resume(Unit) } }\n}\n",
+    // Effects (E3, refused): a resume of a leaking handle in an inner handle's return clause (the E3 review's first defect: printed `outer ret` twice).
+    "effect Ask { fn ask() -> Int }\neffect Log { fn log(s: String) -> Unit }\neffect Tick { fn tick() -> Unit }\nfn body() / {Ask, Log} -> Int { log(\"start\")\n  let a = ask()\n  log(\"got \" <> int.to_string(a))\n  a * 3 }\npub fn main() / {IO} -> Int {\n  handle {\n    handle { body() } with {\n      Ask.ask() -> {\n        let r = handle { tick() } with { Tick.tick() -> { log(\"tick\")\n          resume(Unit) }  return(u) -> resume(7) }\n        log(\"after\")\n        r + 1 }\n      return(v) -> v * 10\n    }\n  } with { Log.log(s) -> { io.println(s)\n    resume(Unit) }  return(v) -> { io.println(\"outer ret \" <> int.to_string(v))\n    v + 1000 } }\n}\n",
+    // Effects (E3, refused): a let-bound lambda coded direct (its row open), used at an effectful type (the E3 review's second defect: printed 10, not 105).
+    "effect Ask { fn ask(n: Int) -> Int }\nfn apply(f: fn(Int) / {Ask} -> Int, n: Int) / {Ask} -> Int { let a = f(n)\n  f(a) * 2 }\npub fn main() / {IO} -> Int {\n  let g = fn(m) { m * 5 }\n  let r = handle { apply(g, 2) + g(1) } with { Ask.ask(n) -> resume(n + 100) }\n  io.println(int.to_string(r))\n  r\n}\n",
 ];
