@@ -94,3 +94,30 @@ more than 58), and `main` performing an effect.
 Evidence: 24 new focused programs (17 compared, 7 refusals pinned at the
 stage's edges) and three former refusals now compared, the corpus again, and two programs on a one-MiB stack (a
 million tail resumes; a million effectful calls deep).
+
+## 4. E3 as built (2026-11-28)
+
+**Leaking handles by marking.** Before naming operands, a pass marks each
+handle that leaks an effect (its body performs one it does not handle for
+every operation the module performs, or a clause or the return clause performs
+one) as `$cps(handle)`, and each `resume` its clauses own as `$resume(v)`:
+names no source can write, so Core in Elya needs no new constructor. Both are
+sites. A CPS handle's frame takes the region's continuation as its next, and
+its body is jumped to; its clauses and return clause are CPS regions
+continuing at the frame's next (read on entry, as Rust's `enter_outside`); a
+CPS resume stores its own continuation as the frame's next before jumping, so
+the resumed computation's end comes back to it.
+
+**Effectful lambdas by their type** (Rust's `closure.rs`): a lambda whose type
+has a label but `IO` takes its continuation after its parameters, so the
+largest function is five parameters (three after a record, a closure, a
+continuation), Rust's `MAX_PARAMS`. A call of such a closure is a site (`code(clo,
+args.., k)`); an effectful function as a value is a closure over a wrapper
+that passes the continuation on.
+
+**Refused past E3:** multi-shot handlers (E4); `with any` and
+effect-polymorphic functions (E5: the calling convention a function's
+reference disagrees with); a resume of a leaking handle in another handle's
+body. Evidence: seven new focused programs, the two E2 refusals that leaked
+now compared, nineteen more corpus programs compared, the guide's programs
+and `examples/05_replay.elya`; the E2 control X9 observable and killed here.

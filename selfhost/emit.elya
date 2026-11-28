@@ -138,7 +138,7 @@ fn wide_fn(t: Ty) -> Bool {
 fn wide_fns(ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> wide_fn(t) || wide_fns(rest) } }
 fn wide_fields(cs: List(CCtor)) -> Bool { match cs { Nil -> False  Cons(CCtor(_, fs), rest) -> wide_fns(fs) || wide_fields(rest) } }
 fn check_module(m: CModule) -> Stage {
-  match m { CModule(ts, gs, fs) -> first(check_types(ts), first(check_generics(gs), first(check_fns(fs, fs), check_effects(fs)))) }
+  match m { CModule(ts, gs, fs) -> first(check_types(ts), first(check_generics(gs), first(check_fns(fs, fs), check_effects_marked(fs)))) }
 }
 
 // ---- Emission state ---------------------------------------------------------
@@ -153,9 +153,9 @@ type SConst { SConst(String, String) }
 // the rest of its region) and a handle's functions (its number, body,
 // clauses, return clause, what its frame saves, the body's type).
 type LJob {
-  LamJob(Int, List(CParam), CExpr, List(EBind), LTy), WrapJob(String),
+  LamJob(Int, Bool, List(CParam), CExpr, List(EBind), LTy), WrapJob(String),
   SiteJob(Int, String, Ty, List(EBind), CExpr),
-  HandJob(Int, CExpr, List(CClause), Maybe(CRet), List(EBind), Ty)
+  HandJob(Int, Bool, CExpr, List(CClause), Maybe(CRet), List(EBind), Ty)
 }
 // The module's string constants, the jobs still to write, the closure rows
 // so far (arity and pointer mask, newest first), the closures numbered, the
@@ -491,7 +491,7 @@ fn emit(cx: ECx, env: List(EBind), pend: List(Val), e: CExpr, em: Emit) -> Gotv 
       }
       KHandle(body, _, cs, ret) -> emit_handle(cx, env, pend, body, cs, ret, t, em)
       KResume(v) -> match emit(cx, env, pend, v, em) {
-        Gotv(val, em2) -> match resume_start(env, val, em2) {
+        Gotv(val, em2) -> match resume_start(env, val, No, em2) {
           Resumed(w, rk, rc, rp, em3) -> match rooted(em3, roots(env, pend, Nil), "call tailcc i64 " <> rc <> "(i64 " <> w <> ", ptr " <> rk <> ")", LI64) {
             Gotv(Val(r, _), em4) -> from_word(line(em4, "store ptr " <> rp <> ", ptr @elya_current_handler"), r, lt_of(t))
           }
@@ -585,7 +585,7 @@ fn lambda(cx: ECx, env: List(EBind), pend: List(Val), ps: List(CParam), body: CE
   let caps = captures(env, free_vars(body, param_names(ps, Nil), Nil), Nil)
   let r = match t { TFn(_, _, rt) -> lt_of(rt)  _ -> LI64 }
   match em {
-    Emit(b, n, l, Mx(cs, js, rws, lk, ws, fr), k) -> match new_closure(Emit(b, n, l, Mx(cs, js, rws, lk, ws, fr), k), 1 + len_binds(caps, 0), cap_mask(caps, 2, 0), LamJob(lk, ps, body, caps, r)) {
+    Emit(b, n, l, Mx(cs, js, rws, lk, ws, fr), k) -> match new_closure(Emit(b, n, l, Mx(cs, js, rws, lk, ws, fr), k), 1 + len_binds(caps, 0), cap_mask(caps, 2, 0), LamJob(lk, needs_cps(t), ps, body, caps, r)) {
       Numbered(i, em2) -> alloc_closure(cx, env, pend, n_ctors(cx) + i, "@elya$lam." <> int.to_string(i), cap_vals(caps), em2)
     }
   }
@@ -620,6 +620,8 @@ fn free_vars(e: CExpr, bnd: List(String), acc: List(String)) -> List(String) {
     CExpr(_, _, _, k) -> match k {
       KVar(n) -> if has(bnd, n) || has(acc, n) { acc } else { Cons(n, acc) }
       KApp(f, args) -> free_list(Cons(f, args), bnd, acc)
+      // A resume of a CPS handle reads its clause's continuation too.
+      KBuiltin("$resume", args) -> free_list(args, bnd, if has(bnd, "$cont") || has(acc, "$cont") { acc } else { Cons("$cont", acc) })
       KBuiltin(_, args) -> free_list(args, bnd, acc)
       KCtor(_, args) -> free_list(args, bnd, acc)
       KPrim(_, args) -> free_list(args, bnd, acc)
@@ -866,9 +868,16 @@ linear type Job1 { Job1(Maybe(LJob), Emit) }
 fn drain_jobs(cx: ECx, em: Emit) -> Emit {
   match take_job(em) {
     Job1(No, em2) -> em2
-    Job1(Yes(LamJob(i, ps, body, caps, r)), em2) -> match header(ps, 0, "", Nil) {
+    Job1(Yes(LamJob(i, cps, ps, body, caps, r)), em2) -> match header(ps, 0, "", Nil) {
       Hdr(text, penv) -> match load_caps(caps, 2, Nil, penv, em2) {
-        Loaded(pre, env, em3) -> drain_jobs(cx, define(cx, "elya$lam." <> int.to_string(i), if text == "" { "ptr %clo" } else { "ptr %clo, " <> text }, r, env, body, pre, em3))
+        Loaded(pre, env, em3) -> {
+          let head = if text == "" { "ptr %clo" } else { "ptr %clo, " <> text }
+          // An effectful lambda (E3) has the CPS convention, by its type
+          // (Rust's closure.rs): its continuation one more parameter.
+          drain_jobs(cx, if cps {
+            define_mode(cx, "elya$lam." <> int.to_string(i), head <> ", ptr %k", LI64, Cons(EBind("$k", Val("%k", LPtr)), env), body, pre, em3, TCps)
+          } else { define(cx, "elya$lam." <> int.to_string(i), head, r, env, body, pre, em3) })
+        }
       }
     }
     // A site's resumption: the hole's value and the frame; the frame's next
@@ -879,11 +888,14 @@ fn drain_jobs(cx: ECx, em: Emit) -> Emit {
           rev_onto(rev(Cons("%next.p = getelementptr i64, ptr %f, i64 2", Cons("%next.w = load i64, ptr %next.p", Cons("%next = inttoptr i64 %next.w to ptr", Nil)))), rev_onto(rev(pre), bl)), em3, TCps))
       }
     }
-    Job1(Yes(HandJob(i, body, cs, ret, saved, bt)), em2) -> drain_jobs(cx, handler_fns(cx, i, body, cs, ret, saved, bt, em2))
+    Job1(Yes(HandJob(i, cps, body, cs, ret, saved, bt)), em2) -> drain_jobs(cx, handler_fns(cx, i, cps, body, cs, ret, saved, bt, em2))
     Job1(Yes(WrapJob(f)), em2) -> match sig_of(cx_sigs(cx), f) {
       ESig(_, ps, r) -> match wrapper_params(ps, 0, "ptr %clo", Nil) {
         Hdr2(text, args) -> match em2 {
-          Emit(b, k, l, mx, sk) -> drain_jobs(cx, Emit(buffer.push(b, "define tailcc " <> lt_text(r) <> " @elya$wrap." <> f <> "(" <> text <> ") {\nentry:\n  %r = musttail call tailcc " <> lt_text(r) <> " @elya." <> f <> "(" <> arg_list(args) <> ")\n  ret " <> lt_text(r) <> " %r\n}\n\n"), k, l, mx, sk))
+          // A CPS function's wrapper passes the continuation on.
+          Emit(b, k, l, mx, sk) -> if is_cps(cx, f) {
+            drain_jobs(cx, Emit(buffer.push(b, "define tailcc i64 @elya$wrap." <> f <> "(" <> text <> ", ptr %k) {\nentry:\n  %r = musttail call tailcc i64 @elya." <> f <> "(" <> arg_list(rev_onto(rev(args), Cons(Val("%k", LPtr), Nil))) <> ")\n  ret i64 %r\n}\n\n"), k, l, mx, sk))
+          } else { drain_jobs(cx, Emit(buffer.push(b, "define tailcc " <> lt_text(r) <> " @elya$wrap." <> f <> "(" <> text <> ") {\nentry:\n  %r = musttail call tailcc " <> lt_text(r) <> " @elya." <> f <> "(" <> arg_list(args) <> ")\n  ret " <> lt_text(r) <> " %r\n}\n\n"), k, l, mx, sk)) }
         }
       }
     }
@@ -1169,7 +1181,7 @@ fn labs_cps(ls: List(Lab)) -> Bool { match ls { Nil -> False  Cons(Lab(n, _, _, 
 fn tail_err(t: Tail) -> Bool { match t { RError -> True  _ -> False } }
 fn needs_cps(t: Ty) -> Bool { match t { TFn(_, Row(ls, tl), _) -> labs_cps(ls) || tail_err(tl)  _ -> False } }
 fn is_site(e: CExpr) -> Bool {
-  match e { CExpr(_, _, _, k) -> match k { KPerform(_, _, _, _) -> True  KApp(f, _) -> needs_cps(ty_of(f))  _ -> False } }
+  match e { CExpr(_, _, _, k) -> match k { KPerform(_, _, _, _) -> True  KApp(f, _) -> needs_cps(ty_of(f))  KBuiltin("$cps", _) -> True  KBuiltin("$resume", _) -> True  _ -> False } }
 }
 // Every child expression, a lambda's body and a handle's parts included.
 // Monomorphic, not `rev`: each instance of a generic function is a clone the
@@ -1211,6 +1223,7 @@ fn any_handle(xs: List(CExpr)) -> Bool { match xs { Nil -> False  Cons(x, rest) 
 fn has_resume(e: CExpr) -> Bool {
   match e {
     CExpr(_, _, _, KResume(_)) -> True
+    CExpr(_, _, _, KBuiltin("$resume", _)) -> True
     // An inner handle's clauses resume their own continuations.
     CExpr(_, _, _, KHandle(b, _, _, ret)) -> has_resume(b) || match ret { No -> False  Yes(CRet(_, rb)) -> has_resume(rb) }
     _ -> any_resume(children(e))
@@ -1248,7 +1261,10 @@ fn count_fns(fs: List(CFn), n: Int, hs: Bool) -> Int { match fs { Nil -> n  Cons
 fn eff_cx(fs: List(CFn)) -> EffCx {
   let cps = cps_names(fs, Nil)
   let nh = count_fns(fs, 0, True)
-  EffCx(cps, rev_ops(ops_fns(fs, True, Nil), Nil), match cps { Nil -> if nh == 0 { 0 } else { count_fns(fs, 0, False) }  _ -> count_fns(fs, 0, False) }, nh)
+  // Frames come from CPS functions, handle bodies and effectful lambdas.
+  EffCx(cps, rev_ops(ops_fns(fs, True, Nil), Nil), match cps { Nil -> if nh == 0 && !fns_cps_lambda(fs) { 0 } else { count_fns(fs, 0, False) }  _ -> count_fns(fs, 0, False) }, nh)
+}
+fn fns_cps_lambda(fs: List(CFn)) -> Bool { match fs { Nil -> False  Cons(CFn(_, _, b), rest) -> has_cps_lambda(b) || fns_cps_lambda(rest) } 
 }
 fn effect_rows(fr: FRows, ns: Int, nh: Int) -> String {
   match fr { FRows(sr, hr, _) -> "i64 2, i64 2, " <> closure_rows(rev(sr), "") <> spare_rows(ns - len_rows(sr, 0), "") <> closure_rows(rev(hr), "") <> spare_rows(nh - len_rows(hr, 0), "") <> "i64 3, i64 5" }
@@ -1300,6 +1316,57 @@ fn check_effects(fs: List(CFn)) -> Stage {
   let cps = cps_names(fs, Nil)
   first(if has(cps, "main") { Outside("`main` performing an effect") } else { InStage }, first(eff_fns(EffEnv(fs, cps, ops_fns(fs, False, Nil)), fs), wide_fns_frames(anf_fns(fs))))
 }
+fn check_effects_marked(fs: List(CFn)) -> Stage { check_effects(mark_fns(ops_fns(fs, False, Nil), fs)) }
+
+// ---- E3: handles that leak an effect ---------------------------------------
+// A handle whose body performs an effect it does not fully handle, or whose
+// clauses or return clause perform one, is a site of its region (Rust's
+// `leaking`): its frame's next is the region's continuation, its body is
+// jumped to, its clauses and return clause are CPS regions continuing at the
+// frame's next. It is marked `$cps(handle)`, and a resume its clauses own
+// `$resume(v)`: a resume that is a site, setting the frame's next to its own
+// continuation before jumping (Rust's `cps_resumes`).
+fn mark_fns(perf: List(EffOp), fs: List(CFn)) -> List(CFn) {
+  match fs { Nil -> Nil  Cons(CFn(n, ps, b), rest) -> Cons(CFn(n, ps, mark(perf, b, False)), mark_fns(perf, rest)) }
+}
+fn marks(perf: List(EffOp), xs: List(CExpr), own: Bool) -> List(CExpr) { match xs { Nil -> Nil  Cons(x, rest) -> Cons(mark(perf, x, own), marks(perf, rest, own)) } }
+fn mark_arms(perf: List(EffOp), arms: List(CArm), own: Bool) -> List(CArm) { match arms { Nil -> Nil  Cons(CArm(p, b), rest) -> Cons(CArm(p, mark(perf, b, own)), mark_arms(perf, rest, own)) } }
+fn mark_clauses(perf: List(EffOp), cs: List(CClause), own: Bool) -> List(CClause) {
+  match cs { Nil -> Nil  Cons(CClause(e, o, ps, b), rest) -> Cons(CClause(e, o, ps, mark(perf, b, own)), mark_clauses(perf, rest, own)) }
+}
+// `own`: the nearest enclosing clause is a leaking handle's.
+fn mark(perf: List(EffOp), e: CExpr, own: Bool) -> CExpr {
+  match e {
+    CExpr(a, b, t, k) -> match k {
+      KHandle(body, m, cs, ret) -> {
+        let leaks = match handle_effs(perf, body, cs, ret) { Nil -> False  _ -> True }
+        let h = CExpr(a, b, t, KHandle(mark(perf, body, own), m, mark_clauses(perf, cs, leaks), match ret { No -> No  Yes(CRet(n, rb)) -> Yes(CRet(n, mark(perf, rb, False))) }))
+        if leaks { CExpr(a, b, t, KBuiltin("$cps", Cons(h, Nil))) } else { h }
+      }
+      KResume(v) -> if own { CExpr(a, b, t, KBuiltin("$resume", Cons(mark(perf, v, own), Nil))) } else { CExpr(a, b, t, KResume(mark(perf, v, own))) }
+      KApp(f, xs) -> CExpr(a, b, t, KApp(mark(perf, f, own), marks(perf, xs, own)))
+      KBuiltin(n, xs) -> CExpr(a, b, t, KBuiltin(n, marks(perf, xs, own)))
+      KCtor(n, xs) -> CExpr(a, b, t, KCtor(n, marks(perf, xs, own)))
+      KPrim(o, xs) -> CExpr(a, b, t, KPrim(o, marks(perf, xs, own)))
+      KPerform(eff, op, ot, xs) -> CExpr(a, b, t, KPerform(eff, op, ot, marks(perf, xs, own)))
+      KLambda(ps, body) -> CExpr(a, b, t, KLambda(ps, mark(perf, body, own)))
+      KLet(n, v, body) -> CExpr(a, b, t, KLet(n, mark(perf, v, own), mark(perf, body, own)))
+      KIf(c, x, y) -> CExpr(a, b, t, KIf(mark(perf, c, own), mark(perf, x, own), mark(perf, y, own)))
+      KMatch(sc, arms) -> CExpr(a, b, t, KMatch(mark(perf, sc, own), mark_arms(perf, arms, own)))
+      _ -> e
+    }
+  }
+}
+// A CPS resume in a handle's body (not in its own clauses) belongs to an
+// outer clause: refused in E3.
+fn has_cps_resume(e: CExpr) -> Bool {
+  match e {
+    CExpr(_, _, _, KBuiltin("$resume", _)) -> True
+    CExpr(_, _, _, KHandle(b, _, _, ret)) -> has_cps_resume(b) || match ret { No -> False  Yes(CRet(_, rb)) -> has_cps_resume(rb) }
+    _ -> any_cps_resume(children(e))
+  }
+}
+fn any_cps_resume(xs: List(CExpr)) -> Bool { match xs { Nil -> False  Cons(x, rest) -> has_cps_resume(x) || any_cps_resume(rest) } }
 // A frame's pointer mask is one word: a site frame saves 60 values at most
 // (bits 2 to 61), a handler frame 58 (bits 4 to 61), counted after the
 // pre-pass names its operands.
@@ -1331,10 +1398,12 @@ fn x_cps(x: EffEnv) -> List(String) { match x { EffEnv(_, c, _) -> c } }
 fn check_eff(x: EffEnv, locals: List(String), e: CExpr) -> Stage {
   match e {
     CExpr(_, _, t, k) -> match k {
-      KVar(n) -> if is_top(x, locals, n) { if has(x_cps(x), n) { Outside("an effectful function as a value") } else { convention(x_cps(x), n, t) } } else { InStage }
-      KApp(CExpr(_, _, ft, KVar(f)), args) -> first(if is_top(x, locals, f) { convention(x_cps(x), f, ft) } else { if needs_cps(ft) { Outside("an effectful call of a closure") } else { InStage } }, eff_all(x, locals, args))
-      KApp(f, args) -> first(if needs_cps(ty_of(f)) { Outside("an effectful call of a closure") } else { InStage }, eff_all(x, locals, Cons(f, args)))
-      KLambda(ps, b) -> if has_site(b) { Outside("an effectful lambda") } else { if has_resume(b) { Outside("a resume inside a lambda") } else { check_eff(x, param_names(ps, locals), b) } }
+      KVar(n) -> if is_top(x, locals, n) { convention(x_cps(x), n, t) } else { InStage }
+      KApp(CExpr(_, _, ft, KVar(f)), args) -> first(if is_top(x, locals, f) { convention(x_cps(x), f, ft) } else { InStage }, eff_all(x, locals, args))
+      KApp(f, args) -> eff_all(x, locals, Cons(f, args))
+      // A lambda's convention is its type's (E3): a body with a site (a CPS
+      // resume among them) needs an effectful type.
+      KLambda(ps, b) -> if has_site(b) && !needs_cps(t) { Outside("a calling convention that disagrees with the callee") } else { check_eff(x, param_names(ps, locals), b) }
       KLet(n, v, b) -> first(check_eff(x, locals, v), check_eff(x, Cons(n, locals), b))
       KMatch(sc, arms) -> first(check_eff(x, locals, sc), eff_arms(x, locals, arms))
       KPerform(_, _, _, args) -> if len_exprs(args, 0) > 2 { Outside("an operation of more than two parameters") } else { eff_all(x, locals, args) }
@@ -1347,7 +1416,7 @@ fn handle_ok(x: EffEnv, b: CExpr, m: Bool, cs: List(CClause), ret: Maybe(CRet)) 
   if m { Outside("a multi-shot handler") } else {
     if any_op_clause(cs) { Outside("a `with any` handler") } else {
       if wide_clause(cs) { Outside("an operation of more than two parameters") } else {
-        match x { EffEnv(_, _, perf) -> match handle_effs(perf, b, cs, ret) { Nil -> InStage  _ -> Outside("a handler that leaks an effect") } }
+        if has_cps_resume(b) { Outside("a resume of a leaking handle inside another handle's body") } else { InStage }
       }
     }
   }
@@ -1411,7 +1480,10 @@ fn anf_arms(arms: List(CArm)) -> List(CArm) { match arms { Nil -> Nil  Cons(CArm
 fn anf_clauses(cs: List(CClause)) -> List(CClause) { match cs { Nil -> Nil  Cons(CClause(e, o, ps, b), rest) -> Cons(CClause(e, o, ps, anf(b)), anf_clauses(rest)) } }
 // Only a function with a region of its own: the others are unchanged.
 fn anf_fns(fs: List(CFn)) -> List(CFn) {
-  match fs { Nil -> Nil  Cons(CFn(n, ps, b), rest) -> Cons(CFn(n, ps, if has_site(b) || has_handle(b) { anf(b) } else { b }), anf_fns(rest)) }
+  match fs { Nil -> Nil  Cons(CFn(n, ps, b), rest) -> Cons(CFn(n, ps, if has_site(b) || has_handle(b) || has_cps_lambda(b) { anf(b) } else { b }), anf_fns(rest)) }
+}
+fn has_cps_lambda(e: CExpr) -> Bool { match e { CExpr(_, _, t, KLambda(_, _)) -> needs_cps(t) || any_cps_lambda(children(e))  _ -> any_cps_lambda(children(e)) } }
+fn any_cps_lambda(xs: List(CExpr)) -> Bool { match xs { Nil -> False  Cons(x, rest) -> has_cps_lambda(x) || any_cps_lambda(rest) } 
 }
 
 // ---- CPS emission ---------------------------------------------------------------
@@ -1452,6 +1524,27 @@ fn cps_tail(cx: ECx, env: List(EBind), e: CExpr, em: Emit) -> Emit {
       KMatch(sc, arms) -> match emit(cx, env, Nil, sc, em) {
         Gotv(sv, em2) -> match emit_arms(cx, env, Nil, sv, ty_of(sc), arms, em2, "", Nil, TCps) { Arms(_, em3) -> em3 }
       }
+      KApp(callee, args) -> if needs_cps(ty_of(callee)) && !is_fn_ref(cx, env, callee) { cps_closure_call(cx, env, callee, args, em) } else { cps_app(cx, env, e, em) }
+      _ -> cps_rest(cx, env, e, em)
+    }
+  }
+}
+fn is_fn_ref(cx: ECx, env: List(EBind), e: CExpr) -> Bool { match e { CExpr(_, _, _, KVar(f)) -> !bound(env, f) && is_fn(cx, f)  _ -> False } }
+// A call of an effectful closure (E3): `code(clo, args.., k)`, jumped to.
+fn cps_closure_call(cx: ECx, env: List(EBind), callee: CExpr, args: List(CExpr), em: Emit) -> Emit {
+  match emit(cx, env, Nil, callee, em) {
+    Gotv(clo, em2) -> match emit_args(cx, env, Cons(clo, Nil), args, em2, Nil) {
+      Gotvs(vs, em3) -> match load_field(em3, vtext(clo), 1, TB(3)) {
+        Gotv(Val(code, _), em4) -> match fresh(em4) {
+          Fresh1(r, em5) -> line(line(em5, r <> " = musttail call tailcc i64 " <> code <> "(" <> arg_list(Cons(clo, rev_onto(rev(vs), Cons(lookup(env, "$k"), Nil)))) <> ")"), "ret i64 " <> r)
+        }
+      }
+    }
+  }
+}
+fn cps_app(cx: ECx, env: List(EBind), e: CExpr, em: Emit) -> Emit {
+  match e {
+    CExpr(_, _, _, k) -> match k {
       KApp(CExpr(_, _, ft, KVar(f)), args) -> if needs_cps(ft) && !bound(env, f) && is_fn(cx, f) {
         match emit_args(cx, env, Nil, args, em, Nil) {
           Gotvs(vs, em2) -> match fresh(em2) {
@@ -1459,7 +1552,24 @@ fn cps_tail(cx: ECx, env: List(EBind), e: CExpr, em: Emit) -> Emit {
           }
         }
       } else { ret_value(cx, env, e, em) }
+      _ -> ret_value(cx, env, e, em)
+    }
+  }
+}
+fn cps_rest(cx: ECx, env: List(EBind), e: CExpr, em: Emit) -> Emit {
+  match e {
+    CExpr(_, _, _, k) -> match k {
       KPerform(eff, op, _, args) -> match emit_args(cx, env, Nil, args, em, Nil) { Gotvs(vs, em2) -> perform(cx, env, eff, op, vs, em2) }
+      KBuiltin("$cps", Cons(CExpr(_, _, _, KHandle(body, _, cs, ret)), Nil)) -> cps_handle(cx, env, body, cs, ret, em)
+      // A CPS resume: the handler frame's next becomes this resume's
+      // continuation, so the resumed computation's end comes back here.
+      KBuiltin("$resume", Cons(v, Nil)) -> match emit(cx, env, Nil, v, em) {
+        Gotv(val, em2) -> match resume_start(env, val, Yes(lookup(env, "$k")), em2) {
+          Resumed(w, rk, rc, _, em3) -> match fresh(em3) {
+            Fresh1(r, em4) -> line(line(em4, r <> " = musttail call tailcc i64 " <> rc <> "(i64 " <> w <> ", ptr " <> rk <> ")"), "ret i64 " <> r)
+          }
+        }
+      }
       _ -> ret_value(cx, env, e, em)
     }
   }
@@ -1533,21 +1643,36 @@ fn perform(cx: ECx, env: List(EBind), eff: String, op: String, vs: List(Val), em
 }
 // A direct handle: its frame made current around a nested call of its body.
 fn emit_handle(cx: ECx, env: List(EBind), pend: List(Val), body: CExpr, cs: List(CClause), ret: Maybe(CRet), t: Ty, em: Emit) -> Gotv {
+  match handler_frame(cx, env, pend, False, body, cs, ret, Val("0", LI64), em) {
+    HFrame(fr, oh, hn, em5) -> match rooted(line(em5, "store ptr " <> fr <> ", ptr @elya_current_handler"), roots(env, pend, Nil), "call tailcc i64 " <> hn <> ".body(ptr " <> fr <> ")", LI64) {
+      Gotv(Val(hb, _), em6) -> from_word(line(em6, "store ptr " <> oh <> ", ptr @elya_current_handler"), hb, lt_of(t))
+    }
+  }
+}
+// A CPS handle (E3): its frame's next is the region's continuation, and its
+// body is jumped to; its value reaches that continuation from its return
+// clause or a clause.
+fn cps_handle(cx: ECx, env: List(EBind), body: CExpr, cs: List(CClause), ret: Maybe(CRet), em: Emit) -> Emit {
+  match handler_frame(cx, env, Nil, True, body, cs, ret, lookup(env, "$k"), em) {
+    HFrame(fr, _, hn, em5) -> match fresh(line(em5, "store ptr " <> fr <> ", ptr @elya_current_handler")) {
+      Fresh1(r, em6) -> line(line(em6, r <> " = musttail call tailcc i64 " <> hn <> ".body(ptr " <> fr <> ")"), "ret i64 " <> r)
+    }
+  }
+}
+// A handler frame `[tag][ret][next][table][parent][saved..]`, the current
+// handler its parent; the caller makes it current.
+linear type HFrame { HFrame(String, String, String, Emit) }
+fn handler_frame(cx: ECx, env: List(EBind), pend: List(Val), cps: Bool, body: CExpr, cs: List(CClause), ret: Maybe(CRet), next: Val, em: Emit) -> HFrame {
   let saved = captures(env, handle_free(body, cs, ret, Nil, Nil), Nil)
   let n = len_binds(saved, 0)
   match em {
     Emit(b, c, l, Mx(scs, js, rws, lk, ws, FRows(sr, hr, nk)), sk) -> {
       let i = len_rows(hr, 0)
       let hn = "@elya$h." <> int.to_string(i)
-      let em2 = Emit(b, c, l, Mx(scs, Cons(HandJob(i, body, cs, ret, saved, ty_of(body)), js), rws, lk, ws, FRows(sr, Cons(Row2(4 + n, cap_mask(saved, 16, 10)), hr), nk)), sk)
+      let em2 = Emit(b, c, l, Mx(scs, Cons(HandJob(i, cps, body, cs, ret, saved, ty_of(body)), js), rws, lk, ws, FRows(sr, Cons(Row2(4 + n, cap_mask(saved, 16, 10)), hr), nk)), sk)
       match rooted(em2, roots(env, pend, Nil), "call ptr @elya_alloc(i64 " <> int.to_string(5 + n) <> ")", LPtr) {
         Gotv(Val(fr, _), em3) -> match fresh(line(em3, "store i64 " <> int.to_string(handler_base(cx) + i) <> ", ptr " <> fr)) {
-          Fresh1(oh, em4) -> {
-            let em5 = store_fields(line(em4, oh <> " = load ptr, ptr @elya_current_handler"), fr, Cons(Val("ptrtoint (ptr " <> hn <> ".ret to i64)", LI64), Cons(Val("0", LI64), Cons(Val("ptrtoint (ptr " <> hn <> ".tab to i64)", LI64), Cons(Val(oh, LPtr), cap_vals(saved))))), 1)
-            match rooted(line(em5, "store ptr " <> fr <> ", ptr @elya_current_handler"), roots(env, pend, Nil), "call tailcc i64 " <> hn <> ".body(ptr " <> fr <> ")", LI64) {
-              Gotv(Val(hb, _), em6) -> from_word(line(em6, "store ptr " <> oh <> ", ptr @elya_current_handler"), hb, lt_of(t))
-            }
-          }
+          Fresh1(oh, em4) -> HFrame(fr, oh, hn, store_fields(line(em4, oh <> " = load ptr, ptr @elya_current_handler"), fr, Cons(Val("ptrtoint (ptr " <> hn <> ".ret to i64)", LI64), Cons(next, Cons(Val("ptrtoint (ptr " <> hn <> ".tab to i64)", LI64), Cons(Val(oh, LPtr), cap_vals(saved))))), 1))
         }
       }
     }
@@ -1581,7 +1706,7 @@ fn concat_lines(ls: List(String), acc: String) -> String { match ls { Nil -> acc
 // A handle's functions: its clause table, its body (a region ending at the
 // end frame), its return clause and its clauses, each run with the frame's
 // parent current.
-fn handler_fns(cx: ECx, i: Int, body: CExpr, cs: List(CClause), ret: Maybe(CRet), saved: List(EBind), bt: Ty, em: Emit) -> Emit {
+fn handler_fns(cx: ECx, i: Int, cps: Bool, body: CExpr, cs: List(CClause), ret: Maybe(CRet), saved: List(EBind), bt: Ty, em: Emit) -> Emit {
   let hn = "elya$h." <> int.to_string(i)
   let ops = match eff_of(cx) { EffCx(_, o, _, _) -> o }
   let em1 = raw(em, "@" <> hn <> ".tab = private constant [" <> int.to_string(len_ops(ops, 0)) <> " x ptr] " <> (match ops { Nil -> "zeroinitializer"  _ -> "[" <> table_entries(ops, cs, hn) <> "]" }) <> "\n\n")
@@ -1589,24 +1714,40 @@ fn handler_fns(cx: ECx, i: Int, body: CExpr, cs: List(CClause), ret: Maybe(CRet)
     Loaded(pre, env, em2) -> {
       let em3 = define_mode(cx, hn <> ".body", "ptr %hf", LI64, Cons(EBind("$k", Val("%end", LPtr)), env), body, rev_onto(rev(pre), Cons("%end = load ptr, ptr @elya_handle_end", Nil)), em2, TCps)
       let em4 = match ret {
-        No -> raw(em3, "define tailcc i64 @" <> hn <> ".ret(i64 %v, ptr %hf) {\nentry:\n" <> concat_lines(par_lines(), "") <> "  ret i64 %v\n}\n\n")
+        No -> if cps {
+          // The handle's value goes on to the frame's next.
+          raw(em3, "define tailcc i64 @" <> hn <> ".ret(i64 %v, ptr %hf) {\nentry:\n" <> concat_lines(par_lines(), "") <> concat_lines(next_lines(), "") <> "  %c.p = getelementptr i64, ptr %hk, i64 1\n  %c.w = load i64, ptr %c.p\n  %c = inttoptr i64 %c.w to ptr\n  %r = musttail call tailcc i64 %c(i64 %v, ptr %hk)\n  ret i64 %r\n}\n\n")
+        } else { raw(em3, "define tailcc i64 @" <> hn <> ".ret(i64 %v, ptr %hf) {\nentry:\n" <> concat_lines(par_lines(), "") <> "  ret i64 %v\n}\n\n") }
         Yes(CRet(x, rb)) -> match load_from(saved, "%hf", 5, Nil, Nil, em3) {
           Loaded(pre2, env2, em3b) -> match bind_word(x, bt, "%v") {
-            Bound(bl, xb) -> define_mode(cx, hn <> ".ret", "i64 %v, ptr %hf", LI64, Cons(xb, env2), rb, rev_onto(rev(par_lines()), rev_onto(rev(pre2), bl)), em3b, TCl)
+            Bound(bl, xb) -> if cps {
+              define_mode(cx, hn <> ".ret", "i64 %v, ptr %hf", LI64, Cons(xb, Cons(EBind("$k", Val("%hk", LPtr)), env2)), rb, rev_onto(rev(par_lines()), rev_onto(rev(next_lines()), rev_onto(rev(pre2), bl))), em3b, TCps)
+            } else { define_mode(cx, hn <> ".ret", "i64 %v, ptr %hf", LI64, Cons(xb, env2), rb, rev_onto(rev(par_lines()), rev_onto(rev(pre2), bl)), em3b, TCl) }
           }
         }
       }
-      clause_fns(cx, hn, cs, 0, saved, em4)
+      clause_fns(cx, hn, cps, cs, 0, saved, em4)
     }
   }
 }
-fn clause_fns(cx: ECx, hn: String, cs: List(CClause), j: Int, saved: List(EBind), em: Emit) -> Emit {
+// A CPS handle's clause continues at its frame's next, read on entry.
+fn next_lines() -> List(String) {
+  Cons("%hk.p = getelementptr i64, ptr %hf, i64 2", Cons("%hk.w = load i64, ptr %hk.p", Cons("%hk = inttoptr i64 %hk.w to ptr", Nil)))
+}
+fn clause_fns(cx: ECx, hn: String, cps: Bool, cs: List(CClause), j: Int, saved: List(EBind), em: Emit) -> Emit {
   match cs {
     Nil -> em
     Cons(CClause(_, _, ps, b), rest) -> match header(ps, 0, "", Nil) {
       Hdr(text, penv) -> match load_from(saved, "%hf", 5, Nil, Nil, em) {
         // The parameters shadow what the frame saves.
-        Loaded(pre, env, em2) -> clause_fns(cx, hn, rest, j + 1, saved, define_mode(cx, hn <> ".c." <> int.to_string(j), (if text == "" { "" } else { text <> ", " }) <> "ptr %cont, ptr %hf", LI64, Cons(EBind("$cont", Val("%cont", LPtr)), rev_binds(rev_binds(penv, Nil), env)), b, rev_onto(rev(par_lines()), pre), em2, TCl))
+        Loaded(pre, env, em2) -> {
+          let name = hn <> ".c." <> int.to_string(j)
+          let text2 = (if text == "" { "" } else { text <> ", " }) <> "ptr %cont, ptr %hf"
+          let env2 = Cons(EBind("$cont", Val("%cont", LPtr)), rev_binds(rev_binds(penv, Nil), env))
+          clause_fns(cx, hn, cps, rest, j + 1, saved, if cps {
+            define_mode(cx, name, text2, LI64, Cons(EBind("$k", Val("%hk", LPtr)), env2), b, rev_onto(rev(par_lines()), rev_onto(rev(next_lines()), pre)), em2, TCps)
+          } else { define_mode(cx, name, text2, LI64, env2, b, rev_onto(rev(par_lines()), pre), em2, TCl) })
+        }
       }
     }
   }
@@ -1615,7 +1756,7 @@ fn clause_fns(cx: ECx, hn: String, cs: List(CClause), j: Int, saved: List(EBind)
 // handler frame reparented to the current one, the innermost handler made
 // current, then its code is called (or jumped to, in tail position).
 linear type Resumed { Resumed(String, String, String, String, Emit) }
-fn resume_start(env: List(EBind), val: Val, em: Emit) -> Resumed {
+fn resume_start(env: List(EBind), val: Val, next: Maybe(Val), em: Emit) -> Resumed {
   let cont = vtext(lookup(env, "$cont"))
   match to_word(em, val) {
     Gotv(Val(w, _), em1) -> match load_field(em1, cont, 2, TB(0)) {
@@ -1626,7 +1767,10 @@ fn resume_start(env: List(EBind), val: Val, em: Emit) -> Resumed {
               Gotv(Val(rk, _), em6) -> match load_field(em6, rk, 1, TB(3)) {
                 Gotv(Val(rc, _), em7) -> match load_field(em7, cont, 3, TB(3)) {
                   Gotv(Val(rh, _), em8) -> match fresh(em8) {
-                    Fresh1(rp, em9) -> Resumed(w, rk, rc, rp, line(store_fields(line(em9, rp <> " = load ptr, ptr @elya_current_handler"), rhf, Cons(Val(rp, LPtr), Nil), 4), "store ptr " <> rh <> ", ptr @elya_current_handler"))
+                    Fresh1(rp, em9) -> {
+                      let em10 = match next { No -> em9  Yes(k) -> store_fields(em9, rhf, Cons(k, Nil), 2) }
+                      Resumed(w, rk, rc, rp, line(store_fields(line(em10, rp <> " = load ptr, ptr @elya_current_handler"), rhf, Cons(Val(rp, LPtr), Nil), 4), "store ptr " <> rh <> ", ptr @elya_current_handler"))
+                    }
                   }
                 }
               }
@@ -1647,7 +1791,7 @@ fn clause_tail(cx: ECx, env: List(EBind), e: CExpr, em: Emit) -> Emit {
         Gotv(sv, em2) -> match emit_arms(cx, env, Nil, sv, ty_of(sc), arms, em2, "", Nil, TCl) { Arms(_, em3) -> em3 }
       }
       KResume(v) -> match emit(cx, env, Nil, v, em) {
-        Gotv(val, em2) -> match resume_start(env, val, em2) {
+        Gotv(val, em2) -> match resume_start(env, val, No, em2) {
           Resumed(w, rk, rc, _, em3) -> match fresh(em3) {
             Fresh1(r, em4) -> line(line(em4, r <> " = musttail call tailcc i64 " <> rc <> "(i64 " <> w <> ", ptr " <> rk <> ")"), "ret i64 " <> r)
           }
@@ -1824,7 +1968,7 @@ pub fn spill(m: CModule) -> CModule {
 pub fn emit_module(m0: CModule) -> String {
   match spill(mono.mono(m0)) {
     CModule(ts, gs, fs0) -> {
-      let fs = anf_fns(fs0)
+      let fs = anf_fns(mark_fns(ops_fns(fs0, False, Nil), fs0))
       let sigs = sigs_of(fs)
       let ground_cs = infos(ts, 0, Nil)
       let n = len_infos(ground_cs, 0)
