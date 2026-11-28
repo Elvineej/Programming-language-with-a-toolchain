@@ -386,9 +386,9 @@ fn flat_stack(root: &Path, scratch: &parse_support::Scratch, emitter: &Path) {
     }
 }
 
-/// No function of the IR takes more than four parameters (three and a
-/// closure): win64 cannot guarantee a tail call to more than five, so this is
-/// the Windows failure seen on every platform (spec
+/// No function of the IR takes more than five parameters (three, a closure
+/// and a continuation): win64 cannot guarantee a tail call to more than five,
+/// so this is the Windows failure seen on every platform (spec
 /// 2026-11-27-elya-backend-argument-records).
 fn narrow(name: &str, ir: &str) {
     for line in ir.lines().filter(|l| l.starts_with("define tailcc ")) {
@@ -398,7 +398,9 @@ fn narrow(name: &str, ir: &str) {
         } else {
             params.matches(',').count() + 1
         };
-        assert!(n <= 4, "{name}: a function of {n} parameters: {line}");
+        // Five is the Rust back end's MAX_PARAMS (spill.rs): three after a
+        // record, a closure and a continuation (an effectful lambda, E3).
+        assert!(n <= 5, "{name}: a function of {n} parameters: {line}");
     }
 }
 
