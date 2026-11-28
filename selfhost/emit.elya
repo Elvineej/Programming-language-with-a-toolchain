@@ -1340,7 +1340,7 @@ fn mark(perf: List(EffOp), e: CExpr, own: Bool) -> CExpr {
     CExpr(a, b, t, k) -> match k {
       KHandle(body, m, cs, ret) -> {
         let leaks = match handle_effs(perf, body, cs, ret) { Nil -> False  _ -> True }
-        let h = CExpr(a, b, t, KHandle(mark(perf, body, own), m, mark_clauses(perf, cs, leaks), match ret { No -> No  Yes(CRet(n, rb)) -> Yes(CRet(n, mark(perf, rb, False))) }))
+        let h = CExpr(a, b, t, KHandle(mark(perf, body, own), m, mark_clauses(perf, cs, leaks), match ret { No -> No  Yes(CRet(n, rb)) -> Yes(CRet(n, mark(perf, rb, own))) }))
         if leaks { CExpr(a, b, t, KBuiltin("$cps", Cons(h, Nil))) } else { h }
       }
       KResume(v) -> if own { CExpr(a, b, t, KBuiltin("$resume", Cons(mark(perf, v, own), Nil))) } else { CExpr(a, b, t, KResume(mark(perf, v, own))) }
@@ -1404,7 +1404,7 @@ fn check_eff(x: EffEnv, locals: List(String), e: CExpr) -> Stage {
       // A lambda's convention is its type's (E3): a body with a site (a CPS
       // resume among them) needs an effectful type.
       KLambda(ps, b) -> if has_site(b) && !needs_cps(t) { Outside("a calling convention that disagrees with the callee") } else { check_eff(x, param_names(ps, locals), b) }
-      KLet(n, v, b) -> first(check_eff(x, locals, v), check_eff(x, Cons(n, locals), b))
+      KLet(n, v, b) -> first(if is_direct_lambda(v) && uses_cps(n, b) { Outside("a calling convention that disagrees with the callee") } else { InStage }, first(check_eff(x, locals, v), check_eff(x, Cons(n, locals), b)))
       KMatch(sc, arms) -> first(check_eff(x, locals, sc), eff_arms(x, locals, arms))
       KPerform(_, _, _, args) -> if len_exprs(args, 0) > 2 { Outside("an operation of more than two parameters") } else { eff_all(x, locals, args) }
       KHandle(b, m, cs, ret) -> first(handle_ok(x, b, m, cs, ret), first(check_eff(x, locals, b), first(eff_clauses(x, locals, cs), match ret { No -> InStage  Yes(CRet(n, rb)) -> check_eff(x, Cons(n, locals), rb) })))
@@ -1412,11 +1412,23 @@ fn check_eff(x: EffEnv, locals: List(String), e: CExpr) -> Stage {
     }
   }
 }
+// A lambda coded direct (its row open: D16) bound by a `let` and used at an
+// effectful type, through the name or another `let` of it (the E3 review's
+// second defect; effect polymorphism is E5's).
+fn is_direct_lambda(e: CExpr) -> Bool { match e { CExpr(_, _, t, KLambda(_, _)) -> !needs_cps(t)  _ -> False } }
+fn uses_cps(n: String, e: CExpr) -> Bool {
+  match e {
+    CExpr(_, _, t, KVar(m)) -> m == n && needs_cps(t)
+    CExpr(_, _, _, KLet(m, CExpr(_, _, _, KVar(v)), b)) -> uses_cps(n, b) || v == n && uses_cps(m, b)
+    _ -> any_uses_cps(n, children(e))
+  }
+}
+fn any_uses_cps(n: String, xs: List(CExpr)) -> Bool { match xs { Nil -> False  Cons(x, rest) -> uses_cps(n, x) || any_uses_cps(n, rest) } }
 fn handle_ok(x: EffEnv, b: CExpr, m: Bool, cs: List(CClause), ret: Maybe(CRet)) -> Stage {
   if m { Outside("a multi-shot handler") } else {
     if any_op_clause(cs) { Outside("a `with any` handler") } else {
       if wide_clause(cs) { Outside("an operation of more than two parameters") } else {
-        if has_cps_resume(b) { Outside("a resume of a leaking handle inside another handle's body") } else { InStage }
+        if has_cps_resume(b) || match ret { No -> False  Yes(CRet(_, rb)) -> has_cps_resume(rb) } { Outside("a resume of a leaking handle inside another handle's body") } else { InStage }
       }
     }
   }
