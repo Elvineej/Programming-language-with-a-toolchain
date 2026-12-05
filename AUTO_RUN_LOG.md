@@ -20,6 +20,11 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
 - Then E4 (multi-shot) and the types and testing guides (gate 1763 / 238
   as predicted after the refusal list dropped focused 89-91, which E4
   builds; Windows green); E4's review found nothing.
+- Then E5 step 1 (main's value) and E5a (rows.elya: specialization and
+  adapters; gate 1763 / 238, Windows and Linux Actions green). The first
+  gate caught examples/06 segfaulting (pattern binders typed through
+  fields whose row core in Elya drops); a gate run was voided because
+  files changed under it (never edit a worktree a gate is reading).
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

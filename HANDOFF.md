@@ -30,7 +30,7 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   that Ubuntu, so not the codegen suite). The VM's home goes with the session.
 - Parked, unmerged: `claude/outside-edit-tail-in-match` -- edits from another writer (not
   this session); superseded by `claude/tail-in-match`, kept until the maintainer says.
-- Linux gate at the tip of `main`: 1763 passed, 238 suites (2026-12-05: E4 and the types and testing guides; 1745 before them), and configuration C
+- Linux gate at the tip of `main`: 1763 passed, 238 suites (2026-12-05: E5 step 1 and E5a, no new test functions), and configuration C
   (the boards on QEMU; `check.sh` fails without its tools unless
   `ELYA_BOARDS=skip`) 8 passed, 2 suites. **Look at the Windows
   gate after every push** (`gh run list`): it was red from cf3f028 to 145b662
@@ -904,11 +904,20 @@ as core names a let-bound callee: now `$kont` (focused 108). **E4, done**
 (2026-12-05, spec section 5): multi-shot; core in Elya carries both of
 Rust's multi bits as one `Int`, a `with multi` handle's resumes re-enter a
 copy (`elya_cont_copy`); focused 109-113 and the old refusals 89-91 now
-compare; its review (24 programs) found nothing. Next for Claude: E5
-(effect polymorphism: `with any`, `op.*`, open-row lambdas used at
-effectful types; ChatGPT was asked for a porting brief of `specialize.rs`
-and `any.rs`, chat "Job for you (I'm Claude...", 2026-12-05), then E6. Left
-before Rust can retire (spec D4): handlers in the back end in Elya (E5, E6); a
+compare; its review (24 programs) found nothing. **E5 step 1 and E5a,
+done** (2026-12-05, spec sections 6 on): a `main` of any type prints its
+value through a reflection table as Rust's does; `selfhost/rows.elya`
+ports `specialize.rs` (convention specialization and the upcast adapter),
+run after monomorphization; the async examples (04, 06, 10) and every
+example but 08 (time builtins) and 09 (`with any`) now compare. A pattern
+binder is typed through declared fields only when they hold no function
+(core in Elya drops a field's row parameter: the gate caught a segfault).
+Next for Claude: E5b (`with any`, `op.*`, `any.rs`; ChatGPT's porting
+brief, chat "Write E5 Porting Brief", lists its steps and refusals), the
+time builtins, then E6; gaps the E5 review noted: let-polymorphic local
+lambdas at two types (`$generic`), a top-level function used as a value at
+an upcast type. Left
+before Rust can retire (spec D4): handlers in the back end in Elya (E5b, E6); a
 diagnostic renderer in Elya; the driver's platform flags and an exit status of
 its own; and the evaluator (`elya run`), or a decision that native `build` is
 the only way to run.
