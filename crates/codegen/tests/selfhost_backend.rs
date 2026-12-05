@@ -93,10 +93,10 @@
 //! and a function roots its parameters as its scope; they stay rooted, as
 //! the Rust back end roots them.
 //! E4's (multi-shot, spec section 5): Y1, a multi-shot handle's clauses
-//! marked by their enclosing clause instead: focused #109-#113 and the corpus
+//! marked by their enclosing clause instead: focused #109-#112 and the corpus
 //! queens (a second resume traps). Y2, the copy's live values not rooted:
 //! focused #110 (collecting at every allocation). Y3, the handler tags'
-//! lower bound one high: focused #109, #111-#113 (the chain is "broken").
+//! lower bound one high: focused #109, #111, #112 (the chain is "broken").
 //! Y4, the original frames re-entered instead of the copy, survives every
 //! program tried (#109-#113): the copied path holds handler frames only
 //! (site frames are shared, D1 of the multi-shot spec), and their mutable
