@@ -232,3 +232,25 @@ order, then the words), refused as Rust refuses a type with a variable
 compare; focused 114-118; controls Z1, Z2, Z4 in the test's header (a
 third, ground constructors not filtered by an empty key, is equivalent:
 constructor names are unique across a program).
+
+### E5a as built: convention specialization (2026-12-05)
+
+`selfhost/rows.elya` ports `specialize_rows`: after monomorphization (both
+the check and the emission now run on `rows.specialize(mono.mono(m))`), a
+reference to a top-level function whose signature (parameters, a pure row,
+the body's type) has an open row, or to a `let`-bound lambda whose type has
+one, instantiated at a row naming a user effect goes to a clone
+`<name>.spec.<n>` with those variables closed over the labels; top-level
+clones are cached by (function, key) and rewritten from a queue, newest
+first, as Rust pops them; local clones are bound before the original, in its
+value's scope. At most 256 ("too many convention specializations").
+Its collections are chain types of its own (`ZRS`, `ZLocs`, ...): the
+driver was over mono.rs's budget of type instances with `List`s of them.
+
+13 of the 15 corpus programs refused for "a calling convention that
+disagrees with the callee" now compare, among them the async examples
+(c3, c5, c9, c28, c688); the other two (c209, c368) need the upcast
+adapters, E5a's second half, still to port (until then E3's refusal of a
+direct lambda used at an effectful type stays). Focused 119-126 (the
+porting brief's seven programs, every predicted value held, and one more);
+controls V1, V4, V5 killed, V3 argued unobservable (the test's header).

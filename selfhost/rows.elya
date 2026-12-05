@@ -1,0 +1,399 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Convention specialization in Elya, the back end's stage E5a (spec
+// docs/superpowers/specs/2026-11-28-elya-backend-effects-design.md section
+// 6), `specialize.rs`'s first half, `specialize_rows`: a reference to a
+// row-polymorphic function (top-level, or a `let`-bound lambda) whose open
+// row variables are instantiated at rows naming a user effect goes to a clone
+// in which each such variable is replaced by the labels it was instantiated
+// with, the tail closed. One clone per distinct substitution (`<f>.spec.<n>`,
+// at most 256); clones are rewritten in turn, so recursion refers to its own
+// clone and the generic functions a clone calls are specialized too. Run
+// after monomorphization, before the back end's passes, which then see types
+// that say the right convention.
+//
+// Monomorphic throughout, its collections chains of their own rather than
+// `List`s or `Maybe`s: the driver is at the Rust back end's budget of type
+// instances (mono.rs), and every new `List(T)` is one.
+import parse / {IO}
+import check / {IO}
+import core / {IO}
+import mono / {IO}
+
+// A substitution: each open row variable with the labels it stands for,
+// sorted by variable, each one's labels sorted by name.
+type ZRS { ZRSEnd, ZRS(Int, List(Lab), ZRS) }
+
+fn lab_name(l: Lab) -> String { match l { Lab(n, _, _, _) -> n } }
+fn has_lab(ls: List(Lab), n: String) -> Bool { match ls { Nil -> False  Cons(l, rest) -> lab_name(l) == n || has_lab(rest, n) } }
+// Byte order, as Rust's `BTreeMap` of label names.
+fn before(a: String, b: String, i: Int) -> Bool {
+  if i >= string.length(a) { i < string.length(b) } else {
+    if i >= string.length(b) { False } else {
+      let x = string.byte_at(a, i)
+      let y = string.byte_at(b, i)
+      if x == y { before(a, b, i + 1) } else { x < y }
+    }
+  }
+}
+// A label added in name order, unless one of that name is there already.
+fn put_lab(ls: List(Lab), l: Lab) -> List(Lab) {
+  match ls {
+    Nil -> Cons(l, Nil)
+    Cons(m, rest) -> if lab_name(m) == lab_name(l) { ls } else {
+      if before(lab_name(l), lab_name(m), 0) { Cons(l, ls) } else { Cons(m, put_lab(rest, l)) }
+    }
+  }
+}
+fn put_labs(ls: List(Lab), xs: List(Lab)) -> List(Lab) { match xs { Nil -> ls  Cons(x, rest) -> put_labs(put_lab(ls, x), rest) } }
+fn extra_labs(g: List(Lab), i: List(Lab), acc: List(Lab)) -> List(Lab) {
+  match i { Nil -> acc  Cons(l, rest) -> extra_labs(g, rest, if has_lab(g, lab_name(l)) { acc } else { put_lab(acc, l) }) }
+}
+fn put_rs(ss: ZRS, v: Int, ls: List(Lab)) -> ZRS {
+  match ss {
+    ZRSEnd -> ZRS(v, put_labs(Nil, ls), ZRSEnd)
+    ZRS(w, ms, rest) -> if w == v { ZRS(w, put_labs(ms, ls), rest) } else {
+      if v < w { ZRS(v, put_labs(Nil, ls), ss) } else { ZRS(w, ms, put_rs(rest, v, ls)) }
+    }
+  }
+}
+
+// `match_rows`: the generic type against its instance.
+fn match_ty(g: Ty, i: Ty, acc: ZRS) -> ZRS {
+  match g {
+    TFn(gp, gr, gt) -> match i {
+      TFn(ip, ir, it) -> match_ty(gt, it, match_row(gr, ir, if len_tys(gp, 0) == len_tys(ip, 0) { match_tys(gp, ip, acc) } else { acc }))
+      _ -> acc
+    }
+    TCon(gn, ga) -> match i {
+      TCon(inn, ia) -> if gn == inn && len_tys(ga, 0) == len_tys(ia, 0) { match_tys(ga, ia, acc) } else { acc }
+      _ -> acc
+    }
+    _ -> acc
+  }
+}
+fn match_tys(gs: List(Ty), is: List(Ty), acc: ZRS) -> ZRS {
+  match gs { Nil -> acc  Cons(g, gr) -> match is { Nil -> acc  Cons(i, ir) -> match_tys(gr, ir, match_ty(g, i, acc)) } }
+}
+fn match_row(g: Row, i: Row, acc: ZRS) -> ZRS {
+  match g {
+    Row(gl, ROpen(v)) -> match i { Row(il, _) -> put_rs(acc, v, extra_labs(gl, il, Nil)) }
+    _ -> acc
+  }
+}
+fn len_tys(ts: List(Ty), n: Int) -> Int { match ts { Nil -> n  Cons(_, rest) -> len_tys(rest, n + 1) } }
+fn user_labs(ls: List(Lab)) -> Bool { match ls { Nil -> False  Cons(l, rest) -> lab_name(l) != "IO" || user_labs(rest) } }
+fn user_only(ss: ZRS) -> ZRS {
+  match ss { ZRSEnd -> ZRSEnd  ZRS(v, ls, rest) -> if user_labs(ls) { ZRS(v, ls, user_only(rest)) } else { user_only(rest) } }
+}
+// The part of the substitution that changes a convention (`user_subst`).
+pub fn user_subst(g: Ty, i: Ty) -> ZRS { user_only(match_ty(g, i, ZRSEnd)) }
+fn subst_empty(s: ZRS) -> Bool { match s { ZRSEnd -> True  _ -> False } }
+
+// The canonical key: the variables and their labels' names with arguments.
+fn key_of(ss: ZRS) -> String {
+  match ss { ZRSEnd -> ""  ZRS(v, ls, rest) -> "r" <> int.to_string(v) <> ":" <> key_labs(ls) <> ";" <> key_of(rest) }
+}
+fn key_labs(ls: List(Lab)) -> String {
+  match ls { Nil -> ""  Cons(Lab(n, args, _, _), rest) -> n <> "[" <> key_tys(args) <> "]," <> key_labs(rest) }
+}
+fn key_tys(ts: List(Ty)) -> String { match ts { Nil -> ""  Cons(t, rest) -> mono.key_of(t) <> ";" <> key_tys(rest) } }
+
+// Whether a type has an open row anywhere (`cps::ty_has_open_row`).
+pub fn open_row(t: Ty) -> Bool {
+  match t {
+    TFn(ps, Row(_, tl), r) -> is_open(tl) || any_open(ps) || open_row(r)
+    TCon(_, args) -> any_open(args)
+    _ -> False
+  }
+}
+fn is_open(t: Tail) -> Bool { match t { ROpen(_) -> True  _ -> False } }
+fn any_open(ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> open_row(t) || any_open(rest) } }
+
+// ---- Substitution: every type in an expression ------------------------------
+
+// The labels a variable stands for, if the substitution has it.
+type ZLabs { ZHit(List(Lab)), ZMiss }
+fn lookup_rs(ss: ZRS, v: Int) -> ZLabs {
+  match ss { ZRSEnd -> ZMiss  ZRS(w, ls, rest) -> if w == v { ZHit(ls) } else { lookup_rs(rest, v) } }
+}
+fn s_ty(s: ZRS, t: Ty) -> Ty {
+  match t {
+    TFn(ps, rw, r) -> TFn(s_tys(s, ps), s_row(s, rw), s_ty(s, r))
+    TCon(n, args) -> TCon(n, s_tys(s, args))
+    _ -> t
+  }
+}
+fn s_tys(s: ZRS, ts: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(s_ty(s, t), s_tys(s, rest)) } }
+fn s_labs(s: ZRS, ls: List(Lab)) -> List(Lab) {
+  match ls { Nil -> Nil  Cons(Lab(n, args, a, b), rest) -> Cons(Lab(n, s_tys(s, args), a, b), s_labs(s, rest)) }
+}
+fn s_row(s: ZRS, rw: Row) -> Row {
+  match rw {
+    Row(ls, tl) -> {
+      let ls2 = s_labs(s, ls)
+      match tl {
+        ROpen(v) -> match lookup_rs(s, v) {
+          ZHit(extra) -> Row(add_missing(ls2, extra), RClosed)
+          ZMiss -> Row(ls2, tl)
+        }
+        _ -> Row(ls2, tl)
+      }
+    }
+  }
+}
+// The extra labels each put in name order where the row has none of that name.
+fn add_missing(ls: List(Lab), extra: List(Lab)) -> List(Lab) {
+  match extra { Nil -> ls  Cons(l, rest) -> add_missing(if has_lab(ls, lab_name(l)) { ls } else { put_lab(ls, l) }, rest) }
+}
+fn s_params(s: ZRS, ps: List(CParam)) -> List(CParam) {
+  match ps { Nil -> Nil  Cons(CParam(n, t), rest) -> Cons(CParam(n, s_ty(s, t)), s_params(s, rest)) }
+}
+pub fn s_expr(s: ZRS, e: CExpr) -> CExpr {
+  match e {
+    CExpr(a, b, t, k) -> CExpr(a, b, s_ty(s, t), match k {
+      KApp(f, xs) -> KApp(s_expr(s, f), s_exprs(s, xs))
+      KBuiltin(n, xs) -> KBuiltin(n, s_exprs(s, xs))
+      KCtor(n, xs) -> KCtor(n, s_exprs(s, xs))
+      KPrim(o, xs) -> KPrim(o, s_exprs(s, xs))
+      KLambda(ps, body) -> KLambda(s_params(s, ps), s_expr(s, body))
+      KLet(n, v, body) -> KLet(n, s_expr(s, v), s_expr(s, body))
+      KIf(c, x, y) -> KIf(s_expr(s, c), s_expr(s, x), s_expr(s, y))
+      KMatch(sc, arms) -> KMatch(s_expr(s, sc), s_arms(s, arms))
+      KHandle(body, m, cs, ret) -> KHandle(s_expr(s, body), m, s_clauses(s, cs), match ret { No -> No  Yes(CRet(n, rb)) -> Yes(CRet(n, s_expr(s, rb))) })
+      KResume(v) -> KResume(s_expr(s, v))
+      KPerform(eff, op, ot, xs) -> KPerform(eff, op, s_ty(s, ot), s_exprs(s, xs))
+      _ -> k
+    })
+  }
+}
+fn s_exprs(s: ZRS, xs: List(CExpr)) -> List(CExpr) { match xs { Nil -> Nil  Cons(x, rest) -> Cons(s_expr(s, x), s_exprs(s, rest)) } }
+fn s_arms(s: ZRS, arms: List(CArm)) -> List(CArm) { match arms { Nil -> Nil  Cons(CArm(p, b), rest) -> Cons(CArm(p, s_expr(s, b)), s_arms(s, rest)) } }
+fn s_clauses(s: ZRS, cs: List(CClause)) -> List(CClause) {
+  match cs { Nil -> Nil  Cons(CClause(e, o, ps, b), rest) -> Cons(CClause(e, o, s_params(s, ps), s_expr(s, b)), s_clauses(s, rest)) }
+}
+
+// ---- The rewrite --------------------------------------------------------------
+
+// Top-level clones made (original, key, clone); clones still to rewrite
+// (clone, original, substitution), newest first.
+type ZTops { ZTopEnd, ZTop(String, String, String, ZTops) }
+type ZWants { ZWantEnd, ZWant(String, String, ZRS, ZWants) }
+// The state: the clones made, the queue, the count, the first refusal.
+type ZSp { ZSp(ZTops, ZWants, Int, String) }
+// A local clone (key, name, substitution), newest first; a binder in scope,
+// nearest first, with, when it is a row-polymorphic lambda, its type and its
+// clones so far.
+type ZClones { ZCloneEnd, ZClone(String, String, ZRS, ZClones) }
+type ZLocs { ZLocEnd, ZLoc(String, Bool, Ty, ZClones, ZLocs) }
+type ZRw { ZRw(CExpr, ZSp, ZLocs) }
+type ZRws { ZRws(List(CExpr), ZSp, ZLocs) }
+
+// The originals with an open row and their generic signatures
+// (`generic_signature`: the parameters' types, a pure row, the body's type).
+type ZGens { ZGenEnd, ZGen(String, Ty, ZGens) }
+type ZSig { ZSigHit(Ty), ZSigMiss }
+fn gens(fs: List(CFn)) -> ZGens {
+  match fs {
+    Nil -> ZGenEnd
+    Cons(CFn(n, ps, CExpr(_, _, t, _)), rest) -> {
+      let sig = TFn(param_tys(ps), Row(Nil, RClosed), t)
+      if open_row(sig) { ZGen(n, sig, gens(rest)) } else { gens(rest) }
+    }
+  }
+}
+fn param_tys(ps: List(CParam)) -> List(Ty) { match ps { Nil -> Nil  Cons(CParam(_, t), rest) -> Cons(t, param_tys(rest)) } }
+fn gen_of(gs: ZGens, n: String) -> ZSig { match gs { ZGenEnd -> ZSigMiss  ZGen(m, t, rest) -> if m == n { ZSigHit(t) } else { gen_of(rest, n) } } }
+
+type ZName { ZName(String, ZSp) }
+fn fresh(sp: ZSp, base: String) -> ZName {
+  match sp {
+    ZSp(top, q, n, err) -> if n >= 256 { ZName(base, ZSp(top, q, n + 1, if err == "" { "too many convention specializations" } else { err })) } else {
+      ZName(base <> ".spec." <> int.to_string(n + 1), ZSp(top, q, n + 1, err))
+    }
+  }
+}
+fn find_top(top: ZTops, g: String, key: String) -> String {
+  match top { ZTopEnd -> ""  ZTop(o, k, n, rest) -> if o == g && k == key { n } else { find_top(rest, g, key) } }
+}
+fn top_clone(sp: ZSp, g: String, s: ZRS) -> ZName {
+  let key = key_of(s)
+  match sp {
+    ZSp(top, q, n, err) -> {
+      let found = find_top(top, g, key)
+      if found != "" { ZName(found, ZSp(top, q, n, err)) } else {
+        match fresh(ZSp(top, q, n, err), g) {
+          ZName(name, ZSp(top2, q2, n2, err2)) -> ZName(name, ZSp(ZTop(g, key, name, top2), ZWant(name, g, s, q2), n2, err2))
+        }
+      }
+    }
+  }
+}
+// A reference's name: a clone's when it instantiates a row variable at a user
+// effect, else its own. The nearest binder of the name decides.
+type ZRes { ZRes(String, ZSp, ZLocs) }
+fn resolve(gs: ZGens, x: String, at: Ty, sp: ZSp, ls: ZLocs) -> ZRes {
+  if bound_loc(ls, x) { local_resolve(x, at, sp, ls) } else {
+    match gen_of(gs, x) {
+      ZSigMiss -> ZRes(x, sp, ls)
+      ZSigHit(sig) -> {
+        let s = user_subst(sig, at)
+        if subst_empty(s) { ZRes(x, sp, ls) } else { match top_clone(sp, x, s) { ZName(n, sp2) -> ZRes(n, sp2, ls) } }
+      }
+    }
+  }
+}
+fn bound_loc(ls: ZLocs, x: String) -> Bool { match ls { ZLocEnd -> False  ZLoc(n, _, _, _, rest) -> n == x || bound_loc(rest, x) } }
+fn local_resolve(x: String, at: Ty, sp: ZSp, ls: ZLocs) -> ZRes {
+  match ls {
+    ZLocEnd -> ZRes(x, sp, ZLocEnd)
+    ZLoc(n, g, t, cs, rest) -> if n == x {
+      if g {
+        let s = user_subst(t, at)
+        if subst_empty(s) { ZRes(x, sp, ls) } else {
+          let key = key_of(s)
+          let have = find_local(cs, key)
+          if have != "" { ZRes(have, sp, ls) } else {
+            match fresh(sp, x) { ZName(name, sp2) -> ZRes(name, sp2, ZLoc(n, g, t, ZClone(key, name, s, cs), rest)) }
+          }
+        }
+      } else { ZRes(x, sp, ls) }
+    } else {
+      match local_resolve(x, at, sp, rest) { ZRes(r, sp2, rest2) -> ZRes(r, sp2, ZLoc(n, g, t, cs, rest2)) }
+    }
+  }
+}
+fn find_local(cs: ZClones, key: String) -> String {
+  match cs { ZCloneEnd -> ""  ZClone(k, n, _, rest) -> if k == key { n } else { find_local(rest, key) } }
+}
+fn push_plain(ns: List(String), ls: ZLocs) -> ZLocs { match ns { Nil -> ls  Cons(n, rest) -> push_plain(rest, ZLoc(n, False, TNone, ZCloneEnd, ls)) } }
+fn drop_locs(ls: ZLocs, k: Int) -> ZLocs { if k == 0 { ls } else { match ls { ZLocEnd -> ZLocEnd  ZLoc(_, _, _, _, rest) -> drop_locs(rest, k - 1) } } }
+fn len_strs(ns: List(String), n: Int) -> Int { match ns { Nil -> n  Cons(_, rest) -> len_strs(rest, n + 1) } }
+fn param_names(ps: List(CParam)) -> List(String) { match ps { Nil -> Nil  Cons(CParam(n, _), rest) -> Cons(n, param_names(rest)) } }
+fn pat_names(p: CPat, acc: List(String)) -> List(String) {
+  match p { QVar(n) -> Cons(n, acc)  QCtor(_, args) -> pats_names(args, acc)  _ -> acc }
+}
+fn pats_names(ps: List(CPat), acc: List(String)) -> List(String) { match ps { Nil -> acc  Cons(p, rest) -> pats_names(rest, pat_names(p, acc)) } }
+// A scope's body rewritten with `ns` bound, then unbound again.
+fn scoped(gs: ZGens, ns: List(String), e: CExpr, sp: ZSp, ls: ZLocs) -> ZRw {
+  match rw(gs, e, sp, push_plain(ns, ls)) { ZRw(e2, sp2, ls2) -> ZRw(e2, sp2, drop_locs(ls2, len_strs(ns, 0))) }
+}
+
+fn rw(gs: ZGens, e: CExpr, sp: ZSp, ls: ZLocs) -> ZRw {
+  match e {
+    CExpr(a, b, t, k) -> match k {
+      KVar(x) -> match resolve(gs, x, t, sp, ls) { ZRes(n, sp2, ls2) -> ZRw(CExpr(a, b, t, KVar(n)), sp2, ls2) }
+      KApp(f, xs) -> match rw(gs, f, sp, ls) { ZRw(f2, sp2, ls2) -> match rws(gs, xs, sp2, ls2) { ZRws(xs2, sp3, ls3) -> ZRw(CExpr(a, b, t, KApp(f2, xs2)), sp3, ls3) } }
+      KBuiltin(n, xs) -> match rws(gs, xs, sp, ls) { ZRws(xs2, sp2, ls2) -> ZRw(CExpr(a, b, t, KBuiltin(n, xs2)), sp2, ls2) }
+      KCtor(n, xs) -> match rws(gs, xs, sp, ls) { ZRws(xs2, sp2, ls2) -> ZRw(CExpr(a, b, t, KCtor(n, xs2)), sp2, ls2) }
+      KPrim(o, xs) -> match rws(gs, xs, sp, ls) { ZRws(xs2, sp2, ls2) -> ZRw(CExpr(a, b, t, KPrim(o, xs2)), sp2, ls2) }
+      KPerform(eff, op, ot, xs) -> match rws(gs, xs, sp, ls) { ZRws(xs2, sp2, ls2) -> ZRw(CExpr(a, b, t, KPerform(eff, op, ot, xs2)), sp2, ls2) }
+      KResume(v) -> match rw(gs, v, sp, ls) { ZRw(v2, sp2, ls2) -> ZRw(CExpr(a, b, t, KResume(v2)), sp2, ls2) }
+      KLambda(ps, body) -> match scoped(gs, param_names(ps), body, sp, ls) { ZRw(b2, sp2, ls2) -> ZRw(CExpr(a, b, t, KLambda(ps, b2)), sp2, ls2) }
+      KIf(c, x, y) -> match rw(gs, c, sp, ls) { ZRw(c2, sp2, ls2) -> match rw(gs, x, sp2, ls2) { ZRw(x2, sp3, ls3) -> match rw(gs, y, sp3, ls3) { ZRw(y2, sp4, ls4) -> ZRw(CExpr(a, b, t, KIf(c2, x2, y2)), sp4, ls4) } } }
+      KMatch(sc, arms) -> match rw(gs, sc, sp, ls) { ZRw(sc2, sp2, ls2) -> match rw_arms(gs, arms, sp2, ls2) { ZRwArms(arms2, sp3, ls3) -> ZRw(CExpr(a, b, t, KMatch(sc2, arms2)), sp3, ls3) } }
+      KHandle(body, m, cs, ret) -> match rw(gs, body, sp, ls) {
+        ZRw(body2, sp2, ls2) -> match rw_clauses(gs, cs, sp2, ls2) {
+          ZRwCl(cs2, sp3, ls3) -> match ret {
+            No -> ZRw(CExpr(a, b, t, KHandle(body2, m, cs2, No)), sp3, ls3)
+            Yes(CRet(n, rb)) -> match scoped(gs, Cons(n, Nil), rb, sp3, ls3) { ZRw(rb2, sp4, ls4) -> ZRw(CExpr(a, b, t, KHandle(body2, m, cs2, Yes(CRet(n, rb2)))), sp4, ls4) }
+          }
+        }
+      }
+      KLet(n, v, body) -> rw_let(gs, a, b, t, n, v, body, sp, ls)
+      _ -> ZRw(e, sp, ls)
+    }
+  }
+}
+fn rws(gs: ZGens, xs: List(CExpr), sp: ZSp, ls: ZLocs) -> ZRws {
+  match xs {
+    Nil -> ZRws(Nil, sp, ls)
+    Cons(x, rest) -> match rw(gs, x, sp, ls) { ZRw(x2, sp2, ls2) -> match rws(gs, rest, sp2, ls2) { ZRws(r2, sp3, ls3) -> ZRws(Cons(x2, r2), sp3, ls3) } }
+  }
+}
+type ZRwArms { ZRwArms(List(CArm), ZSp, ZLocs) }
+fn rw_arms(gs: ZGens, arms: List(CArm), sp: ZSp, ls: ZLocs) -> ZRwArms {
+  match arms {
+    Nil -> ZRwArms(Nil, sp, ls)
+    Cons(CArm(p, body), rest) -> match scoped(gs, pat_names(p, Nil), body, sp, ls) {
+      ZRw(b2, sp2, ls2) -> match rw_arms(gs, rest, sp2, ls2) { ZRwArms(r2, sp3, ls3) -> ZRwArms(Cons(CArm(p, b2), r2), sp3, ls3) }
+    }
+  }
+}
+type ZRwCl { ZRwCl(List(CClause), ZSp, ZLocs) }
+fn rw_clauses(gs: ZGens, cs: List(CClause), sp: ZSp, ls: ZLocs) -> ZRwCl {
+  match cs {
+    Nil -> ZRwCl(Nil, sp, ls)
+    Cons(CClause(e, o, ps, body), rest) -> match scoped(gs, Cons("$cont", param_names(ps)), body, sp, ls) {
+      ZRw(b2, sp2, ls2) -> match rw_clauses(gs, rest, sp2, ls2) { ZRwCl(r2, sp3, ls3) -> ZRwCl(Cons(CClause(e, o, ps, b2), r2), sp3, ls3) }
+    }
+  }
+}
+// A `let`: of a row-polymorphic lambda, the rest rewritten first (recording
+// the instantiations its uses need), then one clone per instantiation bound
+// BEFORE the original, in the scope the original's value sees (a free name
+// inside the lambda means the outer binding, which a clone bound under the
+// original would capture instead), each a substituted copy of the original
+// value rewritten in that scope; the oldest clone outermost.
+fn rw_let(gs: ZGens, a: Int, b: Int, t: Ty, n: String, v: CExpr, body: CExpr, sp: ZSp, ls: ZLocs) -> ZRw {
+  match rw(gs, v, sp, ls) {
+    ZRw(v2, sp2, ls2) -> {
+      let generic = match v { CExpr(_, _, vt, KLambda(_, _)) -> open_row(vt)  _ -> False }
+      match rw(gs, body, sp2, ZLoc(n, generic, ty_of(v), ZCloneEnd, ls2)) {
+        ZRw(body2, sp3, ls3) -> match ls3 {
+          ZLoc(_, _, _, clones, outer) -> bind_clones(gs, a, b, t, v, clones, CExpr(a, b, t, KLet(n, v2, body2)), sp3, outer)
+          ZLocEnd -> ZRw(CExpr(a, b, t, KLet(n, v2, body2)), sp3, ZLocEnd)
+        }
+      }
+    }
+  }
+}
+fn ty_of(e: CExpr) -> Ty { match e { CExpr(_, _, t, _) -> t } }
+// The clones newest first: each wraps what is built so far.
+fn bind_clones(gs: ZGens, a: Int, b: Int, t: Ty, v: CExpr, newest_first: ZClones, out: CExpr, sp: ZSp, ls: ZLocs) -> ZRw {
+  match newest_first {
+    ZCloneEnd -> ZRw(out, sp, ls)
+    ZClone(_, name, s, rest) -> match rw(gs, s_expr(s, v), sp, ls) {
+      ZRw(c2, sp2, ls2) -> bind_clones(gs, a, b, t, v, rest, CExpr(a, b, t, KLet(name, c2, out)), sp2, ls2)
+    }
+  }
+}
+
+// ---- The pass -------------------------------------------------------------------
+
+type ZSpecialized { ZSpec(CModule), ZSpecRefused(String) }
+type ZFnRw { ZFnRw(CFn, ZSp) }
+fn rw_fn(gs: ZGens, name: String, ps: List(CParam), body: CExpr, s: ZRS, sp: ZSp) -> ZFnRw {
+  let ps2 = s_params(s, ps)
+  match rw(gs, s_expr(s, body), sp, push_plain(param_names(ps2), ZLocEnd)) { ZRw(b2, sp2, _) -> ZFnRw(CFn(name, ps2, b2), sp2) }
+}
+type ZFnsRw { ZFnsRw(List(CFn), ZSp) }
+fn rw_fns(gs: ZGens, fs: List(CFn), sp: ZSp, acc: List(CFn)) -> ZFnsRw {
+  match fs {
+    Nil -> ZFnsRw(acc, sp)
+    Cons(CFn(n, ps, body), rest) -> match rw_fn(gs, n, ps, body, ZRSEnd, sp) { ZFnRw(f2, sp2) -> rw_fns(gs, rest, sp2, Cons(f2, acc)) }
+  }
+}
+fn orig_of(fs: List(CFn), n: String) -> CFn { match fs { Nil -> CFn(n, Nil, CExpr(0, 0, TNone, KLit(LUnit)))  Cons(CFn(m, ps, b), rest) -> if m == n { CFn(m, ps, b) } else { orig_of(rest, n) } } }
+// The queue, newest request first (`pop`), until it is empty.
+fn drain(gs: ZGens, fs: List(CFn), sp: ZSp, acc: List(CFn)) -> ZFnsRw {
+  match sp {
+    ZSp(top, ZWantEnd, n, err) -> ZFnsRw(acc, ZSp(top, ZWantEnd, n, err))
+    ZSp(top, ZWant(name, orig, s, q), n, err) -> match orig_of(fs, orig) {
+      CFn(_, ps, body) -> match rw_fn(gs, name, ps, body, s, ZSp(top, q, n, err)) { ZFnRw(f2, sp2) -> drain(gs, fs, sp2, Cons(f2, acc)) }
+    }
+  }
+}
+fn rev_fns(fs: List(CFn), acc: List(CFn)) -> List(CFn) { match fs { Nil -> acc  Cons(f, rest) -> rev_fns(rest, Cons(f, acc)) } }
+pub fn specialize(m: CModule) -> ZSpecialized {
+  match m {
+    CModule(ts, gts, fs) -> {
+      let gs = gens(fs)
+      match rw_fns(gs, fs, ZSp(ZTopEnd, ZWantEnd, 0, ""), Nil) {
+        ZFnsRw(done, sp) -> match drain(gs, fs, sp, done) {
+          ZFnsRw(all, ZSp(_, _, _, err)) -> if err == "" { ZSpec(CModule(ts, gts, rev_fns(all, Nil))) } else { ZSpecRefused(err) }
+        }
+      }
+    }
+  }
+}

@@ -104,6 +104,12 @@
 //! E5 step 1's (main's value by the reflection table): Z1, a field's node one
 //! word late: focused #115, #116. Z2, a constructor's name one byte late:
 //! #115, #116. Z4, a `Float` described as an `Int`: #116.
+//! E5a's (selfhost/rows.elya): V1, a local clone bound under the original:
+//! focused #125 (the IR does not build). V4, a local generic never cloned:
+//! #121, #125 refused. V5, the top-level clones not rewritten: #120, #122
+//! refused. V3, the substitution's key without the labels' names, cannot be
+//! seen: two substitutions naming user effects give clones of one
+//! convention, whatever the labels (#123, #126).
 
 // Only the module reader is used here.
 #[allow(dead_code)]

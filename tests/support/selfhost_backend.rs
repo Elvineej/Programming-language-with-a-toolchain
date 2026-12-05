@@ -286,4 +286,20 @@ pub const FOCUSED: &[&str] = &[
     "pub fn main() { fn(x) { x + 1 } }\n",
     // Main's value by the reflection table (E5, step 1): an array as main's value: stops by name.
     "pub fn main() -> Array(Int) { array.push(array.new(), 1) }\n",
+    // Effect polymorphism (E5a, convention specialization): one function at a pure and at an effectful lambda.
+    "effect L { fn lg(x: Int) -> Int }\nfn apply(f) { f(1) + 1 }\npub fn main() -> Int {\n  let a = apply(fn(x) { x * 7 })\n  let b = handle { apply(fn(x) { lg(x) }) } with { L.lg(x) -> resume(x + 40)  return(r) -> r }\n  a * 100 + b\n}\n",
+    // Effect polymorphism (E5a, convention specialization): a recursive function specialized: its clone calls itself.
+    "effect L { fn lg(x: Int) -> Int }\nfn mapl(f, n) { if n == 0 { 0 } else { f(n) + mapl(f, n - 1) } }\npub fn main() -> Int {\n  let pure = mapl(fn(x) { x }, 10)\n  let eff = handle { mapl(fn(x) { lg(x) }, 10) } with { L.lg(x) -> resume(x * 2)  return(r) -> r }\n  pure * 1000 + eff\n}\n",
+    // Effect polymorphism (E5a, convention specialization): a let-bound polymorphic lambda specialized locally.
+    "effect S { fn get() -> Int }\npub fn main() -> Int {\n  handle {\n    let app = fn(g) { g() + 1 }\n    let h = fn() { get() }\n    app(h) * 2 + app(fn() { 3 })\n  } with { S.get() -> resume(7)  return(r) -> r }\n}\n",
+    // Effect polymorphism (E5a, convention specialization): a specialization requesting another (transitive).
+    "effect L { fn lg(x: Int) -> Int }\nfn apply(f: fn(Int) -> Int) -> Int { f(1) }\nfn apply2(f: fn(Int) -> Int) -> Int { apply(f) + apply(f) * 10 }\npub fn main() -> Int {\n  let a = apply2(fn(x) { x + 1 })\n  let b = handle { apply2(fn(x) { lg(x) + 2 }) } with { L.lg(x) -> resume(x * 5)  return(r) -> r }\n  a * 1000 + b\n}\n",
+    // Effect polymorphism (E5a, convention specialization): three substitutions: {L}, {M}, {L, M}.
+    "effect L { fn lg(x: Int) -> Int }\neffect M { fn mm(x: Int) -> Int }\nfn apply(f: fn(Int) -> Int) -> Int { f(2) + 1 }\npub fn main() -> Int {\n  let a = handle { apply(fn(x) { lg(x) }) } with { L.lg(x) -> resume(x * 5)  return(r) -> r }\n  let b = handle { apply(fn(x) { mm(x) }) } with { M.mm(x) -> resume(x * 7)  return(r) -> r }\n  let c = handle {\n    handle { apply(fn(x) { mm(x) + lg(x) }) } with { M.mm(x) -> resume(x * 7)  return(r) -> r }\n  } with { L.lg(x) -> resume(x * 100)  return(r) -> r }\n  a * 10000 + b * 100 + c\n}\n",
+    // Effect polymorphism (E5a, convention specialization): a handle inside a specialized function leaking a user effect.
+    "effect E { fn e() -> Int }\neffect L { fn lg(x: Int) -> Int }\nfn guard(f) { handle { f() } with { E.e() -> resume(5)  return(r) -> r + 1 } }\npub fn main() -> Int {\n  let a = guard(fn() { e() * 2 })\n  let b = handle { guard(fn() { e() + lg(4) }) } with { L.lg(x) -> resume(x * 10)  return(r) -> r }\n  a * 1000 + b\n}\n",
+    // Effect polymorphism (E5a, convention specialization): a local clone bound before the original (the outer `x` captured).
+    "effect S { fn get() -> Int }\npub fn main() -> Int {\n  let x = 10\n  let x = fn(g) { g() + x }\n  handle { x(fn() { get() }) } with { S.get() -> resume(7)  return(r) -> r }\n}\n",
+    // Effect polymorphism (E5a, convention specialization): two one-label substitutions, a handle inside each clone.
+    "effect E { fn e() -> Int }\neffect L { fn lg(x: Int) -> Int }\nfn guard(f) { handle { f() } with { E.e() -> resume(5)  return(r) -> r + 1 } }\npub fn main() -> Int {\n  let a = guard(fn() { e() * 2 })\n  let b = handle { guard(fn() { lg(4) }) } with { L.lg(x) -> resume(x * 10)  return(r) -> r }\n  a * 1000 + b\n}\n",
 ];

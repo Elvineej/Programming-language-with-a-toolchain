@@ -14,6 +14,7 @@ import parse / {IO}
 import check / {IO}
 import core / {IO}
 import mono / {IO}
+import rows / {IO}
 import resolve / {IO}
 
 fn rev_onto(xs: List(a), acc: List(a)) -> List(a) {
@@ -2054,8 +2055,10 @@ pub fn spill(m: CModule) -> CModule {
   }
 }
 
+// The module the back end compiles: monomorphized, then its rows (E5a).
+fn prepared(m: CModule) -> ZSpecialized { rows.specialize(mono.mono(m)) }
 pub fn emit_module(m0: CModule) -> String {
-  match spill(mono.mono(m0)) {
+  match spill(m0) {
     CModule(ts, gs, fs0) -> {
       let fs = multi_marks_fns(anf_fns(mark_fns(ops_fns(fs0, False, Nil), fs0)))
       let sigs = sigs_of(fs)
@@ -2075,9 +2078,12 @@ type EBuilt { BuiltIr(String), NotBuilt(String) }
 pub fn compile(m: Module, size: Int) -> EBuilt {
   match core.lower(m, size) {
     Refused(w) -> NotBuilt(w)
-    Ok(cm) -> match check_module(mono.mono(cm)) {
-      Outside(w) -> NotBuilt(w)
-      InStage -> BuiltIr(emit_module(cm))
+    Ok(cm) -> match prepared(cm) {
+      ZSpecRefused(w) -> NotBuilt(w)
+      ZSpec(pm) -> match check_module(pm) {
+        Outside(w) -> NotBuilt(w)
+        InStage -> BuiltIr(emit_module(pm))
+      }
     }
   }
 }
@@ -2088,9 +2094,12 @@ pub fn main() / {IO} {
     Resolved(m, size, bad, _, _) -> if bad { io.println("unsupported a program that does not resolve") } else {
       match core.lower(m, size) {
         Refused(w) -> io.println("unsupported " <> w)
-        Ok(cm) -> match check_module(mono.mono(cm)) {
-          Outside(w) -> io.println("unsupported " <> w)
-          InStage -> io.println(emit_module(cm))
+        Ok(cm) -> match prepared(cm) {
+          ZSpecRefused(w) -> io.println("unsupported " <> w)
+          ZSpec(pm) -> match check_module(pm) {
+            Outside(w) -> io.println("unsupported " <> w)
+            InStage -> io.println(emit_module(pm))
+          }
         }
       }
     }
