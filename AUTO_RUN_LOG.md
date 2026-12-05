@@ -4,6 +4,20 @@ Runs working on `main` (on branch `auto/elya` until 2026-10-30) record their sta
 newest entry first.
 A run whose top entry says IN PROGRESS and started less than 3 hours ago is still active.
 
+## 2026-12-05 10:25 UTC — IN PROGRESS
+
+- **Landed:** `elya/math`, the effects guide and `elya help` (4a772ed; gate
+  1737, Windows green), the Linux gate on Actions (f00a1cc), then F6, E3 and
+  the modules guide together (gate 1745 / 234 as predicted, Windows green).
+- F6 and the guides are ChatGPT's (chat, High) to Claude's briefs; all 40 of
+  its F6 predictions held. The F6 walk needed reshaping for mono.rs's budget
+  (no new `List`/`Maybe`/`R` instances).
+- E3: the review agent found two wrongly built programs (refused now);
+  Windows found the `$k` clash (core's let-bound callee vs the back end's
+  continuation; now `$kont`), which Linux survived by luck.
+- A push to `main` was refused once by the session's permission check until
+  the maintainer said "ok" (2026-12-05).
+
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 
 - **Landed:** effects in the back end in Elya, E1+E2 (9428122, 67a9b89):

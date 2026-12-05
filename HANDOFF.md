@@ -3,7 +3,7 @@
 Written 2026-10-05 for whichever agent picks this up next. Read this, then `CLAUDE.md`,
 then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house style.
 
-## State at handoff (updated 2026-11-27, an interactive session on `main`)
+## State at handoff (updated 2026-12-05, an interactive session on `main`)
 
 - **Work lands on `main` directly** (the maintainer, 2026-10-30: "Commit in the main
   tho"). `main` has everything: #24 (2026-10-24), then `auto/elya`'s 15 commits since,
@@ -30,7 +30,7 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   that Ubuntu, so not the codegen suite). The VM's home goes with the session.
 - Parked, unmerged: `claude/outside-edit-tail-in-match` -- edits from another writer (not
   this session); superseded by `claude/tail-in-match`, kept until the maintainer says.
-- Linux gate at the tip of `main`: 1718 passed, 223 suites (2026-11-28, 67a9b89), and configuration C
+- Linux gate at the tip of `main`: 1745 passed, 234 suites (2026-12-05: F6, E3 and the modules guide; 1737 before them), and configuration C
   (the boards on QEMU; `check.sh` fails without its tools unless
   `ELYA_BOARDS=skip`) 8 passed, 2 suites. **Look at the Windows
   gate after every push** (`gh run list`): it was red from cf3f028 to 145b662
@@ -78,6 +78,16 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   its app-server ("Permission mode is unavailable"); jobs go through
   chatgpt.com/codex in the maintainer's Chrome (the Claude extension), the
   cloud environment above, effort Ultra (GPT-6.2 Sol).
+  **Since 2026-11-28 ChatGPT's jobs go to the chat first** (the maintainer: "use
+  chat as first choice", "For chat put everything high", 2026-12-05: "use gtp chat
+  not codex"): chatgpt.com in the maintainer's Chrome, a new chat a job, thinking
+  High; it reads the public repository and answers with whole files, which Claude
+  applies, runs and checks (page text loses indentation: re-indent). Done that
+  way: `elya/math`, `elya help`, the effects and modules guides, F6. A types guide
+  was sent 2026-12-05 (chat "Write Types Guide Files"), not yet applied.
+  A Linux gate runs on GitHub Actions too (`.github/workflows/linux-gate.yml`,
+  f00a1cc) for `main` and `claude/**`; `windows-gate` likewise (other branch
+  names: `gh workflow run windows-gate --ref <branch>`).
   `elya_eq` takes a fourth argument (the first closure tag) since 2026-10-23.
 - Interactive sessions use the same `AUTO_RUN_LOG.md` lock: an IN PROGRESS entry
   under 3 hours old makes a scheduled run exit.
@@ -880,11 +890,20 @@ unobservable until E3: re-run X9 there), a review's four defects fixed. **Mind
 mono.rs's MAX_TYPE_CLONES (256)**: the Rust back end builds the driver only
 under it, and the driver is near it (a generic `rev` at four new types broke
 the Windows switch test once): write monomorphic helpers in the self-hosted
-sources, or raise the budget on purpose. Next for Claude: E3 (leaking
-handles, effectful lambdas and closure calls; plan in the spec's stages), then
-E4-E6. Left
-before Rust can retire (spec D4): F6 (sent to Codex 2026-11-28; Codex is out of
-usage until 2026-12-03, rerun it then); handlers in the back end in Elya (E3-E6); a
+sources, or raise the budget on purpose. **F6, done** (2026-12-05, ChatGPT's
+chat to Claude's brief, checked here): `resolve.resolved` carries each
+import's grant (a monomorphic chain, for the budget), the checker walks the
+exports' types as Rust's `Interface` does and prints E0606 alone as the CLI
+does, `check.elya`'s `main` takes the standard modules' directory as a second
+argument for a program of modules, the driver reports in Rust's order; 41
+programs (`FOCUSED_F6`), controls K103-K111. **E3, done** (2026-12-05, spec
+section 4): leaking handles as CPS handles, effectful lambdas and closure
+calls; its review found two programs built wrong, now refused by name
+(focused 106, 107), and Windows found the back end's continuation named `$k`
+as core names a let-bound callee: now `$kont` (focused 108). Next for Claude:
+E4 (multi-shot), E5 (effect polymorphism: `with any`, `op.*`, open-row
+lambdas used at effectful types), E6. Left
+before Rust can retire (spec D4): handlers in the back end in Elya (E4-E6); a
 diagnostic renderer in Elya; the driver's platform flags and an exit status of
 its own; and the evaluator (`elya run`), or a decision that native `build` is
 the only way to run.
