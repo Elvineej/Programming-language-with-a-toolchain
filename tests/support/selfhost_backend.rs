@@ -11,7 +11,7 @@ pub const FLOOR: usize = 110;
 /// The focused programs refused on purpose, by index; every other one must
 /// be built and compared (a refusal is never a pass).
 #[allow(dead_code)]
-pub const REFUSED: &[usize] = &[35, 65, 89, 90, 91, 97, 98, 106, 107];
+pub const REFUSED: &[usize] = &[35, 65, 97, 98, 106, 107];
 
 /// A program of one constructor of `fields` strings, each read back: 62 is
 /// the widest a row's one mask word holds, 63 is refused by name.
