@@ -101,6 +101,9 @@
 //! program tried (#109-#113): the copied path holds handler frames only
 //! (site frames are shared, D1 of the multi-shot spec), and their mutable
 //! words, `next` and `parent`, are rewritten at every resume before use.
+//! E5 step 1's (main's value by the reflection table): Z1, a field's node one
+//! word late: focused #115, #116. Z2, a constructor's name one byte late:
+//! #115, #116. Z4, a `Float` described as an `Int`: #116.
 
 // Only the module reader is used here.
 #[allow(dead_code)]

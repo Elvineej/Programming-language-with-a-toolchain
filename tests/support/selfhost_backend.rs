@@ -276,4 +276,14 @@ pub const FOCUSED: &[&str] = &[
     // Effects (E4, multi-shot): a multi-shot handle inside a one-shot one whose clause runs
     // between the two resumptions.
     "effect multi Choose { fn choose() -> Bool }\neffect Pause { fn pause(n: Int) -> Unit }\nfn inner() / {Pause} -> Int {\n  handle {\n    let a = if choose() { 1 } else { 2 }\n    pause(a)\n    let b = if choose() { 10 } else { 20 }\n    pause(b)\n    a + b\n  } with multi {\n    Choose.choose() -> resume(True) * 1000 + resume(False)\n    return(v) -> v\n  }\n}\npub fn main() / {IO} -> Int {\n  let r = handle { inner() } with {\n    Pause.pause(n) -> { io.println(\"pause \" <> int.to_string(n))\n      resume(Unit) }\n  }\n  io.println(int.to_string(r))\n  r\n}\n",
+    // Main's value by the reflection table (E5, step 1): a `String` main: its literal, escaped.
+    "pub fn main() -> String { \"hi \\\"there\\\"\" }\n",
+    // Main's value by the reflection table (E5, step 1): a recursive type's value as main's.
+    "type Shape { Circle(Int), Rect(Int, Int), Dot }\ntype Tree { Leaf, Node(Tree, Int, Tree) }\npub fn main() -> Tree { Node(Node(Leaf, 1, Leaf), 2, Leaf) }\n",
+    // Main's value by the reflection table (E5, step 1): instances of parametric types, a `Float` and a `Bool` inside.
+    "type Pair(a, b) { Pair(a, b) }\ntype Opt(a) { None, Some(a) }\npub fn main() -> Pair(Opt(String), List3) { Pair(Some(\"x\"), L3(Some(1.5), True)) }\ntype List3 { L3(Opt(Float), Bool) }\n",
+    // Main's value by the reflection table (E5, step 1): a function as main's value: stops by name.
+    "pub fn main() { fn(x) { x + 1 } }\n",
+    // Main's value by the reflection table (E5, step 1): an array as main's value: stops by name.
+    "pub fn main() -> Array(Int) { array.push(array.new(), 1) }\n",
 ];

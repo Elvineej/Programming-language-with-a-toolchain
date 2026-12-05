@@ -109,10 +109,27 @@ fn check_params(ps: List(CParam)) -> Stage {
 }
 fn check_fns(all: List(CFn), fs: List(CFn)) -> Stage {
   match fs {
-    Nil -> match main_type(all) { LI64 -> InStage  LI1 -> InStage  _ -> Outside("`main` of a type outside the stage") }
+    Nil -> match main_ty(all) {
+      No -> Outside("`main` of a type outside the stage")
+      Yes(t) -> if literal_ok(t) { InStage } else { Outside("`with any` at a type without a literal form") }
+    }
     Cons(CFn(_, ps, body), rest) -> first(check_params(ps), first(check_expr(all, param_names(ps, Nil), body), check_fns(all, rest)))
   }
 }
+fn main_ty(fs: List(CFn)) -> Maybe(Ty) {
+  match fs { Nil -> No  Cons(CFn(n, _, CExpr(_, _, t, _)), rest) -> if n == "main" { Yes(t) } else { main_ty(rest) } }
+}
+// A type the reflection table can describe (Rust's `Reflect::node`): no
+// type variable but an array's element.
+fn literal_ok(t: Ty) -> Bool {
+  match t {
+    TB(_) -> True
+    TFn(_, _, _) -> True
+    TCon(n, args) -> n == "Array" || all_literal(args)
+    _ -> False
+  }
+}
+fn all_literal(ts: List(Ty)) -> Bool { match ts { Nil -> True  Cons(t, rest) -> literal_ok(t) && all_literal(rest) } }
 fn main_type(fs: List(CFn)) -> LTy {
   match fs { Nil -> LNone  Cons(CFn(n, _, CExpr(_, _, t, _)), rest) -> if n == "main" { lt_of(t) } else { main_type(rest) } }
 }
@@ -952,6 +969,8 @@ fn prelude() -> String {
   "@elya_current_handler = external global ptr\n" <>
   "@elya_handle_end = external global ptr\n" <>
   "declare void @elya_resume_twice()\n" <>
+  "declare void @elya_trace_finish()\n" <>
+  "declare ptr @elya_any_show(i64, ptr, ptr, i64, i64, ptr, ptr)\n" <>
   "declare ptr @elya_cont_copy(ptr, i64, i64)\n" <>
   "declare void @elya_unhandled_effect()\n" <>
   "declare void @elya_handle_end_init(ptr)\n" <>
@@ -989,17 +1008,25 @@ fn prelude() -> String {
 fn main_float(fs: List(CFn)) -> Bool {
   match fs { Nil -> False  Cons(CFn(n, _, b), rest) -> if n == "main" { match ty_of(b) { TB(1) -> True  _ -> False } } else { main_float(rest) } }
 }
-fn entry(cx: ECx, main_lt: LTy, fl: Bool) -> String {
+fn entry(cx: ECx, main_lt: LTy, fl: Bool, rf: Refl) -> String {
+  match rf { Refl(True, globals, node) -> globals <> "define i64 @elya_entry() {\nentry:\n  %v = call tailcc " <> lt_text(main_lt) <> " @elya.main()\n" <>
+    (if main_lt == LPtr { "  %w = ptrtoint ptr %v to i64\n" } else { "  %w = add i64 %v, 0\n" }) <>
+    "  call void @elya_trace_finish()\n  %s = call ptr @elya_any_show(i64 " <> stag(cx) <> ", ptr @.any_table, ptr @.any_names, i64 " <> int.to_string(node) <> ", i64 %w, ptr @.any_before, ptr @.any_after)\n  call void @elya_println(ptr %s)\n  ret i64 0\n}\n\n" <> main_shim(cx, False)
+  Refl(False, _, _) -> entry_plain(cx, main_lt, fl) }
+}
+fn entry_plain(cx: ECx, main_lt: LTy, fl: Bool) -> String {
   "@.true = private unnamed_addr constant [4 x i8] c\"True\"\n@.false = private unnamed_addr constant [5 x i8] c\"False\"\n\n" <>
   "define i64 @elya_entry() {\nentry:\n  %v = call tailcc " <> lt_text(main_lt) <> " @elya.main()\n" <>
   (if main_lt == LI1 {
     "  %t = call ptr @elya_str_lit(i64 " <> stag(cx) <> ", ptr @.true, i64 4)\n  call void @elya_gc_push(ptr %t)\n  %f = call ptr @elya_str_lit(i64 " <> stag(cx) <> ", ptr @.false, i64 5)\n  call void @elya_gc_pop()\n  %s = select i1 %v, ptr %t, ptr %f\n  call void @elya_println(ptr %s)\n  ret i64 0\n}\n\n"
   } else { if fl {
     "  %s = call ptr @elya_float_to_string(i64 " <> stag(cx) <> ", i64 %v)\n  call void @elya_println(ptr %s)\n  ret i64 0\n}\n\n"
-  } else { "  ret i64 %v\n}\n\n" } }) <>
+  } else { "  ret i64 %v\n}\n\n" } }) <> main_shim(cx, !(main_lt == LI1 || fl))
+}
+fn main_shim(cx: ECx, prints: Bool) -> String {
   "define i32 @main(i32 %0, ptr %1) {\nentry:\n  call void @elya_gc_init(ptr @.gc_desc, i64 " <> int.to_string(rows(cx)) <> ")\n  call void @elya_eq_init(ptr @.eq_float, i64 " <> int.to_string(n_ctors(cx)) <> ")\n  call void @elya_handle_end_init(ptr @elya_rt_handle_end)\n" <>
   "  call void @elya_args_init(i32 %0, ptr %1)\n  %v = call i64 @elya_start(ptr @elya_entry)\n" <>
-  (if main_lt == LI1 || fl { "" } else { "  call void @elya_main_int(i64 %v)\n" }) <>
+  (if prints { "  call void @elya_main_int(i64 %v)\n" } else { "" }) <>
   "  call void @elya_gc_report()\n  ret i32 0\n}\n"
 }
 
@@ -2037,7 +2064,7 @@ pub fn emit_module(m0: CModule) -> String {
       let cs = match use_fns(gs, fs, use_tys(gs, ground_fields(ground_cs, Nil), Insts(Nil, n))) { Insts(insts, _) -> rev_onto(rev(ground_cs), rev(insts)) }
       let cx = ECx(sigs, cs, len_infos(cs, 0) + sites_fns(fs, 0), eff_cx(fs))
       match emit_fns(cx, fs, Emit(buffer.new(), 0, "entry", Mx(Nil, Nil, Nil, 0, Nil, FRows(Nil, Nil, 0)), 0)) {
-        Emit(body, _, _, Mx(ss, _, rws, _, _, fr), _) -> buffer.finish(buffer.push(emit_strs(rev(ss), buffer.push(buffer.new(), prelude() <> tables(cx, rev(rws), fr))), buffer.finish(body) <> entry(cx, match sig_of(sigs, "main") { ESig(_, _, r) -> r }, main_float(fs))))
+        Emit(body, _, _, Mx(ss, _, rws, _, _, fr), _) -> buffer.finish(buffer.push(emit_strs(rev(ss), buffer.push(buffer.new(), prelude() <> tables(cx, rev(rws), fr))), buffer.finish(body) <> entry(cx, match sig_of(sigs, "main") { ESig(_, _, r) -> r }, main_float(fs), reflect_main(cx, ts, fs))))
       }
     }
   }
@@ -2068,4 +2095,127 @@ pub fn main() / {IO} {
       }
     }
   }
+}
+
+// The reflection table (Rust's `reflect.rs`, spec 2026-10-30-elya-main-values
+// D1) for `main`'s value when it is not an `Int`, a `Unit`, a `Bool` or a
+// `Float` (which print as before): a flat array of words the runtime's
+// `elya_any_show` walks, a node an offset: `[kind]` for the base kinds,
+// `[5, n, (tag, name offset, name length, arity, field node * arity) * n]`
+// for a type with constructors, `[6]` for one never built. Two passes: the
+// nodes' offsets in Rust's order (a node, then its fields' nodes), then the
+// words.
+type Refl { Refl(Bool, String, Int) }
+type RNode { RNode(String, Ty, Int) }
+fn shows_value(t: Ty) -> Bool { match t { TB(0) -> False  TB(1) -> False  TB(2) -> False  TB(4) -> False  _ -> True } }
+fn reflect_main(cx: ECx, ts: List(CType), fs: List(CFn)) -> Refl {
+  match main_ty(fs) {
+    Yes(t) -> if shows_value(t) {
+      let nodes = match r_visit(cx, ts, t, RAcc(Nil, 0)) { RAcc(ns, _) -> rev_rnodes(ns, Nil) }
+      let words = r_words(cx, ts, nodes, nodes, 0, Nil)
+      match words {
+        RfW(ws, names) -> {
+          let nl = string.length(names)
+          Refl(True, "@.any_table = private unnamed_addr constant [" <> int.to_string(len_ints(ws, 0)) <> " x i64] [" <> int_list(rev_ints(ws, Nil)) <> "]\n" <>
+            "@.any_names = private unnamed_addr constant [" <> int.to_string(nl + 1) <> " x i8] c\"" <> names <> "\\00\"\n" <>
+            "@.any_before = private unnamed_addr constant [17 x i8] c\"main's value is \\00\"\n" <>
+            "@.any_after = private unnamed_addr constant [20 x i8] c\", which is not data\\00\"\n\n", r_offset(nodes, r_key(t)))
+        }
+      }
+    } else { Refl(False, "", 0) }
+    No -> Refl(False, "", 0)
+  }
+}
+type RAcc { RAcc(List(RNode), Int) }
+fn r_key(t: Ty) -> String { match t { TCon(n, Nil) -> n  TCon(_, _) -> mono.key_of(t)  TB(i) -> "$b" <> int.to_string(i)  TFn(_, _, _) -> "$fn"  _ -> "$?" } }
+fn r_seen(ns: List(RNode), k: String) -> Bool { match ns { Nil -> False  Cons(RNode(m, _, _), rest) -> m == k || r_seen(rest, k) } }
+fn r_offset(ns: List(RNode), k: String) -> Int { match ns { Nil -> 0 - 1  Cons(RNode(m, _, o), rest) -> if m == k { o } else { r_offset(rest, k) } } }
+fn rev_rnodes(xs: List(RNode), acc: List(RNode)) -> List(RNode) { match xs { Nil -> acc  Cons(x, rest) -> rev_rnodes(rest, Cons(x, acc)) } }
+fn rev_ints(xs: List(Int), acc: List(Int)) -> List(Int) { match xs { Nil -> acc  Cons(x, rest) -> rev_ints(rest, Cons(x, acc)) } }
+fn len_ints(xs: List(Int), n: Int) -> Int { match xs { Nil -> n  Cons(_, rest) -> len_ints(rest, n + 1) } }
+fn int_list(xs: List(Int)) -> String {
+  match xs { Nil -> ""  Cons(x, Nil) -> "i64 " <> int.to_string(x)  Cons(x, rest) -> "i64 " <> int.to_string(x) <> ", " <> int_list(rest) }
+}
+// A type's constructors in tag order: a ground type's by its declaration,
+// an instance's by its key.
+fn r_ctors(cx: ECx, ts: List(CType), t: Ty) -> List(CInfo) {
+  match cx { ECx(_, cs, _, _) -> match t {
+    TCon(n, Nil) -> r_ground(cs, r_names(ts, n))
+    _ -> r_inst(cs, type_key(t))
+  } }
+}
+fn r_names(ts: List(CType), n: String) -> List(String) {
+  match ts { Nil -> Nil  Cons(CType(m, cts), rest) -> if m == n { r_cnames(cts) } else { r_names(rest, n) } }
+}
+fn r_cnames(cs: List(CCtor)) -> List(String) { match cs { Nil -> Nil  Cons(CCtor(c, _), rest) -> Cons(c, r_cnames(rest)) } }
+fn r_ground(cs: List(CInfo), names: List(String)) -> List(CInfo) {
+  match cs { Nil -> Nil  Cons(CInfo(c, k, tag, fs), rest) -> if k == "" && has_str(names, c) { Cons(CInfo(c, k, tag, fs), r_ground(rest, names)) } else { r_ground(rest, names) } }
+}
+fn r_inst(cs: List(CInfo), key: String) -> List(CInfo) {
+  match cs { Nil -> Nil  Cons(CInfo(c, k, tag, fs), rest) -> if k == key { Cons(CInfo(c, k, tag, fs), r_inst(rest, key)) } else { r_inst(rest, key) } }
+}
+fn has_str(xs: List(String), s: String) -> Bool { match xs { Nil -> False  Cons(x, rest) -> x == s || has_str(rest, s) } }
+fn r_size(cs: List(CInfo), n: Int) -> Int { match cs { Nil -> n  Cons(CInfo(_, _, _, fs), rest) -> r_size(rest, n + 4 + len_tys(fs, 0)) } }
+fn r_adt(t: Ty) -> Bool { match t { TCon(n, args) -> !(n == "Array" || n == "Buffer" && is_nil_tys(args))  _ -> False } }
+fn is_nil_tys(ts: List(Ty)) -> Bool { match ts { Nil -> True  _ -> False } }
+// Pass one: every node reached, newest first, with its offset.
+fn r_visit(cx: ECx, ts: List(CType), t: Ty, acc: RAcc) -> RAcc {
+  match acc {
+    RAcc(ns, at) -> {
+      let k = r_key(t)
+      if r_seen(ns, k) { RAcc(ns, at) } else {
+        if r_adt(t) {
+          let cs = r_ctors(cx, ts, t)
+          match cs {
+            Nil -> RAcc(Cons(RNode(k, t, at), ns), at + 1)
+            _ -> r_visit_fields(cx, ts, cs, RAcc(Cons(RNode(k, t, at), ns), at + r_size(cs, 2)))
+          }
+        } else { RAcc(Cons(RNode(k, t, at), ns), at + 1) }
+      }
+    }
+  }
+}
+fn r_visit_fields(cx: ECx, ts: List(CType), cs: List(CInfo), acc: RAcc) -> RAcc {
+  match cs { Nil -> acc  Cons(CInfo(_, _, _, fs), rest) -> r_visit_fields(cx, ts, rest, r_visit_tys(cx, ts, fs, acc)) }
+}
+fn r_visit_tys(cx: ECx, ts: List(CType), fs: List(Ty), acc: RAcc) -> RAcc { match fs { Nil -> acc  Cons(f, rest) -> r_visit_tys(cx, ts, rest, r_visit(cx, ts, f, acc)) } }
+// Pass two: the words (newest first) and the names' bytes.
+type RfW { RfW(List(Int), String) }
+fn r_kind(t: Ty) -> Int {
+  match t {
+    TB(0) -> 0  TB(1) -> 7  TB(2) -> 1  TB(4) -> 2  TB(3) -> 3  TFn(_, _, _) -> 4
+    TCon(n, args) -> if n == "Array" { 9 } else { if n == "Buffer" && is_nil_tys(args) { 8 } else { 5 } }
+    _ -> 6
+  }
+}
+fn r_words(cx: ECx, ts: List(CType), all: List(RNode), ns: List(RNode), dummy: Int, ws: List(Int)) -> RfW {
+  r_words_n(cx, ts, all, ns, RfW(ws, ""))
+}
+fn r_words_n(cx: ECx, ts: List(CType), all: List(RNode), ns: List(RNode), acc: RfW) -> RfW {
+  match ns {
+    Nil -> acc
+    Cons(RNode(_, t, _), rest) -> r_words_n(cx, ts, all, rest, r_node_words(cx, ts, all, t, acc))
+  }
+}
+fn r_node_words(cx: ECx, ts: List(CType), all: List(RNode), t: Ty, acc: RfW) -> RfW {
+  match acc {
+    RfW(ws, names) -> if r_kind(t) == 5 {
+      let cs = r_ctors(cx, ts, t)
+      match cs {
+        Nil -> RfW(Cons(6, ws), names)
+        _ -> r_ctor_words(all, cs, RfW(Cons(len_infos(cs, 0), Cons(5, ws)), names))
+      }
+    } else { RfW(Cons(r_kind(t), ws), names) }
+  }
+}
+fn r_ctor_words(all: List(RNode), cs: List(CInfo), acc: RfW) -> RfW {
+  match cs {
+    Nil -> acc
+    Cons(CInfo(c, _, tag, fs), rest) -> match acc {
+      RfW(ws, names) -> r_ctor_words(all, rest, RfW(r_field_words(all, fs, Cons(len_tys(fs, 0), Cons(string.length(c), Cons(string.length(names), Cons(tag, ws))))), names <> c))
+    }
+  }
+}
+fn r_field_words(all: List(RNode), fs: List(Ty), ws: List(Int)) -> List(Int) {
+  match fs { Nil -> ws  Cons(f, rest) -> r_field_words(all, rest, Cons(r_offset(all, r_key(f)), ws)) }
 }
