@@ -520,11 +520,19 @@ fn sub_binds(ts: List(CType), gs: List(CGeneric), ps: List(CPat), fs: List(Ty), 
   match ps {
     Nil -> bs
     Cons(p, rest) -> match fs {
-      Cons(f, fr) -> sub_binds(ts, gs, rest, fr, pat_binds(ts, gs, p, f, bs))
+      // A declared field holding a function gives its binders no type: core
+      // in Elya keeps a declaration's field types for their layout only, a
+      // row parameter's row dropped (`{e}` becomes `{}`), so the adapter
+      // would see a convention the value does not have (the gate caught
+      // examples/06_structured.elya rebuilding a list of effectful steps as
+      // pure ones). Rust's `generic_fields` substitutes the rows.
+      Cons(f, fr) -> sub_binds(ts, gs, rest, fr, if has_fn(f) { untyped(Cons(p, Nil), bs) } else { pat_binds(ts, gs, p, f, bs) })
       Nil -> sub_binds(ts, gs, rest, Nil, untyped(Cons(p, Nil), bs))
     }
   }
 }
+fn has_fn(t: Ty) -> Bool { match t { TFn(_, _, _) -> True  TCon(_, args) -> any_fn(args)  _ -> False } }
+fn any_fn(ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> has_fn(t) || any_fn(rest) } }
 fn untyped(ps: List(CPat), bs: ZBinds) -> ZBinds { untyped_names(pats_names(ps, Nil), bs) }
 fn untyped_names(ns: List(String), bs: ZBinds) -> ZBinds { match ns { Nil -> bs  Cons(n, rest) -> untyped_names(rest, ZB(n, False, TNone, bs)) } }
 

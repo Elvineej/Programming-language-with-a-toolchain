@@ -114,6 +114,9 @@
 //! #107, which E5a's adapter now builds). W2, a callee's upcast result not
 //! adapted: #130. W3, a rebuilt field coerced to its own type: #132, #133.
 //! W4, a coercion function not cached: #132 never ends.
+//! W5, pattern binders typed through declared fields that hold functions
+//! (core in Elya drops a field's row parameter): examples/06_structured.elya
+//! segfaults (the gate's first run caught it).
 
 // Only the module reader is used here.
 #[allow(dead_code)]

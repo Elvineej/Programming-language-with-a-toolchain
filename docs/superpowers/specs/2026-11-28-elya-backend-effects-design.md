@@ -270,7 +270,13 @@ adapted; a parametric type's value is rebuilt by `$coerce.<type>.<n>`,
 cached by the pair of types and named before its body (recursion), refused
 for a non-regular type, as Rust refuses. Focused 107 (the review's p2,
 refused in E3) now builds and compares; so does corpus c209. Focused
-127-133; controls W1-W4 in the test's header.
+127-133; controls W1-W5 in the test's header. One difference from Rust,
+found by the gate: a pattern binder is typed through its constructor's
+declared fields only when they hold no function, because core in Elya keeps
+a declaration's field types for their layout and drops a row parameter's
+row (`fn(a) / {e} -> ..` becomes `fn(a) -> ..`), which made the adapter
+rebuild `examples/06_structured.elya`'s list of effectful steps as pure ones
+(a segfault). Every example but 08 (time) and 09 (`with any`) now compares.
 
 Still refused: a top-level function used as a value at an upcast type (Rust
 builds `twice(inc, 3)` with `inc` direct where an effectful parameter is
