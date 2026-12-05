@@ -117,6 +117,9 @@
 //! W5, pattern binders typed through declared fields that hold functions
 //! (core in Elya drops a field's row parameter): examples/06_structured.elya
 //! segfaults (the gate's first run caught it).
+//! Local let-polymorphism's (mono.elya's local clones): L1, uses not
+//! renamed: focused #138, #139. L2, renaming through a shadowing `let`: #136.
+//! L3, each clone monomorphized at the outer substitution: #138, #139.
 
 // Only the module reader is used here.
 #[allow(dead_code)]

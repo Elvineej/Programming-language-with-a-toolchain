@@ -316,4 +316,16 @@ pub const FOCUSED: &[&str] = &[
     "effect E { fn e() -> Int }\ntype Option(a) { None, Some(a) }\ntype L(a) { Nil, Cons(a, L(a)) }\nfn sum(xs: L(fn() / {E} -> Int)) / {E} -> Int { match xs { Nil -> e()  Cons(k, r) -> k() + 10 * sum(r) } }\npub fn main() -> Int {\n  let mk = fn() { Cons(fn() { 1 }, Cons(fn() { 20 }, Nil)) }\n  handle { sum(mk()) } with { E.e() -> resume(3) }\n}\n",
     // Upcasts (E5a, the adapter): nested data rebuilt, printing before the upcast kept in place.
     "effect E { fn e() -> Int }\ntype Option(a) { None, Some(a) }\ntype Box(a) { Box(Option(a), Option(a)) }\nfn run(b: Box(fn() / {E} -> Int)) / {E} -> Int {\n  match b { Box(Some(k), None) -> k() * e()  Box(_, _) -> 0 }\n}\npub fn main() -> Int {\n  let mk = fn() { io.println(\"made\")\n    Box(Some(fn() { 7 }), None) }\n  handle { run(mk()) } with { E.e() -> resume(6) }\n}\n",
+    // Local let-polymorphism (a lambda cloned per use type): a local generic lambda used through another at two conventions.
+    "effect L { fn lg(x: Int) -> Int }\npub fn main() -> Int {\n  let f = fn(g) { g(1) }\n  let h = fn(g) { f(g) * 10 }\n  let a = h(fn(y) { y + 1 })\n  let b = handle { h(fn(y) { lg(y) }) } with { L.lg(q) -> resume(q + 7)  return(r) -> r }\n  a * 1000 + b\n}\n",
+    // Local let-polymorphism (a lambda cloned per use type): one local generic called at two types inside another local generic.
+    "effect L { fn lg(x: Int) -> Int }\npub fn main() -> Int {\n  let f = fn(g) { g(1) }\n  let h = fn(g) { f(g) + f(fn(y) { y * 100 }) }\n  let a = h(fn(y) { y + 1 })\n  let b = handle { h(fn(y) { lg(y) }) } with { L.lg(q) -> resume(q + 7)  return(r) -> r }\n  a * 1000 + b\n}\n",
+    // Local let-polymorphism (a lambda cloned per use type): a shadowing local generic inside a handle: its uses are not the outer one's.
+    "effect L { fn lg(x: Int) -> Int }\npub fn main() -> Int {\n  let f = fn(g) { g(1) }\n  let r = handle { let f = fn(g) { g(2) * 100 }\n    f(fn(y) { lg(y) }) } with { L.lg(q) -> resume(q + 7)  return(r) -> r }\n  r + handle { f(fn(y) { lg(y) }) } with { L.lg(q) -> resume(q + 3)  return(r) -> r }\n}\n",
+    // Local let-polymorphism (a lambda cloned per use type): a local generic inside a recursive function specialized by convention.
+    "effect L { fn lg(x: Int) -> Int }\nfn go(f, n) {\n  let step = fn(g, m) { g(m) * 2 }\n  if n == 0 { 0 } else { step(f, n) + go(f, n - 1) }\n}\npub fn main() -> Int {\n  let a = go(fn(x) { x }, 4)\n  let b = handle { go(fn(x) { lg(x) }, 4) } with { L.lg(q) -> resume(q * 100)  return(r) -> r }\n  a * 100000 + b\n}\n",
+    // Local let-polymorphism (a lambda cloned per use type): local generics nested three deep, each instantiated at its own type.
+    "type T(a, b, c) { T(a, b, c) }\npub fn main() -> Int {\n  let outer = fn(a) {\n    let inner = fn(b) { let three = fn(c) { T(a, b, c) }  three }\n    inner\n  }\n  let t = outer(1)(\"x\")(True)\n  match t { T(x, _, _) -> x }\n}\n",
+    // Local let-polymorphism (a lambda cloned per use type): a local generic closing over a generic function's parameter.
+    "type P(a, b) { P(a, b) }\nfn keep(x: a) -> a {\n  let g = fn() { x }\n  let both = fn(y) { P(g(), y) }\n  match both(1) { P(z, _) -> z }\n}\npub fn main() -> Int { keep(7) }\n",
 ];

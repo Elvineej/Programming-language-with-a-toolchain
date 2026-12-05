@@ -167,7 +167,9 @@ fn mexpr(st: MState, ss: List(MSub), locals: List(String), e: CExpr) -> MR(CExpr
         // not done here, so the value is marked and the back end refuses it.
         KLet(n, v, body) -> match mexpr(st, ss, locals, v) {
           MR(v2, st2) -> match mexpr(st2, ss, Cons(n, locals), body) {
-            MR(b2, st3) -> MR(CExpr(a, b, t, KLet(n, if has_var(sub_ty(ss, expr_ty(v))) { generic_let(v2) } else { v2 }, b2)), st3)
+            MR(b2, st3) -> if has_var(sub_ty(ss, expr_ty(v))) && is_lambda(v) {
+              local_clones(st3, ss, locals, a, b, t, n, v, v2, b2, uses_of(n, b2, MUseEnd))
+            } else { MR(CExpr(a, b, t, KLet(n, if has_var(sub_ty(ss, expr_ty(v))) { generic_let(v2) } else { v2 }, b2)), st3) }
           }
         }
         KIf(c, x, y) -> match mexpr(st, ss, locals, c) {
@@ -225,6 +227,97 @@ pub fn mono(m: CModule) -> CModule {
   match m {
     CModule(ts, gs, fs) -> match ground_fns(MSt(fs, Nil, Nil, 0), fs, Nil) {
       MR(done, st) -> match drain(st, Nil) { MR(more, _) -> CModule(ts, gs, rev_onto(done, rev(more))) }
+    }
+  }
+}
+
+// A `let` of a lambda generalized and used at several types (`mono.rs`'s
+// local clones): one clone of the value per ground type its uses have,
+// `<name>.mono.local.<i>`, each the original value monomorphized at that
+// type, bound before the original (in the scope its value sees) with the
+// uses renamed; the original stays, at its variables' default (`Unit`).
+// Only a lambda: another value might have effects to run once.
+fn is_lambda(e: CExpr) -> Bool { match e { CExpr(_, _, _, KLambda(_, _)) -> True  _ -> False } }
+type MUse { MUseEnd, MUse(String, Ty, MUse) }
+fn use_known(us: MUse, k: String) -> Bool { match us { MUseEnd -> False  MUse(m, _, rest) -> m == k || use_known(rest, k) } }
+fn names_have(ns: List(String), n: String) -> Bool { match ns { Nil -> False  Cons(m, rest) -> m == n || names_have(rest, n) } }
+fn param_has(ps: List(CParam), n: String) -> Bool { match ps { Nil -> False  Cons(CParam(m, _), rest) -> m == n || param_has(rest, n) } }
+// The distinct types `n`'s free uses have in `e`, oldest first at the end.
+fn uses_of(n: String, e: CExpr, acc: MUse) -> MUse {
+  match e {
+    CExpr(_, _, t, k) -> match k {
+      KVar(m) -> if m == n && !use_known(acc, key_of(t)) { MUse(key_of(t), t, acc) } else { acc }
+      KApp(f, xs) -> uses_list(n, xs, uses_of(n, f, acc))
+      KBuiltin(_, xs) -> uses_list(n, xs, acc)
+      KCtor(_, xs) -> uses_list(n, xs, acc)
+      KPrim(_, xs) -> uses_list(n, xs, acc)
+      KPerform(_, _, _, xs) -> uses_list(n, xs, acc)
+      KResume(v) -> uses_of(n, v, acc)
+      KLambda(ps, b) -> if param_has(ps, n) { acc } else { uses_of(n, b, acc) }
+      KLet(m, v, b) -> if m == n { uses_of(n, v, acc) } else { uses_of(n, b, uses_of(n, v, acc)) }
+      KIf(c, x, y) -> uses_of(n, y, uses_of(n, x, uses_of(n, c, acc)))
+      KMatch(sc, arms) -> uses_arms(n, arms, uses_of(n, sc, acc))
+      KHandle(body, _, cs, ret) -> {
+        let acc2 = uses_clauses(n, cs, uses_of(n, body, acc))
+        match ret { No -> acc2  Yes(CRet(m, rb)) -> if m == n { acc2 } else { uses_of(n, rb, acc2) } }
+      }
+      _ -> acc
+    }
+  }
+}
+fn uses_list(n: String, xs: List(CExpr), acc: MUse) -> MUse { match xs { Nil -> acc  Cons(x, rest) -> uses_list(n, rest, uses_of(n, x, acc)) } }
+fn uses_arms(n: String, arms: List(CArm), acc: MUse) -> MUse {
+  match arms { Nil -> acc  Cons(CArm(p, b), rest) -> uses_arms(n, rest, if names_have(pat_names(p, Nil), n) { acc } else { uses_of(n, b, acc) }) }
+}
+fn uses_clauses(n: String, cs: List(CClause), acc: MUse) -> MUse {
+  match cs { Nil -> acc  Cons(CClause(_, _, ps, b), rest) -> uses_clauses(n, rest, if param_has(ps, n) { acc } else { uses_of(n, b, acc) }) }
+}
+// `n`'s free uses at the type keyed `k` renamed to `to`.
+fn rename(n: String, k: String, to: String, e: CExpr) -> CExpr {
+  match e {
+    CExpr(a, b, t, kd) -> CExpr(a, b, t, match kd {
+      KVar(m) -> if m == n && key_of(t) == k { KVar(to) } else { kd }
+      KApp(f, xs) -> KApp(rename(n, k, to, f), rename_list(n, k, to, xs))
+      KBuiltin(o, xs) -> KBuiltin(o, rename_list(n, k, to, xs))
+      KCtor(o, xs) -> KCtor(o, rename_list(n, k, to, xs))
+      KPrim(o, xs) -> KPrim(o, rename_list(n, k, to, xs))
+      KPerform(eff, op, ot, xs) -> KPerform(eff, op, ot, rename_list(n, k, to, xs))
+      KResume(v) -> KResume(rename(n, k, to, v))
+      KLambda(ps, body) -> if param_has(ps, n) { kd } else { KLambda(ps, rename(n, k, to, body)) }
+      KLet(m, v, body) -> KLet(m, rename(n, k, to, v), if m == n { body } else { rename(n, k, to, body) })
+      KIf(c, x, y) -> KIf(rename(n, k, to, c), rename(n, k, to, x), rename(n, k, to, y))
+      KMatch(sc, arms) -> KMatch(rename(n, k, to, sc), rename_arms(n, k, to, arms))
+      KHandle(body, m, cs, ret) -> KHandle(rename(n, k, to, body), m, rename_clauses(n, k, to, cs), match ret {
+        No -> No
+        Yes(CRet(r, rb)) -> Yes(CRet(r, if r == n { rb } else { rename(n, k, to, rb) }))
+      })
+      _ -> kd
+    })
+  }
+}
+fn rename_list(n: String, k: String, to: String, xs: List(CExpr)) -> List(CExpr) { match xs { Nil -> Nil  Cons(x, rest) -> Cons(rename(n, k, to, x), rename_list(n, k, to, rest)) } }
+fn rename_arms(n: String, k: String, to: String, arms: List(CArm)) -> List(CArm) {
+  match arms { Nil -> Nil  Cons(CArm(p, b), rest) -> Cons(CArm(p, if names_have(pat_names(p, Nil), n) { b } else { rename(n, k, to, b) }), rename_arms(n, k, to, rest)) }
+}
+fn rename_clauses(n: String, k: String, to: String, cs: List(CClause)) -> List(CClause) {
+  match cs { Nil -> Nil  Cons(CClause(eff, op, ps, b), rest) -> Cons(CClause(eff, op, ps, if param_has(ps, n) { b } else { rename(n, k, to, b) }), rename_clauses(n, k, to, rest)) }
+}
+fn append_subs(xs: List(MSub), ys: List(MSub)) -> List(MSub) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, append_subs(rest, ys)) } }
+// The uses renamed first (each type keyed to its clone), then the clones
+// bound around the original, newest first, so the oldest ends outermost.
+fn local_clones(st: MState, ss: List(MSub), locals: List(String), a: Int, b: Int, t: Ty, n: String, v: CExpr, v2: CExpr, body: CExpr, us: MUse) -> MR(CExpr) {
+  clone_uses(st, ss, locals, a, b, t, n, v, us, count_uses(us, 0) - 1, CExpr(a, b, t, KLet(n, v2, rename_all(n, us, count_uses(us, 0) - 1, body))))
+}
+fn count_uses(us: MUse, k: Int) -> Int { match us { MUseEnd -> k  MUse(_, _, rest) -> count_uses(rest, k + 1) } }
+fn local_name(n: String, i: Int) -> String { n <> ".mono.local." <> int.to_string(i) }
+fn rename_all(n: String, us: MUse, i: Int, e: CExpr) -> CExpr {
+  match us { MUseEnd -> e  MUse(k, _, rest) -> rename_all(n, rest, i - 1, rename(n, k, local_name(n, i), e)) }
+}
+fn clone_uses(st: MState, ss: List(MSub), locals: List(String), a: Int, b: Int, t: Ty, n: String, v: CExpr, us: MUse, i: Int, out: CExpr) -> MR(CExpr) {
+  match us {
+    MUseEnd -> MR(out, st)
+    MUse(_, u, rest) -> match mexpr(st, append_subs(match_ty(sub_ty(ss, expr_ty(v)), u, Nil), ss), locals, v) {
+      MR(vi, st2) -> clone_uses(st2, ss, locals, a, b, t, n, v, rest, i - 1, CExpr(a, b, t, KLet(local_name(n, i), vi, out)))
     }
   }
 }
