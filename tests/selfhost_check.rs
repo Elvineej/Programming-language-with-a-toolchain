@@ -345,7 +345,16 @@ fn the_checker_in_elya_agrees_on_what_imports_grant() {
         let (path, want) = support::f6_program(&dir, files);
         refused += want.matches("E0606").count();
         let host = Host {
-            args: vec![path.into_os_string(), root.join("src/std").into_os_string()],
+            // Forward slashes: the resolver in Elya finds a root's
+            // directory by `/` alone (as on Linux, where a backslash is part of a name).
+            args: vec![
+                path.display().to_string().replace('\\', "/").into(),
+                root.join("src/std")
+                    .display()
+                    .to_string()
+                    .replace('\\', "/")
+                    .into(),
+            ],
             ..Host::default()
         };
         let (interpreter, result) = elya::eval::run_module_keeping_host(&module, World::Live, host);
