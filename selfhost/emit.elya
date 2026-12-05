@@ -490,8 +490,8 @@ fn emit(cx: ECx, env: List(EBind), pend: List(Val), e: CExpr, em: Emit) -> Gotv 
         }
       }
       KHandle(body, _, cs, ret) -> emit_handle(cx, env, pend, body, cs, ret, t, em)
-      KResume(v) -> match emit(cx, env, pend, v, em) {
-        Gotv(val, em2) -> match resume_start(env, val, No, em2) {
+      KResume(v) -> match emit(cx, env, pend, unmulti(v), em) {
+        Gotv(val, em2) -> match resume_start(cx, env, val, No, is_multi_arg(v), roots(env, pend, Cons(val, Nil)), em2) {
           Resumed(w, rk, rc, rp, em3) -> match rooted(em3, roots(env, pend, Nil), "call tailcc i64 " <> rc <> "(i64 " <> w <> ", ptr " <> rk <> ")", LI64) {
             Gotv(Val(r, _), em4) -> from_word(line(em4, "store ptr " <> rp <> ", ptr @elya_current_handler"), r, lt_of(t))
           }
@@ -952,6 +952,7 @@ fn prelude() -> String {
   "@elya_current_handler = external global ptr\n" <>
   "@elya_handle_end = external global ptr\n" <>
   "declare void @elya_resume_twice()\n" <>
+  "declare ptr @elya_cont_copy(ptr, i64, i64)\n" <>
   "declare void @elya_unhandled_effect()\n" <>
   "declare void @elya_handle_end_init(ptr)\n" <>
   // The end frame's code: the current handler's (spec
@@ -1424,12 +1425,10 @@ fn uses_cps(n: String, e: CExpr) -> Bool {
   }
 }
 fn any_uses_cps(n: String, xs: List(CExpr)) -> Bool { match xs { Nil -> False  Cons(x, rest) -> uses_cps(n, x) || any_uses_cps(n, rest) } }
-fn handle_ok(x: EffEnv, b: CExpr, m: Bool, cs: List(CClause), ret: Maybe(CRet)) -> Stage {
-  if m { Outside("a multi-shot handler") } else {
-    if any_op_clause(cs) { Outside("a `with any` handler") } else {
-      if wide_clause(cs) { Outside("an operation of more than two parameters") } else {
-        if has_cps_resume(b) || match ret { No -> False  Yes(CRet(_, rb)) -> has_cps_resume(rb) } { Outside("a resume of a leaking handle inside another handle's body") } else { InStage }
-      }
+fn handle_ok(x: EffEnv, b: CExpr, m: Int, cs: List(CClause), ret: Maybe(CRet)) -> Stage {
+  if any_op_clause(cs) { Outside("a `with any` handler") } else {
+    if wide_clause(cs) { Outside("an operation of more than two parameters") } else {
+      if has_cps_resume(b) || match ret { No -> False  Yes(CRet(_, rb)) -> has_cps_resume(rb) } { Outside("a resume of a leaking handle inside another handle's body") } else { InStage }
     }
   }
 }
@@ -1575,8 +1574,8 @@ fn cps_rest(cx: ECx, env: List(EBind), e: CExpr, em: Emit) -> Emit {
       KBuiltin("$cps", Cons(CExpr(_, _, _, KHandle(body, _, cs, ret)), Nil)) -> cps_handle(cx, env, body, cs, ret, em)
       // A CPS resume: the handler frame's next becomes this resume's
       // continuation, so the resumed computation's end comes back here.
-      KBuiltin("$resume", Cons(v, Nil)) -> match emit(cx, env, Nil, v, em) {
-        Gotv(val, em2) -> match resume_start(env, val, Yes(lookup(env, "$kont")), em2) {
+      KBuiltin("$resume", Cons(v, Nil)) -> match emit(cx, env, Nil, unmulti(v), em) {
+        Gotv(val, em2) -> match resume_start(cx, env, val, Yes(lookup(env, "$kont")), is_multi_arg(v), roots(env, Nil, Cons(val, Nil)), em2) {
           Resumed(w, rk, rc, _, em3) -> match fresh(em3) {
             Fresh1(r, em4) -> line(line(em4, r <> " = musttail call tailcc i64 " <> rc <> "(i64 " <> w <> ", ptr " <> rk <> ")"), "ret i64 " <> r)
           }
@@ -1768,28 +1767,79 @@ fn clause_fns(cx: ECx, hn: String, cps: Bool, cs: List(CClause), j: Int, saved: 
 // handler frame reparented to the current one, the innermost handler made
 // current, then its code is called (or jumped to, in tail position).
 linear type Resumed { Resumed(String, String, String, String, Emit) }
-fn resume_start(env: List(EBind), val: Val, next: Maybe(Val), em: Emit) -> Resumed {
-  let cont = vtext(lookup(env, "$cont"))
+// A resume's first half: one-shot, the trap on a second resume and the
+// continuation marked used (word 2 zeroed); a `with multi` handle's (`mul`,
+// E4) re-enters a copy instead (`elya_cont_copy`, rooting `rs` and the
+// value, as Rust's `take_continuation`), the original never marked.
+fn resume_start(cx: ECx, env: List(EBind), val: Val, next: Maybe(Val), mul: Bool, rs: List(String), em: Emit) -> Resumed {
+  let cont0 = vtext(lookup(env, "$cont"))
   match to_word(em, val) {
-    Gotv(Val(w, _), em1) -> match load_field(em1, cont, 2, TB(0)) {
-      Gotv(Val(used, _), em2) -> match fresh(em2) {
-        Fresh1(z, em3) -> match fresh(trap(line(em3, z <> " = icmp eq i64 " <> used <> ", 0"), z, "elya_resume_twice")) {
-          Fresh1(zp, em4) -> match assign(line(line(em4, zp <> " = getelementptr i64, ptr " <> cont <> ", i64 2"), "store i64 0, ptr " <> zp), "inttoptr i64 " <> used <> " to ptr", LPtr) {
-            Gotv(Val(rhf, _), em5) -> match load_field(em5, cont, 1, TB(3)) {
-              Gotv(Val(rk, _), em6) -> match load_field(em6, rk, 1, TB(3)) {
-                Gotv(Val(rc, _), em7) -> match load_field(em7, cont, 3, TB(3)) {
-                  Gotv(Val(rh, _), em8) -> match fresh(em8) {
-                    Fresh1(rp, em9) -> {
-                      let em10 = match next { No -> em9  Yes(k) -> store_fields(em9, rhf, Cons(k, Nil), 2) }
-                      Resumed(w, rk, rc, rp, line(store_fields(line(em10, rp <> " = load ptr, ptr @elya_current_handler"), rhf, Cons(Val(rp, LPtr), Nil), 4), "store ptr " <> rh <> ", ptr @elya_current_handler"))
-                    }
-                  }
+    Gotv(Val(w, _), em1) -> {
+      let took = if mul {
+        match rooted(em1, rs, "call ptr @elya_cont_copy(ptr " <> cont0 <> ", i64 " <> int.to_string(handler_base(cx)) <> ", i64 " <> int.to_string(cont_tag(cx)) <> ")", LPtr) {
+          Gotv(Val(c, _), em2) -> match load_field(em2, c, 2, TB(3)) { Gotv(Val(h, _), em3) -> Took(c, h, em3) }
+        }
+      } else {
+        match load_field(em1, cont0, 2, TB(0)) {
+          Gotv(Val(used, _), em2) -> match fresh(em2) {
+            Fresh1(z, em3) -> match fresh(trap(line(em3, z <> " = icmp eq i64 " <> used <> ", 0"), z, "elya_resume_twice")) {
+              Fresh1(zp, em4) -> match assign(line(line(em4, zp <> " = getelementptr i64, ptr " <> cont0 <> ", i64 2"), "store i64 0, ptr " <> zp), "inttoptr i64 " <> used <> " to ptr", LPtr) {
+                Gotv(Val(h, _), em5) -> Took(cont0, h, em5)
+              }
+            }
+          }
+        }
+      }
+      match took {
+        Took(cont, rhf, em5) -> match load_field(em5, cont, 1, TB(3)) {
+          Gotv(Val(rk, _), em6) -> match load_field(em6, rk, 1, TB(3)) {
+            Gotv(Val(rc, _), em7) -> match load_field(em7, cont, 3, TB(3)) {
+              Gotv(Val(rh, _), em8) -> match fresh(em8) {
+                Fresh1(rp, em9) -> {
+                  let em10 = match next { No -> em9  Yes(k) -> store_fields(em9, rhf, Cons(k, Nil), 2) }
+                  Resumed(w, rk, rc, rp, line(store_fields(line(em10, rp <> " = load ptr, ptr @elya_current_handler"), rhf, Cons(Val(rp, LPtr), Nil), 4), "store ptr " <> rh <> ", ptr @elya_current_handler"))
                 }
               }
             }
           }
         }
       }
+    }
+  }
+}
+linear type Took { Took(String, String, Emit) }
+// A resume's argument as marked by `multi_marks` (E4): `$m` around it when
+// its handle is `with multi`.
+fn is_multi_arg(v: CExpr) -> Bool { match v { CExpr(_, _, _, KBuiltin("$m", _)) -> True  _ -> False } }
+fn unmulti(v: CExpr) -> CExpr { match v { CExpr(_, _, _, KBuiltin("$m", Cons(x, Nil))) -> x  _ -> v } }
+// After the pre-pass: every resume whose handle is `with multi` (its owner as
+// in `mark`: a handle's clauses are inside it, its body and return clause
+// are not) has its argument wrapped in `$m`.
+fn multi_marks_fns(fs: List(CFn)) -> List(CFn) {
+  match fs { Nil -> Nil  Cons(CFn(n, ps, b), rest) -> Cons(CFn(n, ps, mm(b, False)), multi_marks_fns(rest)) }
+}
+fn mms(xs: List(CExpr), mul: Bool) -> List(CExpr) { match xs { Nil -> Nil  Cons(x, rest) -> Cons(mm(x, mul), mms(rest, mul)) } }
+fn mm_arms(arms: List(CArm), mul: Bool) -> List(CArm) { match arms { Nil -> Nil  Cons(CArm(p, b), rest) -> Cons(CArm(p, mm(b, mul)), mm_arms(rest, mul)) } }
+fn mm_clauses(cs: List(CClause), mul: Bool) -> List(CClause) {
+  match cs { Nil -> Nil  Cons(CClause(e, o, ps, b), rest) -> Cons(CClause(e, o, ps, mm(b, mul)), mm_clauses(rest, mul)) }
+}
+fn mwrap(v: CExpr, mul: Bool) -> CExpr { if mul { match v { CExpr(a, b, t, _) -> CExpr(a, b, t, KBuiltin("$m", Cons(v, Nil))) } } else { v } }
+fn mm(e: CExpr, mul: Bool) -> CExpr {
+  match e {
+    CExpr(a, b, t, k) -> match k {
+      KHandle(body, m, cs, ret) -> CExpr(a, b, t, KHandle(mm(body, mul), m, mm_clauses(cs, m >= 2), match ret { No -> No  Yes(CRet(n, rb)) -> Yes(CRet(n, mm(rb, mul))) }))
+      KResume(v) -> CExpr(a, b, t, KResume(mwrap(mm(v, mul), mul)))
+      KBuiltin("$resume", Cons(v, Nil)) -> CExpr(a, b, t, KBuiltin("$resume", Cons(mwrap(mm(v, mul), mul), Nil)))
+      KApp(f, xs) -> CExpr(a, b, t, KApp(mm(f, mul), mms(xs, mul)))
+      KBuiltin(n, xs) -> CExpr(a, b, t, KBuiltin(n, mms(xs, mul)))
+      KCtor(n, xs) -> CExpr(a, b, t, KCtor(n, mms(xs, mul)))
+      KPrim(o, xs) -> CExpr(a, b, t, KPrim(o, mms(xs, mul)))
+      KPerform(eff, op, ot, xs) -> CExpr(a, b, t, KPerform(eff, op, ot, mms(xs, mul)))
+      KLambda(ps, body) -> CExpr(a, b, t, KLambda(ps, mm(body, mul)))
+      KLet(n, v, body) -> CExpr(a, b, t, KLet(n, mm(v, mul), mm(body, mul)))
+      KIf(c, x, y) -> CExpr(a, b, t, KIf(mm(c, mul), mm(x, mul), mm(y, mul)))
+      KMatch(sc, arms) -> CExpr(a, b, t, KMatch(mm(sc, mul), mm_arms(arms, mul)))
+      _ -> e
     }
   }
 }
@@ -1802,8 +1852,8 @@ fn clause_tail(cx: ECx, env: List(EBind), e: CExpr, em: Emit) -> Emit {
       KMatch(sc, arms) -> match emit(cx, env, Nil, sc, em) {
         Gotv(sv, em2) -> match emit_arms(cx, env, Nil, sv, ty_of(sc), arms, em2, "", Nil, TCl) { Arms(_, em3) -> em3 }
       }
-      KResume(v) -> match emit(cx, env, Nil, v, em) {
-        Gotv(val, em2) -> match resume_start(env, val, No, em2) {
+      KResume(v) -> match emit(cx, env, Nil, unmulti(v), em) {
+        Gotv(val, em2) -> match resume_start(cx, env, val, No, is_multi_arg(v), roots(env, Nil, Cons(val, Nil)), em2) {
           Resumed(w, rk, rc, _, em3) -> match fresh(em3) {
             Fresh1(r, em4) -> line(line(em4, r <> " = musttail call tailcc i64 " <> rc <> "(i64 " <> w <> ", ptr " <> rk <> ")"), "ret i64 " <> r)
           }
@@ -1980,7 +2030,7 @@ pub fn spill(m: CModule) -> CModule {
 pub fn emit_module(m0: CModule) -> String {
   match spill(mono.mono(m0)) {
     CModule(ts, gs, fs0) -> {
-      let fs = anf_fns(mark_fns(ops_fns(fs0, False, Nil), fs0))
+      let fs = multi_marks_fns(anf_fns(mark_fns(ops_fns(fs0, False, Nil), fs0)))
       let sigs = sigs_of(fs)
       let ground_cs = infos(ts, 0, Nil)
       let n = len_infos(ground_cs, 0)

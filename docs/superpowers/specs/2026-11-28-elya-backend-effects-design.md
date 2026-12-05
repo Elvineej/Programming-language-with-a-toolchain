@@ -150,3 +150,29 @@ continuation and a CPS closure call passed the closure as its own
 continuation. Linux happened to survive corpus c626; Windows crashed on it.
 The continuation is now `$kont` (Rust's `cps_emit` name), and focused program
 108 segfaulted on Linux before the rename.
+
+## 5. E4 as built: multi-shot (2026-12-05)
+
+Measured first: the back end in Elya refused every handle over an effect
+declared `multi` ("a multi-shot handler"), `with multi` or not, because core
+in Elya carried only the declaration's bit. Core's handle now carries both of
+Rust's bits as one `Int` (1: an operation declared `multi`, which the dump
+prints as ` multi`; 2: the handler's own `with multi`), so its dump is
+unchanged. A plain `with` over a `multi` effect is one-shot, as in Rust (the
+trap on a second resume).
+
+After the pre-pass, `multi_marks` wraps the argument of every resume whose
+owning handle is `with multi` in `$m` (ownership as in `mark`: a handle's
+clauses are inside it, its body and return clause are not; lambdas inherit).
+Such a resume re-enters a copy: `elya_cont_copy(cont, handler_base,
+cont_tag)`, with the live values and the argument rooted across it (Rust's
+`take_continuation`), and the original is never marked; the rest of the
+resume is E2's and E3's (the copy's handler frame takes the CPS resume's
+`next` and the current handler as its parent). Nothing else changes: every
+handle's body already ends at the shared end frame (E2), so no site frame
+points at a handler frame and the copy shares them.
+
+Corpus: every multi-shot program in the stage compares (the queens, 4 and 92
+solutions, among them); `run(fn() {..})` with `multi` (c282) stays refused,
+effect polymorphism being E5's. Focused programs 109-113; controls Y1-Y4 in
+`crates/codegen/tests/selfhost_backend.rs` (Y4 unobservable, argued there).

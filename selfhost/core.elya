@@ -30,7 +30,7 @@ type CKind {
   KLit(CLit), KVar(String), KApp(CExpr, List(CExpr)), KBuiltin(String, List(CExpr)),
   KCtor(String, List(CExpr)), KPrim(String, List(CExpr)), KLambda(List(CParam), CExpr),
   KLet(String, CExpr, CExpr), KIf(CExpr, CExpr, CExpr), KMatch(CExpr, List(CArm)),
-  KHandle(CExpr, Bool, List(CClause), Maybe(CRet)), KResume(CExpr),
+  KHandle(CExpr, Int, List(CClause), Maybe(CRet)), KResume(CExpr),
   KPerform(String, String, Ty, List(CExpr))
 }
 type CCtor { CCtor(String, List(Ty)) }
@@ -463,7 +463,11 @@ fn multi_clause(cx: Cx, cs: List(Sp(OpClause))) -> Bool {
 }
 fn lower_handle(cx: Cx, locals: List(String), body: Sp(Expr), h: Handler, a: Int, b: Int, ty: Ty) -> Low(CExpr) {
   match h {
-    Handler(_, any, cs, ret) -> {
+    Handler(hm, any, cs, ret) -> {
+      // The flags (Rust's `is_multi_declared` and `multi`): 1, a clause's
+      // operation is declared `multi` (the dump's ` multi`); 2, the handler
+      // is `with multi` (a resume re-enters a copy).
+      let mul = (if !any && multi_clause(cx, cs) { 1 } else { 0 }) + (if hm { 2 } else { 0 })
       let effs = if any { Ok(any_effects(cs)) } else { clause_effects(cx, cs) }
       match effs {
         Refused(w) -> Refused(w)
@@ -472,10 +476,10 @@ fn lower_handle(cx: Cx, locals: List(String), body: Sp(Expr), h: Handler, a: Int
           Ok(be) -> match clauses(cx, locals, cs, es, any) {
             Refused(w) -> Refused(w)
             Ok(ccs) -> match ret {
-              No -> Ok(CExpr(a, b, ty, KHandle(be, !any && multi_clause(cx, cs), ccs, No)))
+              No -> Ok(CExpr(a, b, ty, KHandle(be, mul, ccs, No)))
               Yes(ReturnClause(binder, rb)) -> match expr(cx, Cons(binder, locals), rb) {
                 Refused(w) -> Refused(w)
-                Ok(rbe) -> Ok(CExpr(a, b, ty, KHandle(be, !any && multi_clause(cx, cs), ccs, Yes(CRet(binder, rbe)))))
+                Ok(rbe) -> Ok(CExpr(a, b, ty, KHandle(be, mul, ccs, Yes(CRet(binder, rbe)))))
               }
             }
           }
@@ -589,7 +593,7 @@ fn pkind(p: P, k: CKind) -> P {
     KMatch(s, arms) -> parms(pexpr(push(p, "(match "), s), arms)
     KHandle(body, mul, cs, ret) -> {
       let p2 = pexpr(push(p, "(handle "), body)
-      let p3 = pclauses(if mul { push(p2, " multi") } else { p2 }, cs)
+      let p3 = pclauses(if mul == 1 || mul == 3 { push(p2, " multi") } else { p2 }, cs)
       match ret { No -> p3  Yes(CRet(binder, rb)) -> push(pexpr(push(p3, " (return " <> binder <> " "), rb), ")") }
     }
     KResume(v) -> pexpr(push(p, "(resume "), v)
