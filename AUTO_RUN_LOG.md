@@ -31,6 +31,12 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   the review agent's six findings fixed before landing). ChatGPT was given
   a job of `with any` test programs (chat, High); Chrome dropped before
   its answer was read.
+- Then E6 part 1 (gate 1763 / 238, Windows green). The local gates of E5b
+  had run test binaries built from another worktree (one shared target
+  directory): CI caught it; HANDOFF now says one target per worktree, or
+  `cargo clean -p elya -p elya-cli -p elya-codegen` before a gate. The
+  maintainer asked for the work on E: (2026-12-05): a zip of `main` and a
+  .bat that unpacks it into the clone's working tree, beside the clone.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 
