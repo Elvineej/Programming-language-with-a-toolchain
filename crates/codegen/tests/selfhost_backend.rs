@@ -121,6 +121,14 @@
 //! renamed: focused #138, #139. L2, renaming through a shadowing `let`: #136.
 //! L3, each clone monomorphized at the outer substitution: #138, #139.
 //! L4, an alias of a local generic not eta-expanded: #140, #141 refused.
+//! E5b's (selfhost/any.elya, `with any`): A1, op.show's separator lost:
+//! #143, #145, #147. A2, R1's key always the answer type: #146, #151. A3,
+//! the C strings without their zero: every `with any` program. A4,
+//! op.decode's type not a root of the reflection table: #148, #149, #151,
+//! #153. A5, F3 not done: #152, #154 refused (an undeclared constructor).
+//! A6, a handle's first effect taken as its only one: #151 refused. A8, `!=`
+//! on operations read as `==`: #147. A7, the multi-declared flag not
+//! stamped, cannot be seen: the expansion is one-shot (D7) either way.
 
 // Only the module reader is used here.
 #[allow(dead_code)]

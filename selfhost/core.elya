@@ -169,6 +169,42 @@ fn generic_types(ds: List(Sp(Decl))) -> List(CGeneric) {
   }
 }
 
+// ---- Effect declarations (Rust's `CoreEffect`) ------------------------------
+
+// For `with any`'s expansion: an operation's name, parameter types, answer
+// type, the answer's annotation as written (`render_ann`) and the effect
+// parameter it mentions ("" when none); an effect's name, `multi` flag and
+// operations. An effect parameter `i` is `TVar(i)`.
+type COp { COp(String, List(Ty), Ty, String, String) }
+type CEff { CEff(String, Bool, List(COp)) }
+pub fn effects(m: Module) -> List(CEff) { match m { Module(_, ds) -> effect_decls(ds) } }
+fn effect_decls(ds: List(Sp(Decl))) -> List(CEff) {
+  match ds {
+    Nil -> Nil
+    Cons(Sp(DEffect(name, ps, is_multi, sigs), _, _), rest) -> Cons(CEff(name, is_multi, cops(sigs, ps)), effect_decls(rest))
+    Cons(_, rest) -> effect_decls(rest)
+  }
+}
+fn cops(sigs: List(Sp(OpSig)), ps: List(String)) -> List(COp) {
+  match sigs {
+    Nil -> Nil
+    Cons(Sp(OpSig(name, _, tys, Sp(ret, _, _)), _, _), rest) -> Cons(COp(name, ann_list(tys, ps), ann_to_ty(ret, ps), render_ann(ret), mentioned(ret, ps)), cops(rest, ps))
+  }
+}
+fn render_anns(xs: List(Sp(TypeAnn)), first: Bool) -> String {
+  match xs { Nil -> ""  Cons(Sp(a, _, _), rest) -> (if first { "" } else { ", " }) <> render_ann(a) <> render_anns(rest, False) }
+}
+fn render_ann(a: TypeAnn) -> String {
+  match a {
+    TypeAnn(name, args, _) -> if name == "fn" && len(args) > 0 {
+      "fn(" <> render_anns(split_last(args, Nil), True) <> ") -> " <> render_ann(last_ann(args))
+    } else { if len(args) == 0 { name } else { name <> "(" <> render_anns(args, True) <> ")" } }
+  }
+}
+fn mentions(a: TypeAnn, n: String) -> Bool { match a { TypeAnn(name, args, _) -> name == n || mentions_any(args, n) } }
+fn mentions_any(xs: List(Sp(TypeAnn)), n: String) -> Bool { match xs { Nil -> False  Cons(Sp(a, _, _), rest) -> mentions(a, n) || mentions_any(rest, n) } }
+fn mentioned(a: TypeAnn, ps: List(String)) -> String { match ps { Nil -> ""  Cons(p, rest) -> if mentions(a, p) { p } else { mentioned(a, rest) } } }
+
 // ---- Lowering ---------------------------------------------------------------
 
 fn is_builtin(n: String) -> Bool {

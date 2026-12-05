@@ -1,0 +1,653 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// `with any` handlers by expansion, the back end in Elya's E5b (Rust's
+// `crates/codegen/src/any.rs`, spec
+// docs/superpowers/specs/2026-10-17-elya-native-any-handlers-design.md and
+// 2026-10-23-elya-operation-values-natively-design.md). Run on the prepared
+// module (monomorphized, rows specialized).
+//
+// D1: a `with any` handle becomes a plain one with a clause per operation of
+// every handled label but `IO`, each a copy of the generic clause with the
+// rigid answer type replaced by the operation's answer. D2: in a copy, `o` is
+// a value of a one-constructor type made per operation instance
+// (`$Op.<E>.<op>.<n>`), holding the operation's arguments. D3: `op.*` and
+// `==`/`!=` on such a value are rewritten over its fields. D7: the expansion
+// is one-shot; the handle is marked multi-declared when a handled effect is.
+//
+// R1: a function `mono` cloned at a rigid answer type is cloned again per
+// operation (when its signature takes the operation) or per answer type,
+// as the clause is, and every reference in a copy or a clone redirected.
+// F3: an operation type made inside such a clone at its rigid type is made
+// again at the answer.
+import parse / {IO}
+import check / {IO}
+import core / {IO}
+import mono / {IO}
+
+fn has(xs: List(String), x: String) -> Bool { match xs { Nil -> False  Cons(y, rest) -> y == x || has(rest, x) } }
+fn len_from(xs: List(CExpr), n: Int) -> Int { match xs { Nil -> n  Cons(_, rest) -> len_from(rest, n + 1) } }
+
+// The operation types made: name, key (`E.op` and the label's arguments),
+// effect, the operation's index in its declaration, answer type, fields,
+// the label's arguments. Newest first.
+type AOps { AEnd, AOp(String, String, String, Int, Ty, List(Ty), List(Ty), AOps) }
+// The state: a counter for fresh names, the operation types, a refusal ("").
+type AS { AS(Int, AOps, String, AReqs, AReqs) }
+// The module's effects and functions (the expanded ones, once made).
+type ACx { ACx(List(CEff), List(CFn)) }
+fn cx_effs(cx: ACx) -> List(CEff) { match cx { ACx(es, _) -> es } }
+// R1's clones: key, source function, rigid type, operation type, answer
+// type, name. All requests (for their names), and those not yet served.
+type AReqs { AREnd, AReq(String, String, String, Ty, Ty, String, AReqs) }
+type AE { AE(CExpr, AS) }
+type AEs { AEs(List(CExpr), AS) }
+type AArms { AArms(List(CArm), AS) }
+type ACls { ACls(List(CClause), AS) }
+type AFns { AFns(List(CFn), AS) }
+type AOut { AnyOk(CModule), AnyRefused(String) }
+
+fn refuse(st: AS, w: String) -> AS { match st { AS(k, ops, r, all, q) -> AS(k, ops, if r == "" { w } else { r }, all, q) } }
+fn fresh(st: AS) -> AS { match st { AS(k, ops, r, all, q) -> AS(k + 1, ops, r, all, q) } }
+fn count(st: AS) -> Int { match st { AS(k, _, _, _, _) -> k } }
+
+pub fn expand(effs: List(CEff), m: CModule) -> AOut {
+  match m {
+    CModule(ts, gs, fs) -> match fns(ACx(effs, fs), AS(0, AEnd, "", AREnd, AREnd), fs) {
+      AFns(fs2, st) -> match serve(ACx(effs, fs2), st, Nil) {
+        AFns(done, AS(_, ops, r, all, _)) -> if r != "" { AnyRefused(r) } else {
+          if req_len(all, 0) > 256 { AnyRefused("too many function clones") } else {
+            // What is still at a rigid type is unreachable: every reference
+            // to it was redirected.
+            let kept = drop_rigid(append_fns(fs2, rev_fns(done, Nil)))
+            // An operation type at a rigid answer type belonged to a dropped
+            // function.
+            AnyOk(CModule(append_types(ts, op_types(ops, Nil)), gs, kept))
+          }
+        }
+      }
+    }
+  }
+}
+fn append_types(xs: List(CType), ys: List(CType)) -> List(CType) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, append_types(rest, ys)) } }
+// Oldest first, as Rust appends them.
+fn op_types(ops: AOps, acc: List(CType)) -> List(CType) {
+  match ops {
+    AEnd -> acc
+    AOp(n, _, _, _, answer, fields, largs, rest) -> op_types(rest, if ty_rigid(answer) || tys_rigid(fields) || tys_rigid(largs) { acc } else { Cons(CType(n, Cons(CCtor(n, fields), Nil)), acc) })
+  }
+}
+
+// ---- Rigid answer types -----------------------------------------------------
+
+fn is_rigid(n: String) -> Bool { string.length(n) > 1 && string.byte_at(n, 0) == 39 }
+fn ty_rigid(t: Ty) -> Bool {
+  match t {
+    TCon(n, args) -> is_rigid(n) || tys_rigid(args)
+    TFn(ps, Row(ls, _), r) -> tys_rigid(ps) || labs_rigid(ls) || ty_rigid(r)
+    _ -> False
+  }
+}
+fn tys_rigid(ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> ty_rigid(t) || tys_rigid(rest) } }
+fn labs_rigid(ls: List(Lab)) -> Bool { match ls { Nil -> False  Cons(Lab(_, args, _, _), rest) -> tys_rigid(args) || labs_rigid(rest) } }
+fn params_rigid(ps: List(CParam)) -> Bool { match ps { Nil -> False  Cons(CParam(_, t), rest) -> ty_rigid(t) || params_rigid(rest) } }
+fn rigid_fns(fs: List(CFn)) -> Bool {
+  match fs { Nil -> False  Cons(CFn(_, ps, CExpr(_, _, t, _)), rest) -> params_rigid(ps) || ty_rigid(t) || rigid_fns(rest) }
+}
+
+// `t` in a clause copy: the clause's operation type `$Op(rigid, _)` is `op`,
+// then `rigid` is `answer`.
+fn sub_op(rigid: String, op: Ty, answer: Ty, t: Ty) -> Ty {
+  match t {
+    TCon(n, args) -> if n == "$Op" && is_op_of(rigid, args) { op } else {
+      if n == rigid { answer } else { TCon(n, sub_ops(rigid, op, answer, args)) }
+    }
+    TFn(ps, Row(ls, tl), r) -> TFn(sub_ops(rigid, op, answer, ps), Row(sub_labs(rigid, op, answer, ls), tl), sub_op(rigid, op, answer, r))
+    _ -> t
+  }
+}
+fn is_op_of(rigid: String, args: List(Ty)) -> Bool { match args { Cons(TCon(r, Nil), _) -> r == rigid  _ -> False } }
+fn sub_ops(rigid: String, op: Ty, answer: Ty, ts: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(sub_op(rigid, op, answer, t), sub_ops(rigid, op, answer, rest)) } }
+fn sub_labs(rigid: String, op: Ty, answer: Ty, ls: List(Lab)) -> List(Lab) {
+  match ls { Nil -> Nil  Cons(Lab(n, args, a, b), rest) -> Cons(Lab(n, sub_ops(rigid, op, answer, args), a, b), sub_labs(rigid, op, answer, rest)) }
+}
+fn sub_params(rigid: String, op: Ty, answer: Ty, ps: List(CParam)) -> List(CParam) {
+  match ps { Nil -> Nil  Cons(CParam(n, t), rest) -> Cons(CParam(n, sub_op(rigid, op, answer, t)), sub_params(rigid, op, answer, rest)) }
+}
+// Every type in `e`.
+fn sub_expr(rigid: String, op: Ty, answer: Ty, e: CExpr) -> CExpr {
+  match e {
+    CExpr(a, b, t, k) -> CExpr(a, b, sub_op(rigid, op, answer, t), match k {
+      KApp(f, xs) -> KApp(sub_expr(rigid, op, answer, f), sub_exprs(rigid, op, answer, xs))
+      KBuiltin(n, xs) -> KBuiltin(n, sub_exprs(rigid, op, answer, xs))
+      KCtor(n, xs) -> KCtor(n, sub_exprs(rigid, op, answer, xs))
+      KPrim(n, xs) -> KPrim(n, sub_exprs(rigid, op, answer, xs))
+      KLambda(ps, body) -> KLambda(sub_params(rigid, op, answer, ps), sub_expr(rigid, op, answer, body))
+      KLet(n, v, body) -> KLet(n, sub_expr(rigid, op, answer, v), sub_expr(rigid, op, answer, body))
+      KIf(c, x, y) -> KIf(sub_expr(rigid, op, answer, c), sub_expr(rigid, op, answer, x), sub_expr(rigid, op, answer, y))
+      KMatch(sc, arms) -> KMatch(sub_expr(rigid, op, answer, sc), sub_arms(rigid, op, answer, arms))
+      KHandle(body, mul, cs, ret) -> KHandle(sub_expr(rigid, op, answer, body), mul, sub_clauses(rigid, op, answer, cs), match ret {
+        No -> No
+        Yes(CRet(r, rb)) -> Yes(CRet(r, sub_expr(rigid, op, answer, rb)))
+      })
+      KResume(v) -> KResume(sub_expr(rigid, op, answer, v))
+      KPerform(eff, o, ot, xs) -> KPerform(eff, o, sub_op(rigid, op, answer, ot), sub_exprs(rigid, op, answer, xs))
+      _ -> k
+    })
+  }
+}
+fn sub_exprs(rigid: String, op: Ty, answer: Ty, xs: List(CExpr)) -> List(CExpr) { match xs { Nil -> Nil  Cons(x, rest) -> Cons(sub_expr(rigid, op, answer, x), sub_exprs(rigid, op, answer, rest)) } }
+fn sub_arms(rigid: String, op: Ty, answer: Ty, arms: List(CArm)) -> List(CArm) {
+  match arms { Nil -> Nil  Cons(CArm(p, b), rest) -> Cons(CArm(p, sub_expr(rigid, op, answer, b)), sub_arms(rigid, op, answer, rest)) }
+}
+fn sub_clauses(rigid: String, op: Ty, answer: Ty, cs: List(CClause)) -> List(CClause) {
+  match cs { Nil -> Nil  Cons(CClause(e, o, ps, b), rest) -> Cons(CClause(e, o, sub_params(rigid, op, answer, ps), sub_expr(rigid, op, answer, b)), sub_clauses(rigid, op, answer, rest)) }
+}
+
+// ---- Effect declarations ----------------------------------------------------
+
+fn eff_of(effs: List(CEff), n: String) -> Maybe(CEff) {
+  match effs { Nil -> No  Cons(CEff(m, mul, ops), rest) -> if m == n { Yes(CEff(m, mul, ops)) } else { eff_of(rest, n) } }
+}
+fn op_at(ops: List(COp), i: Int) -> Maybe(COp) {
+  match ops { Nil -> No  Cons(o, rest) -> if i == 0 { Yes(o) } else { op_at(rest, i - 1) } }
+}
+fn decl_of(effs: List(CEff), eff: String, i: Int) -> Maybe(COp) {
+  match eff_of(effs, eff) { No -> No  Yes(CEff(_, _, ops)) -> op_at(ops, i) }
+}
+// The effect's parameter `i` is the label's argument `i`.
+fn label_subs(args: List(Ty), i: Int) -> List(MSub) {
+  match args { Nil -> Nil  Cons(t, rest) -> Cons(MSub(i, t), label_subs(rest, i + 1)) }
+}
+fn subst(ss: List(MSub), t: Ty) -> Ty {
+  match t {
+    TVar(v) -> sub_at(ss, v, t)
+    TFn(ps, Row(ls, tl), r) -> TFn(substs(ss, ps), Row(subst_labs(ss, ls), tl), subst(ss, r))
+    TCon(n, args) -> TCon(n, substs(ss, args))
+    _ -> t
+  }
+}
+fn sub_at(ss: List(MSub), v: Int, t: Ty) -> Ty { match ss { Nil -> t  Cons(MSub(w, u), rest) -> if w == v { u } else { sub_at(rest, v, t) } } }
+fn substs(ss: List(MSub), ts: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(subst(ss, t), substs(ss, rest)) } }
+fn subst_labs(ss: List(MSub), ls: List(Lab)) -> List(Lab) {
+  match ls { Nil -> Nil  Cons(Lab(n, args, a, b), rest) -> Cons(Lab(n, substs(ss, args), a, b), subst_labs(ss, rest)) }
+}
+
+// The operation type of `E.op` at the label's arguments, made on first use.
+fn op_find(ops: AOps, key: String) -> String {
+  match ops { AEnd -> ""  AOp(n, k, _, _, _, _, _, rest) -> if k == key { n } else { op_find(rest, key) } }
+}
+fn op_len(ops: AOps, n: Int) -> Int { match ops { AEnd -> n  AOp(_, _, _, _, _, _, _, rest) -> op_len(rest, n + 1) } }
+fn tys_key(ts: List(Ty)) -> String { match ts { Nil -> ""  Cons(t, rest) -> mono.key_of(t) <> ";" <> tys_key(rest) } }
+type ATy { ATy(String, AS) }
+fn op_type(st: AS, eff: String, index: Int, op: String, fields: List(Ty), answer: Ty, largs: List(Ty)) -> ATy {
+  match st {
+    AS(k, ops, r, all, q) -> {
+      let key = eff <> "." <> op <> "(" <> tys_key(largs) <> ")"
+      let found = op_find(ops, key)
+      if found != "" { ATy(found, st) } else {
+        let n = "$Op." <> eff <> "." <> op <> "." <> int.to_string(op_len(ops, 0))
+        ATy(n, AS(k, AOp(n, key, eff, index, answer, fields, largs, ops), r, all, q))
+      }
+    }
+  }
+}
+type AInfo { AInfo(String, Int, Ty, List(Ty), List(Ty)), ANone }
+fn info_of(ops: AOps, t: Ty) -> AInfo {
+  match t {
+    TCon(n, Nil) -> info_named(ops, n)
+    _ -> ANone
+  }
+}
+fn info_named(ops: AOps, n: String) -> AInfo {
+  match ops { AEnd -> ANone  AOp(m, _, eff, i, answer, fields, largs, rest) -> if m == n { AInfo(eff, i, answer, fields, largs) } else { info_named(rest, n) } }
+}
+
+// ---- The walk ---------------------------------------------------------------
+
+fn fns(cx: ACx, st: AS, fs: List(CFn)) -> AFns {
+  match fs {
+    Nil -> AFns(Nil, st)
+    Cons(CFn(n, ps, body), rest) -> match expr(cx, st, body) {
+      AE(b2, st2) -> match fns(cx, st2, rest) { AFns(more, st3) -> AFns(Cons(CFn(n, ps, b2), more), st3) }
+    }
+  }
+}
+fn exprs(cx: ACx, st: AS, xs: List(CExpr)) -> AEs {
+  match xs {
+    Nil -> AEs(Nil, st)
+    Cons(x, rest) -> match expr(cx, st, x) { AE(y, st2) -> match exprs(cx, st2, rest) { AEs(ys, st3) -> AEs(Cons(y, ys), st3) } }
+  }
+}
+fn arms(cx: ACx, st: AS, xs: List(CArm)) -> AArms {
+  match xs {
+    Nil -> AArms(Nil, st)
+    Cons(CArm(p, b), rest) -> match expr(cx, st, b) { AE(b2, st2) -> match arms(cx, st2, rest) { AArms(ys, st3) -> AArms(Cons(CArm(p, b2), ys), st3) } }
+  }
+}
+fn clauses(cx: ACx, st: AS, cs: List(CClause)) -> ACls {
+  match cs {
+    Nil -> ACls(Nil, st)
+    Cons(CClause(e, o, ps, b), rest) -> match expr(cx, st, b) { AE(b2, st2) -> match clauses(cx, st2, rest) { ACls(ys, st3) -> ACls(Cons(CClause(e, o, ps, b2), ys), st3) } }
+  }
+}
+// Bottom-up: an `any` handle's children are expanded before it, so an inner
+// handle's copies are copied and rewritten with the outer clause.
+fn expr(cx: ACx, st: AS, e: CExpr) -> AE {
+  match e {
+    CExpr(a, b, t, k) -> match k {
+      KApp(f, xs) -> match expr(cx, st, f) { AE(f2, st2) -> match exprs(cx, st2, xs) { AEs(ys, st3) -> AE(CExpr(a, b, t, KApp(f2, ys)), st3) } }
+      KBuiltin(n, xs) -> match exprs(cx, st, xs) { AEs(ys, st2) -> AE(CExpr(a, b, t, KBuiltin(n, ys)), st2) }
+      KCtor(n, xs) -> match exprs(cx, st, xs) { AEs(ys, st2) -> AE(CExpr(a, b, t, KCtor(n, ys)), st2) }
+      KPrim(n, xs) -> match exprs(cx, st, xs) { AEs(ys, st2) -> AE(CExpr(a, b, t, KPrim(n, ys)), st2) }
+      KLambda(ps, body) -> match expr(cx, st, body) { AE(b2, st2) -> AE(CExpr(a, b, t, KLambda(ps, b2)), st2) }
+      KLet(n, v, body) -> match expr(cx, st, v) { AE(v2, st2) -> match expr(cx, st2, body) { AE(b2, st3) -> AE(CExpr(a, b, t, KLet(n, v2, b2)), st3) } }
+      KIf(c, x, y) -> match exprs(cx, st, Cons(c, Cons(x, Cons(y, Nil)))) {
+        AEs(Cons(c2, Cons(x2, Cons(y2, _))), st2) -> AE(CExpr(a, b, t, KIf(c2, x2, y2)), st2)
+        AEs(_, st2) -> AE(e, st2)
+      }
+      KMatch(sc, xs) -> match expr(cx, st, sc) { AE(s2, st2) -> match arms(cx, st2, xs) { AArms(ys, st3) -> AE(CExpr(a, b, t, KMatch(s2, ys)), st3) } }
+      KHandle(body, mul, cs, ret) -> match expr(cx, st, body) {
+        AE(b2, st2) -> match clauses(cx, st2, cs) {
+          ACls(cs2, st3) -> match ret {
+            No -> handle_any(cx, st3, a, b, t, b2, mul, cs2, No)
+            Yes(CRet(r, rb)) -> match expr(cx, st3, rb) { AE(rb2, st4) -> handle_any(cx, st4, a, b, t, b2, mul, cs2, Yes(CRet(r, rb2))) }
+          }
+        }
+      }
+      KResume(v) -> match expr(cx, st, v) { AE(v2, st2) -> AE(CExpr(a, b, t, KResume(v2)), st2) }
+      KPerform(eff, o, ot, xs) -> match exprs(cx, st, xs) { AEs(ys, st2) -> AE(CExpr(a, b, t, KPerform(eff, o, ot, ys)), st2) }
+      _ -> AE(e, st)
+    }
+  }
+}
+// Core lowers a `with any` clause with no effect and no operation name.
+fn is_any(cs: List(CClause)) -> Bool { match cs { Cons(CClause(e, o, _, _), _) -> e == "" && o == ""  Nil -> False } }
+fn handle_any(cx: ACx, st: AS, a: Int, b: Int, t: Ty, body: CExpr, mul: Int, cs: List(CClause), ret: Maybe(CRet)) -> AE {
+  if !is_any(cs) { AE(CExpr(a, b, t, KHandle(body, mul, cs, ret)), st) } else {
+    match cs {
+      Cons(CClause(_, _, Cons(CParam(binder, TCon("$Op", Cons(TCon(rigid, Nil), Cons(TFn(_, Row(labs, _), _), Nil)))), Nil), cb), Nil) ->
+        match labels(cx, st, binder, rigid, cb, labs, Nil, False) {
+          ALabs(ccs, mult, st2) -> AE(CExpr(a, b, t, KHandle(body, if mult { 1 } else { 0 }, ccs, ret)), st2)
+        }
+      _ -> AE(CExpr(a, b, t, KHandle(body, mul, cs, ret)), refuse(st, "`with any` handler without exactly one operation clause with one binder"))
+    }
+  }
+}
+type ALabs { ALabs(List(CClause), Bool, AS) }
+fn append_clauses(xs: List(CClause), ys: List(CClause)) -> List(CClause) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, append_clauses(rest, ys)) } }
+fn labels(cx: ACx, st: AS, binder: String, rigid: String, cb: CExpr, labs: List(Lab), acc: List(CClause), mult: Bool) -> ALabs {
+  match labs {
+    Nil -> ALabs(acc, mult, st)
+    Cons(Lab(label, largs, _, _), rest) -> if label == "IO" { labels(cx, st, binder, rigid, cb, rest, acc, mult) } else {
+      match eff_of(cx_effs(cx), label) {
+        No -> ALabs(acc, mult, refuse(st, "`with any` over an undeclared effect"))
+        Yes(CEff(_, emul, ops)) -> match copies(cx, st, binder, rigid, cb, label, largs, ops, 0) {
+          ACls(ccs, st2) -> labels(cx, st2, binder, rigid, cb, rest, append_clauses(acc, ccs), mult || emul)
+        }
+      }
+    }
+  }
+}
+fn arg_params(st: AS, ts: List(Ty)) -> AParams {
+  match ts {
+    Nil -> AParams(Nil, st)
+    Cons(t, rest) -> {
+      let st2 = fresh(st)
+      match arg_params(st2, rest) { AParams(ps, st3) -> AParams(Cons(CParam("any.arg." <> int.to_string(count(st2)), t), ps), st3) }
+    }
+  }
+}
+type AParams { AParams(List(CParam), AS) }
+fn param_tys(ps: List(CParam)) -> List(Ty) { match ps { Nil -> Nil  Cons(CParam(_, t), rest) -> Cons(t, param_tys(rest)) } }
+fn param_vars(a: Int, b: Int, ps: List(CParam)) -> List(CExpr) { match ps { Nil -> Nil  Cons(CParam(n, t), rest) -> Cons(CExpr(a, b, t, KVar(n)), param_vars(a, b, rest)) } }
+// One clause copy per operation of the label.
+fn copies(cx: ACx, st: AS, binder: String, rigid: String, cb: CExpr, label: String, largs: List(Ty), ops: List(COp), i: Int) -> ACls {
+  match ops {
+    Nil -> ACls(Nil, st)
+    Cons(COp(op, pts, ret, _, _), rest) -> {
+      let ss = label_subs(largs, 0)
+      match arg_params(st, substs(ss, pts)) {
+        AParams(args, st2) -> {
+          let answer = subst(ss, ret)
+          match op_type(st2, label, i, op, param_tys(args), answer, largs) {
+            ATy(on, st3) -> {
+              let opt = TCon(on, Nil)
+              match ops_redirect(cx, st3, rigid, opt, answer, sub_expr(rigid, opt, answer, cb)) {
+                AE(typed, st4) -> match typed {
+                  CExpr(a, b, tt, _) -> {
+                    let made = CExpr(a, b, opt, KCtor(on, param_vars(a, b, args)))
+                    let c = CClause(label, op, args, CExpr(a, b, tt, KLet(binder, made, typed)))
+                    match copies(cx, st4, binder, rigid, cb, label, largs, rest, i + 1) { ACls(more, st5) -> ACls(Cons(c, more), st5) }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// ---- D3: operation values' builtins -----------------------------------------
+
+fn ops_exprs(cx: ACx, st: AS, xs: List(CExpr)) -> AEs {
+  match xs {
+    Nil -> AEs(Nil, st)
+    Cons(x, rest) -> match ops_expr(cx, st, x) { AE(y, st2) -> match ops_exprs(cx, st2, rest) { AEs(ys, st3) -> AEs(Cons(y, ys), st3) } }
+  }
+}
+fn ops_arms(cx: ACx, st: AS, xs: List(CArm)) -> AArms {
+  match xs {
+    Nil -> AArms(Nil, st)
+    Cons(CArm(p, b), rest) -> match ops_expr(cx, st, b) { AE(b2, st2) -> match ops_arms(cx, st2, rest) { AArms(ys, st3) -> AArms(Cons(CArm(p, b2), ys), st3) } }
+  }
+}
+fn ops_clauses(cx: ACx, st: AS, cs: List(CClause)) -> ACls {
+  match cs {
+    Nil -> ACls(Nil, st)
+    Cons(CClause(e, o, ps, b), rest) -> match ops_expr(cx, st, b) { AE(b2, st2) -> match ops_clauses(cx, st2, rest) { ACls(ys, st3) -> ACls(Cons(CClause(e, o, ps, b2), ys), st3) } }
+  }
+}
+fn is_op_builtin(n: String) -> Bool { string.length(n) > 3 && string.slice(n, 0, 3) == "op." }
+fn first_ty(xs: List(CExpr)) -> Ty { match xs { Cons(CExpr(_, _, t, _), _) -> t  Nil -> TNone } }
+fn ops_expr(cx: ACx, st: AS, e: CExpr) -> AE {
+  match e {
+    CExpr(a, b, t, k) -> match k {
+      KBuiltin(n, xs) -> match ops_exprs(cx, st, xs) {
+        AEs(ys, st2) -> if is_op_builtin(n) {
+          match ys {
+            Cons(subj, rest) -> match st2 {
+              AS(_, ops, _, _, _) -> match info_of(ops, first_ty(ys)) {
+                ANone -> AE(e, refuse(st2, "op builtin on a value that is not an operation"))
+                AInfo(eff, i, answer, fields, largs) -> match decl_of(cx_effs(cx), eff, i) {
+                  No -> AE(e, refuse(st2, "`with any` over an undeclared effect"))
+                  Yes(d) -> match open_fields(st2, fields) {
+                    AParams(fps, st3) -> match builtin(a, b, t, n, rest, eff, d, fps, answer, largs) {
+                      Yes(body) -> AE(open(a, b, t, subj, first_ty(ys), fps, body), st3)
+                      No -> AE(e, refuse(st3, "op builtin with the wrong arguments"))
+                    }
+                  }
+                }
+              }
+            }
+            Nil -> AE(CExpr(a, b, t, KBuiltin(n, ys)), st2)
+          }
+        } else { AE(CExpr(a, b, t, KBuiltin(n, ys)), st2) }
+      }
+      KPrim(p, xs) -> match ops_exprs(cx, st, xs) {
+        AEs(ys, st2) -> if p == "Eq" || p == "Ne" {
+          match ys {
+            Cons(l, Cons(r, Nil)) -> match st2 {
+              AS(_, ops, _, _, _) -> match info_of(ops, first_ty(ys)) {
+                ANone -> AE(CExpr(a, b, t, KPrim(p, ys)), st2)
+                AInfo(_, _, _, fields, _) -> match open_fields(st2, fields) {
+                  AParams(fps, st3) -> match open_fields(st3, fields) {
+                    // Both operands are opened, in order; the left one's
+                    // fields are walked (spec D3).
+                    AParams(rps, st4) -> AE(open(a, b, t, l, first_ty(ys), fps, open(a, b, t, r, first_ty(ys), rps, op_eq(a, b, p, fps))), st4)
+                  }
+                }
+              }
+            }
+            _ -> AE(CExpr(a, b, t, KPrim(p, ys)), st2)
+          }
+        } else { AE(CExpr(a, b, t, KPrim(p, ys)), st2) }
+      }
+      KApp(f, xs) -> match ops_expr(cx, st, f) { AE(f2, st2) -> match ops_exprs(cx, st2, xs) { AEs(ys, st3) -> AE(CExpr(a, b, t, KApp(f2, ys)), st3) } }
+      KCtor(n, xs) -> match ops_exprs(cx, st, xs) { AEs(ys, st2) -> AE(CExpr(a, b, t, KCtor(n, ys)), st2) }
+      KLambda(ps, body) -> match ops_expr(cx, st, body) { AE(b2, st2) -> AE(CExpr(a, b, t, KLambda(ps, b2)), st2) }
+      KLet(n, v, body) -> match ops_expr(cx, st, v) { AE(v2, st2) -> match ops_expr(cx, st2, body) { AE(b2, st3) -> AE(CExpr(a, b, t, KLet(n, v2, b2)), st3) } }
+      KIf(c, x, y) -> match ops_exprs(cx, st, Cons(c, Cons(x, Cons(y, Nil)))) {
+        AEs(Cons(c2, Cons(x2, Cons(y2, _))), st2) -> AE(CExpr(a, b, t, KIf(c2, x2, y2)), st2)
+        AEs(_, st2) -> AE(e, st2)
+      }
+      KMatch(sc, xs) -> match ops_expr(cx, st, sc) { AE(s2, st2) -> match ops_arms(cx, st2, xs) { AArms(ys, st3) -> AE(CExpr(a, b, t, KMatch(s2, ys)), st3) } }
+      KHandle(body, mul, cs, ret) -> match ops_expr(cx, st, body) {
+        AE(b2, st2) -> match ops_clauses(cx, st2, cs) {
+          ACls(cs2, st3) -> match ret {
+            No -> AE(CExpr(a, b, t, KHandle(b2, mul, cs2, No)), st3)
+            Yes(CRet(r, rb)) -> match ops_expr(cx, st3, rb) { AE(rb2, st4) -> AE(CExpr(a, b, t, KHandle(b2, mul, cs2, Yes(CRet(r, rb2)))), st4) }
+          }
+        }
+      }
+      KResume(v) -> match ops_expr(cx, st, v) { AE(v2, st2) -> AE(CExpr(a, b, t, KResume(v2)), st2) }
+      KPerform(eff, o, ot, xs) -> match ops_exprs(cx, st, xs) { AEs(ys, st2) -> AE(CExpr(a, b, t, KPerform(eff, o, ot, ys)), st2) }
+      _ -> AE(e, st)
+    }
+  }
+}
+fn open_fields(st: AS, ts: List(Ty)) -> AParams {
+  match ts {
+    Nil -> AParams(Nil, st)
+    Cons(t, rest) -> {
+      let st2 = fresh(st)
+      match open_fields(st2, rest) { AParams(ps, st3) -> AParams(Cons(CParam("any.field." <> int.to_string(count(st2)), t), ps), st3) }
+    }
+  }
+}
+fn param_pats(ps: List(CParam)) -> List(CPat) { match ps { Nil -> Nil  Cons(CParam(n, _), rest) -> Cons(QVar(n), param_pats(rest)) } }
+fn op_name(t: Ty) -> String { match t { TCon(n, _) -> n  _ -> "" } }
+// `match v { C(f1, .., fn) -> body }`.
+fn open(a: Int, b: Int, t: Ty, v: CExpr, vt: Ty, fps: List(CParam), body: CExpr) -> CExpr {
+  CExpr(a, b, t, KMatch(v, Cons(CArm(QCtor(op_name(vt), param_pats(fps)), body), Nil)))
+}
+fn str_lit(a: Int, b: Int, s: String) -> CExpr { CExpr(a, b, TB(3), KLit(LStr(s))) }
+fn concat(a: Int, b: Int, x: CExpr, y: CExpr) -> CExpr { CExpr(a, b, TB(3), KPrim("Concat", Cons(x, Cons(y, Nil)))) }
+// `any.show(v, before, after)`: `v` in literal syntax; reaching a function
+// fails with `before <what> after`.
+fn show(a: Int, b: Int, v: CExpr, before: String, after: String) -> CExpr {
+  CExpr(a, b, TB(3), KBuiltin("any.show", Cons(v, Cons(str_lit(a, b, before), Cons(str_lit(a, b, after), Nil)))))
+}
+fn show_args(a: Int, b: Int, ps: List(CParam), before: String, acc: CExpr, first: Bool) -> CExpr {
+  match ps {
+    Nil -> acc
+    Cons(CParam(n, t), rest) -> {
+      let sep = if first { acc } else { concat(a, b, acc, str_lit(a, b, ", ")) }
+      show_args(a, b, rest, before, concat(a, b, sep, show(a, b, CExpr(a, b, t, KVar(n)), before, ", which is not data")), False)
+    }
+  }
+}
+// `op.<n>(o, rest..)` for the operation `eff.op` with fields `fps`.
+fn builtin(a: Int, b: Int, t: Ty, n: String, rest: List(CExpr), eff: String, d: COp, fps: List(CParam), answer: Ty, largs: List(Ty)) -> Maybe(CExpr) {
+  match d {
+    COp(op, _, _, ret_display, mentions) -> {
+      let named = eff <> "." <> op
+      match rest {
+        Nil -> if n == "op.name" { Yes(str_lit(a, b, named)) } else {
+          if n == "op.show" { Yes(concat(a, b, show_args(a, b, fps, "op.show: an argument of `" <> named <> "` is ", str_lit(a, b, named <> "("), True), str_lit(a, b, ")"))) } else {
+            if n == "op.perform" {
+              Yes(CExpr(a, b, answer, KPerform(eff, op, TFn(param_tys(fps), Row(Cons(Lab(eff, largs, 0, 0), Nil), RClosed), answer), param_vars(a, b, fps))))
+            } else { No }
+          }
+        }
+        Cons(v, Nil) -> if n == "op.encode" { Yes(show(a, b, v, "op.encode: the answer of `" <> named <> "` is ", ", which is not data")) } else {
+          if n == "op.decode" {
+            if mentions != "" {
+              // The evaluator's S2 refusal, at the same point (spec D4).
+              Yes(CExpr(a, b, answer, KBuiltin("any.fail", Cons(v, Cons(str_lit(a, b, "op.decode: the answer type `" <> ret_display <> "` mentions the effect's parameter `" <> mentions <> "`, which is not known at run time, for an answer of `" <> named <> "`"), Nil)))))
+            } else { Yes(CExpr(a, b, answer, KBuiltin("any.decode", Cons(v, Cons(str_lit(a, b, ret_display), Cons(str_lit(a, b, named), Nil)))))) }
+          } else { No }
+        }
+        _ -> No
+      }
+    }
+  }
+}
+// `o == o` / `o != o`: an operation equals itself unless the comparison
+// reaches a function in an argument (each checked at run time), the last
+// argument first: `if check(an) { if check(an-1) { .. True } else { False } } else { False }`.
+fn op_eq(a: Int, b: Int, p: String, fps: List(CParam)) -> CExpr {
+  let acc = checks(a, b, fps, CExpr(a, b, TB(2), KLit(LBool(True))))
+  if p == "Ne" { CExpr(a, b, TB(2), KPrim("Ne", Cons(acc, Cons(CExpr(a, b, TB(2), KLit(LBool(True))), Nil)))) } else { acc }
+}
+fn checks(a: Int, b: Int, ps: List(CParam), acc: CExpr) -> CExpr {
+  match ps {
+    Nil -> acc
+    Cons(CParam(n, t), rest) -> checks(a, b, rest, CExpr(a, b, TB(2), KIf(CExpr(a, b, TB(2), KBuiltin("any.check", Cons(CExpr(a, b, t, KVar(n)), Nil))), acc, CExpr(a, b, TB(2), KLit(LBool(False))))))
+  }
+}
+
+// ---- R1: clones at an operation's answer type ------------------------------
+
+fn append_fns(xs: List(CFn), ys: List(CFn)) -> List(CFn) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, append_fns(rest, ys)) } }
+fn rev_fns(xs: List(CFn), acc: List(CFn)) -> List(CFn) { match xs { Nil -> acc  Cons(x, rest) -> rev_fns(rest, Cons(x, acc)) } }
+fn req_len(rs: AReqs, n: Int) -> Int { match rs { AREnd -> n  AReq(_, _, _, _, _, _, rest) -> req_len(rest, n + 1) } }
+fn drop_rigid(fs: List(CFn)) -> List(CFn) {
+  match fs { Nil -> Nil  Cons(f, rest) -> if rigid_fns(Cons(f, Nil)) { drop_rigid(rest) } else { Cons(f, drop_rigid(rest)) } }
+}
+// Whether `t` mentions the rigid type `r`; its operation `$Op(r, _)`.
+fn mentions_rigid(r: String, t: Ty) -> Bool {
+  match t {
+    TCon(n, args) -> n == r || any_mentions(r, args)
+    TFn(ps, Row(ls, _), res) -> any_mentions(r, ps) || labs_mention(r, ls) || mentions_rigid(r, res)
+    _ -> False
+  }
+}
+fn any_mentions(r: String, ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> mentions_rigid(r, t) || any_mentions(r, rest) } }
+fn labs_mention(r: String, ls: List(Lab)) -> Bool { match ls { Nil -> False  Cons(Lab(_, args, _, _), rest) -> any_mentions(r, args) || labs_mention(r, rest) } }
+fn takes_op(r: String, t: Ty) -> Bool {
+  match t {
+    TCon(n, args) -> n == "$Op" && is_op_of(r, args) || any_takes(r, args)
+    TFn(ps, _, res) -> any_takes(r, ps) || takes_op(r, res)
+    _ -> False
+  }
+}
+fn any_takes(r: String, ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> takes_op(r, t) || any_takes(r, rest) } }
+fn sig_tys(ps: List(CParam), acc: List(Ty)) -> List(Ty) { match ps { Nil -> acc  Cons(CParam(_, t), rest) -> sig_tys(rest, Cons(t, acc)) } }
+fn sig_of(f: CFn) -> List(Ty) { match f { CFn(_, ps, CExpr(_, _, t, _)) -> sig_tys(ps, Cons(t, Nil)) } }
+fn fn_named(fs: List(CFn), n: String) -> Maybe(CFn) { match fs { Nil -> No  Cons(CFn(m, ps, b), rest) -> if m == n { Yes(CFn(m, ps, b)) } else { fn_named(rest, n) } } }
+// The functions at `r` that `e` names.
+fn refs(cx: ACx, r: String, e: CExpr, acc: List(String)) -> List(String) {
+  match e {
+    CExpr(_, _, _, k) -> match k {
+      KVar(n) -> if has(acc, n) { acc } else { match cx { ACx(_, fs) -> match fn_named(fs, n) { Yes(f) -> if any_mentions(r, sig_of(f)) { Cons(n, acc) } else { acc }  No -> acc } } }
+      KApp(f, xs) -> refs_list(cx, r, xs, refs(cx, r, f, acc))
+      KBuiltin(_, xs) -> refs_list(cx, r, xs, acc)
+      KCtor(_, xs) -> refs_list(cx, r, xs, acc)
+      KPrim(_, xs) -> refs_list(cx, r, xs, acc)
+      KPerform(_, _, _, xs) -> refs_list(cx, r, xs, acc)
+      KLambda(_, b) -> refs(cx, r, b, acc)
+      KLet(_, v, b) -> refs(cx, r, b, refs(cx, r, v, acc))
+      KIf(c, x, y) -> refs(cx, r, y, refs(cx, r, x, refs(cx, r, c, acc)))
+      KMatch(sc, arms) -> refs_arms(cx, r, arms, refs(cx, r, sc, acc))
+      KHandle(b, _, cs, ret) -> refs_clauses(cx, r, cs, refs(cx, r, b, match ret { No -> acc  Yes(CRet(_, rb)) -> refs(cx, r, rb, acc) }))
+      KResume(v) -> refs(cx, r, v, acc)
+      _ -> acc
+    }
+  }
+}
+fn refs_list(cx: ACx, r: String, xs: List(CExpr), acc: List(String)) -> List(String) { match xs { Nil -> acc  Cons(x, rest) -> refs_list(cx, r, rest, refs(cx, r, x, acc)) } }
+fn refs_arms(cx: ACx, r: String, arms: List(CArm), acc: List(String)) -> List(String) { match arms { Nil -> acc  Cons(CArm(_, b), rest) -> refs_arms(cx, r, rest, refs(cx, r, b, acc)) } }
+fn refs_clauses(cx: ACx, r: String, cs: List(CClause), acc: List(String)) -> List(String) { match cs { Nil -> acc  Cons(CClause(_, _, _, b), rest) -> refs_clauses(cx, r, rest, refs(cx, r, b, acc)) } }
+// A name's clone, requested on first use (D2, narrowed by the review's F2:
+// per operation only when the function takes it).
+type ARen { ARen(String, String) }
+type ARens { ARens(List(ARen), AS) }
+fn req_find(rs: AReqs, key: String) -> String { match rs { AREnd -> ""  AReq(k, _, _, _, _, n, rest) -> if k == key { n } else { req_find(rest, key) } } }
+fn clones_for(cx: ACx, st: AS, r: String, op: Ty, answer: Ty, ns: List(String), acc: List(ARen)) -> ARens {
+  match ns {
+    Nil -> ARens(acc, st)
+    Cons(n, rest) -> match cx {
+      ACx(_, fs) -> {
+        let per_op = match fn_named(fs, n) { Yes(f) -> any_takes(r, sig_of(f))  No -> False }
+        let key = n <> "|" <> r <> "|" <> mono.key_of(if per_op { op } else { answer })
+        match st {
+          AS(k, ops, w, all, q) -> {
+            let found = req_find(all, key)
+            if found != "" { clones_for(cx, st, r, op, answer, rest, Cons(ARen(n, found), acc)) } else {
+              let name = n <> ".any." <> int.to_string(k + 1)
+              clones_for(cx, AS(k + 1, ops, w, AReq(key, n, r, op, answer, name, all), AReq(key, n, r, op, answer, name, q)), r, op, answer, rest, Cons(ARen(n, name), acc))
+            }
+          }
+        }
+      }
+    }
+  }
+}
+fn ren_of(rs: List(ARen), n: String) -> String { match rs { Nil -> n  Cons(ARen(m, to), rest) -> if m == n { to } else { ren_of(rest, n) } } }
+// Names renamed: clones (their references) and, for F3, operation types
+// (their types, constructors and patterns). Both contain dots or a `$`,
+// which no local name can: binders need no care.
+fn ren_ty(rs: List(ARen), t: Ty) -> Ty {
+  match t {
+    TCon(n, args) -> TCon(ren_of(rs, n), ren_tys(rs, args))
+    TFn(ps, Row(ls, tl), r) -> TFn(ren_tys(rs, ps), Row(ren_labs(rs, ls), tl), ren_ty(rs, r))
+    _ -> t
+  }
+}
+fn ren_tys(rs: List(ARen), ts: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(ren_ty(rs, t), ren_tys(rs, rest)) } }
+fn ren_labs(rs: List(ARen), ls: List(Lab)) -> List(Lab) { match ls { Nil -> Nil  Cons(Lab(n, args, a, b), rest) -> Cons(Lab(n, ren_tys(rs, args), a, b), ren_labs(rs, rest)) } }
+fn ren_params(rs: List(ARen), ps: List(CParam)) -> List(CParam) { match ps { Nil -> Nil  Cons(CParam(n, t), rest) -> Cons(CParam(n, ren_ty(rs, t)), ren_params(rs, rest)) } }
+fn ren_pat(rs: List(ARen), p: CPat) -> CPat { match p { QCtor(n, ps) -> QCtor(ren_of(rs, n), ren_pats(rs, ps))  _ -> p } }
+fn ren_pats(rs: List(ARen), ps: List(CPat)) -> List(CPat) { match ps { Nil -> Nil  Cons(p, rest) -> Cons(ren_pat(rs, p), ren_pats(rs, rest)) } }
+fn ren(rs: List(ARen), e: CExpr) -> CExpr {
+  match e {
+    CExpr(a, b, t, k) -> CExpr(a, b, ren_ty(rs, t), match k {
+      KVar(n) -> KVar(ren_of(rs, n))
+      KApp(f, xs) -> KApp(ren(rs, f), ren_list(rs, xs))
+      KBuiltin(n, xs) -> KBuiltin(n, ren_list(rs, xs))
+      KCtor(n, xs) -> KCtor(ren_of(rs, n), ren_list(rs, xs))
+      KPrim(n, xs) -> KPrim(n, ren_list(rs, xs))
+      KPerform(eff, o, ot, xs) -> KPerform(eff, o, ren_ty(rs, ot), ren_list(rs, xs))
+      KLambda(ps, body) -> KLambda(ren_params(rs, ps), ren(rs, body))
+      KLet(n, v, body) -> KLet(n, ren(rs, v), ren(rs, body))
+      KIf(c, x, y) -> KIf(ren(rs, c), ren(rs, x), ren(rs, y))
+      KMatch(sc, arms) -> KMatch(ren(rs, sc), ren_arms(rs, arms))
+      KHandle(body, mul, cs, ret) -> KHandle(ren(rs, body), mul, ren_clauses(rs, cs), match ret { No -> No  Yes(CRet(r, rb)) -> Yes(CRet(r, ren(rs, rb))) })
+      KResume(v) -> KResume(ren(rs, v))
+      _ -> k
+    })
+  }
+}
+fn ren_list(rs: List(ARen), xs: List(CExpr)) -> List(CExpr) { match xs { Nil -> Nil  Cons(x, rest) -> Cons(ren(rs, x), ren_list(rs, rest)) } }
+fn ren_arms(rs: List(ARen), arms: List(CArm)) -> List(CArm) { match arms { Nil -> Nil  Cons(CArm(p, b), rest) -> Cons(CArm(ren_pat(rs, p), ren(rs, b)), ren_arms(rs, rest)) } }
+fn ren_clauses(rs: List(ARen), cs: List(CClause)) -> List(CClause) { match cs { Nil -> Nil  Cons(CClause(e, o, ps, b), rest) -> Cons(CClause(e, o, ren_params(rs, ps), ren(rs, b)), ren_clauses(rs, rest)) } }
+// F3: every operation type mentioning `r`, made again with `r` at `answer`
+// (and its operation at `op`): old name to new name.
+fn op_mentions(r: String, answer: Ty, fields: List(Ty), largs: List(Ty)) -> Bool { mentions_rigid(r, answer) || any_mentions(r, fields) || any_mentions(r, largs) }
+fn reinstance(st: AS, all: AOps, r: String, op: Ty, answer: Ty, acc: List(ARen)) -> ARens {
+  match all {
+    AEnd -> ARens(acc, st)
+    AOp(n, _, eff, i, ans, fields, largs, rest) -> if op_mentions(r, ans, fields, largs) {
+      match op_type(st, eff, i, op_base(n), ren_tys(acc, sub_ops(r, op, answer, fields)), ren_ty(acc, sub_op(r, op, answer, ans)), ren_tys(acc, sub_ops(r, op, answer, largs))) {
+        ATy(m, st2) -> reinstance(st2, rest, r, op, answer, Cons(ARen(n, m), acc))
+      }
+    } else { reinstance(st, rest, r, op, answer, acc) }
+  }
+}
+// `$Op.<E>.<op>.<n>`'s operation name: between its last two dots.
+fn op_base(n: String) -> String { op_part(n, string.length(n) - 1, 0 - 1) }
+fn op_part(n: String, i: Int, last: Int) -> String {
+  if i < 0 { n } else {
+    if string.byte_at(n, i) == 46 { if last >= 0 { string.slice(n, i + 1, last) } else { op_part(n, i - 1, i) } } else { op_part(n, i - 1, last) }
+  }
+}
+fn oldest_first(ops: AOps, acc: AOps) -> AOps { match ops { AEnd -> acc  AOp(a, b, c, d, e, f, g, rest) -> oldest_first(rest, AOp(a, b, c, d, e, f, g, acc)) } }
+// R1 in a copy or a clone, then D3.
+fn ops_redirect(cx: ACx, st: AS, r: String, op: Ty, answer: Ty, e: CExpr) -> AE {
+  match clones_for(cx, st, r, op, answer, refs(cx, r, e, Nil), Nil) {
+    ARens(rs, st2) -> ops_expr(cx, st2, ren(rs, e))
+  }
+}
+// The requests served until none is left, each a clone of its source with
+// the rigid type at the operation's.
+fn serve(cx: ACx, st: AS, done: List(CFn)) -> AFns {
+  match st {
+    AS(k, ops, w, all, q) -> match q {
+      AREnd -> AFns(done, st)
+      AReq(_, src, r, op, answer, name, rest) -> if w != "" || req_len(all, 0) > 256 { AFns(done, st) } else {
+        match cx {
+          ACx(_, fs) -> match fn_named(fs, src) {
+            No -> AFns(done, refuse(AS(k, ops, w, all, rest), "callee is not a top-level function"))
+            Yes(CFn(_, ps, body)) -> match reinstance(AS(k, ops, w, all, rest), oldest_first(ops, AEnd), r, op, answer, Nil) {
+              ARens(m, st1) -> match ops_redirect(cx, st1, r, op, answer, ren(m, sub_expr(r, op, answer, body))) {
+                AE(b2, st2) -> serve(cx, st2, Cons(CFn(name, ren_params(m, sub_params(r, op, answer, ps)), b2), done))
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -316,3 +316,40 @@ eta-expanded first, so it is cloned like a lambda (focused #140, #141;
 control L4, no expansion: both refused). Controls: L1, uses not renamed: c409, c412 differ (focused #138,
 #139). L2, renaming through a shadowing `let`: x6 differs (#136). L3, each
 clone monomorphized at the outer substitution: c409, c412 differ.
+
+### E5b: `with any` (2026-12-05)
+
+`selfhost/any.elya` ports Rust's `any.rs` and runs last in `prepared`
+(after `rows.specialize`, as `any::run` follows `specialize::run`). Core in
+Elya has no effect declarations, so `core.effects(m)` reads them from the
+resolved module: each operation's parameter and answer types (an effect
+parameter `i` as `TVar(i)`), the answer's annotation as written and the
+effect parameter it mentions.
+
+- D1: a handle whose one clause binds `o: $Op('tN, fn() / H -> 'tN)` gets a
+  clause per operation of every label of `H` but `IO`, each the generic
+  clause with the rigid type at the operation's answer and `o` bound to a
+  value of `$Op.<E>.<op>.<n>` (one per operation and label arguments) made
+  from the clause's parameters. The handle is marked multi-declared when an
+  effect is; the expansion is one-shot.
+- D3: `op.name`, `op.show`, `op.perform`, `op.encode`, `op.decode` and
+  `==`/`!=` on such a value open it (`match o { C(f1, ..) -> .. }`) and
+  become text, a perform, or the runtime's `any.show`, `any.decode`,
+  `any.check` and `any.fail`.
+- R1: a function `mono` made at a rigid type is cloned per operation (when
+  it takes the operation) or per answer type, every reference in a copy or
+  a clone redirected; what is left at a rigid type is dropped. F3: an
+  operation type made inside such a function is made again at the answer.
+- The emitter: one reflection table for `main`'s value and every type the
+  `any.*` builtins are used at; their texts as zero-ended constants
+  (`@.cs.<k>`). A handle's clauses may now name several effects (only an
+  expanded `with any` does): each one they cover is handled. Every
+  constructor built or matched must be declared (the lookup had a silent
+  default). Instances made through fields stop at 512 constructors and the
+  module is refused: a non-regular type (`Nest(a)` holding `Nest(Opt(a))`)
+  looped before, where Rust refuses too many type instances.
+
+`examples/09_record_any.elya` and the corpus's `with any` programs now
+compare (c8, c141, c147-c149, c151, c152, c239, c436, c717-c720, c723);
+c145 and c146 are refused, as Rust refuses them. Focused #142-#154;
+controls A1-A8 in the test's header.
