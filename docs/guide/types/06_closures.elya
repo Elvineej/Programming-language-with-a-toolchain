@@ -1,0 +1,15 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+fn twice(f: fn(Int) / {} -> Int, n: Int) / {} -> Int {
+  f(f(n))
+}
+
+pub fn main() {
+  let by = 10
+  let add = fn(x) { x + by }
+
+  io.println(int.to_string(add(5)))
+  io.println(int.to_string(twice(add, 22)))
+  io.println(int.to_string(twice(fn(x) { x * 2 }, 3)))
+}

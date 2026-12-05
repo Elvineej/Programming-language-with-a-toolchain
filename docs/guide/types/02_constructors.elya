@@ -1,0 +1,31 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+type Shape {
+  Circle(Float),
+  Rect(Float, Float)
+}
+
+type Tagged(a) {
+  Tagged(String, a)
+}
+
+fn width(s: Shape) -> Float {
+  match s {
+    Circle(r) -> 2.0 *. r
+    Rect(w, _) -> w
+  }
+}
+
+fn contents(t: Tagged(a)) -> a {
+  match t {
+    Tagged(_, x) -> x
+  }
+}
+
+pub fn main() {
+  io.println(float.to_string(width(Circle(3.0))))
+  io.println(float.to_string(width(Rect(4.0, 5.0))))
+  io.println(int.to_string(contents(Tagged("number", 42))))
+  io.println(contents(Tagged("message", "hello")))
+}

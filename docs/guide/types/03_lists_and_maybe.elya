@@ -1,0 +1,26 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+type List(a) {
+  Nil,
+  Cons(a, List(a))
+}
+
+type Maybe(a) {
+  No,
+  Yes(a)
+}
+
+fn describe(xs: List(Maybe(Int))) -> String {
+  match xs {
+    Nil -> "empty"
+    Cons(Yes(n), _) -> "first: " <> int.to_string(n)
+    Cons(No, _) -> "no first value"
+  }
+}
+
+pub fn main() {
+  io.println(describe(Cons(Yes(42), Cons(No, Nil))))
+  io.println(describe(Cons(No, Nil)))
+  io.println(describe(Nil))
+}
