@@ -30,7 +30,7 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   that Ubuntu, so not the codegen suite). The VM's home goes with the session.
 - Parked, unmerged: `claude/outside-edit-tail-in-match` -- edits from another writer (not
   this session); superseded by `claude/tail-in-match`, kept until the maintainer says.
-- Linux gate at the tip of `main`: 1763 passed, 238 suites (2026-12-05: E5 step 1 and E5a, no new test functions), and configuration C
+- Linux gate at the tip of `main`: 1763 passed, 238 suites (2026-12-05: E5b, no new test functions), and configuration C
   (the boards on QEMU; `check.sh` fails without its tools unless
   `ELYA_BOARDS=skip`) 8 passed, 2 suites. **Look at the Windows
   gate after every push** (`gh run list`): it was red from cf3f028 to 145b662
@@ -912,12 +912,21 @@ run after monomorphization; the async examples (04, 06, 10) and every
 example but 08 (time builtins) and 09 (`with any`) now compare. A pattern
 binder is typed through declared fields only when they hold no function
 (core in Elya drops a field's row parameter: the gate caught a segfault).
-Next for Claude: E5b (`with any`, `op.*`, `any.rs`; ChatGPT's porting
-brief, chat "Write E5 Porting Brief", lists its steps and refusals), the
-time builtins, then E6; gaps the E5 review noted: let-polymorphic local
-lambdas at two types (`$generic`), a top-level function used as a value at
-an upcast type. Left
-before Rust can retire (spec D4): handlers in the back end in Elya (E5b, E6); a
+**The time builtins, local let-polymorphism and E5b, done**
+(2026-12-05): `time.*` through the runtime (the selfhost test now replays
+the clock into the Elya-built runs: Linux CI once compared 7 ms with 5);
+mono.elya clones a let-bound generic lambda per use type (aliases
+eta-expanded first); `selfhost/any.elya` ports `any.rs` (D1, D3, R1, F3),
+`core.effects` reading the declarations, and the emitter gained the
+`any.*` builtins, one reflection table, handles naming several effects,
+a declared-constructor check and an instance cap (a non-regular type
+looped). Every example compares now. Its review found six issues, fixed
+(focused #155-#159, controls B1-B3). Next for Claude: E6 (what Rust's back
+end still builds that this one refuses: a function whose type variable is
+only in its row, constructors as values, a top-level function as a value
+at an upcast type, operations of more than two parameters, mains with type
+variables). Left
+before Rust can retire (spec D4): handlers in the back end in Elya (E6); a
 diagnostic renderer in Elya; the driver's platform flags and an exit status of
 its own; and the evaluator (`elya run`), or a decision that native `build` is
 the only way to run.

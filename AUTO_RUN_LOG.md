@@ -25,6 +25,12 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   gate caught examples/06 segfaulting (pattern binders typed through
   fields whose row core in Elya drops); a gate run was voided because
   files changed under it (never edit a worktree a gate is reading).
+- Then the time builtins (gate 1763; Linux Actions failed once on a
+  measured duration, fixed by replaying the clock: 0c6312b), local
+  let-polymorphism and E5b, `with any` (gate 1763 / 238, as predicted;
+  the review agent's six findings fixed before landing). ChatGPT was given
+  a job of `with any` test programs (chat, High); Chrome dropped before
+  its answer was read.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 
