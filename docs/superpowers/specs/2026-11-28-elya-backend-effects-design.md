@@ -227,8 +227,11 @@ type's constructors with their tags, source names and field nodes, `[6]` for
 a type never built) and, after the run, `elya_trace_finish` and
 `elya_any_show` with "main's value is " / ", which is not data" for a
 function, a buffer or an array. Built in two passes (offsets in Rust's
-order, then the words), refused as Rust refuses a type with a variable
-("`with any` at a type without a literal form"). 13 corpus programs more
+order, then the words); a type with a variable is refused ("`with any` at a
+type without a literal form", Rust's words for its table; the E5 review
+found Rust builds `pub fn main() -> Mb(a) { Nn }` and prints `Nn`, which the
+back end in Elya refuses, its mono dropping such a `main`: a gap, not a
+match). 13 corpus programs more
 compare; focused 114-118; controls Z1, Z2, Z4 in the test's header (a
 third, ground constructors not filtered by an empty key, is equivalent:
 constructor names are unique across a program).
@@ -274,3 +277,14 @@ builds `twice(inc, 3)` with `inc` direct where an effectful parameter is
 expected; the back end in Elya refuses the convention mismatch), and c368
 (a `resume` inside a lambda stored in data, a lambda of a direct type whose
 body has a site).
+
+### The E5 review (2026-12-05)
+
+No program gave another output than Rust's (about 80 tried, main values and
+specialization, the clone cap at 256 and 257 included). Noted: ill-typed
+programs reach the back end in Elya when it is run alone (the test harness
+compares only programs the front end accepts); `$generic` also refuses
+let-polymorphic local lambdas used at two types (x1, x5, x6, s8 in the
+review's directory), which Rust builds: core in Elya lowers them through
+`$generic`, a gap before E5's end; a substitution's key drops rows inside
+label arguments' function types (`mono.key_of`), unobserved.
