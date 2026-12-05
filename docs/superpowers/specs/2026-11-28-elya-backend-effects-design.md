@@ -140,3 +140,13 @@ programs 106 and 107 (`REFUSED`):
   never reached its continuation. A `let` of such a lambda whose name (or a
   `let` of the name) is used at an effectful type is refused: effect
   polymorphism is E5's.
+
+### The continuation's name (2026-12-05)
+
+The back end named a region's continuation `$k` in its scope, but core names
+a `let`-bound callee `$k` too (`f(..)(..)` lowers to `let $k = f(..) in
+$k(..)`), so in a resumption's frame the callee's binding shadowed the
+continuation and a CPS closure call passed the closure as its own
+continuation. Linux happened to survive corpus c626; Windows crashed on it.
+The continuation is now `$kont` (Rust's `cps_emit` name), and focused program
+108 segfaulted on Linux before the rename.
