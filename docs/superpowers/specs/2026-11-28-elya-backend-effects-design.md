@@ -176,3 +176,44 @@ Corpus: every multi-shot program in the stage compares (the queens, 4 and 92
 solutions, among them); `run(fn() {..})` with `multi` (c282) stays refused,
 effect polymorphism being E5's. Focused programs 109-113; controls Y1-Y4 in
 `crates/codegen/tests/selfhost_backend.rs` (Y4 unobservable, argued there).
+
+## 6. E5's plan (2026-12-05, not built)
+
+Measured after E4, refusals across the corpus by reason (the back end in
+Elya, every program): 307 programs that do not resolve alone (multi-file,
+outside this harness), 203 `main` of a type outside the stage (mostly no
+`main` at all; 24 return a `String`, an `Array` or a `Buffer`), 18 `main`
+performing an effect, 17 `$generic` (a `with any` clause's operation), 15
+a calling convention that disagrees with the callee (effect polymorphism),
+6 each `op.show`, `op.perform`, `op.decode`, 9 the time builtins.
+
+A porting brief of the Rust passes (ChatGPT's, to be checked against the
+code before use; chat "Write E5 Porting Brief", 2026-12-05) splits E5:
+
+- **E5a, convention specialization** (`specialize.rs`, run after
+  `mono::run` and before `any::run`): a function or let-bound lambda whose
+  type has an open row tail is cloned per instantiation that adds a user
+  effect (`<name>.spec.<n>`, cached by the substitution, a work queue,
+  recursion reusing its own clone, local clones bound *before* the
+  original binding); the substitution reaches every type in the clone; then
+  `adapt_upcasts` wraps a value whose convention differs from its use's
+  (`$adapt.val.N`, `$coerce.<type>.<n>` through data). Refusals to keep:
+  "too many convention specializations" (256), "upcast through a data
+  constructor", "upcast in a parameter position", "upcast through a
+  non-regular data type"; the prepass guard's "effect-polymorphic function
+  used at a user effect", "calling convention disagrees with the callee",
+  "direct function used where an effectful one is expected". The E3
+  refusal of a direct lambda used at an effectful type goes once adapters
+  exist. Focused tests: `native_codegen.rs`'s CONVENTIONS rows.
+- **E5b, `with any`** (`any.rs`, then `reflect.rs` and the runtime's
+  `elya_any_show/decode/check/fail`): the handled row from the clause
+  binder's `$Op(t, fn() / H -> t)` type; a plain clause per operation of
+  every user label in H (never `IO`), operation values as one-constructor
+  types `$Op.<effect>.<op>.<n>`, helpers at the rigid answer cloned
+  `<fn>.any.<n>` (per operation when they see the operation, per answer
+  otherwise), `op.name/show/perform/encode/decode` and `==` lowered, the
+  evaluator's runtime words kept. The reflection table it needs is also
+  what a `main` returning a `String`, an `Array` or a type's value needs
+  (`main_shows_value`), so it is built first, as its own step.
+
+Order: the reflection table and non-`Int` mains; E5a; E5b; then E6.
