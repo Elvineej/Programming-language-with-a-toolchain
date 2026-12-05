@@ -48,7 +48,7 @@ type Stage { InStage, Outside(String) }
 fn first(a: Stage, b: Stage) -> Stage { match a { InStage -> b  Outside(w) -> Outside(w) } }
 fn ty_ok(t: Ty) -> Stage { match lt_of(t) { LNone -> Outside("a value of a type outside the stage")  LPtr -> InStage  _ -> InStage } }
 fn builtins() -> List(String) {
-  Cons("io.println", Cons("int.to_string", Cons("string.length", Cons("string.byte_at", Cons("string.slice", Cons("int.wrapping_add", Cons("int.wrapping_sub", Cons("int.wrapping_mul", Cons("int.and", Cons("int.or", Cons("int.xor", Cons("int.shl", Cons("int.shr", Cons("int.ushr", Cons("array.new", Cons("array.push", Cons("array.set", Cons("array.get", Cons("array.length", Cons("buffer.new", Cons("buffer.push", Cons("buffer.finish", Cons("buffer.length", Cons("io.read_file", Cons("io.file_exists", Cons("io.write_file", Cons("io.read_stdin", Cons("io.arg_count", Cons("io.arg", Cons("io.run", Cons("io.exit", Cons("io.os", Cons("float.to_string", Cons("float.of_int", Cons("float.truncate", Cons("float.round", Cons("float.parse", Cons("float.to_bits", Cons("float.of_bits", Nil)))))))))))))))))))))))))))))))))))))))
+  Cons("io.println", Cons("int.to_string", Cons("string.length", Cons("string.byte_at", Cons("string.slice", Cons("int.wrapping_add", Cons("int.wrapping_sub", Cons("int.wrapping_mul", Cons("int.and", Cons("int.or", Cons("int.xor", Cons("int.shl", Cons("int.shr", Cons("int.ushr", Cons("array.new", Cons("array.push", Cons("array.set", Cons("array.get", Cons("array.length", Cons("buffer.new", Cons("buffer.push", Cons("buffer.finish", Cons("buffer.length", Cons("io.read_file", Cons("io.file_exists", Cons("io.write_file", Cons("io.read_stdin", Cons("io.arg_count", Cons("io.arg", Cons("io.run", Cons("io.exit", Cons("io.os", Cons("float.to_string", Cons("float.of_int", Cons("float.truncate", Cons("float.round", Cons("float.parse", Cons("float.to_bits", Cons("float.of_bits", Cons("time.now_ms", Cons("time.sleep_ms", Nil)))))))))))))))))))))))))))))))))))))))))
 }
 fn builtin_ok(n: String) -> Stage {
   if has(builtins(), n) { InStage } else { Outside("builtin " <> n) }
@@ -405,7 +405,7 @@ fn builtin(cx: ECx, env: List(EBind), pend: List(Val), n: String, args: List(CEx
   let b = vtext(nth(vs, 1))
   let rs = roots(env, pend, vs)
   if string.length(n) > 6 && string.slice(n, 0, 6) == "float." { float_builtin(cx, rs, n, a, em) } else {
-  if string.slice(n, 0, 3) == "arr" || string.slice(n, 0, 3) == "buf" || string.slice(n, 0, 3) == "io." && n != "io.println" { io_data(cx, rs, n, args, t, vs, em) } else {
+  if string.slice(n, 0, 3) == "arr" || string.slice(n, 0, 3) == "buf" || string.slice(n, 0, 3) == "tim" || string.slice(n, 0, 3) == "io." && n != "io.println" { io_data(cx, rs, n, args, t, vs, em) } else {
   if n == "int.to_string" { rooted(em, roots(env, pend, vs), "call ptr @elya_int_to_string(i64 " <> stag(cx) <> ", i64 " <> a <> ")", LPtr) } else {
   if n == "io.println" { rooted(em, roots(env, pend, vs), "call void @elya_println(ptr " <> a <> ")", LNone) } else {
   if n == "string.length" { assign(em, "call i64 @elya_str_length(ptr " <> a <> ")", LI64) } else {
@@ -456,7 +456,11 @@ fn io_data(cx: ECx, rs: List(String), n: String, args: List(CExpr), t: Ty, vs: L
   if n == "io.run" { rooted(em, rs, "call i64 @elya_io_run(ptr " <> a <> ")", LI64) } else {
   if n == "io.exit" { rooted(em, rs, "call void @elya_io_exit(i64 " <> a <> ")", LNone) } else {
   if n == "io.os" { rooted(em, rs, "call ptr @elya_io_os(i64 " <> st <> ")", LPtr) } else {
-  if n == "io.arg" { rooted(em, rs, "call ptr @elya_io_arg(i64 " <> st <> ", i64 " <> a <> ")", LPtr) } else { unknown(em, n) } } } } } } } } } } } } } } } } }
+  if n == "io.arg" { rooted(em, rs, "call ptr @elya_io_arg(i64 " <> st <> ", i64 " <> a <> ")", LPtr) } else {
+  // Time (Rust's `time.now_ms` / `time.sleep_ms`): recorded and replayed by
+  // the runtime like the `io.*` answers.
+  if n == "time.now_ms" { assign(em, "call i64 @elya_time_now_ms()", LI64) } else {
+  if n == "time.sleep_ms" { rooted(em, rs, "call void @elya_time_sleep_ms(i64 " <> a <> ")", LNone) } else { unknown(em, n) } } } } } } } } } } } } } } } } } } }
 }
 
 fn emit(cx: ECx, env: List(EBind), pend: List(Val), e: CExpr, em: Emit) -> Gotv {
@@ -954,6 +958,8 @@ fn prelude() -> String {
   "declare void @elya_io_write_file(ptr, ptr)\n" <>
   "declare ptr @elya_io_read_stdin(i64)\n" <>
   "declare i64 @elya_io_arg_count()\n" <>
+  "declare i64 @elya_time_now_ms()\n" <>
+  "declare void @elya_time_sleep_ms(i64)\n" <>
   "declare ptr @elya_io_arg(i64, i64)\n" <>
   "declare i64 @elya_io_run(ptr)\n" <>
   "declare void @elya_io_exit(i64)\n" <>

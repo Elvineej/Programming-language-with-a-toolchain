@@ -294,3 +294,11 @@ let-polymorphic local lambdas used at two types (x1, x5, x6, s8 in the
 review's directory), which Rust builds: core in Elya lowers them through
 `$generic`, a gap before E5's end; a substitution's key drops rows inside
 label arguments' function types (`mono.key_of`), unobserved.
+
+### The time builtins (2026-12-05)
+
+`time.now_ms` and `time.sleep_ms` call the runtime's `elya_time_now_ms` and
+`elya_time_sleep_ms`, recorded and replayed there as Rust's back end has
+them. `examples/08_timers.elya` and the corpus's time programs now compare
+(one prints a measured duration, so its line differs run to run, as two
+runs of the Rust-built program do).
