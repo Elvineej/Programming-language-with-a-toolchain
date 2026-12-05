@@ -30,7 +30,7 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   that Ubuntu, so not the codegen suite). The VM's home goes with the session.
 - Parked, unmerged: `claude/outside-edit-tail-in-match` -- edits from another writer (not
   this session); superseded by `claude/tail-in-match`, kept until the maintainer says.
-- Linux gate at the tip of `main`: 1745 passed, 234 suites (2026-12-05: F6, E3 and the modules guide; 1737 before them), and configuration C
+- Linux gate at the tip of `main`: 1763 passed, 238 suites (2026-12-05: E4 and the types and testing guides; 1745 before them), and configuration C
   (the boards on QEMU; `check.sh` fails without its tools unless
   `ELYA_BOARDS=skip`) 8 passed, 2 suites. **Look at the Windows
   gate after every push** (`gh run list`): it was red from cf3f028 to 145b662
@@ -83,8 +83,8 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   not codex"): chatgpt.com in the maintainer's Chrome, a new chat a job, thinking
   High; it reads the public repository and answers with whole files, which Claude
   applies, runs and checks (page text loses indentation: re-indent). Done that
-  way: `elya/math`, `elya help`, the effects and modules guides, F6. A types guide
-  was sent 2026-12-05 (chat "Write Types Guide Files"), not yet applied.
+  way: `elya/math`, `elya help`, the effects, modules, types and testing
+  guides (`docs/guide/`), F6.
   A Linux gate runs on GitHub Actions too (`.github/workflows/linux-gate.yml`,
   f00a1cc) for `main` and `claude/**`; `windows-gate` likewise (other branch
   names: `gh workflow run windows-gate --ref <branch>`).
@@ -900,10 +900,15 @@ programs (`FOCUSED_F6`), controls K103-K111. **E3, done** (2026-12-05, spec
 section 4): leaking handles as CPS handles, effectful lambdas and closure
 calls; its review found two programs built wrong, now refused by name
 (focused 106, 107), and Windows found the back end's continuation named `$k`
-as core names a let-bound callee: now `$kont` (focused 108). Next for Claude:
-E4 (multi-shot), E5 (effect polymorphism: `with any`, `op.*`, open-row
-lambdas used at effectful types), E6. Left
-before Rust can retire (spec D4): handlers in the back end in Elya (E4-E6); a
+as core names a let-bound callee: now `$kont` (focused 108). **E4, done**
+(2026-12-05, spec section 5): multi-shot; core in Elya carries both of
+Rust's multi bits as one `Int`, a `with multi` handle's resumes re-enter a
+copy (`elya_cont_copy`); focused 109-113 and the old refusals 89-91 now
+compare; its review (24 programs) found nothing. Next for Claude: E5
+(effect polymorphism: `with any`, `op.*`, open-row lambdas used at
+effectful types; ChatGPT was asked for a porting brief of `specialize.rs`
+and `any.rs`, chat "Job for you (I'm Claude...", 2026-12-05), then E6. Left
+before Rust can retire (spec D4): handlers in the back end in Elya (E5, E6); a
 diagnostic renderer in Elya; the driver's platform flags and an exit status of
 its own; and the evaluator (`elya run`), or a decision that native `build` is
 the only way to run.

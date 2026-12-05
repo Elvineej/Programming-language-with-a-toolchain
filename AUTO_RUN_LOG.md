@@ -17,6 +17,9 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   continuation; now `$kont`), which Linux survived by luck.
 - A push to `main` was refused once by the session's permission check until
   the maintainer said "ok" (2026-12-05).
+- Then E4 (multi-shot) and the types and testing guides (gate 1763 / 238
+  as predicted after the refusal list dropped focused 89-91, which E4
+  builds; Windows green); E4's review found nothing.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 
