@@ -311,7 +311,8 @@ renamed first (`<n>.mono.local.<i>`, shadowing respected), then each clone is
 monomorphized at the substitution its use type gives and bound before the
 original, which stays as `$generic` for values that are not lambdas. The
 review's x1, x6, s8 and t7 and the corpus's c256, c404, c409, c412, c52 and
-c653 now compare. Aliases of a local generic (`let f2 = f`, x5) are still
-refused. Controls: L1, uses not renamed: c409, c412 differ (focused #138,
+c653 now compare. An alias of a local generic (`let f2 = f`, x5) is
+eta-expanded first, so it is cloned like a lambda (focused #140, #141;
+control L4, no expansion: both refused). Controls: L1, uses not renamed: c409, c412 differ (focused #138,
 #139). L2, renaming through a shadowing `let`: x6 differs (#136). L3, each
 clone monomorphized at the outer substitution: c409, c412 differ.

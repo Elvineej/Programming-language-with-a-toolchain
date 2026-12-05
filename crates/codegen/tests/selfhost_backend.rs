@@ -120,6 +120,7 @@
 //! Local let-polymorphism's (mono.elya's local clones): L1, uses not
 //! renamed: focused #138, #139. L2, renaming through a shadowing `let`: #136.
 //! L3, each clone monomorphized at the outer substitution: #138, #139.
+//! L4, an alias of a local generic not eta-expanded: #140, #141 refused.
 
 // Only the module reader is used here.
 #[allow(dead_code)]

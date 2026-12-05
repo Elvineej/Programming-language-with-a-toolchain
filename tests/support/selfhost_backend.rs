@@ -328,4 +328,8 @@ pub const FOCUSED: &[&str] = &[
     "type T(a, b, c) { T(a, b, c) }\npub fn main() -> Int {\n  let outer = fn(a) {\n    let inner = fn(b) { let three = fn(c) { T(a, b, c) }  three }\n    inner\n  }\n  let t = outer(1)(\"x\")(True)\n  match t { T(x, _, _) -> x }\n}\n",
     // Local let-polymorphism (a lambda cloned per use type): a local generic closing over a generic function's parameter.
     "type P(a, b) { P(a, b) }\nfn keep(x: a) -> a {\n  let g = fn() { x }\n  let both = fn(y) { P(g(), y) }\n  match both(1) { P(z, _) -> z }\n}\npub fn main() -> Int { keep(7) }\n",
+    // Local let-polymorphism (a lambda cloned per use type): an alias of a local generic, eta-expanded.
+    "effect L { fn lg(x: Int) -> Int }\npub fn main() -> Int {\n  let f = fn(g) { g(1) }\n  let f2 = f\n  handle { f2(fn(y) { lg(y) }) } with { L.lg(q) -> resume(q + 7)  return(r) -> r }\n}\n",
+    // Local let-polymorphism (a lambda cloned per use type): an alias of a local generic used at two conventions, the original used too.
+    "effect L { fn lg(x: Int) -> Int }\npub fn main() -> Int {\n  let f = fn(g) { g(1) }\n  let f2 = f\n  let a = f2(fn(y) { y + 1 })\n  let b = handle { f2(fn(y) { lg(y) }) } with { L.lg(q) -> resume(q + 7)  return(r) -> r }\n  let c = f(fn(y) { y * 3 })\n  a * 10000 + b * 100 + c\n}\n",
 ];
