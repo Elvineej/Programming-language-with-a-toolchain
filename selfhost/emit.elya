@@ -875,7 +875,7 @@ fn drain_jobs(cx: ECx, em: Emit) -> Emit {
           // An effectful lambda (E3) has the CPS convention, by its type
           // (Rust's closure.rs): its continuation one more parameter.
           drain_jobs(cx, if cps {
-            define_mode(cx, "elya$lam." <> int.to_string(i), head <> ", ptr %k", LI64, Cons(EBind("$k", Val("%k", LPtr)), env), body, pre, em3, TCps)
+            define_mode(cx, "elya$lam." <> int.to_string(i), head <> ", ptr %k", LI64, Cons(EBind("$kont", Val("%k", LPtr)), env), body, pre, em3, TCps)
           } else { define(cx, "elya$lam." <> int.to_string(i), head, r, env, body, pre, em3) })
         }
       }
@@ -884,7 +884,7 @@ fn drain_jobs(cx: ECx, em: Emit) -> Emit {
     // is the region's continuation, its saved values the rest's scope.
     Job1(Yes(SiteJob(i, x, xt, saved, rest)), em2) -> match load_from(saved, "%f", 3, Nil, Nil, em2) {
       Loaded(pre, env, em3) -> match bind_word(x, xt, "%v") {
-        Bound(bl, xb) -> drain_jobs(cx, define_mode(cx, "elya$k." <> int.to_string(i), "i64 %v, ptr %f", LI64, Cons(xb, Cons(EBind("$k", Val("%next", LPtr)), env)), rest,
+        Bound(bl, xb) -> drain_jobs(cx, define_mode(cx, "elya$k." <> int.to_string(i), "i64 %v, ptr %f", LI64, Cons(xb, Cons(EBind("$kont", Val("%next", LPtr)), env)), rest,
           rev_onto(rev(Cons("%next.p = getelementptr i64, ptr %f, i64 2", Cons("%next.w = load i64, ptr %next.p", Cons("%next = inttoptr i64 %next.w to ptr", Nil)))), rev_onto(rev(pre), bl)), em3, TCps))
       }
     }
@@ -907,7 +907,7 @@ fn emit_fns(cx: ECx, fs: List(CFn), em: Emit) -> Emit {
     Cons(CFn(n, ps, body), rest) -> match header(ps, 0, "", Nil) {
       Hdr(text, env) -> emit_fns(cx, rest, drain_jobs(cx, if is_cps(cx, n) {
         // A CPS function: its continuation one more parameter (D14).
-        define_mode(cx, "elya." <> n, if text == "" { "ptr %k" } else { text <> ", ptr %k" }, LI64, Cons(EBind("$k", Val("%k", LPtr)), env), body, Nil, em, TCps)
+        define_mode(cx, "elya." <> n, if text == "" { "ptr %k" } else { text <> ", ptr %k" }, LI64, Cons(EBind("$kont", Val("%k", LPtr)), env), body, Nil, em, TCps)
       } else { define(cx, "elya." <> n, text, ty_lt(body), env, body, Nil, em) }))
     }
   }
@@ -1512,7 +1512,7 @@ fn return_to(em: Emit, k: Val, v: Val) -> Emit {
   }
 }
 fn ret_value(cx: ECx, env: List(EBind), e: CExpr, em: Emit) -> Emit {
-  match emit(cx, env, Nil, e, em) { Gotv(v, em2) -> return_to(em2, lookup(env, "$k"), v) }
+  match emit(cx, env, Nil, e, em) { Gotv(v, em2) -> return_to(em2, lookup(env, "$kont"), v) }
 }
 fn if_tail(cx: ECx, env: List(EBind), c: CExpr, a: CExpr, b: CExpr, em: Emit, mode: TMode) -> Emit {
   match emit(cx, env, Nil, c, em) {
@@ -1523,12 +1523,12 @@ fn if_tail(cx: ECx, env: List(EBind), c: CExpr, a: CExpr, b: CExpr, em: Emit, mo
     }
   }
 }
-// The region's continuation is `$k` in the scope, so every allocation roots it.
+// The region's continuation is `$kont` in the scope, so every allocation roots it.
 fn cps_tail(cx: ECx, env: List(EBind), e: CExpr, em: Emit) -> Emit {
   match e {
     CExpr(_, _, _, k) -> match k {
       KLet(n, v, b) -> if has_site(v) {
-        match site_frame(cx, env, n, ty_of(v), b, em) { Gotv(f, em2) -> cps_tail(cx, Cons(EBind("$k", f), env), v, em2) }
+        match site_frame(cx, env, n, ty_of(v), b, em) { Gotv(f, em2) -> cps_tail(cx, Cons(EBind("$kont", f), env), v, em2) }
       } else {
         match emit(cx, env, Nil, v, em) { Gotv(val, em2) -> cps_tail(cx, Cons(EBind(n, val), env), b, em2) }
       }
@@ -1548,7 +1548,7 @@ fn cps_closure_call(cx: ECx, env: List(EBind), callee: CExpr, args: List(CExpr),
     Gotv(clo, em2) -> match emit_args(cx, env, Cons(clo, Nil), args, em2, Nil) {
       Gotvs(vs, em3) -> match load_field(em3, vtext(clo), 1, TB(3)) {
         Gotv(Val(code, _), em4) -> match fresh(em4) {
-          Fresh1(r, em5) -> line(line(em5, r <> " = musttail call tailcc i64 " <> code <> "(" <> arg_list(Cons(clo, rev_onto(rev(vs), Cons(lookup(env, "$k"), Nil)))) <> ")"), "ret i64 " <> r)
+          Fresh1(r, em5) -> line(line(em5, r <> " = musttail call tailcc i64 " <> code <> "(" <> arg_list(Cons(clo, rev_onto(rev(vs), Cons(lookup(env, "$kont"), Nil)))) <> ")"), "ret i64 " <> r)
         }
       }
     }
@@ -1560,7 +1560,7 @@ fn cps_app(cx: ECx, env: List(EBind), e: CExpr, em: Emit) -> Emit {
       KApp(CExpr(_, _, ft, KVar(f)), args) -> if needs_cps(ft) && !bound(env, f) && is_fn(cx, f) {
         match emit_args(cx, env, Nil, args, em, Nil) {
           Gotvs(vs, em2) -> match fresh(em2) {
-            Fresh1(r, em3) -> line(line(em3, r <> " = musttail call tailcc i64 @elya." <> f <> "(" <> arg_list(rev_onto(rev(vs), Cons(lookup(env, "$k"), Nil))) <> ")"), "ret i64 " <> r)
+            Fresh1(r, em3) -> line(line(em3, r <> " = musttail call tailcc i64 @elya." <> f <> "(" <> arg_list(rev_onto(rev(vs), Cons(lookup(env, "$kont"), Nil))) <> ")"), "ret i64 " <> r)
           }
         }
       } else { ret_value(cx, env, e, em) }
@@ -1576,7 +1576,7 @@ fn cps_rest(cx: ECx, env: List(EBind), e: CExpr, em: Emit) -> Emit {
       // A CPS resume: the handler frame's next becomes this resume's
       // continuation, so the resumed computation's end comes back here.
       KBuiltin("$resume", Cons(v, Nil)) -> match emit(cx, env, Nil, v, em) {
-        Gotv(val, em2) -> match resume_start(env, val, Yes(lookup(env, "$k")), em2) {
+        Gotv(val, em2) -> match resume_start(env, val, Yes(lookup(env, "$kont")), em2) {
           Resumed(w, rk, rc, _, em3) -> match fresh(em3) {
             Fresh1(r, em4) -> line(line(em4, r <> " = musttail call tailcc i64 " <> rc <> "(i64 " <> w <> ", ptr " <> rk <> ")"), "ret i64 " <> r)
           }
@@ -1596,7 +1596,7 @@ fn site_frame(cx: ECx, env: List(EBind), x: String, xt: Ty, rest: CExpr, em: Emi
       let sr2 = if n == 0 { sr } else { Cons(Row2(2 + n, cap_mask(saved, 4, 2)), sr) }
       let em2 = Emit(b, c, l, Mx(scs, Cons(SiteJob(nk, x, xt, saved, rest), js), rws, lk, ws, FRows(sr2, hr, nk + 1)), sk)
       match rooted(em2, roots(env, Nil, Nil), "call ptr @elya_alloc(i64 " <> int.to_string(3 + n) <> ")", LPtr) {
-        Gotv(Val(fr, _), em3) -> Gotv(Val(fr, LPtr), store_fields(line(em3, "store i64 " <> int.to_string(tag) <> ", ptr " <> fr), fr, Cons(Val("ptrtoint (ptr @elya$k." <> int.to_string(nk) <> " to i64)", LI64), Cons(lookup(env, "$k"), cap_vals(saved))), 1))
+        Gotv(Val(fr, _), em3) -> Gotv(Val(fr, LPtr), store_fields(line(em3, "store i64 " <> int.to_string(tag) <> ", ptr " <> fr), fr, Cons(Val("ptrtoint (ptr @elya$k." <> int.to_string(nk) <> " to i64)", LI64), Cons(lookup(env, "$kont"), cap_vals(saved))), 1))
       }
     }
   }
@@ -1612,7 +1612,7 @@ fn load_as(em: Emit, obj: String, i: Int, name: String) -> Emit {
 // current one by their parents to the first whose table has the operation.
 fn perform(cx: ECx, env: List(EBind), eff: String, op: String, vs: List(Val), em: Emit) -> Emit {
   match rooted(em, roots(env, Nil, vs), "call ptr @elya_alloc(i64 4)", LPtr) {
-    Gotv(Val(c, _), em2) -> match fresh(store_fields(line(em2, "store i64 " <> int.to_string(cont_tag(cx)) <> ", ptr " <> c), c, Cons(lookup(env, "$k"), Nil), 1)) {
+    Gotv(Val(c, _), em2) -> match fresh(store_fields(line(em2, "store i64 " <> int.to_string(cont_tag(cx)) <> ", ptr " <> c), c, Cons(lookup(env, "$kont"), Nil), 1)) {
       Fresh1(h, em3) -> match label_of(line(em3, h <> " = load ptr, ptr @elya_current_handler")) {
         AtLabel(l0, em4) -> match new_label(em4) {
           Fresh1(find, em5) -> match new_label(em5) {
@@ -1665,7 +1665,7 @@ fn emit_handle(cx: ECx, env: List(EBind), pend: List(Val), body: CExpr, cs: List
 // body is jumped to; its value reaches that continuation from its return
 // clause or a clause.
 fn cps_handle(cx: ECx, env: List(EBind), body: CExpr, cs: List(CClause), ret: Maybe(CRet), em: Emit) -> Emit {
-  match handler_frame(cx, env, Nil, True, body, cs, ret, lookup(env, "$k"), em) {
+  match handler_frame(cx, env, Nil, True, body, cs, ret, lookup(env, "$kont"), em) {
     HFrame(fr, _, hn, em5) -> match fresh(line(em5, "store ptr " <> fr <> ", ptr @elya_current_handler")) {
       Fresh1(r, em6) -> line(line(em6, r <> " = musttail call tailcc i64 " <> hn <> ".body(ptr " <> fr <> ")"), "ret i64 " <> r)
     }
@@ -1724,7 +1724,7 @@ fn handler_fns(cx: ECx, i: Int, cps: Bool, body: CExpr, cs: List(CClause), ret: 
   let em1 = raw(em, "@" <> hn <> ".tab = private constant [" <> int.to_string(len_ops(ops, 0)) <> " x ptr] " <> (match ops { Nil -> "zeroinitializer"  _ -> "[" <> table_entries(ops, cs, hn) <> "]" }) <> "\n\n")
   match load_from(saved, "%hf", 5, Nil, Nil, em1) {
     Loaded(pre, env, em2) -> {
-      let em3 = define_mode(cx, hn <> ".body", "ptr %hf", LI64, Cons(EBind("$k", Val("%end", LPtr)), env), body, rev_onto(rev(pre), Cons("%end = load ptr, ptr @elya_handle_end", Nil)), em2, TCps)
+      let em3 = define_mode(cx, hn <> ".body", "ptr %hf", LI64, Cons(EBind("$kont", Val("%end", LPtr)), env), body, rev_onto(rev(pre), Cons("%end = load ptr, ptr @elya_handle_end", Nil)), em2, TCps)
       let em4 = match ret {
         No -> if cps {
           // The handle's value goes on to the frame's next.
@@ -1733,7 +1733,7 @@ fn handler_fns(cx: ECx, i: Int, cps: Bool, body: CExpr, cs: List(CClause), ret: 
         Yes(CRet(x, rb)) -> match load_from(saved, "%hf", 5, Nil, Nil, em3) {
           Loaded(pre2, env2, em3b) -> match bind_word(x, bt, "%v") {
             Bound(bl, xb) -> if cps {
-              define_mode(cx, hn <> ".ret", "i64 %v, ptr %hf", LI64, Cons(xb, Cons(EBind("$k", Val("%hk", LPtr)), env2)), rb, rev_onto(rev(par_lines()), rev_onto(rev(next_lines()), rev_onto(rev(pre2), bl))), em3b, TCps)
+              define_mode(cx, hn <> ".ret", "i64 %v, ptr %hf", LI64, Cons(xb, Cons(EBind("$kont", Val("%hk", LPtr)), env2)), rb, rev_onto(rev(par_lines()), rev_onto(rev(next_lines()), rev_onto(rev(pre2), bl))), em3b, TCps)
             } else { define_mode(cx, hn <> ".ret", "i64 %v, ptr %hf", LI64, Cons(xb, env2), rb, rev_onto(rev(par_lines()), rev_onto(rev(pre2), bl)), em3b, TCl) }
           }
         }
@@ -1757,7 +1757,7 @@ fn clause_fns(cx: ECx, hn: String, cps: Bool, cs: List(CClause), j: Int, saved: 
           let text2 = (if text == "" { "" } else { text <> ", " }) <> "ptr %cont, ptr %hf"
           let env2 = Cons(EBind("$cont", Val("%cont", LPtr)), rev_binds(rev_binds(penv, Nil), env))
           clause_fns(cx, hn, cps, rest, j + 1, saved, if cps {
-            define_mode(cx, name, text2, LI64, Cons(EBind("$k", Val("%hk", LPtr)), env2), b, rev_onto(rev(par_lines()), rev_onto(rev(next_lines()), pre)), em2, TCps)
+            define_mode(cx, name, text2, LI64, Cons(EBind("$kont", Val("%hk", LPtr)), env2), b, rev_onto(rev(par_lines()), rev_onto(rev(next_lines()), pre)), em2, TCps)
           } else { define_mode(cx, name, text2, LI64, env2, b, rev_onto(rev(par_lines()), pre), em2, TCl) })
         }
       }
