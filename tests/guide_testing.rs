@@ -175,7 +175,16 @@ fn replay_refuses_the_changed_trace_as_the_page_says() {
     let changed = trace.replacen("time.sleep_ms(0) = Unit\n", "time.sleep_ms(1) = Unit\n", 1);
     let o = elya::replay_source(&example.name, &source, &changed);
     let err = o.error.expect("the changed trace must not replay");
-    assert!(err.contains(headline.trim_end()), "{headline}\n{err}");
+    // The code and the words apart: the rendering colours the headline.
+    let (code, words) = headline
+        .trim_end()
+        .strip_prefix('[')
+        .and_then(|h| h.split_once("] Error: "))
+        .expect("a headline");
+    assert!(
+        err.contains(code) && err.contains(words),
+        "{headline}\n{err}"
+    );
     assert_eq!(o.output, "", "nothing printed before the divergence");
 }
 
