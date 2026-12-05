@@ -228,7 +228,7 @@ a type never built) and, after the run, `elya_trace_finish` and
 `elya_any_show` with "main's value is " / ", which is not data" for a
 function, a buffer or an array. Built in two passes (offsets in Rust's
 order, then the words), refused as Rust refuses a type with a variable
-("`with any` at a type without a literal form"). 18 corpus programs more
+("`with any` at a type without a literal form"). 13 corpus programs more
 compare; focused 114-118; controls Z1, Z2, Z4 in the test's header (a
 third, ground constructors not filtered by an empty key, is equivalent:
 constructor names are unique across a program).
