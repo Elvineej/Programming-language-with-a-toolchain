@@ -152,6 +152,17 @@ fn run(exe: &Path, stress: Option<&str>) -> Output {
 
 /// `stack`: the program's stack in MiB (`ELYA_STACK_MIB`), its default else.
 fn run_with(exe: &Path, stress: Option<&str>, stack: Option<&str>) -> Output {
+    run_full(exe, stress, stack, None)
+}
+
+/// `trace`: `ELYA_RECORD` or `ELYA_REPLAY` and its file, for a program that
+/// reads the clock.
+fn run_full(
+    exe: &Path,
+    stress: Option<&str>,
+    stack: Option<&str>,
+    trace: Option<(&str, &Path)>,
+) -> Output {
     let mut cmd = Command::new(exe);
     if let Some(m) = stack {
         cmd.env("ELYA_STACK_MIB", m);
@@ -164,6 +175,9 @@ fn run_with(exe: &Path, stress: Option<&str>, stack: Option<&str>) -> Output {
         .env_remove("ELYA_REPLAY")
         .env_remove("ELYA_GC_STRESS")
         .stdin(std::process::Stdio::null());
+    if let Some((var, file)) = trace {
+        cmd.env(var, file);
+    }
     // A collection at every Nth allocation: a heap value the program did not
     // root is freed and poisoned, and reaching it stops the program.
     if let Some(n) = stress {
@@ -326,7 +340,15 @@ fn proof() {
         if let Err(e) = elya_codegen::link(&ll, &elya_exe) {
             panic!("{name}: the IR does not build: {e}\n{ir}");
         }
-        let (want, got) = (run(&rust_exe, None), run(&elya_exe, None));
+        // A program that reads the clock (`time.now_ms`) is told, in the
+        // Elya-built runs, what the Rust-built run was: recorded there and
+        // replayed (a measured duration differs run to run otherwise).
+        let trace = scratch.path().join("clock.trace");
+        let timed = text.contains("time.now_ms");
+        let record = timed.then_some(("ELYA_RECORD", trace.as_path()));
+        let replay = timed.then_some(("ELYA_REPLAY", trace.as_path()));
+        let want = run_full(&rust_exe, None, None, record);
+        let got = run_full(&elya_exe, None, None, replay);
         assert_eq!(
             shown(&got),
             shown(&want),
@@ -335,13 +357,15 @@ fn proof() {
         assert_eq!(
             // Every allocation for the focused programs, written for it; every
             // 9973rd for the corpus's, some of which build lists of a million.
-            shown(&run(
+            shown(&run_full(
                 &elya_exe,
                 Some(if name.starts_with("focused") {
                     "1"
                 } else {
                     "9973"
-                })
+                }),
+                None,
+                replay
             )),
             shown(&want),
             "{name}: the Elya-built program collecting often (left) and the Rust-built one (right)"
