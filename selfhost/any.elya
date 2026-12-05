@@ -707,3 +707,106 @@ fn ops_fns(cx: ACx, st: AS, fs: List(CFn)) -> AFns {
     Cons(CFn(n, ps, b), rest) -> match ops_expr(cx, st, b) { AE(b2, st2) -> match ops_fns(cx, st2, rest) { AFns(more, st3) -> AFns(Cons(CFn(n, ps, b2), more), st3) } }
   }
 }
+
+// ---- E6: operations of more than two parameters -----------------------------
+
+// A clause's code takes the continuation and the frame after an operation's
+// arguments, and win64's tail calls stop at five: an operation of more than
+// two parameters takes them as one value of a one-constructor type made per
+// operation and argument types (`$Args.<E>.<op>.<n>`), which its clauses
+// open. Run last, after `with any`'s expansion (whose `op.perform` performs
+// with the arguments one by one).
+type PTys { PEnd, PTy(String, String, List(Ty), PTys) }
+type PE { PE(CExpr, PTys) }
+type PEs { PEs(List(CExpr), PTys) }
+type PArms { PArms(List(CArm), PTys) }
+type PCls { PCls(List(CClause), PTys) }
+type PFns { PFns(List(CFn), PTys) }
+type PName { PName(String, PTys) }
+pub fn pack_ops(m: CModule) -> CModule {
+  match m {
+    CModule(ts, gs, fs) -> match pk_fns(PEnd, fs) {
+      PFns(fs2, pt) -> CModule(append_types(ts, pk_types(pt, Nil)), gs, fs2)
+    }
+  }
+}
+fn pk_types(pt: PTys, acc: List(CType)) -> List(CType) { match pt { PEnd -> acc  PTy(n, _, fs, rest) -> pk_types(rest, Cons(CType(n, Cons(CCtor(n, fs), Nil)), acc)) } }
+fn pt_len(pt: PTys, n: Int) -> Int { match pt { PEnd -> n  PTy(_, _, _, rest) -> pt_len(rest, n + 1) } }
+fn pt_find(pt: PTys, key: String) -> String { match pt { PEnd -> ""  PTy(n, k, _, rest) -> if k == key { n } else { pt_find(rest, key) } } }
+fn pk_name(pt: PTys, eff: String, op: String, tys: List(Ty)) -> PName {
+  let key = eff <> "." <> op <> "(" <> tys_key(tys) <> ")"
+  let found = pt_find(pt, key)
+  if found != "" { PName(found, pt) } else {
+    let n = "$Args." <> eff <> "." <> op <> "." <> int.to_string(pt_len(pt, 0))
+    PName(n, PTy(n, key, tys, pt))
+  }
+}
+fn wide(xs: List(Ty)) -> Bool { match xs { Cons(_, Cons(_, Cons(_, _))) -> True  _ -> False } }
+fn exprs_tys(xs: List(CExpr)) -> List(Ty) { match xs { Nil -> Nil  Cons(CExpr(_, _, t, _), rest) -> Cons(t, exprs_tys(rest)) } }
+fn pk_fns(pt: PTys, fs: List(CFn)) -> PFns {
+  match fs {
+    Nil -> PFns(Nil, pt)
+    Cons(CFn(n, ps, b), rest) -> match pk(pt, b) { PE(b2, pt2) -> match pk_fns(pt2, rest) { PFns(more, pt3) -> PFns(Cons(CFn(n, ps, b2), more), pt3) } }
+  }
+}
+fn pk_list(pt: PTys, xs: List(CExpr)) -> PEs {
+  match xs { Nil -> PEs(Nil, pt)  Cons(x, rest) -> match pk(pt, x) { PE(y, pt2) -> match pk_list(pt2, rest) { PEs(ys, pt3) -> PEs(Cons(y, ys), pt3) } } }
+}
+fn pk_arms(pt: PTys, arms: List(CArm)) -> PArms {
+  match arms { Nil -> PArms(Nil, pt)  Cons(CArm(p, b), rest) -> match pk(pt, b) { PE(b2, pt2) -> match pk_arms(pt2, rest) { PArms(more, pt3) -> PArms(Cons(CArm(p, b2), more), pt3) } } }
+}
+fn pk_clauses(pt: PTys, cs: List(CClause)) -> PCls {
+  match cs {
+    Nil -> PCls(Nil, pt)
+    Cons(CClause(e, o, ps, b), rest) -> match pk(pt, b) {
+      PE(b2, pt2) -> if wide(param_tys(ps)) {
+        match pk_name(pt2, e, o, param_tys(ps)) {
+          PName(n, pt3) -> match b2 {
+            CExpr(a, bb, t, _) -> {
+              let rec = CParam("$args", TCon(n, Nil))
+              let opened = CExpr(a, bb, t, KMatch(CExpr(a, bb, TCon(n, Nil), KVar("$args")), Cons(CArm(QCtor(n, param_pats(ps)), b2), Nil)))
+              match pk_clauses(pt3, rest) { PCls(more, pt4) -> PCls(Cons(CClause(e, o, Cons(rec, Nil), opened), more), pt4) }
+            }
+          }
+        }
+      } else { match pk_clauses(pt2, rest) { PCls(more, pt3) -> PCls(Cons(CClause(e, o, ps, b2), more), pt3) } }
+    }
+  }
+}
+fn pk(pt: PTys, e: CExpr) -> PE {
+  match e {
+    CExpr(a, b, t, k) -> match k {
+      KPerform(eff, op, ot, xs) -> match pk_list(pt, xs) {
+        PEs(ys, pt2) -> if wide(exprs_tys(ys)) {
+          match pk_name(pt2, eff, op, exprs_tys(ys)) {
+            PName(n, pt3) -> {
+              let ot2 = match ot { TFn(_, r, ret) -> TFn(Cons(TCon(n, Nil), Nil), r, ret)  _ -> ot }
+              PE(CExpr(a, b, t, KPerform(eff, op, ot2, Cons(CExpr(a, b, TCon(n, Nil), KCtor(n, ys)), Nil))), pt3)
+            }
+          }
+        } else { PE(CExpr(a, b, t, KPerform(eff, op, ot, ys)), pt2) }
+      }
+      KApp(f, xs) -> match pk(pt, f) { PE(f2, pt2) -> match pk_list(pt2, xs) { PEs(ys, pt3) -> PE(CExpr(a, b, t, KApp(f2, ys)), pt3) } }
+      KBuiltin(n, xs) -> match pk_list(pt, xs) { PEs(ys, pt2) -> PE(CExpr(a, b, t, KBuiltin(n, ys)), pt2) }
+      KCtor(n, xs) -> match pk_list(pt, xs) { PEs(ys, pt2) -> PE(CExpr(a, b, t, KCtor(n, ys)), pt2) }
+      KPrim(n, xs) -> match pk_list(pt, xs) { PEs(ys, pt2) -> PE(CExpr(a, b, t, KPrim(n, ys)), pt2) }
+      KLambda(ps, body) -> match pk(pt, body) { PE(b2, pt2) -> PE(CExpr(a, b, t, KLambda(ps, b2)), pt2) }
+      KLet(n, v, body) -> match pk(pt, v) { PE(v2, pt2) -> match pk(pt2, body) { PE(b2, pt3) -> PE(CExpr(a, b, t, KLet(n, v2, b2)), pt3) } }
+      KIf(c, x, y) -> match pk_list(pt, Cons(c, Cons(x, Cons(y, Nil)))) {
+        PEs(Cons(c2, Cons(x2, Cons(y2, _))), pt2) -> PE(CExpr(a, b, t, KIf(c2, x2, y2)), pt2)
+        PEs(_, pt2) -> PE(e, pt2)
+      }
+      KMatch(sc, arms) -> match pk(pt, sc) { PE(s2, pt2) -> match pk_arms(pt2, arms) { PArms(arms2, pt3) -> PE(CExpr(a, b, t, KMatch(s2, arms2)), pt3) } }
+      KHandle(body, mul, cs, ret) -> match pk(pt, body) {
+        PE(b2, pt2) -> match pk_clauses(pt2, cs) {
+          PCls(cs2, pt3) -> match ret {
+            No -> PE(CExpr(a, b, t, KHandle(b2, mul, cs2, No)), pt3)
+            Yes(CRet(r, rb)) -> match pk(pt3, rb) { PE(rb2, pt4) -> PE(CExpr(a, b, t, KHandle(b2, mul, cs2, Yes(CRet(r, rb2)))), pt4) }
+          }
+        }
+      }
+      KResume(v) -> match pk(pt, v) { PE(v2, pt2) -> PE(CExpr(a, b, t, KResume(v2)), pt2) }
+      _ -> PE(e, pt)
+    }
+  }
+}

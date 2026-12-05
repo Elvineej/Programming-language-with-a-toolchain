@@ -236,21 +236,29 @@ pub fn mono(m: CModule) -> CModule {
 // `<name>.mono.local.<i>`, each the original value monomorphized at that
 // type, bound before the original (in the scope its value sees) with the
 // uses renamed; the original stays, at its variables' default (`Unit`).
-// Only a lambda: another value might have effects to run once.
-// An alias of a local function whose type keeps a variable (`let f2 = f`)
+// Only a value (a lambda, a literal, a variable, a constructor of values):
+// another expression might have effects to run once.
+// An alias of a local function whose type keeps a variable, or whose row
+// is open (`let f2 = f`)
 // is eta-expanded, so it is cloned per use like a lambda and each clone
 // uses the aliased one at its own type.
 fn eta_alias(locals: List(String), e: CExpr) -> CExpr {
   match e {
-    CExpr(a, b, t, KVar(m)) -> if names_have(locals, m) && has_var(t) {
+    CExpr(a, b, t, KVar(m)) -> if names_have(locals, m) && (has_var(t) || open_fn(t)) {
       match t { TFn(ps, _, ret) -> CExpr(a, b, t, KLambda(eta_params(ps, 0), CExpr(a, b, ret, KApp(e, eta_args(a, b, ps, 0)))))  _ -> e }
     } else { e }
     _ -> e
   }
 }
+// A function type whose row is open: effect-polymorphic, which rows.elya
+// specializes per use as it does a local lambda (E6: an alias of one).
+fn open_fn(t: Ty) -> Bool { match t { TFn(_, Row(_, ROpen(_)), _) -> True  _ -> False } }
 fn eta_params(ps: List(Ty), i: Int) -> List(CParam) { match ps { Nil -> Nil  Cons(p, rest) -> Cons(CParam("$eta." <> int.to_string(i), p), eta_params(rest, i + 1)) } }
 fn eta_args(a: Int, b: Int, ps: List(Ty), i: Int) -> List(CExpr) { match ps { Nil -> Nil  Cons(p, rest) -> Cons(CExpr(a, b, p, KVar("$eta." <> int.to_string(i))), eta_args(a, b, rest, i + 1)) } }
-fn is_lambda(e: CExpr) -> Bool { match e { CExpr(_, _, _, KLambda(_, _)) -> True  _ -> False } }
+fn is_lambda(e: CExpr) -> Bool {
+  match e { CExpr(_, _, _, k) -> match k { KLambda(_, _) -> True  KLit(_) -> True  KVar(_) -> True  KCtor(_, xs) -> all_values(xs)  _ -> False } }
+}
+fn all_values(xs: List(CExpr)) -> Bool { match xs { Nil -> True  Cons(x, rest) -> is_lambda(x) && all_values(rest) } }
 type MUse { MUseEnd, MUse(String, Ty, MUse) }
 fn use_known(us: MUse, k: String) -> Bool { match us { MUseEnd -> False  MUse(m, _, rest) -> m == k || use_known(rest, k) } }
 fn names_have(ns: List(String), n: String) -> Bool { match ns { Nil -> False  Cons(m, rest) -> m == n || names_have(rest, n) } }

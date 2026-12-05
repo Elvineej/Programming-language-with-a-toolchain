@@ -2170,7 +2170,7 @@ pub fn spill(m: CModule) -> CModule {
 fn prepared(effs: CEffs, m: CModule) -> ZSpecialized {
   match rows.specialize(mono.mono(m)) {
     ZSpecRefused(w) -> ZSpecRefused(w)
-    ZSpec(pm) -> match any.expand(effs, pm) { AnyOk(em) -> ZSpec(em)  AnyRefused(w) -> ZSpecRefused(w) }
+    ZSpec(pm) -> match any.expand(effs, pm) { AnyOk(em) -> ZSpec(any.pack_ops(em))  AnyRefused(w) -> ZSpecRefused(w) }
   }
 }
 pub fn emit_module(m0: CModule) -> String {

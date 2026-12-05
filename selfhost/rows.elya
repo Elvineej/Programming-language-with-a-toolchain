@@ -729,17 +729,48 @@ fn walk_clauses(ad: ZAd, cs: List(CClause), bs: ZBinds, acc: List(CClause)) -> Z
   }
 }
 fn rev_clauses(xs: List(CClause), acc: List(CClause)) -> List(CClause) { match xs { Nil -> acc  Cons(x, rest) -> rev_clauses(rest, Cons(x, acc)) } }
-fn adapt_fns(ad: ZAd, fs: List(CFn), acc: List(CFn)) -> ZAdFns {
+fn adapt_fns(ad: ZAd, fs: List(CFn), acc: List(CFn), tops: ZBinds) -> ZAdFns {
   match fs {
     Nil -> ZAdFns(acc, ad)
-    Cons(CFn(n, ps, body), rest) -> match walk(ad, body, bind_params(ps, ZBEnd)) { ZAx(b2, ad2) -> adapt_fns(ad2, rest, Cons(CFn(n, ps, b2), acc)) }
+    Cons(CFn(n, ps, body), rest) -> match walk(ad, body, bind_params(ps, tops)) { ZAx(b2, ad2) -> adapt_fns(ad2, rest, Cons(CFn(n, ps, b2), acc), tops) }
   }
 }
+// The top-level functions coded direct, tracked as binders at their own
+// (pure) type, so one used as a value at an effectful type is adapted too
+// (E6). Direct: no perform, resume or call of an effectful callee in the
+// body (the back end's partition; a function guessed direct wrongly is
+// called at a pure type, which the back end refuses by name).
+fn direct_tops(fs: List(CFn), bs: ZBinds) -> ZBinds {
+  match fs {
+    Nil -> bs
+    Cons(CFn(n, ps, body), rest) -> direct_tops(rest, if has_site_z(body) { bs } else { ZB(n, True, TFn(param_tys_z(ps), Row(Nil, RClosed), ty_of(body)), bs) })
+  }
+}
+fn param_tys_z(ps: List(CParam)) -> List(Ty) { match ps { Nil -> Nil  Cons(CParam(_, t), rest) -> Cons(t, param_tys_z(rest)) } }
+fn has_site_z(e: CExpr) -> Bool {
+  match e {
+    CExpr(_, _, _, k) -> match k {
+      KPerform(_, _, _, _) -> True
+      KResume(_) -> True
+      KApp(f, xs) -> needs_cps(ty_of(f)) || has_site_z(f) || any_site_z(xs)
+      KBuiltin(_, xs) -> any_site_z(xs)
+      KCtor(_, xs) -> any_site_z(xs)
+      KPrim(_, xs) -> any_site_z(xs)
+      KLet(_, v, b) -> has_site_z(v) || has_site_z(b)
+      KIf(c, x, y) -> has_site_z(c) || has_site_z(x) || has_site_z(y)
+      KMatch(sc, arms) -> has_site_z(sc) || arms_site_z(arms)
+      KHandle(_, _, _, _) -> True
+      _ -> False
+    }
+  }
+}
+fn any_site_z(xs: List(CExpr)) -> Bool { match xs { Nil -> False  Cons(x, rest) -> has_site_z(x) || any_site_z(rest) } }
+fn arms_site_z(arms: List(CArm)) -> Bool { match arms { Nil -> False  Cons(CArm(_, b), rest) -> has_site_z(b) || arms_site_z(rest) } }
 type ZAdFns { ZAdFns(List(CFn), ZAd) }
 // Step 2 over the whole module: the functions, then the `$coerce` ones made.
 fn adapt_upcasts(m: CModule) -> ZSpecialized {
   match m {
-    CModule(ts, gs, fs) -> match adapt_fns(ZAd(0, ZCoeEnd, Nil, ZBuildEnd, "", ts, gs), fs, Nil) {
+    CModule(ts, gs, fs) -> match adapt_fns(ZAd(0, ZCoeEnd, Nil, ZBuildEnd, "", ts, gs), fs, Nil, direct_tops(fs, ZBEnd)) {
       ZAdFns(done, ZAd(_, _, made, _, err, _, _)) -> if err == "" { ZSpec(CModule(ts, gs, rev_fns(done, rev_fns(made, Nil)))) } else { ZSpecRefused(err) }
     }
   }

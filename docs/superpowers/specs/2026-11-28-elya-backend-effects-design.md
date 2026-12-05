@@ -362,3 +362,37 @@ compare (c8, c141, c147-c149, c151, c152, c239, c436, c717-c720, c723);
 c145 and c146 are refused, as Rust refuses them. Focused #142-#154;
 controls A1-A8 in the test's header. A review found six
 issues, fixed with focused #155-#159 and controls B1-B3.
+
+## 7. E6: what Rust's back end builds and this one refused
+
+Measured first: every program in the repository's tests (990 extracted
+from `tests/*.rs` and `crates/codegen/tests/*.rs`, plus the corpus and the
+focused programs) built by the back end in Elya, the refusals kept where
+the Rust back end builds the program. 39 such programs: 22 a calling
+convention that disagrees with the callee, 5 `$generic`, 4 an operation of
+more than two parameters, 4 a resume of a leaking handle inside another
+handle's body, 1 too many type instances, and the three limits of focused
+#65, #97 and #98.
+
+Part 1 (2026-12-05):
+
+- A local generic that is a value (a lambda, a literal, a variable, a
+  constructor of values) is cloned per use type, as a lambda is: cloning
+  runs nothing twice. Focused #35 now compares.
+- The upcast adapter tracks the top-level functions coded direct (no
+  perform, resume, handle or effectful call in the body) at their own pure
+  type, so one passed where an effectful function is expected is
+  eta-expanded (#160, #161). A wrong guess calls the function at a pure
+  type, which the stage refuses by name.
+- An alias of a local function whose row is open is eta-expanded too, so
+  rows.elya specializes it per use like a lambda (#162, #163).
+- An operation of more than two parameters takes them as one value of a
+  one-constructor type per operation and argument types
+  (`$Args.<E>.<op>.<n>`), which its clauses open (`any.pack_ops`, after
+  `with any`'s expansion); the stage's check stays (#164-#166).
+
+Left: a function whose type variable is only in its row (Core in Elya keeps
+no function's row, so mono.elya cannot see it generic: 2 programs); a
+resume of a leaking handle inside another handle's body; a non-regular
+type Rust builds by demand (this back end walks instances through fields);
+the frame and field limits (#65, #97, #98).

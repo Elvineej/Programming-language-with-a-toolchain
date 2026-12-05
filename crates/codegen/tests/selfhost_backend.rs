@@ -42,7 +42,8 @@
 //! focused #32.
 //! G3, an instance's fields left at the declaration's variables:
 //! tests/adt.rs (the IR does not build).
-//! G5, a `let` of a generic value not refused: focused #35.
+//! G5, a `let` of a generic value not refused: focused #35 (E6 builds it,
+//! cloned per type as a value).
 //! G6, one clone of a generic function for every instance: tests/types.rs
 //! (the IR does not build).
 //! H2, a closure's heap captures left out of its row's mask: focused #36
@@ -135,6 +136,12 @@
 //! instance cap counting the ground constructors: #158 (a parametric
 //! instance gets no constructors). #156 and #159 guard D3's place and the
 //! cap's unit.
+//! E6's: C1, a local generic that is not a lambda (a constructor value)
+//! not cloned: #35 refused again. C2, top-level functions not tracked by the
+//! adapter: #160, #161 refused. C3, an alias of an effect-polymorphic local
+//! lambda not eta-expanded: #162, #163 refused. C4, operations not packed:
+//! #164-#166 refused (by the stage's own check, kept). C5, clauses not
+//! opened while performs are packed: the same three refused.
 
 // Only the module reader is used here.
 #[allow(dead_code)]
