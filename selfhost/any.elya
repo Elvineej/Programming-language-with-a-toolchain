@@ -34,8 +34,8 @@ type AOps { AEnd, AOp(String, String, String, Int, Ty, List(Ty), List(Ty), AOps)
 // The state: a counter for fresh names, the operation types, a refusal ("").
 type AS { AS(Int, AOps, String, AReqs, AReqs) }
 // The module's effects and functions (the expanded ones, once made).
-type ACx { ACx(List(CEff), List(CFn)) }
-fn cx_effs(cx: ACx) -> List(CEff) { match cx { ACx(es, _) -> es } }
+type ACx { ACx(CEffs, List(CFn)) }
+fn cx_effs(cx: ACx) -> CEffs { match cx { ACx(es, _) -> es } }
 // R1's clones: key, source function, rigid type, operation type, answer
 // type, name. All requests (for their names), and those not yet served.
 type AReqs { AREnd, AReq(String, String, String, Ty, Ty, String, AReqs) }
@@ -50,7 +50,7 @@ fn refuse(st: AS, w: String) -> AS { match st { AS(k, ops, r, all, q) -> AS(k, o
 fn fresh(st: AS) -> AS { match st { AS(k, ops, r, all, q) -> AS(k + 1, ops, r, all, q) } }
 fn count(st: AS) -> Int { match st { AS(k, _, _, _, _) -> k } }
 
-pub fn expand(effs: List(CEff), m: CModule) -> AOut {
+pub fn expand(effs: CEffs, m: CModule) -> AOut {
   match m {
     CModule(ts, gs, fs) -> match fns(ACx(effs, fs), AS(0, AEnd, "", AREnd, AREnd), fs) {
       AFns(fs2, st) -> match serve(ACx(effs, fs2), st, Nil) {
@@ -148,14 +148,17 @@ fn sub_clauses(rigid: String, op: Ty, answer: Ty, cs: List(CClause)) -> List(CCl
 
 // ---- Effect declarations ----------------------------------------------------
 
-fn eff_of(effs: List(CEff), n: String) -> Maybe(CEff) {
-  match effs { Nil -> No  Cons(CEff(m, mul, ops), rest) -> if m == n { Yes(CEff(m, mul, ops)) } else { eff_of(rest, n) } }
+// Lookups answer their own types, not `Maybe`s (mono.rs's budget).
+type AEffHit { ANoEff, AEffAt(Bool, COps) }
+type AOpHit { ANoOp, AOpAt(String, List(Ty), Ty, String, String) }
+fn eff_of(effs: CEffs, n: String) -> AEffHit {
+  match effs { CEEnd -> ANoEff  CEff(m, mul, ops, rest) -> if m == n { AEffAt(mul, ops) } else { eff_of(rest, n) } }
 }
-fn op_at(ops: List(COp), i: Int) -> Maybe(COp) {
-  match ops { Nil -> No  Cons(o, rest) -> if i == 0 { Yes(o) } else { op_at(rest, i - 1) } }
+fn op_at(ops: COps, i: Int) -> AOpHit {
+  match ops { COEnd -> ANoOp  COp(o, ps, r, d, m, rest) -> if i == 0 { AOpAt(o, ps, r, d, m) } else { op_at(rest, i - 1) } }
 }
-fn decl_of(effs: List(CEff), eff: String, i: Int) -> Maybe(COp) {
-  match eff_of(effs, eff) { No -> No  Yes(CEff(_, _, ops)) -> op_at(ops, i) }
+fn decl_of(effs: CEffs, eff: String, i: Int) -> AOpHit {
+  match eff_of(effs, eff) { ANoEff -> ANoOp  AEffAt(_, ops) -> op_at(ops, i) }
 }
 // The effect's parameter `i` is the label's argument `i`.
 fn label_subs(args: List(Ty), i: Int) -> List(MSub) {
@@ -283,8 +286,8 @@ fn labels(cx: ACx, st: AS, binder: String, rigid: String, cb: CExpr, labs: List(
     Nil -> ALabs(acc, mult, st)
     Cons(Lab(label, largs, _, _), rest) -> if label == "IO" { labels(cx, st, binder, rigid, cb, rest, acc, mult) } else {
       match eff_of(cx_effs(cx), label) {
-        No -> ALabs(acc, mult, refuse(st, "`with any` over an undeclared effect"))
-        Yes(CEff(_, emul, ops)) -> match copies(cx, st, binder, rigid, cb, label, largs, ops, 0) {
+        ANoEff -> ALabs(acc, mult, refuse(st, "`with any` over an undeclared effect"))
+        AEffAt(emul, ops) -> match copies(cx, st, binder, rigid, cb, label, largs, ops, 0) {
           ACls(ccs, st2) -> labels(cx, st2, binder, rigid, cb, rest, append_clauses(acc, ccs), mult || emul)
         }
       }
@@ -304,10 +307,10 @@ type AParams { AParams(List(CParam), AS) }
 fn param_tys(ps: List(CParam)) -> List(Ty) { match ps { Nil -> Nil  Cons(CParam(_, t), rest) -> Cons(t, param_tys(rest)) } }
 fn param_vars(a: Int, b: Int, ps: List(CParam)) -> List(CExpr) { match ps { Nil -> Nil  Cons(CParam(n, t), rest) -> Cons(CExpr(a, b, t, KVar(n)), param_vars(a, b, rest)) } }
 // One clause copy per operation of the label.
-fn copies(cx: ACx, st: AS, binder: String, rigid: String, cb: CExpr, label: String, largs: List(Ty), ops: List(COp), i: Int) -> ACls {
+fn copies(cx: ACx, st: AS, binder: String, rigid: String, cb: CExpr, label: String, largs: List(Ty), ops: COps, i: Int) -> ACls {
   match ops {
-    Nil -> ACls(Nil, st)
-    Cons(COp(op, pts, ret, _, _), rest) -> {
+    COEnd -> ACls(Nil, st)
+    COp(op, pts, ret, _, _, rest) -> {
       let ss = label_subs(largs, 0)
       match arg_params(st, substs(ss, pts)) {
         AParams(args, st2) -> {
@@ -364,11 +367,11 @@ fn ops_expr(cx: ACx, st: AS, e: CExpr) -> AE {
               AS(_, ops, _, _, _) -> match info_of(ops, first_ty(ys)) {
                 ANone -> AE(e, refuse(st2, "op builtin on a value that is not an operation"))
                 AInfo(eff, i, answer, fields, largs) -> match decl_of(cx_effs(cx), eff, i) {
-                  No -> AE(e, refuse(st2, "`with any` over an undeclared effect"))
-                  Yes(d) -> match open_fields(st2, fields) {
-                    AParams(fps, st3) -> match builtin(a, b, t, n, rest, eff, d, fps, answer, largs) {
-                      Yes(body) -> AE(open(a, b, t, subj, first_ty(ys), fps, body), st3)
-                      No -> AE(e, refuse(st3, "op builtin with the wrong arguments"))
+                  ANoOp -> AE(e, refuse(st2, "`with any` over an undeclared effect"))
+                  AOpAt(dn, dps, dr, dd, dm) -> match open_fields(st2, fields) {
+                    AParams(fps, st3) -> match builtin(a, b, t, n, rest, eff, AOpAt(dn, dps, dr, dd, dm), fps, answer, largs) {
+                      ABuilt(body) -> AE(open(a, b, t, subj, first_ty(ys), fps, body), st3)
+                      ANotBuilt -> AE(e, refuse(st3, "op builtin with the wrong arguments"))
                     }
                   }
                 }
@@ -452,27 +455,29 @@ fn show_args(a: Int, b: Int, ps: List(CParam), before: String, acc: CExpr, first
   }
 }
 // `op.<n>(o, rest..)` for the operation `eff.op` with fields `fps`.
-fn builtin(a: Int, b: Int, t: Ty, n: String, rest: List(CExpr), eff: String, d: COp, fps: List(CParam), answer: Ty, largs: List(Ty)) -> Maybe(CExpr) {
+type ABuilt { ANotBuilt, ABuilt(CExpr) }
+fn builtin(a: Int, b: Int, t: Ty, n: String, rest: List(CExpr), eff: String, d: AOpHit, fps: List(CParam), answer: Ty, largs: List(Ty)) -> ABuilt {
   match d {
-    COp(op, _, _, ret_display, mentions) -> {
+    ANoOp -> ANotBuilt
+    AOpAt(op, _, _, ret_display, mentions) -> {
       let named = eff <> "." <> op
       match rest {
-        Nil -> if n == "op.name" { Yes(str_lit(a, b, named)) } else {
-          if n == "op.show" { Yes(concat(a, b, show_args(a, b, fps, "op.show: an argument of `" <> named <> "` is ", str_lit(a, b, named <> "("), True), str_lit(a, b, ")"))) } else {
+        Nil -> if n == "op.name" { ABuilt(str_lit(a, b, named)) } else {
+          if n == "op.show" { ABuilt(concat(a, b, show_args(a, b, fps, "op.show: an argument of `" <> named <> "` is ", str_lit(a, b, named <> "("), True), str_lit(a, b, ")"))) } else {
             if n == "op.perform" {
-              Yes(CExpr(a, b, answer, KPerform(eff, op, TFn(param_tys(fps), Row(Cons(Lab(eff, largs, 0, 0), Nil), RClosed), answer), param_vars(a, b, fps))))
-            } else { No }
+              ABuilt(CExpr(a, b, answer, KPerform(eff, op, TFn(param_tys(fps), Row(Cons(Lab(eff, largs, 0, 0), Nil), RClosed), answer), param_vars(a, b, fps))))
+            } else { ANotBuilt }
           }
         }
-        Cons(v, Nil) -> if n == "op.encode" { Yes(show(a, b, v, "op.encode: the answer of `" <> named <> "` is ", ", which is not data")) } else {
+        Cons(v, Nil) -> if n == "op.encode" { ABuilt(show(a, b, v, "op.encode: the answer of `" <> named <> "` is ", ", which is not data")) } else {
           if n == "op.decode" {
             if mentions != "" {
               // The evaluator's S2 refusal, at the same point (spec D4).
-              Yes(CExpr(a, b, answer, KBuiltin("any.fail", Cons(v, Cons(str_lit(a, b, "op.decode: the answer type `" <> ret_display <> "` mentions the effect's parameter `" <> mentions <> "`, which is not known at run time, for an answer of `" <> named <> "`"), Nil)))))
-            } else { Yes(CExpr(a, b, answer, KBuiltin("any.decode", Cons(v, Cons(str_lit(a, b, ret_display), Cons(str_lit(a, b, named), Nil)))))) }
-          } else { No }
+              ABuilt(CExpr(a, b, answer, KBuiltin("any.fail", Cons(v, Cons(str_lit(a, b, "op.decode: the answer type `" <> ret_display <> "` mentions the effect's parameter `" <> mentions <> "`, which is not known at run time, for an answer of `" <> named <> "`"), Nil)))))
+            } else { ABuilt(CExpr(a, b, answer, KBuiltin("any.decode", Cons(v, Cons(str_lit(a, b, ret_display), Cons(str_lit(a, b, named), Nil)))))) }
+          } else { ANotBuilt }
         }
-        _ -> No
+        _ -> ANotBuilt
       }
     }
   }
@@ -540,7 +545,8 @@ fn takes_op(r: String, t: Ty) -> Bool {
   }
 }
 fn any_takes(r: String, ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> takes_op(r, t) || any_takes(r, rest) } }
-fn fn_named(fs: List(CFn), n: String) -> Maybe(CFn) { match fs { Nil -> No  Cons(CFn(m, ps, b), rest) -> if m == n { Yes(CFn(m, ps, b)) } else { fn_named(rest, n) } } }
+type AFnHit { ANoFn, AFnAt(List(CParam), CExpr) }
+fn fn_named(fs: List(CFn), n: String) -> AFnHit { match fs { Nil -> ANoFn  Cons(CFn(m, ps, b), rest) -> if m == n { AFnAt(ps, b) } else { fn_named(rest, n) } } }
 // The top-level functions `e` names at a type mentioning `r` (Rust's
 // `rigid_fns`, read off the references: a row is not kept in a function's
 // Core), each with whether it takes the operation ("op") or not ("ans").
@@ -581,7 +587,7 @@ fn clones_for(cx: ACx, st: AS, r: String, op: Ty, answer: Ty, ns: List(ARen), ac
     Nil -> ARens(acc, st)
     Cons(ARen(n, how), rest) -> match st {
       AS(k, ops, w, all, q) -> {
-        let top = match cx { ACx(_, fs) -> match fn_named(fs, n) { Yes(_) -> True  No -> is_req_name(all, n) } }
+        let top = match cx { ACx(_, fs) -> match fn_named(fs, n) { AFnAt(_, _) -> True  ANoFn -> is_req_name(all, n) } }
         if !top { clones_for(cx, st, r, op, answer, rest, acc) } else {
           let key = n <> "|" <> r <> "|" <> mono.key_of(if how == "op" { op } else { answer })
           let found = req_find(all, key)
@@ -679,9 +685,9 @@ fn serve(cx: ACx, st: AS, done: List(CFn)) -> AFns {
       AQ(AREnd, _) -> AFns(done, st)
       AQ(AReq(_, src, r, op, answer, name, _), rest) -> if w != "" || req_len(all, 0) > 256 { AFns(done, st) } else {
         match cx {
-          ACx(_, fs) -> match match fn_named(fs, src) { Yes(f) -> Yes(f)  No -> fn_named(done, src) } {
-            No -> AFns(done, refuse(AS(k, ops, w, all, rest), "callee is not a top-level function"))
-            Yes(CFn(_, ps, body)) -> match reinstance(AS(k, ops, w, all, rest), oldest_first(ops, AEnd), r, op, answer, Nil) {
+          ACx(_, fs) -> match match fn_named(fs, src) { AFnAt(p, bd) -> AFnAt(p, bd)  ANoFn -> fn_named(done, src) } {
+            ANoFn -> AFns(done, refuse(AS(k, ops, w, all, rest), "callee is not a top-level function"))
+            AFnAt(ps, body) -> match reinstance(AS(k, ops, w, all, rest), oldest_first(ops, AEnd), r, op, answer, Nil) {
               ARens(m, st1) -> match redirect(cx, st1, r, op, answer, body, m) {
                 AE(b2, st2) -> serve(cx, st2, Cons(CFn(name, ren_params(m, sub_params(r, op, answer, ps)), b2), done))
               }

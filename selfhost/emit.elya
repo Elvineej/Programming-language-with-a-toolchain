@@ -2167,7 +2167,7 @@ pub fn spill(m: CModule) -> CModule {
 // The module the back end compiles: monomorphized, then its rows (E5a),
 // `with any` handlers expanded last (E5b), as Rust runs `any::run` after
 // `specialize::run`.
-fn prepared(effs: List(CEff), m: CModule) -> ZSpecialized {
+fn prepared(effs: CEffs, m: CModule) -> ZSpecialized {
   match rows.specialize(mono.mono(m)) {
     ZSpecRefused(w) -> ZSpecRefused(w)
     ZSpec(pm) -> match any.expand(effs, pm) { AnyOk(em) -> ZSpec(em)  AnyRefused(w) -> ZSpecRefused(w) }

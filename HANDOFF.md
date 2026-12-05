@@ -122,6 +122,12 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
 8. **Never change an existing test's expected value** unless a maintainer decision
    requires it, and call each one out in the commit message.
 9. **MSRV is 1.75** (clippy enforces it): no `is_none_or`, no let-chains.
+   **One `CARGO_TARGET_DIR` per worktree** (found 2026-12-05): cargo's
+   dep-info holds absolute paths, so a test binary built in one worktree is
+   "fresh" in another that shares its target directory, and its
+   `CARGO_MANIFEST_DIR` (where the selfhost tests read `selfhost/`) still
+   names the first. Two local gates of E5b passed that way on another
+   worktree's sources; CI caught the driver over mono.rs's budget.
 10. **Windows:**
     - `.github/workflows/windows-gate.yml` runs `scripts/check.ps1` on every push to
       `main` (since 2026-10-30) and `claude/**`.

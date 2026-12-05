@@ -174,21 +174,23 @@ fn generic_types(ds: List(Sp(Decl))) -> List(CGeneric) {
 // For `with any`'s expansion: an operation's name, parameter types, answer
 // type, the answer's annotation as written (`render_ann`) and the effect
 // parameter it mentions ("" when none); an effect's name, `multi` flag and
-// operations. An effect parameter `i` is `TVar(i)`.
-type COp { COp(String, List(Ty), Ty, String, String) }
-type CEff { CEff(String, Bool, List(COp)) }
-pub fn effects(m: Module) -> List(CEff) { match m { Module(_, ds) -> effect_decls(ds) } }
-fn effect_decls(ds: List(Sp(Decl))) -> List(CEff) {
+// operations. An effect parameter `i` is `TVar(i)`. Chains, not lists: the
+// Rust back end builds the driver only under mono.rs's budget of type
+// instances.
+type COps { COEnd, COp(String, List(Ty), Ty, String, String, COps) }
+type CEffs { CEEnd, CEff(String, Bool, COps, CEffs) }
+pub fn effects(m: Module) -> CEffs { match m { Module(_, ds) -> effect_decls(ds) } }
+fn effect_decls(ds: List(Sp(Decl))) -> CEffs {
   match ds {
-    Nil -> Nil
-    Cons(Sp(DEffect(name, ps, is_multi, sigs), _, _), rest) -> Cons(CEff(name, is_multi, cops(sigs, ps)), effect_decls(rest))
+    Nil -> CEEnd
+    Cons(Sp(DEffect(name, ps, is_multi, sigs), _, _), rest) -> CEff(name, is_multi, cops(sigs, ps), effect_decls(rest))
     Cons(_, rest) -> effect_decls(rest)
   }
 }
-fn cops(sigs: List(Sp(OpSig)), ps: List(String)) -> List(COp) {
+fn cops(sigs: List(Sp(OpSig)), ps: List(String)) -> COps {
   match sigs {
-    Nil -> Nil
-    Cons(Sp(OpSig(name, _, tys, Sp(ret, _, _)), _, _), rest) -> Cons(COp(name, ann_list(tys, ps), ann_to_ty(ret, ps), render_ann(ret), mentioned(ret, ps)), cops(rest, ps))
+    Nil -> COEnd
+    Cons(Sp(OpSig(name, _, tys, Sp(ret, _, _)), _, _), rest) -> COp(name, ann_list(tys, ps), ann_to_ty(ret, ps), render_ann(ret), mentioned(ret, ps), cops(rest, ps))
   }
 }
 fn render_anns(xs: List(Sp(TypeAnn)), first: Bool) -> String {
