@@ -110,6 +110,10 @@
 //! refused. V3, the substitution's key without the labels' names, cannot be
 //! seen: two substitutions naming user effects give clones of one
 //! convention, whatever the labels (#123, #126).
+//! The adapter's: W1, a function value never eta-expanded: #127-#130 (and
+//! #107, which E5a's adapter now builds). W2, a callee's upcast result not
+//! adapted: #130. W3, a rebuilt field coerced to its own type: #132, #133.
+//! W4, a coercion function not cached: #132 never ends.
 
 // Only the module reader is used here.
 #[allow(dead_code)]

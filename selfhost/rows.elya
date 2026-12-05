@@ -391,9 +391,348 @@ pub fn specialize(m: CModule) -> ZSpecialized {
       let gs = gens(fs)
       match rw_fns(gs, fs, ZSp(ZTopEnd, ZWantEnd, 0, ""), Nil) {
         ZFnsRw(done, sp) -> match drain(gs, fs, sp, done) {
-          ZFnsRw(all, ZSp(_, _, _, err)) -> if err == "" { ZSpec(CModule(ts, gts, rev_fns(all, Nil))) } else { ZSpecRefused(err) }
+          ZFnsRw(all, ZSp(_, _, _, err)) -> if err == "" { adapt_upcasts(CModule(ts, gts, rev_fns(all, Nil))) } else { ZSpecRefused(err) }
         }
       }
+    }
+  }
+}
+
+// ---- 2. The upcast adapter (`adapt_upcasts`) ----------------------------------
+//
+// A use of a binder at a type whose convention differs from the binder's at
+// some covariant layer (sub-effecting: a direct closure used where an
+// effectful one is expected) becomes a lambda of the use type that calls the
+// binder at its own type (`$adapt.arg.N` its parameters, `$adapt.val.N` a
+// value bound once first); a parametric type's value is rebuilt by a pure
+// function made once per pair of types (`$coerce.<type>.<n>`), each field
+// coerced. A disagreement in a parameter, or through a type that is not
+// parametric, is refused by name, as Rust refuses it.
+
+// D16 (the back end's `needs_cps`): a label but `IO`, or the poisoned tail.
+fn labs_cps(ls: List(Lab)) -> Bool { match ls { Nil -> False  Cons(l, rest) -> lab_name(l) != "IO" || labs_cps(rest) } }
+fn tail_err(t: Tail) -> Bool { match t { RError -> True  _ -> False } }
+fn needs_cps(t: Ty) -> Bool { match t { TFn(_, Row(ls, tl), _) -> labs_cps(ls) || tail_err(tl)  _ -> False } }
+// `conv_eq`: the conventions a caller can observe, recursively.
+pub fn conv_eq(a: Ty, b: Ty) -> Bool {
+  match a {
+    TFn(pa, _, ra) -> match b {
+      TFn(pb, _, rb) -> needs_cps(a) == needs_cps(b) && len_tys(pa, 0) == len_tys(pb, 0) && all_conv(pa, pb) && conv_eq(ra, rb)
+      _ -> True
+    }
+    TCon(na, xa) -> match b {
+      TCon(nb, xb) -> na == nb && len_tys(xa, 0) == len_tys(xb, 0) && all_conv(xa, xb)
+      _ -> True
+    }
+    _ -> True
+  }
+}
+fn all_conv(xs: List(Ty), ys: List(Ty)) -> Bool {
+  match xs { Nil -> True  Cons(x, xr) -> match ys { Nil -> True  Cons(y, yr) -> conv_eq(x, y) && all_conv(xr, yr) } }
+}
+// `coercible`: every disagreement in a covariant layer, none in a parameter;
+// one that instantiates an open row is the guard's to name.
+fn coercible(from: Ty, to: Ty) -> Bool {
+  if conv_eq(from, to) { True } else {
+    if !subst_empty(user_subst(from, to)) { False } else {
+      match from {
+        TFn(fp, _, fr) -> match to {
+          TFn(tp, _, tr) -> len_tys(fp, 0) == len_tys(tp, 0) && all_conv(fp, tp) && coercible(fr, tr)
+          _ -> False
+        }
+        TCon(fname, fa) -> match to {
+          TCon(tname, ta) -> fname == tname && len_tys(fa, 0) == len_tys(ta, 0) && all_coercible(fa, ta)
+          _ -> False
+        }
+        _ -> False
+      }
+    }
+  }
+}
+fn all_coercible(xs: List(Ty), ys: List(Ty)) -> Bool {
+  match xs { Nil -> True  Cons(x, xr) -> match ys { Nil -> True  Cons(y, yr) -> coercible(x, y) && all_coercible(xr, yr) } }
+}
+// `ty_key`: label names and arguments, no spans.
+fn ty_key(t: Ty) -> String {
+  match t {
+    TFn(ps, Row(ls, tl), r) -> "fn(" <> keys_tys(ps) <> ")/{" <> keys_labs(ls) <> (match tl { RClosed -> ""  ROpen(v) -> "|" <> int.to_string(v)  RError -> "|err"  RNone -> "|none" }) <> "}->" <> ty_key(r)
+    TCon(n, args) -> n <> "[" <> keys_tys(args) <> "]"
+    _ -> mono.key_of(t)
+  }
+}
+fn keys_tys(ts: List(Ty)) -> String { match ts { Nil -> ""  Cons(t, rest) -> ty_key(t) <> "," <> keys_tys(rest) } }
+fn keys_labs(ls: List(Lab)) -> String { match ls { Nil -> ""  Cons(Lab(n, args, _, _), rest) -> n <> "(" <> keys_tys(args) <> ")," <> keys_labs(rest) } }
+fn ty_size(t: Ty) -> Int {
+  match t {
+    TFn(ps, Row(ls, _), r) -> 1 + sizes(ps, 0) + lab_sizes(ls, 0) + ty_size(r)
+    TCon(_, args) -> 1 + sizes(args, 0)
+    _ -> 1
+  }
+}
+fn sizes(ts: List(Ty), n: Int) -> Int { match ts { Nil -> n  Cons(t, rest) -> sizes(rest, n + ty_size(t)) } }
+fn lab_sizes(ls: List(Lab), n: Int) -> Int { match ls { Nil -> n  Cons(Lab(_, args, _, _), rest) -> lab_sizes(rest, sizes(args, n)) } }
+
+// A parametric type's fields for a constructor at an instance's arguments.
+fn g_inst(args: List(Ty), t: Ty) -> Ty {
+  match t {
+    TVar(i) -> nth_ty(args, i)
+    TFn(ps, rw, r) -> TFn(g_insts(args, ps), rw, g_inst(args, r))
+    TCon(n, xs) -> TCon(n, g_insts(args, xs))
+    _ -> t
+  }
+}
+fn g_insts(args: List(Ty), ts: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(g_inst(args, t), g_insts(args, rest)) } }
+fn nth_ty(ts: List(Ty), i: Int) -> Ty { match ts { Nil -> TB(4)  Cons(t, rest) -> if i == 0 { t } else { nth_ty(rest, i - 1) } } }
+fn generic_of(gs: List(CGeneric), n: String) -> ZGenT { match gs { Nil -> ZNoGen  Cons(CGeneric(m, k, cs), rest) -> if m == n { ZIsGen(cs) } else { generic_of(rest, n) } } }
+type ZGenT { ZIsGen(List(CCtor)), ZNoGen }
+fn ctor_fields(cs: List(CCtor), c: String, args: List(Ty)) -> List(Ty) {
+  match cs { Nil -> Nil  Cons(CCtor(m, fs), rest) -> if m == c { g_insts(args, fs) } else { ctor_fields(rest, c, args) } }
+}
+fn ground_fields(ts: List(CType), n: String, c: String) -> ZFields {
+  match ts { Nil -> ZNoFields  Cons(CType(m, cs), rest) -> if m == n { ground_ctor(cs, c) } else { ground_fields(rest, n, c) } }
+}
+fn ground_ctor(cs: List(CCtor), c: String) -> ZFields { match cs { Nil -> ZNoFields  Cons(CCtor(m, fs), rest) -> if m == c { ZFieldsOf(fs) } else { ground_ctor(rest, c) } } }
+type ZFields { ZFieldsOf(List(Ty)), ZNoFields }
+fn fields_at(ts: List(CType), gs: List(CGeneric), scrut: Ty, c: String) -> ZFields {
+  match scrut {
+    TCon(n, Nil) -> ground_fields(ts, n, c)
+    TCon(n, args) -> match generic_of(gs, n) { ZIsGen(cs) -> ZFieldsOf(ctor_fields(cs, c, args))  ZNoGen -> ZNoFields }
+    _ -> ZNoFields
+  }
+}
+
+// The binders in scope with their types where known (`pat_binder_types`).
+type ZBinds { ZBEnd, ZB(String, Bool, Ty, ZBinds) }
+fn find_bind(bs: ZBinds, x: String) -> ZFound { match bs { ZBEnd -> ZNotBound  ZB(n, k, t, rest) -> if n == x { if k { ZBoundAt(t) } else { ZNotBound } } else { find_bind(rest, x) } } }
+type ZFound { ZBoundAt(Ty), ZNotBound }
+fn bind_params(ps: List(CParam), bs: ZBinds) -> ZBinds { match ps { Nil -> bs  Cons(CParam(n, t), rest) -> bind_params(rest, ZB(n, True, t, bs)) } }
+fn pat_binds(ts: List(CType), gs: List(CGeneric), p: CPat, scrut: Ty, bs: ZBinds) -> ZBinds {
+  match p {
+    QVar(x) -> ZB(x, True, scrut, bs)
+    QCtor(c, subs) -> match fields_at(ts, gs, scrut, c) {
+      ZFieldsOf(fs) -> sub_binds(ts, gs, subs, fs, bs)
+      ZNoFields -> untyped(subs, bs)
+    }
+    _ -> bs
+  }
+}
+fn sub_binds(ts: List(CType), gs: List(CGeneric), ps: List(CPat), fs: List(Ty), bs: ZBinds) -> ZBinds {
+  match ps {
+    Nil -> bs
+    Cons(p, rest) -> match fs {
+      Cons(f, fr) -> sub_binds(ts, gs, rest, fr, pat_binds(ts, gs, p, f, bs))
+      Nil -> sub_binds(ts, gs, rest, Nil, untyped(Cons(p, Nil), bs))
+    }
+  }
+}
+fn untyped(ps: List(CPat), bs: ZBinds) -> ZBinds { untyped_names(pats_names(ps, Nil), bs) }
+fn untyped_names(ns: List(String), bs: ZBinds) -> ZBinds { match ns { Nil -> bs  Cons(n, rest) -> untyped_names(rest, ZB(n, False, TNone, bs)) } }
+
+// The adapter's state: the counter, the coercions made (key, function), the
+// functions made, the rebuilds being built (type, size), the first refusal.
+type ZCoes { ZCoeEnd, ZCoe(String, String, ZCoes) }
+type ZBuilding { ZBuildEnd, ZBuild(String, Int, ZBuilding) }
+type ZAd { ZAd(Int, ZCoes, List(CFn), ZBuilding, String, List(CType), List(CGeneric)) }
+type ZAx { ZAx(CExpr, ZAd) }
+fn ad_fail(ad: ZAd, w: String) -> ZAd { match ad { ZAd(c, co, made, bl, err, ts, gs) -> ZAd(c, co, made, bl, if err == "" { w } else { err }, ts, gs) } }
+fn ad_fresh(ad: ZAd, what: String) -> ZName2 {
+  match ad { ZAd(c, co, made, bl, err, ts, gs) -> ZName2("$adapt." <> what <> "." <> int.to_string(c + 1), ZAd(c + 1, co, made, bl, err, ts, gs)) }
+}
+type ZName2 { ZName2(String, ZAd) }
+fn find_coe(co: ZCoes, k: String) -> String { match co { ZCoeEnd -> ""  ZCoe(m, f, rest) -> if m == k { f } else { find_coe(rest, k) } } }
+fn growing(bl: ZBuilding, n: String, size: Int) -> Bool { match bl { ZBuildEnd -> False  ZBuild(m, s, rest) -> m == n && s < size || growing(rest, n, size) } }
+fn span_of(e: CExpr) -> ZSpan { match e { CExpr(a, b, _, _) -> ZSpan(a, b) } }
+type ZSpan { ZSpan(Int, Int) }
+fn kind_of(e: CExpr) -> CKind { match e { CExpr(_, _, _, k) -> k } }
+
+// `coerce`: `e` (of type `from`) as a value of type `to`.
+fn coerce(ad: ZAd, e: CExpr, from: Ty, to: Ty) -> ZAx {
+  if conv_eq(from, to) { ZAx(e, ad) } else {
+    match span_of(e) { ZSpan(a, b) -> match from {
+      TCon(fname, _) -> match to {
+        TCon(tname, _) -> if fname == tname {
+          match data_coercion(ad, fname, from, to, a, b) {
+            ZName2(f, ad2) -> ZAx(CExpr(a, b, to, KApp(CExpr(a, b, TFn(Cons(from, Nil), Row(Nil, RClosed), to), KVar(f)), Cons(e, Nil))), ad2)
+          }
+        } else { ZAx(e, ad_fail(ad, "upcast through a data constructor")) }
+        _ -> ZAx(e, ad_fail(ad, "upcast through a data constructor"))
+      }
+      TFn(fp, _, fr) -> match to {
+        TFn(tp, _, tr) -> if len_tys(fp, 0) != len_tys(tp, 0) || !all_conv(fp, tp) { ZAx(e, ad_fail(ad, "upcast in a parameter position")) } else {
+          match kind_of(e) {
+            KVar(_) -> match adapt_params(ad, tp, Nil) {
+              ZPs(ps, ad2) -> match coerce(ad2, CExpr(a, b, fr, KApp(CExpr(a, b, from, kind_of(e)), param_vars(a, b, ps))), fr, tr) {
+                ZAx(body, ad3) -> ZAx(CExpr(a, b, to, KLambda(ps, body)), ad3)
+              }
+            }
+            _ -> match ad_fresh(ad, "val") {
+              ZName2(t, ad2) -> match coerce(ad2, CExpr(a, b, from, KVar(t)), from, to) {
+                ZAx(inner, ad3) -> ZAx(CExpr(a, b, to, KLet(t, e, inner)), ad3)
+              }
+            }
+          }
+        }
+        _ -> ZAx(e, ad_fail(ad, "upcast through a data constructor"))
+      }
+      _ -> ZAx(e, ad_fail(ad, "upcast through a data constructor"))
+    } }
+  }
+}
+type ZPs { ZPs(List(CParam), ZAd) }
+fn adapt_params(ad: ZAd, ts: List(Ty), acc: List(CParam)) -> ZPs {
+  match ts {
+    Nil -> ZPs(rev_params(acc, Nil), ad)
+    Cons(t, rest) -> match ad_fresh(ad, "arg") { ZName2(n, ad2) -> adapt_params(ad2, rest, Cons(CParam(n, t), acc)) }
+  }
+}
+fn rev_params(ps: List(CParam), acc: List(CParam)) -> List(CParam) { match ps { Nil -> acc  Cons(p, rest) -> rev_params(rest, Cons(p, acc)) } }
+fn param_vars(a: Int, b: Int, ps: List(CParam)) -> List(CExpr) { match ps { Nil -> Nil  Cons(CParam(n, t), rest) -> Cons(CExpr(a, b, t, KVar(n)), param_vars(a, b, rest)) } }
+
+// D2: the pure function rebuilding a value of `from` (a parametric type) as
+// one of `to`; made once per pair, named before its body is built.
+fn data_coercion(ad: ZAd, name: String, from: Ty, to: Ty, a: Int, b: Int) -> ZName2 {
+  let key = ty_key(from) <> "->" <> ty_key(to)
+  match ad {
+    ZAd(c, co, made, bl, err, ts, gs) -> {
+      let have = find_coe(co, key)
+      if have != "" { ZName2(have, ad) } else {
+        match generic_of(gs, name) {
+          ZNoGen -> ZName2("", ad_fail(ad, "upcast through a data constructor"))
+          ZIsGen(cs) -> {
+            let size = ty_size(from)
+            if growing(bl, name, size) { ZName2("", ad_fail(ad, "upcast through a non-regular data type")) } else {
+              let fname = "$coerce." <> name <> "." <> int.to_string(c + 1)
+              let x = fname <> ".x"
+              match coercion_arms(ZAd(c + 1, ZCoe(key, fname, co), made, ZBuild(name, size, bl), err, ts, gs), fname, cs, from, to, a, b, Nil) {
+                ZArms(arms, ZAd(c2, co2, made2, bl2, err2, ts2, gs2)) -> ZName2(fname, ZAd(c2, co2, Cons(CFn(fname, Cons(CParam(x, from), Nil), CExpr(a, b, to, KMatch(CExpr(a, b, from, KVar(x)), arms))), made2), pop_build(bl2), err2, ts2, gs2))
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+fn pop_build(bl: ZBuilding) -> ZBuilding { match bl { ZBuildEnd -> ZBuildEnd  ZBuild(_, _, rest) -> rest } }
+type ZArms { ZArms(List(CArm), ZAd) }
+fn coercion_arms(ad: ZAd, fname: String, cs: List(CCtor), from: Ty, to: Ty, a: Int, b: Int, acc: List(CArm)) -> ZArms {
+  match cs {
+    Nil -> ZArms(rev_arms(acc, Nil), ad)
+    Cons(CCtor(c, fs), rest) -> {
+      let fa = g_insts(targs(from), fs)
+      let fb = g_insts(targs(to), fs)
+      let names = field_names(fname <> "." <> c <> ".", 0, len_tys(fs, 0))
+      match coerce_fields(ad, names, fa, fb, a, b, Nil) {
+        ZFs(fields, ad2) -> coercion_arms(ad2, fname, rest, from, to, a, b, Cons(CArm(QCtor(c, var_pats(names)), CExpr(a, b, to, KCtor(c, fields))), acc))
+      }
+    }
+  }
+}
+fn targs(t: Ty) -> List(Ty) { match t { TCon(_, args) -> args  _ -> Nil } }
+fn rev_arms(xs: List(CArm), acc: List(CArm)) -> List(CArm) { match xs { Nil -> acc  Cons(x, rest) -> rev_arms(rest, Cons(x, acc)) } }
+fn field_names(base: String, i: Int, n: Int) -> List(String) { if i >= n { Nil } else { Cons(base <> int.to_string(i), field_names(base, i + 1, n)) } }
+fn var_pats(ns: List(String)) -> List(CPat) { match ns { Nil -> Nil  Cons(n, rest) -> Cons(QVar(n), var_pats(rest)) } }
+type ZFs { ZFs(List(CExpr), ZAd) }
+fn coerce_fields(ad: ZAd, ns: List(String), fa: List(Ty), fb: List(Ty), a: Int, b: Int, acc: List(CExpr)) -> ZFs {
+  match ns {
+    Nil -> ZFs(rev_exprs(acc, Nil), ad)
+    Cons(n, nr) -> match fa {
+      Nil -> ZFs(rev_exprs(acc, Nil), ad)
+      Cons(x, xr) -> match fb {
+        Nil -> ZFs(rev_exprs(acc, Nil), ad)
+        Cons(y, yr) -> match coerce(ad, CExpr(a, b, x, KVar(n)), x, y) { ZAx(v, ad2) -> coerce_fields(ad2, nr, xr, yr, a, b, Cons(v, acc)) }
+      }
+    }
+  }
+}
+fn rev_exprs(xs: List(CExpr), acc: List(CExpr)) -> List(CExpr) { match xs { Nil -> acc  Cons(x, rest) -> rev_exprs(rest, Cons(x, acc)) } }
+
+// `walk`: every value use of a tracked binder at a type whose convention
+// differs from the binder's is coerced; a callee is not a value use, but an
+// upcast of its result is (the call keeps the binder's own convention).
+fn walk(ad: ZAd, e: CExpr, bs: ZBinds) -> ZAx {
+  match e {
+    CExpr(a, b, t, k) -> match k {
+      KVar(x) -> match find_bind(bs, x) {
+        ZBoundAt(bound) -> if conv_eq(bound, t) { ZAx(e, ad) } else { coerce(ad, CExpr(a, b, bound, KVar(x)), bound, t) }
+        ZNotBound -> ZAx(e, ad)
+      }
+      KApp(f, xs) -> match walk_all(ad, xs, bs, Nil) {
+        ZWs(args, ad2) -> match f {
+          CExpr(fa, fb, ft, KVar(x)) -> match find_bind(bs, x) {
+            ZBoundAt(bound) -> if callee_upcast(bound, ft) {
+              coerce(ad2, CExpr(a, b, ret_of(bound), KApp(CExpr(fa, fb, bound, KVar(x)), args)), ret_of(bound), ret_of(ft))
+            } else { ZAx(CExpr(a, b, t, KApp(f, args)), ad2) }
+            ZNotBound -> ZAx(CExpr(a, b, t, KApp(f, args)), ad2)
+          }
+          _ -> match walk(ad2, f, bs) { ZAx(f2, ad3) -> ZAx(CExpr(a, b, t, KApp(f2, args)), ad3) }
+        }
+      }
+      KBuiltin(n, xs) -> match walk_all(ad, xs, bs, Nil) { ZWs(xs2, ad2) -> ZAx(CExpr(a, b, t, KBuiltin(n, xs2)), ad2) }
+      KCtor(n, xs) -> match walk_all(ad, xs, bs, Nil) { ZWs(xs2, ad2) -> ZAx(CExpr(a, b, t, KCtor(n, xs2)), ad2) }
+      KPrim(o, xs) -> match walk_all(ad, xs, bs, Nil) { ZWs(xs2, ad2) -> ZAx(CExpr(a, b, t, KPrim(o, xs2)), ad2) }
+      KPerform(eff, op, ot, xs) -> match walk_all(ad, xs, bs, Nil) { ZWs(xs2, ad2) -> ZAx(CExpr(a, b, t, KPerform(eff, op, ot, xs2)), ad2) }
+      KResume(v) -> match walk(ad, v, bs) { ZAx(v2, ad2) -> ZAx(CExpr(a, b, t, KResume(v2)), ad2) }
+      KLambda(ps, body) -> match walk(ad, body, bind_params(ps, bs)) { ZAx(b2, ad2) -> ZAx(CExpr(a, b, t, KLambda(ps, b2)), ad2) }
+      KLet(n, v, body) -> match walk(ad, v, bs) {
+        ZAx(v2, ad2) -> match walk(ad2, body, ZB(n, True, ty_of(v), bs)) { ZAx(b2, ad3) -> ZAx(CExpr(a, b, t, KLet(n, v2, b2)), ad3) }
+      }
+      KIf(c, x, y) -> match walk(ad, c, bs) { ZAx(c2, ad2) -> match walk(ad2, x, bs) { ZAx(x2, ad3) -> match walk(ad3, y, bs) { ZAx(y2, ad4) -> ZAx(CExpr(a, b, t, KIf(c2, x2, y2)), ad4) } } }
+      KMatch(sc, arms) -> match walk(ad, sc, bs) {
+        ZAx(sc2, ad2) -> match walk_arms(ad2, ty_of(sc2), arms, bs, Nil) { ZWArms(arms2, ad3) -> ZAx(CExpr(a, b, t, KMatch(sc2, arms2)), ad3) }
+      }
+      KHandle(body, m, cs, ret) -> match walk(ad, body, bs) {
+        ZAx(body2, ad2) -> match walk_clauses(ad2, cs, bs, Nil) {
+          ZWCl(cs2, ad3) -> match ret {
+            No -> ZAx(CExpr(a, b, t, KHandle(body2, m, cs2, No)), ad3)
+            Yes(CRet(n, rb)) -> match walk(ad3, rb, ZB(n, True, ty_of(body), bs)) { ZAx(rb2, ad4) -> ZAx(CExpr(a, b, t, KHandle(body2, m, cs2, Yes(CRet(n, rb2)))), ad4) }
+          }
+        }
+      }
+      _ -> ZAx(e, ad)
+    }
+  }
+}
+fn ret_of(t: Ty) -> Ty { match t { TFn(_, _, r) -> r  _ -> t } }
+fn params_of(t: Ty) -> List(Ty) { match t { TFn(ps, _, _) -> ps  _ -> Nil } }
+fn is_fn(t: Ty) -> Bool { match t { TFn(_, _, _) -> True  _ -> False } }
+fn callee_upcast(bound: Ty, use: Ty) -> Bool {
+  is_fn(bound) && is_fn(use) && !conv_eq(bound, use) && coercible(bound, use) && needs_cps(bound) == needs_cps(use) &&
+    len_tys(params_of(bound), 0) == len_tys(params_of(use), 0) && all_conv(params_of(bound), params_of(use))
+}
+type ZWs { ZWs(List(CExpr), ZAd) }
+fn walk_all(ad: ZAd, xs: List(CExpr), bs: ZBinds, acc: List(CExpr)) -> ZWs {
+  match xs { Nil -> ZWs(rev_exprs(acc, Nil), ad)  Cons(x, rest) -> match walk(ad, x, bs) { ZAx(x2, ad2) -> walk_all(ad2, rest, bs, Cons(x2, acc)) } }
+}
+type ZWArms { ZWArms(List(CArm), ZAd) }
+fn walk_arms(ad: ZAd, st: Ty, arms: List(CArm), bs: ZBinds, acc: List(CArm)) -> ZWArms {
+  match arms {
+    Nil -> ZWArms(rev_arms(acc, Nil), ad)
+    Cons(CArm(p, body), rest) -> match ad {
+      ZAd(_, _, _, _, _, ts, gs) -> match walk(ad, body, pat_binds(ts, gs, p, st, bs)) { ZAx(b2, ad2) -> walk_arms(ad2, st, rest, bs, Cons(CArm(p, b2), acc)) }
+    }
+  }
+}
+type ZWCl { ZWCl(List(CClause), ZAd) }
+fn walk_clauses(ad: ZAd, cs: List(CClause), bs: ZBinds, acc: List(CClause)) -> ZWCl {
+  match cs {
+    Nil -> ZWCl(rev_clauses(acc, Nil), ad)
+    Cons(CClause(e, o, ps, body), rest) -> match walk(ad, body, ZB("$cont", False, TNone, bind_params(ps, bs))) { ZAx(b2, ad2) -> walk_clauses(ad2, rest, bs, Cons(CClause(e, o, ps, b2), acc)) }
+  }
+}
+fn rev_clauses(xs: List(CClause), acc: List(CClause)) -> List(CClause) { match xs { Nil -> acc  Cons(x, rest) -> rev_clauses(rest, Cons(x, acc)) } }
+fn adapt_fns(ad: ZAd, fs: List(CFn), acc: List(CFn)) -> ZAdFns {
+  match fs {
+    Nil -> ZAdFns(acc, ad)
+    Cons(CFn(n, ps, body), rest) -> match walk(ad, body, bind_params(ps, ZBEnd)) { ZAx(b2, ad2) -> adapt_fns(ad2, rest, Cons(CFn(n, ps, b2), acc)) }
+  }
+}
+type ZAdFns { ZAdFns(List(CFn), ZAd) }
+// Step 2 over the whole module: the functions, then the `$coerce` ones made.
+fn adapt_upcasts(m: CModule) -> ZSpecialized {
+  match m {
+    CModule(ts, gs, fs) -> match adapt_fns(ZAd(0, ZCoeEnd, Nil, ZBuildEnd, "", ts, gs), fs, Nil) {
+      ZAdFns(done, ZAd(_, _, made, _, err, _, _)) -> if err == "" { ZSpec(CModule(ts, gs, rev_fns(done, rev_fns(made, Nil)))) } else { ZSpecRefused(err) }
     }
   }
 }

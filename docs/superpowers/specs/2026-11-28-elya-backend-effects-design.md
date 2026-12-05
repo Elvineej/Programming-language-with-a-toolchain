@@ -254,3 +254,23 @@ adapters, E5a's second half, still to port (until then E3's refusal of a
 direct lambda used at an effectful type stays). Focused 119-126 (the
 porting brief's seven programs, every predicted value held, and one more);
 controls V1, V4, V5 killed, V3 argued unobservable (the test's header).
+
+### E5a's second half as built: the upcast adapter (2026-12-05)
+
+`adapt_upcasts` ported into `selfhost/rows.elya`, run after the row pass:
+`conv_eq` and `coercible` as Rust's (no tuples in Elya's Core), a value use
+of a tracked binder (parameters, `let`s, pattern binders typed through
+declared and parametric fields, a handle's return binder) at a type whose
+convention differs is eta-expanded (`$adapt.arg.N`, `$adapt.val.N`); a
+callee whose result is upcast keeps its convention and the result is
+adapted; a parametric type's value is rebuilt by `$coerce.<type>.<n>`,
+cached by the pair of types and named before its body (recursion), refused
+for a non-regular type, as Rust refuses. Focused 107 (the review's p2,
+refused in E3) now builds and compares; so does corpus c209. Focused
+127-133; controls W1-W4 in the test's header.
+
+Still refused: a top-level function used as a value at an upcast type (Rust
+builds `twice(inc, 3)` with `inc` direct where an effectful parameter is
+expected; the back end in Elya refuses the convention mismatch), and c368
+(a `resume` inside a lambda stored in data, a lambda of a direct type whose
+body has a site).

@@ -11,7 +11,7 @@ pub const FLOOR: usize = 110;
 /// The focused programs refused on purpose, by index; every other one must
 /// be built and compared (a refusal is never a pass).
 #[allow(dead_code)]
-pub const REFUSED: &[usize] = &[35, 65, 97, 98, 106, 107];
+pub const REFUSED: &[usize] = &[35, 65, 97, 98, 106];
 
 /// A program of one constructor of `fields` strings, each read back: 62 is
 /// the widest a row's one mask word holds, 63 is refused by name.
@@ -302,4 +302,18 @@ pub const FOCUSED: &[&str] = &[
     "effect S { fn get() -> Int }\npub fn main() -> Int {\n  let x = 10\n  let x = fn(g) { g() + x }\n  handle { x(fn() { get() }) } with { S.get() -> resume(7)  return(r) -> r }\n}\n",
     // Effect polymorphism (E5a, convention specialization): two one-label substitutions, a handle inside each clone.
     "effect E { fn e() -> Int }\neffect L { fn lg(x: Int) -> Int }\nfn guard(f) { handle { f() } with { E.e() -> resume(5)  return(r) -> r + 1 } }\npub fn main() -> Int {\n  let a = guard(fn() { e() * 2 })\n  let b = handle { guard(fn() { lg(4) }) } with { L.lg(x) -> resume(x * 10)  return(r) -> r }\n  a * 1000 + b\n}\n",
+    // Upcasts (E5a, the adapter): a pure closure joined with an effectful one by an `if`: adapted.
+    "effect T { fn t() -> Int }\nfn pick(c) {\n  let f = fn(x) { x + 1 }\n  let g = if c { f } else { fn(x) { t() + x } }\n  g(10)\n}\npub fn main() -> Int { handle { pick(True) + pick(False) } with { T.t() -> resume(2)  return(r) -> r } }\n",
+    // Upcasts (E5a, the adapter): a returned closure's type upcast: the result adapted.
+    "effect T { fn t() -> Int }\nfn h(c) {\n  let f = fn() { fn(x) { x + 1 } }\n  let g = if c { f } else { fn() { fn(x) { t() + x } } }\n  let k = g()\n  k(1) * 3\n}\npub fn main() -> Int { handle { h(True) + h(False) * 100 } with { T.t() -> resume(10)  return(r) -> r } }\n",
+    // Upcasts (E5a, the adapter): pure and effectful closures in one list literal.
+    "effect T { fn t() -> Int }\ntype L(a) { N, C(a, L(a)) }\nfn run(xs: L(fn(Int) / {T} -> Int), acc: Int) / {T} -> Int { match xs { N -> acc  C(f, rest) -> run(rest, acc + f(acc)) } }\npub fn main() -> Int {\n  let pure = fn(x) { x + 1 }\n  let fs = C(pure, C(fn(x) { t() * x }, C(pure, N)))\n  handle { run(fs, 1) } with { T.t() -> resume(3)  return(r) -> r }\n}\n",
+    // Upcasts (E5a, the adapter): a callee whose result is upcast: the call keeps its convention.
+    "effect T { fn t() -> Int }\nfn h(c) {\n  let f = fn() { fn(x) { x + 1 } }\n  let k = if c { f() } else { fn(x) { t() + x } }\n  k(10)\n}\npub fn main() -> Int { handle { h(True) * 100 + h(False) } with { T.t() -> resume(5)  return(r) -> r } }\n",
+    // Upcasts (E5a, the adapter): a row-polymorphic function returning closures in data (specialized, not adapted).
+    "effect T { fn t() -> Int }\ntype L(a) { N, C(a, L(a)) }\nfn run(xs: L(fn(Int) / {T} -> Int), acc: Int) / {T} -> Int { match xs { N -> acc  C(f, rest) -> run(rest, acc + f(acc)) } }\nfn pures(n: Int) -> L(fn(Int) -> Int) { if n == 0 { N } else { C(fn(x) { x * 2 }, pures(n - 1)) } }\npub fn main() -> Int {\n  let fs = pures(3)\n  let a = handle { run(fs, 1) } with { T.t() -> resume(3)  return(r) -> r }\n  let b = handle { run(C(fn(x) { t() }, fs), 1) } with { T.t() -> resume(3)  return(r) -> r }\n  a * 1000 + b\n}\n",
+    // Upcasts (E5a, the adapter): a list of pure closures rebuilt by `$coerce`.
+    "effect E { fn e() -> Int }\ntype Option(a) { None, Some(a) }\ntype L(a) { Nil, Cons(a, L(a)) }\nfn sum(xs: L(fn() / {E} -> Int)) / {E} -> Int { match xs { Nil -> e()  Cons(k, r) -> k() + 10 * sum(r) } }\npub fn main() -> Int {\n  let mk = fn() { Cons(fn() { 1 }, Cons(fn() { 20 }, Nil)) }\n  handle { sum(mk()) } with { E.e() -> resume(3) }\n}\n",
+    // Upcasts (E5a, the adapter): nested data rebuilt, printing before the upcast kept in place.
+    "effect E { fn e() -> Int }\ntype Option(a) { None, Some(a) }\ntype Box(a) { Box(Option(a), Option(a)) }\nfn run(b: Box(fn() / {E} -> Int)) / {E} -> Int {\n  match b { Box(Some(k), None) -> k() * e()  Box(_, _) -> 0 }\n}\npub fn main() -> Int {\n  let mk = fn() { io.println(\"made\")\n    Box(Some(fn() { 7 }), None) }\n  handle { run(mk()) } with { E.e() -> resume(6) }\n}\n",
 ];
