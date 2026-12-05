@@ -1,0 +1,14 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+import pricing / {Price}
+
+pub fn main() / {IO} -> Unit {
+  let result = handle {
+    pricing.total(6)
+  } with {
+    Price.rate() -> resume(7)
+    return(x) -> x
+  }
+  io.println(int.to_string(result))
+}

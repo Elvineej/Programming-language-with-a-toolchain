@@ -1,0 +1,10 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+import elya/math
+
+pub fn main() / {IO} -> Unit {
+  io.println(int.to_string(math.gcd(84, 30)))
+  io.println(int.to_string(math.pow(2, 10)))
+  io.println(int.to_string(math.isqrt(81)))
+}

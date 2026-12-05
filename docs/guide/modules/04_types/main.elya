@@ -1,0 +1,17 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+import values
+
+fn get(o: Lookup(Int)) -> Int {
+  match o {
+    Found(n) -> n
+    Missing -> 0
+  }
+}
+
+pub fn main() / {IO} -> Unit {
+  io.println(int.to_string(get(values.find(7))))
+  io.println(int.to_string(get(values.find(0))))
+  io.println(int.to_string(get(Found(42))))
+}

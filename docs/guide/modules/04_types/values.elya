@@ -1,0 +1,11 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+type Lookup(a) {
+  Missing,
+  Found(a)
+}
+
+pub fn find(n: Int) -> Lookup(Int) {
+  if n > 0 { Found(n) } else { Missing }
+}

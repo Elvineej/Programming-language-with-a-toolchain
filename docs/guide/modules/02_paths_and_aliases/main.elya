@@ -1,0 +1,10 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+import a/b
+import a/b as c
+
+pub fn main() / {IO} -> Unit {
+  io.println(int.to_string(b.three()))
+  io.println(int.to_string(c.three()))
+}
