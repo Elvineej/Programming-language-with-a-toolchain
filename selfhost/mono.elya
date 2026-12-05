@@ -319,18 +319,20 @@ fn append_subs(xs: List(MSub), ys: List(MSub)) -> List(MSub) { match xs { Nil ->
 // The uses renamed first (each type keyed to its clone), then the clones
 // bound around the original, newest first, so the oldest ends outermost.
 fn local_clones(st: MState, ss: List(MSub), locals: List(String), a: Int, b: Int, t: Ty, n: String, v: CExpr, v2: CExpr, body: CExpr, us: MUse) -> MR(CExpr) {
-  clone_uses(st, ss, locals, a, b, t, n, v, us, count_uses(us, 0) - 1, CExpr(a, b, t, KLet(n, v2, rename_all(n, us, count_uses(us, 0) - 1, body))))
+  clone_uses(st, ss, locals, a, b, t, n, v, us, count_uses(us, 0) - 1, CExpr(a, b, t, KLet(n, v2, rename_all(n, a, us, count_uses(us, 0) - 1, body))))
 }
 fn count_uses(us: MUse, k: Int) -> Int { match us { MUseEnd -> k  MUse(_, _, rest) -> count_uses(rest, k + 1) } }
-fn local_name(n: String, i: Int) -> String { n <> ".mono.local." <> int.to_string(i) }
-fn rename_all(n: String, us: MUse, i: Int, e: CExpr) -> CExpr {
-  match us { MUseEnd -> e  MUse(k, _, rest) -> rename_all(n, rest, i - 1, rename(n, k, local_name(n, i), e)) }
+// The `let`'s offset keeps one `let`'s clones apart from an inner one's of
+// the same name (an inner clone would capture an outer use otherwise).
+fn local_name(n: String, at: Int, i: Int) -> String { n <> ".mono.local." <> int.to_string(at) <> "." <> int.to_string(i) }
+fn rename_all(n: String, at: Int, us: MUse, i: Int, e: CExpr) -> CExpr {
+  match us { MUseEnd -> e  MUse(k, _, rest) -> rename_all(n, at, rest, i - 1, rename(n, k, local_name(n, at, i), e)) }
 }
 fn clone_uses(st: MState, ss: List(MSub), locals: List(String), a: Int, b: Int, t: Ty, n: String, v: CExpr, us: MUse, i: Int, out: CExpr) -> MR(CExpr) {
   match us {
     MUseEnd -> MR(out, st)
     MUse(_, u, rest) -> match mexpr(st, append_subs(match_ty(sub_ty(ss, expr_ty(v)), u, Nil), ss), locals, v) {
-      MR(vi, st2) -> clone_uses(st2, ss, locals, a, b, t, n, v, rest, i - 1, CExpr(a, b, t, KLet(local_name(n, i), vi, out)))
+      MR(vi, st2) -> clone_uses(st2, ss, locals, a, b, t, n, v, rest, i - 1, CExpr(a, b, t, KLet(local_name(n, a, i), vi, out)))
     }
   }
 }

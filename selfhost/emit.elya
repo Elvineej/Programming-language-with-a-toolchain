@@ -193,7 +193,7 @@ fn known_in(ns: List(String), e: CExpr) -> Bool {
 fn known_arms(ns: List(String), arms: List(CArm)) -> Bool { match arms { Nil -> True  Cons(CArm(p, b), rest) -> known_pat(ns, p) && known_in(ns, b) && known_arms(ns, rest) } }
 fn known_clauses(ns: List(String), cs: List(CClause)) -> Bool { match cs { Nil -> True  Cons(CClause(_, _, _, b), rest) -> known_in(ns, b) && known_clauses(ns, rest) } }
 fn check_module(m: CModule) -> Stage {
-  match m { CModule(ts, gs, fs) -> first(check_types(ts), first(check_generics(gs), first(check_fns(fs, fs), first(check_effects_marked(fs), first(instances_ok(gs, fs), ctors_known(ctor_names(ts, gs), fs)))))) }
+  match m { CModule(ts, gs, fs) -> first(check_types(ts), first(check_generics(gs), first(check_fns(fs, fs), first(check_effects_marked(fs), first(instances_ok(ts, gs, fs), ctors_known(ctor_names(ts, gs), fs)))))) }
 }
 
 // ---- Emission state ---------------------------------------------------------
@@ -1150,19 +1150,22 @@ fn inst_ty(args: List(Ty), t: Ty) -> Ty {
 }
 fn inst_tys(args: List(Ty), ts: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(inst_ty(args, t), inst_tys(args, rest)) } }
 fn has_key(cs: List(CInfo), key: String) -> Bool { match cs { Nil -> False  Cons(CInfo(_, k, _, _), rest) -> k == key || has_key(rest, key) } }
-type Insts { Insts(List(CInfo), Int) }
+type Insts { Insts(List(CInfo), Int, Int) }
 // Instances are made through their constructors' fields, so a non-regular
 // type (`Nest(a)` holding a `Nest(Opt(a))`) has no end: past this many
-// constructors the walk stops and the module is refused (Rust's mono
-// refuses too many type instances).
-fn max_ctors() -> Int { 512 }
-fn instances_ok(gs: List(CGeneric), fs: List(CFn)) -> Stage {
-  match use_fns(gs, fs, Insts(Nil, 0)) { Insts(_, tag) -> if tag > max_ctors() { Outside("too many type instances") } else { InStage } }
+// instances the walk stops and the module is refused (Rust's mono refuses
+// too many type instances; this walk makes more than its demand does, so
+// the bound is above Rust's 256).
+fn max_insts() -> Int { 512 }
+// The same walk as the emitter's (`emit_module`): the ground types' fields,
+// then the functions.
+fn instances_ok(ts: List(CType), gs: List(CGeneric), fs: List(CFn)) -> Stage {
+  match use_fns(gs, fs, use_tys(gs, ground_fields(infos(ts, 0, Nil), Nil), Insts(Nil, 0, 0))) { Insts(_, _, k) -> if k > max_insts() { Outside("too many type instances") } else { InStage } }
 }
 fn add_ctors(cs: List(CCtor), args: List(Ty), key: String, ins: Insts) -> Insts {
   match cs {
     Nil -> ins
-    Cons(CCtor(c, fs), rest) -> match ins { Insts(acc, tag) -> add_ctors(rest, args, key, Insts(Cons(CInfo(c, key, tag, inst_tys(args, fs)), acc), tag + 1)) }
+    Cons(CCtor(c, fs), rest) -> match ins { Insts(acc, tag, k) -> add_ctors(rest, args, key, Insts(Cons(CInfo(c, key, tag, inst_tys(args, fs)), acc), tag + 1, k)) }
   }
 }
 fn ctor_fields(cs: List(CCtor), args: List(Ty)) -> List(Ty) {
@@ -1179,7 +1182,7 @@ fn use_ty(gs: List(CGeneric), t: Ty, ins: Insts) -> Insts {
           No -> ins2
           Yes(CGeneric(_, _, cs)) -> {
             let key = type_key(t)
-            match ins2 { Insts(acc, tag) -> if has_key(acc, key) || tag > max_ctors() { Insts(acc, tag) } else { use_tys(gs, ctor_fields(cs, args), add_ctors(cs, args, key, Insts(acc, tag))) } }
+            match ins2 { Insts(acc, tag, k) -> if has_key(acc, key) || k > max_insts() { Insts(acc, tag, k) } else { use_tys(gs, ctor_fields(cs, args), add_ctors(cs, args, key, Insts(acc, tag, k + 1))) } }
           }
         }
       }
@@ -2177,7 +2180,7 @@ pub fn emit_module(m0: CModule) -> String {
       let sigs = sigs_of(fs)
       let ground_cs = infos(ts, 0, Nil)
       let n = len_infos(ground_cs, 0)
-      let cs = match use_fns(gs, fs, use_tys(gs, ground_fields(ground_cs, Nil), Insts(Nil, n))) { Insts(insts, _) -> rev_onto(rev(ground_cs), rev(insts)) }
+      let cs = match use_fns(gs, fs, use_tys(gs, ground_fields(ground_cs, Nil), Insts(Nil, n, 0))) { Insts(insts, _, _) -> rev_onto(rev(ground_cs), rev(insts)) }
       let cx0 = ECx(sigs, cs, len_infos(cs, 0) + sites_fns(fs, 0), eff_cx(fs), Nil)
       let rall = reflect_all(cx0, ts, fs)
       let cx = match cx0 { ECx(a, b, c, d, _) -> ECx(a, b, c, d, match rall { RAll(_, ns) -> ns }) }

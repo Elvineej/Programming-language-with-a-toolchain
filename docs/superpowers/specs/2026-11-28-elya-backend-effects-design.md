@@ -307,7 +307,7 @@ runs of the Rust-built program do).
 
 `mono.elya` clones a let-bound lambda whose type keeps a variable once per
 use type, as Rust's monomorphizer does: every use of the name in the body is
-renamed first (`<n>.mono.local.<i>`, shadowing respected), then each clone is
+renamed first (`<n>.mono.local.<offset>.<i>`, the `let`'s offset keeping an inner `let`'s clones apart; shadowing respected), then each clone is
 monomorphized at the substitution its use type gives and bound before the
 original, which stays as `$generic` for values that are not lambdas. The
 review's x1, x6, s8 and t7 and the corpus's c256, c404, c409, c412, c52 and
@@ -338,18 +338,27 @@ effect parameter it mentions.
   `any.check` and `any.fail`.
 - R1: a function `mono` made at a rigid type is cloned per operation (when
   it takes the operation) or per answer type, every reference in a copy or
-  a clone redirected; what is left at a rigid type is dropped. F3: an
-  operation type made inside such a function is made again at the answer.
+  a clone redirected; what is left at a rigid type is dropped. Core in Elya
+  keeps no function's row, so the functions at a rigid type are read off
+  the references' types (and a body mentioning one is dropped); requests
+  are served oldest first, so a function at two rigid types is cloned at
+  one, then the clone at the other. F3: an operation type made inside such
+  a function is made again at the answer. D3 runs once, after every
+  expansion (an outer clause's operation can be used in an inner clause).
+- Known refusal: a function whose type variable is only in its row
+  (`fn poke() / {Hold(a)} -> Int`) reached from a clause at a rigid type.
 - The emitter: one reflection table for `main`'s value and every type the
   `any.*` builtins are used at; their texts as zero-ended constants
   (`@.cs.<k>`). A handle's clauses may now name several effects (only an
   expanded `with any` does): each one they cover is handled. Every
   constructor built or matched must be declared (the lookup had a silent
-  default). Instances made through fields stop at 512 constructors and the
-  module is refused: a non-regular type (`Nest(a)` holding `Nest(Opt(a))`)
+  default). Instances made through fields stop at 512 instances (more than
+  Rust's 256: this walk makes more than Rust's demand does) and the module
+  is refused: a non-regular type (`Nest(a)` holding `Nest(Opt(a))`)
   looped before, where Rust refuses too many type instances.
 
 `examples/09_record_any.elya` and the corpus's `with any` programs now
 compare (c8, c141, c147-c149, c151, c152, c239, c436, c717-c720, c723);
 c145 and c146 are refused, as Rust refuses them. Focused #142-#154;
-controls A1-A8 in the test's header.
+controls A1-A8 in the test's header. A review found six
+issues, fixed with focused #155-#159 and controls B1-B3.

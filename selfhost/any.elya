@@ -59,9 +59,15 @@ pub fn expand(effs: List(CEff), m: CModule) -> AOut {
             // What is still at a rigid type is unreachable: every reference
             // to it was redirected.
             let kept = drop_rigid(append_fns(fs2, rev_fns(done, Nil)))
-            // An operation type at a rigid answer type belonged to a dropped
-            // function.
-            AnyOk(CModule(append_types(ts, op_types(ops, Nil)), gs, kept))
+            // D3 last, as Rust's `ops` runs after every expansion: an outer
+            // clause's operation used in an inner one has its type by then.
+            match ops_fns(ACx(effs, kept), AS(0, ops, "", AREnd, AREnd), kept) {
+              AFns(fs3, AS(_, ops2, r2, _, _)) -> if r2 != "" { AnyRefused(r2) } else {
+                // An operation type at a rigid answer type belonged to a
+                // dropped function.
+                AnyOk(CModule(append_types(ts, op_types(ops2, Nil)), gs, fs3))
+              }
+            }
           }
         }
       }
@@ -90,9 +96,6 @@ fn ty_rigid(t: Ty) -> Bool {
 fn tys_rigid(ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> ty_rigid(t) || tys_rigid(rest) } }
 fn labs_rigid(ls: List(Lab)) -> Bool { match ls { Nil -> False  Cons(Lab(_, args, _, _), rest) -> tys_rigid(args) || labs_rigid(rest) } }
 fn params_rigid(ps: List(CParam)) -> Bool { match ps { Nil -> False  Cons(CParam(_, t), rest) -> ty_rigid(t) || params_rigid(rest) } }
-fn rigid_fns(fs: List(CFn)) -> Bool {
-  match fs { Nil -> False  Cons(CFn(_, ps, CExpr(_, _, t, _)), rest) -> params_rigid(ps) || ty_rigid(t) || rigid_fns(rest) }
-}
 
 // `t` in a clause copy: the clause's operation type `$Op(rigid, _)` is `op`,
 // then `rigid` is `answer`.
@@ -312,7 +315,7 @@ fn copies(cx: ACx, st: AS, binder: String, rigid: String, cb: CExpr, label: Stri
           match op_type(st2, label, i, op, param_tys(args), answer, largs) {
             ATy(on, st3) -> {
               let opt = TCon(on, Nil)
-              match ops_redirect(cx, st3, rigid, opt, answer, sub_expr(rigid, opt, answer, cb)) {
+              match redirect(cx, st3, rigid, opt, answer, cb, Nil) {
                 AE(typed, st4) -> match typed {
                   CExpr(a, b, tt, _) -> {
                     let made = CExpr(a, b, opt, KCtor(on, param_vars(a, b, args)))
@@ -493,9 +496,32 @@ fn checks(a: Int, b: Int, ps: List(CParam), acc: CExpr) -> CExpr {
 fn append_fns(xs: List(CFn), ys: List(CFn)) -> List(CFn) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, append_fns(rest, ys)) } }
 fn rev_fns(xs: List(CFn), acc: List(CFn)) -> List(CFn) { match xs { Nil -> acc  Cons(x, rest) -> rev_fns(rest, Cons(x, acc)) } }
 fn req_len(rs: AReqs, n: Int) -> Int { match rs { AREnd -> n  AReq(_, _, _, _, _, _, rest) -> req_len(rest, n + 1) } }
+// A function at a rigid type: its signature or (its row not being kept in
+// Core in Elya) its body mentions one.
 fn drop_rigid(fs: List(CFn)) -> List(CFn) {
-  match fs { Nil -> Nil  Cons(f, rest) -> if rigid_fns(Cons(f, Nil)) { drop_rigid(rest) } else { Cons(f, drop_rigid(rest)) } }
+  match fs { Nil -> Nil  Cons(CFn(n, ps, b), rest) -> if params_rigid(ps) || expr_rigid(b) { drop_rigid(rest) } else { Cons(CFn(n, ps, b), drop_rigid(rest)) } }
 }
+fn expr_rigid(e: CExpr) -> Bool {
+  match e {
+    CExpr(_, _, t, k) -> ty_rigid(t) || match k {
+      KApp(f, xs) -> expr_rigid(f) || list_rigid(xs)
+      KBuiltin(_, xs) -> list_rigid(xs)
+      KCtor(_, xs) -> list_rigid(xs)
+      KPrim(_, xs) -> list_rigid(xs)
+      KPerform(_, _, ot, xs) -> ty_rigid(ot) || list_rigid(xs)
+      KLambda(ps, b) -> params_rigid(ps) || expr_rigid(b)
+      KLet(_, v, b) -> expr_rigid(v) || expr_rigid(b)
+      KIf(c, x, y) -> expr_rigid(c) || expr_rigid(x) || expr_rigid(y)
+      KMatch(sc, arms) -> expr_rigid(sc) || arms_rigid(arms)
+      KHandle(b, _, cs, ret) -> expr_rigid(b) || clauses_rigid(cs) || match ret { No -> False  Yes(CRet(_, rb)) -> expr_rigid(rb) }
+      KResume(v) -> expr_rigid(v)
+      _ -> False
+    }
+  }
+}
+fn list_rigid(xs: List(CExpr)) -> Bool { match xs { Nil -> False  Cons(x, rest) -> expr_rigid(x) || list_rigid(rest) } }
+fn arms_rigid(arms: List(CArm)) -> Bool { match arms { Nil -> False  Cons(CArm(_, b), rest) -> expr_rigid(b) || arms_rigid(rest) } }
+fn clauses_rigid(cs: List(CClause)) -> Bool { match cs { Nil -> False  Cons(CClause(_, _, ps, b), rest) -> params_rigid(ps) || expr_rigid(b) || clauses_rigid(rest) } }
 // Whether `t` mentions the rigid type `r`; its operation `$Op(r, _)`.
 fn mentions_rigid(r: String, t: Ty) -> Bool {
   match t {
@@ -514,14 +540,18 @@ fn takes_op(r: String, t: Ty) -> Bool {
   }
 }
 fn any_takes(r: String, ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> takes_op(r, t) || any_takes(r, rest) } }
-fn sig_tys(ps: List(CParam), acc: List(Ty)) -> List(Ty) { match ps { Nil -> acc  Cons(CParam(_, t), rest) -> sig_tys(rest, Cons(t, acc)) } }
-fn sig_of(f: CFn) -> List(Ty) { match f { CFn(_, ps, CExpr(_, _, t, _)) -> sig_tys(ps, Cons(t, Nil)) } }
 fn fn_named(fs: List(CFn), n: String) -> Maybe(CFn) { match fs { Nil -> No  Cons(CFn(m, ps, b), rest) -> if m == n { Yes(CFn(m, ps, b)) } else { fn_named(rest, n) } } }
-// The functions at `r` that `e` names.
-fn refs(cx: ACx, r: String, e: CExpr, acc: List(String)) -> List(String) {
+// The top-level functions `e` names at a type mentioning `r` (Rust's
+// `rigid_fns`, read off the references: a row is not kept in a function's
+// Core), each with whether it takes the operation ("op") or not ("ans").
+// Only `mono`'s clones and R1's are at a rigid type, and their names hold
+// dots, which no local name can.
+fn has_dot(n: String, i: Int) -> Bool { if i >= string.length(n) { False } else { string.byte_at(n, i) == 46 || has_dot(n, i + 1) } }
+fn has_ren(rs: List(ARen), n: String) -> Bool { match rs { Nil -> False  Cons(ARen(m, _), rest) -> m == n || has_ren(rest, n) } }
+fn refs(cx: ACx, r: String, e: CExpr, acc: List(ARen)) -> List(ARen) {
   match e {
-    CExpr(_, _, _, k) -> match k {
-      KVar(n) -> if has(acc, n) { acc } else { match cx { ACx(_, fs) -> match fn_named(fs, n) { Yes(f) -> if any_mentions(r, sig_of(f)) { Cons(n, acc) } else { acc }  No -> acc } } }
+    CExpr(_, _, t, k) -> match k {
+      KVar(n) -> if has_ren(acc, n) || !has_dot(n, 0) || !mentions_rigid(r, t) { acc } else { Cons(ARen(n, if takes_op(r, t) { "op" } else { "ans" }), acc) }
       KApp(f, xs) -> refs_list(cx, r, xs, refs(cx, r, f, acc))
       KBuiltin(_, xs) -> refs_list(cx, r, xs, acc)
       KCtor(_, xs) -> refs_list(cx, r, xs, acc)
@@ -537,28 +567,27 @@ fn refs(cx: ACx, r: String, e: CExpr, acc: List(String)) -> List(String) {
     }
   }
 }
-fn refs_list(cx: ACx, r: String, xs: List(CExpr), acc: List(String)) -> List(String) { match xs { Nil -> acc  Cons(x, rest) -> refs_list(cx, r, rest, refs(cx, r, x, acc)) } }
-fn refs_arms(cx: ACx, r: String, arms: List(CArm), acc: List(String)) -> List(String) { match arms { Nil -> acc  Cons(CArm(_, b), rest) -> refs_arms(cx, r, rest, refs(cx, r, b, acc)) } }
-fn refs_clauses(cx: ACx, r: String, cs: List(CClause), acc: List(String)) -> List(String) { match cs { Nil -> acc  Cons(CClause(_, _, _, b), rest) -> refs_clauses(cx, r, rest, refs(cx, r, b, acc)) } }
+fn refs_list(cx: ACx, r: String, xs: List(CExpr), acc: List(ARen)) -> List(ARen) { match xs { Nil -> acc  Cons(x, rest) -> refs_list(cx, r, rest, refs(cx, r, x, acc)) } }
+fn refs_arms(cx: ACx, r: String, arms: List(CArm), acc: List(ARen)) -> List(ARen) { match arms { Nil -> acc  Cons(CArm(_, b), rest) -> refs_arms(cx, r, rest, refs(cx, r, b, acc)) } }
+fn refs_clauses(cx: ACx, r: String, cs: List(CClause), acc: List(ARen)) -> List(ARen) { match cs { Nil -> acc  Cons(CClause(_, _, _, b), rest) -> refs_clauses(cx, r, rest, refs(cx, r, b, acc)) } }
 // A name's clone, requested on first use (D2, narrowed by the review's F2:
 // per operation only when the function takes it).
 type ARen { ARen(String, String) }
 type ARens { ARens(List(ARen), AS) }
 fn req_find(rs: AReqs, key: String) -> String { match rs { AREnd -> ""  AReq(k, _, _, _, _, n, rest) -> if k == key { n } else { req_find(rest, key) } } }
-fn clones_for(cx: ACx, st: AS, r: String, op: Ty, answer: Ty, ns: List(String), acc: List(ARen)) -> ARens {
+fn is_req_name(rs: AReqs, n: String) -> Bool { match rs { AREnd -> False  AReq(_, _, _, _, _, m, rest) -> m == n || is_req_name(rest, n) } }
+fn clones_for(cx: ACx, st: AS, r: String, op: Ty, answer: Ty, ns: List(ARen), acc: List(ARen)) -> ARens {
   match ns {
     Nil -> ARens(acc, st)
-    Cons(n, rest) -> match cx {
-      ACx(_, fs) -> {
-        let per_op = match fn_named(fs, n) { Yes(f) -> any_takes(r, sig_of(f))  No -> False }
-        let key = n <> "|" <> r <> "|" <> mono.key_of(if per_op { op } else { answer })
-        match st {
-          AS(k, ops, w, all, q) -> {
-            let found = req_find(all, key)
-            if found != "" { clones_for(cx, st, r, op, answer, rest, Cons(ARen(n, found), acc)) } else {
-              let name = n <> ".any." <> int.to_string(k + 1)
-              clones_for(cx, AS(k + 1, ops, w, AReq(key, n, r, op, answer, name, all), AReq(key, n, r, op, answer, name, q)), r, op, answer, rest, Cons(ARen(n, name), acc))
-            }
+    Cons(ARen(n, how), rest) -> match st {
+      AS(k, ops, w, all, q) -> {
+        let top = match cx { ACx(_, fs) -> match fn_named(fs, n) { Yes(_) -> True  No -> is_req_name(all, n) } }
+        if !top { clones_for(cx, st, r, op, answer, rest, acc) } else {
+          let key = n <> "|" <> r <> "|" <> mono.key_of(if how == "op" { op } else { answer })
+          let found = req_find(all, key)
+          if found != "" { clones_for(cx, st, r, op, answer, rest, Cons(ARen(n, found), acc)) } else {
+            let name = n <> ".any." <> int.to_string(k + 1)
+            clones_for(cx, AS(k + 1, ops, w, AReq(key, n, r, op, answer, name, all), AReq(key, n, r, op, answer, name, q)), r, op, answer, rest, Cons(ARen(n, name), acc))
           }
         }
       }
@@ -624,24 +653,36 @@ fn op_part(n: String, i: Int, last: Int) -> String {
   }
 }
 fn oldest_first(ops: AOps, acc: AOps) -> AOps { match ops { AEnd -> acc  AOp(a, b, c, d, e, f, g, rest) -> oldest_first(rest, AOp(a, b, c, d, e, f, g, acc)) } }
-// R1 in a copy or a clone, then D3.
-fn ops_redirect(cx: ACx, st: AS, r: String, op: Ty, answer: Ty, e: CExpr) -> AE {
+// R1 in a copy or a clone: the references at `r` found before the
+// substitution, then renamed (with `extra`, F3's operation types).
+fn redirect(cx: ACx, st: AS, r: String, op: Ty, answer: Ty, e: CExpr, extra: List(ARen)) -> AE {
   match clones_for(cx, st, r, op, answer, refs(cx, r, e, Nil), Nil) {
-    ARens(rs, st2) -> ops_expr(cx, st2, ren(rs, e))
+    ARens(rs, st2) -> AE(ren(append_rens(rs, extra), sub_expr(r, op, answer, e)), st2)
+  }
+}
+fn append_rens(xs: List(ARen), ys: List(ARen)) -> List(ARen) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, append_rens(rest, ys)) } }
+// The oldest request not yet served, and the others: a clone's source (an
+// earlier clone, for a function at two rigid types) is made before it.
+type AQ { AQ(AReqs, AReqs) }
+fn oldest(q: AReqs) -> AQ {
+  match q {
+    AREnd -> AQ(AREnd, AREnd)
+    AReq(k, s, r, o, a, n, AREnd) -> AQ(AReq(k, s, r, o, a, n, AREnd), AREnd)
+    AReq(k, s, r, o, a, n, rest) -> match oldest(rest) { AQ(first, others) -> AQ(first, AReq(k, s, r, o, a, n, others)) }
   }
 }
 // The requests served until none is left, each a clone of its source with
 // the rigid type at the operation's.
 fn serve(cx: ACx, st: AS, done: List(CFn)) -> AFns {
   match st {
-    AS(k, ops, w, all, q) -> match q {
-      AREnd -> AFns(done, st)
-      AReq(_, src, r, op, answer, name, rest) -> if w != "" || req_len(all, 0) > 256 { AFns(done, st) } else {
+    AS(k, ops, w, all, q) -> match oldest(q) {
+      AQ(AREnd, _) -> AFns(done, st)
+      AQ(AReq(_, src, r, op, answer, name, _), rest) -> if w != "" || req_len(all, 0) > 256 { AFns(done, st) } else {
         match cx {
-          ACx(_, fs) -> match fn_named(fs, src) {
+          ACx(_, fs) -> match match fn_named(fs, src) { Yes(f) -> Yes(f)  No -> fn_named(done, src) } {
             No -> AFns(done, refuse(AS(k, ops, w, all, rest), "callee is not a top-level function"))
             Yes(CFn(_, ps, body)) -> match reinstance(AS(k, ops, w, all, rest), oldest_first(ops, AEnd), r, op, answer, Nil) {
-              ARens(m, st1) -> match ops_redirect(cx, st1, r, op, answer, ren(m, sub_expr(r, op, answer, body))) {
+              ARens(m, st1) -> match redirect(cx, st1, r, op, answer, body, m) {
                 AE(b2, st2) -> serve(cx, st2, Cons(CFn(name, ren_params(m, sub_params(r, op, answer, ps)), b2), done))
               }
             }
@@ -649,5 +690,14 @@ fn serve(cx: ACx, st: AS, done: List(CFn)) -> AFns {
         }
       }
     }
+  }
+}
+
+// ---- D3 over every function -------------------------------------------------
+
+fn ops_fns(cx: ACx, st: AS, fs: List(CFn)) -> AFns {
+  match fs {
+    Nil -> AFns(Nil, st)
+    Cons(CFn(n, ps, b), rest) -> match ops_expr(cx, st, b) { AE(b2, st2) -> match ops_fns(cx, st2, rest) { AFns(more, st3) -> AFns(Cons(CFn(n, ps, b2), more), st3) } }
   }
 }

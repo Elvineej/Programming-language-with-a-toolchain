@@ -129,6 +129,12 @@
 //! A6, a handle's first effect taken as its only one: #151 refused. A8, `!=`
 //! on operations read as `==`: #147. A7, the multi-declared flag not
 //! stamped, cannot be seen: the expansion is one-shot (D7) either way.
+//! The E5b review's: B1, local clones named without their `let`'s offset:
+//! #155 (an inner clone captures an outer use). B2, R1's requests served
+//! newest first: #157 refused (a clone's source not yet made). B3, the
+//! instance cap counting the ground constructors: #158 (a parametric
+//! instance gets no constructors). #156 and #159 guard D3's place and the
+//! cap's unit.
 
 // Only the module reader is used here.
 #[allow(dead_code)]
