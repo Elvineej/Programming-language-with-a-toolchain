@@ -498,6 +498,7 @@ pub fn reader(name: &str) -> Option<(String, String)> {
         "resolve" => "selfhost/resolve.elya",
         "exhaust" => "selfhost/exhaust.elya",
         "emit" => "selfhost/emit.elya",
+        "rows" => "selfhost/rows.elya",
         _ => return None,
     };
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
