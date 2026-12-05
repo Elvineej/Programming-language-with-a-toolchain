@@ -1,0 +1,39 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+import elya/clock / {WallClock}
+import elya/console / {Console}
+
+fn expired(deadline: Int) / {WallClock} -> Bool {
+  wall_clock_ms() >= deadline
+}
+
+fn report(deadline: Int) / {WallClock, Console} -> Unit {
+  let message = if expired(deadline) { "expired" } else { "not expired" }
+  console_line(message)
+}
+
+pub fn main() {
+  let captured = console.captured(fn() {
+    clock.fixed(1000, fn() {
+      let _ = report(1001)
+      let _ = report(1000)
+      report(999)
+    })
+  })
+
+  match captured {
+    ConsoleCaptured(x, text) ->
+      io.println(if text == "not expired\nexpired\nexpired\n" {
+        "deadline test: passed"
+      } else {
+        "deadline test: FAILED"
+      })
+  }
+
+  let elapsed = clock.stepping(10, 5, fn() {
+    let start = wall_clock_ms()
+    wall_clock_ms() - start
+  })
+  io.println("elapsed: " <> int.to_string(elapsed))
+}

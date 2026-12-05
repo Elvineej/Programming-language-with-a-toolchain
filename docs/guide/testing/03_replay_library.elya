@@ -1,0 +1,40 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+import elya/replay
+
+effect Input {
+  fn read_number(key: Int) -> Int
+}
+
+fn calculate(key: Int) / {Input} -> Int {
+  read_number(key) + 1
+}
+
+fn report(result: Replayed(Int)) / {IO} -> Unit {
+  match result {
+    Replayed(x) -> io.println("replayed: " <> int.to_string(x))
+    Diverged(asked, held) ->
+      io.println("diverged: asked " <> asked <> ", held " <> held)
+    Unconsumed(x, rest) ->
+      io.println("entries left: " <> int.to_string(replay.size(rest)))
+  }
+}
+
+pub fn main() {
+  let recorded = handle {
+    replay.record(fn() { calculate(7) })
+  } with {
+    Input.read_number(key) -> resume(41)
+    return(x) -> x
+  }
+
+  match recorded {
+    Recorded(x, trace) -> {
+      io.println("recorded: " <> int.to_string(x))
+      io.println(replay.text(trace))
+      report(replay.replay(fn() { calculate(7) }, trace))
+      report(replay.replay(fn() { calculate(8) }, trace))
+    }
+  }
+}

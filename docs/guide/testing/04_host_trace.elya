@@ -1,0 +1,8 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+pub fn main() / {IO} -> Unit {
+  let _ = time.sleep_ms(0)
+  let n = io.arg_count()
+  io.println("arguments: " <> int.to_string(n))
+}
