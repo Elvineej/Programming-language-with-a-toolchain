@@ -47,6 +47,8 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   focused programs through generic functions).
 - R0 part 3: E0434-E0436 (29 mutants; one survivor given a focused
   program); Rust's E0435 no longer depends on a hash map's order.
+- R0 part 4: E0606 (7 mutants; one survivor given F6-42). The checker's
+  codes are all carried; the resolver's are next.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

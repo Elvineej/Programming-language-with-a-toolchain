@@ -232,6 +232,9 @@
 //! function's parameters in its members' scope): scope marks now stand
 //! where Rust pushes a scope; without the parameters' mark, focused F4d
 //! #45 fails.
+//! Part 4, E0606: 7 mutants; one survived (the path's last segment as the
+//! import's name) and fails on F6-42, written for it. Every code the
+//! checker reports is carried now; the resolver's are left.
 
 #[path = "support/selfhost_parse.rs"]
 mod parse_support;
@@ -389,6 +392,6 @@ fn the_checker_in_elya_agrees_on_what_imports_grant() {
         assert!(result.is_ok(), "F6-{:02}: {result:?}", i + 1);
         support::assert_full(&format!("F6-{:02}", i + 1), interpreter.output(), &want);
     }
-    assert_eq!(support::FOCUSED_F6.len(), 41);
-    assert_eq!(refused, 33, "the E0606 lines across the programs");
+    assert_eq!(support::FOCUSED_F6.len(), 42);
+    assert_eq!(refused, 34, "the E0606 lines across the programs");
 }

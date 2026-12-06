@@ -1163,21 +1163,29 @@ pub fn resolve_dump(file: String, std: String) -> String {
 // target's `pub` functions in declaration order; then the next. A chain,
 // not a `List`: the driver is near the back end's budget of type instances.
 // ChatGPT wrote this to Claude's brief.
-type F6Grants { F6End, F6Grant(String, List(Sp(String)), Int, Int, List(String), F6Grants) }
-fn f6_exports(path: String, ds: List(Sp(Decl))) -> List(String) {
+// An import's grants: the target's path, the name the importing file calls
+// it by (its alias, or the path's last segment), the effects listed, the
+// import's span and the target's exports.
+type F6Grants { F6End, F6Grant(String, String, List(Sp(String)), Int, Int, F6Exps, F6Grants) }
+// An export: its name in its module, and merged.
+type F6Exps { F6XEnd, F6X(String, String, F6Exps) }
+fn f6_exports(path: String, ds: List(Sp(Decl))) -> F6Exps {
   match ds {
-    Nil -> Nil
-    Cons(Sp(DFn(True, name, _, _, _, _), _, _), rest) -> Cons(mangle(path, name), f6_exports(path, rest))
+    Nil -> F6XEnd
+    Cons(Sp(DFn(True, name, _, _, _, _), _, _), rest) -> F6X(name, mangle(path, name), f6_exports(path, rest))
     Cons(_, rest) -> f6_exports(path, rest)
   }
 }
+fn f6_last(path: List(String), acc: String) -> String {
+  match path { Nil -> acc  Cons(x, rest) -> f6_last(rest, x) }
+}
 // The exports of the loaded unit at a path, the root (the last) excepted;
 // none when it is not loaded (no grant can then be refused).
-fn f6_target(us: List(RUnit), target: String) -> List(String) {
+fn f6_target(us: List(RUnit), target: String) -> F6Exps {
   match us {
-    Nil -> Nil
+    Nil -> F6XEnd
     Cons(u, rest) -> match rest {
-      Nil -> Nil
+      Nil -> F6XEnd
       _ -> if u_path(u) == target { f6_exports(target, u_decls(u)) } else { f6_target(rest, target) }
     }
   }
@@ -1186,18 +1194,19 @@ fn f6_target(us: List(RUnit), target: String) -> List(String) {
 fn f6_imports(all: List(RUnit), u: RUnit, imps: List(Sp(Import)), acc: F6Grants) -> F6Grants {
   match imps {
     Nil -> acc
-    Cons(Sp(Import(path, _, effs), a, b), rest) -> {
+    Cons(Sp(Import(path, alias, effs), a, b), rest) -> {
       let target = join(path, "/")
       let builtin = first_seg(path) == "elya" && !has_str(std_modules(), target)
       if builtin || !has_str(u_imports(u), target) { f6_imports(all, u, rest, acc) } else {
         let es = match effs { No -> Nil  Yes(xs) -> xs }
-        f6_imports(all, u, rest, F6Grant(target, es, a, b, f6_target(all, target), acc))
+        let name = match alias { Yes(n) -> n  No -> f6_last(path, "") }
+        f6_imports(all, u, rest, F6Grant(target, name, es, a, b, f6_target(all, target), acc))
       }
     }
   }
 }
 fn f6_reverse_grants(xs: F6Grants, acc: F6Grants) -> F6Grants {
-  match xs { F6End -> acc  F6Grant(t, es, a, b, ex, rest) -> f6_reverse_grants(rest, F6Grant(t, es, a, b, ex, acc)) }
+  match xs { F6End -> acc  F6Grant(t, n, es, a, b, ex, rest) -> f6_reverse_grants(rest, F6Grant(t, n, es, a, b, ex, acc)) }
 }
 fn f6_collect_grants(all: List(RUnit), us: List(RUnit), acc: F6Grants) -> F6Grants {
   match us {

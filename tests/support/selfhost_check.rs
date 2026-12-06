@@ -1026,6 +1026,12 @@ pub const FOCUSED_F6: &[&[(&str, &str)]] = &[
         ("main.elya", "import m\n"),
         ("m.elya", "effect E(a) { fn e() -> a }\ntype T { T(fn() / {E(fn(fn() / {IO} -> Unit) -> Unit)} -> Unit) }\npub fn f(x: T) { Unit }\n"),
     ],
+    // F6-42: 1 E0606 (R0: the help names the import by its path's last
+    // segment).
+    &[
+        ("main.elya", "import lib/m\n"),
+        ("lib/m.elya", "pub fn f() { io.println(\"x\") }\n"),
+    ],
 ];
 
 /// Writes F6 program `files` into `dir` (its root `main.elya`) and returns
@@ -1072,8 +1078,7 @@ pub fn f6_program(
 #[allow(dead_code)] // each suite uses some of the helpers
 pub const NOT_CARRIED: &[&str] = &[
     "E0200", "E0201", "E0202", "E0203", "E0204", "E0205", "E0206", "E0207", "E0208", "E0209",
-    "E0210", "E0211", "E0600", "E0601", "E0602", "E0603", "E0604", "E0605", "E0606", "E0607",
-    "E0608",
+    "E0210", "E0211", "E0600", "E0601", "E0602", "E0603", "E0604", "E0605", "E0607", "E0608",
 ];
 
 /// A `--dump-full` dump without the label and help lines of the codes on

@@ -4849,42 +4849,54 @@ fn f6_has_grant(xs: List(Sp(String)), name: String) -> Bool {
   match xs { Nil -> False  Cons(Sp(n, _, _), rest) -> n == name || f6_has_grant(rest, name) }
 }
 // What a pass gives with the state (not `R(..)`: the budget).
-type F6Names { F6Names(List(String), St) }
+// The effects exposed, newest first, each with the first export exposing it.
+type F6Vias { F6VEnd, F6V(String, String, F6Vias) }
+type F6Names { F6Names(List(String), F6Vias, St) }
 type F6Diags { F6Diags(List(Diag), St) }
 // Each export's generalized type through the final substitution.
-fn f6_walk_exports(s: St, ds: List(Sp(Decl)), env: List(Entry), exports: List(String), out: List(String)) -> F6Names {
+fn f6_walk_exports(s: St, ds: List(Sp(Decl)), env: List(Entry), exports: F6Exps, out: List(String), vias: F6Vias) -> F6Names {
   match exports {
-    Nil -> F6Names(out, s)
-    Cons(merged, rest) -> match lookup(env, merged) {
-      No -> f6_walk_exports(s, ds, env, rest, out)
+    F6XEnd -> F6Names(out, vias, s)
+    F6X(name, merged, rest) -> match lookup(env, merged) {
+      No -> f6_walk_exports(s, ds, env, rest, out, vias)
       Yes(Scheme(_, _, t)) -> match resolve(s, t) {
         R(rt, s2) -> match f6_ty(ds, rt, True, F6Walk(Nil, out)) {
-          F6Walk(_, out2) -> f6_walk_exports(s2, ds, env, rest, out2)
+          F6Walk(_, out2) -> f6_walk_exports(s2, ds, env, rest, out2, f6_new_vias(out2, len(out2) - len(out), name, vias))
         }
       }
     }
   }
 }
+// The `k` effects this export added (the first `k` of `out`) are its.
+fn f6_new_vias(out: List(String), k: Int, name: String, vias: F6Vias) -> F6Vias {
+  if k <= 0 { vias } else {
+    match out { Nil -> vias  Cons(e, rest) -> F6V(e, name, f6_new_vias(rest, k - 1, name, vias)) }
+  }
+}
+fn f6_via(vias: F6Vias, eff: String) -> String {
+  match vias { F6VEnd -> ""  F6V(e, n, rest) -> if e == eff { n } else { f6_via(rest, eff) } }
+}
 fn f6_reverse_names(xs: List(String), acc: List(String)) -> List(String) {
   match xs { Nil -> acc  Cons(x, rest) -> f6_reverse_names(rest, Cons(x, acc)) }
 }
 // One E0606 per exposed effect the import does not list, at the import.
-fn f6_emit(target: String, granted: List(Sp(String)), a: Int, b: Int, exposed: List(String), acc: List(Diag)) -> List(Diag) {
+fn f6_emit(target: String, imp: String, granted: List(Sp(String)), a: Int, b: Int, exposed: List(String), vias: F6Vias, acc: List(Diag)) -> List(Diag) {
   match exposed {
     Nil -> acc
     Cons(eff, rest) -> {
       let acc = if f6_has_grant(granted, eff) { acc } else {
-        Cons(Diag("error", "E0606", "module `" <> target <> "` can perform `" <> eff <> "`, which this import does not grant", a, b, DXEnd), acc)
+        Cons(Diag("error", "E0606", "module `" <> target <> "` can perform `" <> eff <> "`, which this import does not grant", a, b,
+          DLab(a, b, "grants no `" <> eff <> "`", DHelp("`" <> imp <> "." <> f6_via(vias, eff) <> "` performs it, or hands it out; grant it with `/ {" <> eff <> "}` after the path if this module may", DXEnd))), acc)
       }
-      f6_emit(target, granted, a, b, rest, acc)
+      f6_emit(target, imp, granted, a, b, rest, vias, acc)
     }
   }
 }
 fn f6_checks(s: St, ds: List(Sp(Decl)), env: List(Entry), grants: F6Grants, acc: List(Diag)) -> F6Diags {
   match grants {
     F6End -> F6Diags(rev(acc), s)
-    F6Grant(target, granted, a, b, exports, rest) -> match f6_walk_exports(s, ds, env, exports, Nil) {
-      F6Names(exposed, s2) -> f6_checks(s2, ds, env, rest, f6_emit(target, granted, a, b, f6_reverse_names(exposed, Nil), acc))
+    F6Grant(target, imp, granted, a, b, exports, rest) -> match f6_walk_exports(s, ds, env, exports, Nil, F6VEnd) {
+      F6Names(exposed, vias, s2) -> f6_checks(s2, ds, env, rest, f6_emit(target, imp, granted, a, b, f6_reverse_names(exposed, Nil), vias, acc))
     }
   }
 }
