@@ -56,3 +56,27 @@ stage (a) agrees on all 6,669 + 47 + 23; `--dump` keeps the dump form.
 
 R4. Width: ariadne counts characters, not bytes, for columns and the
 underline; tabs widen to the next stop of 4 (`char_width`). Both are ported.
+
+## 2. R0's plan (2026-12-06)
+
+- Rust: `ast_dump::dump_diagnostics_full`, the dump line then one line per
+  label after the first (`  label <start> <end> "<message>"`; the first's
+  message on its own line too, `  message "<label message>"`) and one per help
+  (`  help "<text>"`), behind a new flag (`elya check --dump-full`, likewise
+  for `parse`, `resolve`, `exhaust`), so the dump form the switch and the
+  existing tests compare is unchanged until every pass carries its labels.
+- Elya: `Diag` gains the label messages and helps (`DLab(start, end,
+  message)` chains, not lists: mono.rs's budget), each pass's `dump_full`
+  prints them, and its `main` takes `--full`.
+- A test per pass compares the two over that pass's existing inputs, with a
+  list of codes not carried yet that only shrinks (a code leaves it when it
+  agrees everywhere; the test fails if a listed code agrees, so the list
+  stays honest).
+- The trap: a label's text often shows types (`expected `String`, found
+  `Int``), displayed as Rust's `display_ty` does at that moment (the current
+  substitution, variables named in order of appearance). The checker in Elya
+  shows types for its dump already (`show_ty`); the label needs the same at
+  the error's point, not after.
+- Order: the checker (51 constructions in `types.rs`, E0400 first: most of
+  the 6,744), then the resolver and modules (54), the parser (12), the lexer
+  (5), exhaustiveness (2).
