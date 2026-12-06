@@ -61,11 +61,18 @@ fn any_var(ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> has
 fn match_ty(p: Ty, u: Ty, acc: List(MSub)) -> List(MSub) {
   match p {
     TVar(v) -> match sub_get(acc, v) { Yes(_) -> acc  No -> Cons(MSub(v, u), acc) }
-    TFn(ps, _, r) -> match u { TFn(us, _, ur) -> match_ty(r, ur, match_all(ps, us, acc))  _ -> acc }
+    TFn(ps, Row(pls, _), r) -> match u { TFn(us, Row(uls, _), ur) -> match_labs(pls, uls, match_ty(r, ur, match_all(ps, us, acc)))  _ -> acc }
     TCon(_, args) -> match u { TCon(_, us) -> match_all(args, us, acc)  _ -> acc }
     _ -> acc
   }
 }
+// A row's labels match the use's labels of the same name.
+fn match_labs(ps: List(Lab), us: List(Lab), acc: List(MSub)) -> List(MSub) {
+  match ps { Nil -> acc  Cons(Lab(n, args, _, _), rest) -> match_labs(rest, us, match lab_named(us, n) { LAt(uargs) -> match_all(args, uargs, acc)  LNo -> acc }) }
+}
+// Its own type, not a `Maybe` (mono.rs's budget of type instances).
+type LabHit { LNo, LAt(List(Ty)) }
+fn lab_named(ls: List(Lab), n: String) -> LabHit { match ls { Nil -> LNo  Cons(Lab(m, args, _, _), rest) -> if m == n { LAt(args) } else { lab_named(rest, n) } } }
 fn match_all(ps: List(Ty), us: List(Ty), acc: List(MSub)) -> List(MSub) {
   match ps { Nil -> acc  Cons(p, prest) -> match us { Nil -> acc  Cons(u, urest) -> match_all(prest, urest, match_ty(p, u, acc)) } }
 }
@@ -73,8 +80,36 @@ fn match_all(ps: List(Ty), us: List(Ty), acc: List(MSub)) -> List(MSub) {
 // ---- The functions ------------------------------------------------------------
 
 fn param_tys(ps: List(CParam)) -> List(Ty) { match ps { Nil -> Nil  Cons(CParam(_, t), rest) -> Cons(t, param_tys(rest)) } }
-fn sig(f: CFn) -> Ty { match f { CFn(_, ps, CExpr(_, _, t, _)) -> TFn(param_tys(ps), Row(Nil, RClosed), t) } }
-fn generic(f: CFn) -> Bool { has_var(sig(f)) }
+// A function's row is not kept in its Core: the labels its body performs
+// and calls stand in for it (E6), so a variable only in the row (`dup()
+// / {St(s)}`) makes the function generic, instantiated by the use's labels.
+fn sig(f: CFn) -> Ty { match f { CFn(_, ps, CExpr(a, b, t, k)) -> TFn(param_tys(ps), Row(body_labs(CExpr(a, b, t, k), Nil), RClosed), t) } }
+fn generic(f: CFn) -> Bool { match sig(f) { TFn(ps, Row(ls, _), r) -> any_var(ps) || has_var(r) || labs_var(ls)  _ -> False } }
+fn labs_var(ls: List(Lab)) -> Bool { match ls { Nil -> False  Cons(Lab(_, args, _, _), rest) -> any_var(args) || labs_var(rest) } }
+fn add_labs(ls: List(Lab), acc: List(Lab)) -> List(Lab) {
+  match ls { Nil -> acc  Cons(Lab(n, args, a, b), rest) -> add_labs(rest, match lab_named(acc, n) { LAt(_) -> acc  LNo -> Cons(Lab(n, args, a, b), acc) }) }
+}
+fn ty_labs(t: Ty, acc: List(Lab)) -> List(Lab) { match t { TFn(_, Row(ls, _), _) -> add_labs(ls, acc)  _ -> acc } }
+fn body_labs(e: CExpr, acc: List(Lab)) -> List(Lab) {
+  match e {
+    CExpr(_, _, _, k) -> match k {
+      KPerform(_, _, ot, xs) -> body_labs_list(xs, ty_labs(ot, acc))
+      KApp(CExpr(fa, fb, ft, fk), xs) -> body_labs_list(xs, body_labs(CExpr(fa, fb, ft, fk), ty_labs(ft, acc)))
+      KBuiltin(_, xs) -> body_labs_list(xs, acc)
+      KCtor(_, xs) -> body_labs_list(xs, acc)
+      KPrim(_, xs) -> body_labs_list(xs, acc)
+      KLet(_, v, bd) -> body_labs(bd, body_labs(v, acc))
+      KIf(c, x, y) -> body_labs(y, body_labs(x, body_labs(c, acc)))
+      KMatch(sc, arms) -> body_labs_arms(arms, body_labs(sc, acc))
+      _ -> acc
+    }
+  }
+}
+fn body_labs_list(xs: List(CExpr), acc: List(Lab)) -> List(Lab) { match xs { Nil -> acc  Cons(x, rest) -> body_labs_list(rest, body_labs(x, acc)) } }
+fn body_labs_arms(arms: List(CArm), acc: List(Lab)) -> List(Lab) { match arms { Nil -> acc  Cons(CArm(_, b), rest) -> body_labs_arms(rest, body_labs(b, acc)) } }
+// An instance's key: the use's type and its row's labels' arguments.
+fn row_key(t: Ty) -> String { match t { TFn(_, Row(ls, _), _) -> labs_key(ls)  _ -> "" } }
+fn labs_key(ls: List(Lab)) -> String { match ls { Nil -> ""  Cons(Lab(n, args, _, _), rest) -> match args { Nil -> labs_key(rest)  _ -> " " <> n <> "(" <> keys(ground_all(args)) <> ")" <> labs_key(rest) } } }
 fn find_fn(fs: List(CFn), n: String) -> Maybe(CFn) {
   match fs { Nil -> No  Cons(CFn(m, ps, b), rest) -> if m == n { Yes(CFn(m, ps, b)) } else { find_fn(rest, n) } }
 }
@@ -111,7 +146,7 @@ fn instance(st: MState, f: String, t: Ty) -> MR(String) {
     MSt(fs, is, jobs, k) -> match find_fn(fs, f) {
       No -> MR(f, st)
       Yes(g) -> if !generic(g) { MR(f, st) } else {
-        let key = key_of(t)
+        let key = key_of(t) <> row_key(t)
         match inst_get(is, f, key) {
           Yes(n) -> MR(n, st)
           No -> {

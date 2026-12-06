@@ -144,6 +144,10 @@
 //! opened while performs are packed: the same three refused.
 //! E6 part 2's: D1, a CPS resume not setting the handler frame's next to
 //! its own continuation: #106, #168, #169, #171 differ.
+//! E6 part 3's: E1, a variable only in a function's row not making it
+//! generic: #172, #173, #175 refused (`$generic`). E2, an instance's key
+//! without its row's arguments: #175 differs (two instantiations share a
+//! clone).
 
 // Only the module reader is used here.
 #[allow(dead_code)]

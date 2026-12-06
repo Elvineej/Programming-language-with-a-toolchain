@@ -404,7 +404,14 @@ add non-tail, return-clause and multi-shot cases; control D1. Making the
 inner handle leak instead (Rust's `region_effects`) was tried and refused
 more: a lambda around it is typed pure.
 
-Left: a function whose type variable is only in its row (Core in Elya keeps
-no function's row, so mono.elya cannot see it generic: 2 programs); a non-regular
+Part 3 (2026-12-06): a function whose type variable is only in its row.
+Core in Elya keeps no function's row, so mono.elya reads one off the body:
+the labels of its performs and of its callees' types. A variable in their
+arguments makes the function generic; a use's labels of the same name
+instantiate it, and an instance's key adds the row's arguments (two
+instantiations of the effect are two clones). Focused #172-#175; controls
+E1, E2.
+
+Left: a non-regular
 type Rust builds by demand (this back end walks instances through fields);
 the frame and field limits (#65, #97, #98).
