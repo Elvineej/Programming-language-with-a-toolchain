@@ -125,6 +125,7 @@ fn switch() {
         .collect();
     examples.sort();
     let mut agreed = 0;
+    let mut ran = 0;
     for example in &examples {
         let name = example.file_stem().unwrap().to_string_lossy().to_string();
         let rust_text = std::fs::read_to_string(example).expect("an example");
@@ -157,8 +158,33 @@ fn switch() {
             );
             agreed += 1;
         }
+        // `run` (spec 2026-11-28-elya-retiring-rust T2, decided 2026-12-06):
+        // stage 2 builds the example quietly beside it (a copy in the scratch
+        // directory) and runs it, ending with its status: what the built
+        // program prints, and nothing of its own.
+        if exe(dir, &format!("{name}-stage2")).exists() {
+            let copy = dir.join(format!("{name}-run.elya"));
+            std::fs::write(&copy, &rust_text).expect("copy an example");
+            let got = Command::new(&stage2)
+                .current_dir(&root)
+                .arg("run")
+                .arg(slashed(&copy))
+                .arg("--runtime")
+                .arg(slashed(&root.join("crates/codegen/src")))
+                .arg("--std")
+                .arg(slashed(&root.join("src/std")))
+                .output()
+                .expect("run an example");
+            assert_eq!(
+                (got.stdout.clone(), got.stderr.clone(), got.status.code()),
+                (want.stdout.clone(), want.stderr.clone(), want.status.code()),
+                "stage 2's run on {name}"
+            );
+            ran += 1;
+        }
     }
-    println!("the fixed point holds; {agreed} builds of the examples agree");
+    println!("the fixed point holds; {agreed} builds of the examples agree, {ran} runs");
+    assert!(ran >= 3, "stage 2 runs the examples it builds ({ran})");
     assert!(
         agreed >= 6,
         "the examples built by stages 2 and 3 ({agreed})"

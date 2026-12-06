@@ -936,10 +936,11 @@ Claude, E6's rest (part 2, a resume inside another handle's body, done
 2026-12-06: the refusal was only caution; #106 out of REFUSED; part 3, a
 function whose type variable is only in its row, done the same day): Rust's demand-driven instances for a non-regular type
 (1), the limits of #65, #97, #98. Left
-before Rust can retire (spec D4): handlers in the back end in Elya (E6); a
-diagnostic renderer in Elya; the driver's platform flags and an exit status of
-its own; and the evaluator (`elya run`), or a decision that native `build` is
-the only way to run.
+before Rust can retire (spec D4, as of 2026-12-06): a diagnostic renderer in
+Elya (the driver prints the dump form). Decided 2026-12-06 by the maintainer:
+`elya run` is build and execute (the driver in Elya does it; the evaluator
+stays only as the tests' oracle). The driver's platform flags and exit status
+were done earlier (`io.os`, `io.exit`).
 The checker's verdict has its print form too, `elya
 check --dump` (spec D6). The roadmap's "continuation-aware ownership" line takes
 the review's longer proposals (loans through continuations, once-callable

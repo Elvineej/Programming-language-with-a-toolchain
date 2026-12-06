@@ -43,6 +43,16 @@ evaluator prints) is what keeps both back ends honest. Before (6) the options
 are an evaluator in Elya, or `run` as build-and-execute with the evaluator
 kept as a test oracle only. Not decided here.
 
+**Decided 2026-12-06 (the maintainer): build and execute.** The driver in
+Elya's `elya run <file>` builds the program quietly beside its source
+(`<stem>`, `.exe` on Windows; its IR as `<stem>.ll`, as `build` writes it),
+runs it with `io.run`, and ends with its status: the program prints what the
+built program prints, `main`'s value included, as native programs do. The
+Rust evaluator stays only as the tests' oracle until it can be dropped. A
+program the front end rejects is not run: the errors, status 1. The switch
+test runs every example stage 2 builds this way and compares it with the
+Rust-built program.
+
 **T3. Every step lands as the others did:** a spec, red tests, negative
 controls, an independent review, the gate at its predicted count, Windows
 green, then `main`.

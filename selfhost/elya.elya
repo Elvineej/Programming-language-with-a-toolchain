@@ -3,6 +3,9 @@
 // The driver, self-hosting part 6 (spec
 // docs/superpowers/specs/2026-11-27-elya-the-switch-design.md D2):
 //   elya build <file> [-o <out>] [--runtime <dir>] [--std <dir>]
+//   elya run <file> [--runtime <dir>] [--std <dir>]
+// (`run` builds, quietly, then runs the program and ends with its status:
+// spec 2026-11-28-elya-retiring-rust T2, decided 2026-12-06.)
 // The resolver in Elya, the checker (with the affine facts) and
 // exhaustiveness, any error printed in the dump form; else Core,
 // monomorphization and the back end in Elya, the IR written beside the
@@ -29,7 +32,7 @@ fn stem(p: String) -> String {
 }
 fn say(s: String) -> Unit { if string.length(s) == 0 { Unit } else { io.println(string.slice(s, 0, string.length(s) - 1)) } }
 
-fn build(o: Opts) -> Int {
+fn build(o: Opts, quiet: Bool) -> Int {
   match o {
     Opts(file, out, runtime, std) -> match resolve.resolved(file, std) {
       Resolved(m, size, bad, rtext, grants) -> if bad { say(rtext)
@@ -53,8 +56,8 @@ fn build(o: Opts) -> Int {
                       let ll = out <> ".ll"
                       io.write_file(ll, ir)
                       let status = io.run("clang\n-w\n-O2\n" <> ll <> "\n" <> runtime <> "/runtime.c\n-o\n" <> out <> link_flags(io.os()))
-                      if status == 0 { io.println("built " <> out)
-                        0 } else { io.println("elya: build: clang exited " <> int.to_string(status))
+                      if status == 0 { if quiet { 0 } else { io.println("built " <> out)
+                        0 } } else { io.println("elya: build: clang exited " <> int.to_string(status))
                         1 }
                     }
                   }
@@ -75,12 +78,27 @@ fn link_flags(os: String) -> String {
   if os == "linux" { "\n-no-pie\n-pthread" } else { if os == "windows" { "" } else { "\n-pthread" } }
 }
 // The status: 0 built, 1 not, 2 a usage error (spec 2026-11-28-elya-io-exit D5).
+// The program `run` builds: beside the source, `.exe` on Windows, and a
+// path `io.run` takes as one (`./` before a bare name).
+fn program(file: String) -> String {
+  let p = stem(file) <> (if io.os() == "windows" { ".exe" } else { "" })
+  if has_slash(p, 0) { p } else { "./" <> p }
+}
+fn has_slash(p: String, i: Int) -> Bool { if i >= string.length(p) { False } else { string.byte_at(p, i) == 47 || has_slash(p, i + 1) } }
+fn run(file: String) -> Int {
+  let out = program(file)
+  let built = build(Opts(file, out, flag_value(2, "--runtime", "crates/codegen/src"), flag_value(2, "--std", "src/std")), True)
+  if built != 0 { built } else { io.run(out) }
+}
 pub fn main() / {IO} {
-  io.exit(if io.arg_count() < 2 || io.arg(0) != "build" {
+  io.exit(if io.arg_count() < 2 || (io.arg(0) != "build" && io.arg(0) != "run") {
     io.println("usage: elya build <file.elya> [-o <out>] [--runtime <dir>] [--std <dir>]")
+    io.println("       elya run <file.elya> [--runtime <dir>] [--std <dir>]")
     2
   } else {
     let file = io.arg(1)
-    build(Opts(file, flag_value(2, "-o", stem(file)), flag_value(2, "--runtime", "crates/codegen/src"), flag_value(2, "--std", "src/std")))
+    if io.arg(0) == "run" { run(file) } else {
+      build(Opts(file, flag_value(2, "-o", stem(file)), flag_value(2, "--runtime", "crates/codegen/src"), flag_value(2, "--std", "src/std")), False)
+    }
   })
 }
