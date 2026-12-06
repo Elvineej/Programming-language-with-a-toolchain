@@ -2734,6 +2734,18 @@ impl TyEnv {
             .zip(&self.open)
             .flat_map(|(scope, open)| open.iter().map(move |(n, t)| (n, &scope[n], t)))
     }
+    /// `open_entries` in a fixed order: the outermost scope first, each
+    /// scope's names sorted (a diagnostic naming one of them must not depend
+    /// on a hash map's order).
+    fn open_entries_sorted(&self) -> Vec<(&String, &Ty)> {
+        let mut out = Vec::new();
+        for open in &self.open {
+            let mut scope: Vec<(&String, &Ty)> = open.iter().collect();
+            scope.sort_by(|a, b| a.0.cmp(b.0));
+            out.extend(scope);
+        }
+        out
+    }
 }
 
 fn binop_type(op: BinOp) -> (Ty, Ty, Ty) {
@@ -4205,7 +4217,7 @@ impl Infer {
         if where_.is_none() {
             // Only what a binding leaves free can have come to hold the
             // clause's answer type, made after it was bound (D2).
-            for (name, _, left) in env.open_entries() {
+            for (name, left) in env.open_entries_sorted() {
                 self.step();
                 if self.mentions_con(left, sk) {
                     where_ = Some(format!("`{name}`, bound outside the clause"));

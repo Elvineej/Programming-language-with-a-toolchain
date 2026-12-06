@@ -45,6 +45,8 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   found no mismatch, one usage message fixed).
 - R0 part 2: the five affine codes (40 mutants; six survivors given
   focused programs through generic functions).
+- R0 part 3: E0434-E0436 (29 mutants; one survivor given a focused
+  program); Rust's E0435 no longer depends on a hash map's order.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

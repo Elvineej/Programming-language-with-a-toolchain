@@ -134,6 +134,8 @@ pub const FOCUSED_F2B: &[&str] = &[
     // R0: E0400's label names each type with its own letters, resolved now.
     "type P(a, b) { P(a, b) }\ntype Box(a) { Box(a) }\nfn f(x: Box(a), y: P(b, c)) -> Int { let z = if True { x } else { y }\n 0 }\npub fn main() -> Int { 0 }\n",
     "fn g(h) { let a = h(1)\n let b: Bool = h\n 0 }\npub fn main() -> Int { 0 }\n",
+    // R0: E0436 through a declared type's function field.
+    "type F { F(fn(Int) -> Int) }\nfn e(x: F) -> Bool { x == x }\npub fn main() -> Int { 0 }\n",
 ];
 
 /// F4a: effect declarations, performs, handlers and their return and
@@ -400,6 +402,12 @@ pub const FOCUSED_F4D: &[&str] = &[
     "effect Ask { fn ask(q: String) -> Int }\nfn mk() { mk() }\nfn f() -> Int { let x: a = mk()\n let x = 0\n handle { ask(\"q\") } with any { op(o) -> { let u: a = op.decode(o, \"1\")\n resume(u) } } }\npub fn main() -> Int { 0 }\n",
     "effect Bx(t) { fn bx(x: t) -> Unit }\neffect Ask { fn ask(q: String) -> Int }\nfn f(g) { bx(1)\n handle { g()\n bx(True) } with { ask(q) -> resume(1) } }\npub fn main() -> Int { 0 }\n",
     "effect Bx(t) { fn bx(x: t) -> Unit }\nfn f() { bx(1)\n handle { bx(True) } with any { op(p) -> op.perform(p) }\n io.println(\"x\") }\npub fn main() -> Int { 0 }\n",
+    // R0: E0435 names the binding of the outermost scope holding one,
+    // the first by name there.
+    "pub fn main() -> Int {\n  let f = fn(body, zed, amy) {\n    handle { body() } with any {\n      op(o) -> { let v = op.perform(o)  if 1 == 1 { resume(zed) } else { if 2 == 2 { resume(amy) } else { resume(v) } } }\n    }\n  }\n  0\n}\n",
+    "pub fn main() -> Int {\n  let f = fn(body, zed) {\n    let g = fn(amy) {\n      handle { body() } with any {\n        op(o) -> { let v = op.perform(o)  if 1 == 1 { resume(zed) } else { if 2 == 2 { resume(amy) } else { resume(v) } } }\n      }\n    }\n    0\n  }\n  0\n}\n",
+    // The review: a parameter escapes; the function, a scope further out, is named.
+    "effect Ask { fn ask(q: String) -> Int }\nfn g(amy) { handle { ask(\"a\") } with any { op(o) -> resume(amy) } }\npub fn main() -> Int { 0 }\n",
 ];
 
 /// Stage F5's focused programs: duplicability (spec
@@ -1064,8 +1072,8 @@ pub fn f6_program(
 #[allow(dead_code)] // each suite uses some of the helpers
 pub const NOT_CARRIED: &[&str] = &[
     "E0200", "E0201", "E0202", "E0203", "E0204", "E0205", "E0206", "E0207", "E0208", "E0209",
-    "E0210", "E0211", "E0434", "E0435", "E0436", "E0600", "E0601", "E0602", "E0603", "E0604",
-    "E0605", "E0606", "E0607", "E0608",
+    "E0210", "E0211", "E0600", "E0601", "E0602", "E0603", "E0604", "E0605", "E0606", "E0607",
+    "E0608",
 ];
 
 /// A `--dump-full` dump without the label and help lines of the codes on

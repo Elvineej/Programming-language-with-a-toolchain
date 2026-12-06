@@ -250,48 +250,49 @@ fn adt_of(xs: List(Adt), name: String) -> Maybe(Adt) {
   match xs { Nil -> No  Cons(Adt(n, ps, cs), rest) -> if n == name { Yes(Adt(n, ps, cs)) } else { adt_of(rest, name) } }
 }
 fn has_name(xs: List(String), n: String) -> Bool { has_str(xs, n) }
-type Why { Why(Bool, List(String)) }
+// Why a type is not data, as Rust words it (`""`: it is), and the declared
+// types met on the way.
+type Why { Why(String, List(String)) }
 // `decl_not_data`: a declared type is data when every field of every
 // constructor is, its own parameters counting as data; a type met again on
 // the way counts as data.
 fn decl_not_data(adts: List(Adt), name: String, seen: List(String)) -> Why {
-  if has_name(seen, name) { Why(False, seen) } else {
+  if has_name(seen, name) { Why("", seen) } else {
     let seen2 = Cons(name, seen)
-    if name == "Buffer" || name == "Array" { Why(True, seen2) } else {
-      match adt_of(adts, name) {
-        No -> Why(True, seen2)
-        Yes(Adt(_, ps, cs)) -> ctors_not_data(adts, cs, ps, seen2)
+    if name == "Buffer" { Why("a `Buffer`", seen2) } else {
+      if name == "Array" { Why("an `Array`", seen2) } else {
+        match adt_of(adts, name) {
+          No -> Why("the type `" <> name <> "`", seen2)
+          Yes(Adt(_, ps, cs)) -> ctors_not_data(adts, cs, ps, seen2)
+        }
       }
     }
   }
 }
 fn ctors_not_data(adts: List(Adt), cs: List(List(Ty)), ps: List(Int), seen: List(String)) -> Why {
   match cs {
-    Nil -> Why(False, seen)
+    Nil -> Why("", seen)
     Cons(fs, rest) -> match shapes_not_data(adts, fs, ps, seen) {
-      Why(True, seen2) -> Why(True, seen2)
-      Why(False, seen2) -> ctors_not_data(adts, rest, ps, seen2)
+      Why(w, seen2) -> if w != "" { Why(w, seen2) } else { ctors_not_data(adts, rest, ps, seen2) }
     }
   }
 }
 fn shapes_not_data(adts: List(Adt), ts: List(Ty), ps: List(Int), seen: List(String)) -> Why {
   match ts {
-    Nil -> Why(False, seen)
+    Nil -> Why("", seen)
     Cons(t, rest) -> match shape_not_data(adts, t, ps, seen) {
-      Why(True, seen2) -> Why(True, seen2)
-      Why(False, seen2) -> shapes_not_data(adts, rest, ps, seen2)
+      Why(w, seen2) -> if w != "" { Why(w, seen2) } else { shapes_not_data(adts, rest, ps, seen2) }
     }
   }
 }
 fn shape_not_data(adts: List(Adt), t: Ty, ps: List(Int), seen: List(String)) -> Why {
   match t {
-    TFn(_, _, _) -> Why(True, seen)
-    TVar(v) -> Why(!has_int(ps, v), seen)
+    TFn(_, _, _) -> Why("a function type", seen)
+    TVar(v) -> Why(if has_int(ps, v) { "" } else { "a type not known to be data" }, seen)
     TCon(n, args) -> match shapes_not_data(adts, args, ps, seen) {
-      Why(True, seen2) -> Why(True, seen2)
-      Why(False, seen2) -> decl_not_data(adts, n, seen2)
+      Why(w, seen2) -> if w != "" { Why(w, seen2) } else { decl_not_data(adts, n, seen2) }
     }
-    _ -> Why(False, seen)
+    _ -> Why("", seen)
   }
 }
 // ---- Duplicability (stage F5; spec 2026-11-06-elya-affine-across-functions) --
@@ -700,42 +701,52 @@ fn hold_any_ops(s: St, a: Int, b: Int, handled: Row) -> St {
 }
 // `eq_not_data`: a variable is marked, not refused; every argument of a
 // declared type is looked at (each marks its variables).
-fn eq_not_data(s: St, t: Ty, o: Span2) -> R(Bool) {
+fn eq_not_data(s: St, t: Ty, o: Span2) -> R(String) {
   match resolve(s, t) { R(rt, s2) -> eq_resolved(s2, rt, o) }
 }
-fn eq_resolved(s: St, t: Ty, o: Span2) -> R(Bool) {
+fn eq_resolved(s: St, t: Ty, o: Span2) -> R(String) {
   match t {
-    TVar(v) -> R(False, mark(s, v, o))
-    TFn(_, _, _) -> R(True, s)
+    TVar(v) -> R("", mark(s, v, o))
+    TFn(_, _, _) -> R("functions", s)
     // An operation caught by `with any` is data; its answer type is an
     // index, not a field.
-    TCon("$Op", _) -> R(False, s)
-    TCon(n, args) -> if n == "Buffer" || n == "Array" { R(True, s) } else {
-      match eq_args(s, args, o, False) {
-        R(any, s2) -> if any { R(True, s2) } else {
-          match get_eq(s2) { R(Eqs(ms, rep, adts), s3) -> match decl_not_data(adts, n, Nil) { Why(b, _) -> R(b, s3) } }
+    TCon("$Op", _) -> R("", s)
+    TCon(n, args) -> if n == "Buffer" { R("buffers", s) } else { if n == "Array" { R("arrays", s) } else {
+      match eq_args(s, args, o, "") {
+        R(w, s2) -> if w != "" { R(w, s2) } else {
+          match get_eq(s2) {
+            R(Eqs(ms, rep, adts), s3) -> match decl_not_data(adts, n, Nil) {
+              Why(d, _) -> R(if d == "" { "" } else { "values of `" <> n <> "`, which holds " <> d }, s3)
+            }
+          }
         }
       }
-    }
-    _ -> R(False, s)
+    } }
+    _ -> R("", s)
   }
 }
-fn eq_args(s: St, ts: List(Ty), o: Span2, any: Bool) -> R(Bool) {
+// Every argument looked at (each marks its variables); the first reason kept.
+fn eq_args(s: St, ts: List(Ty), o: Span2, first: String) -> R(String) {
   match ts {
-    Nil -> R(any, s)
-    Cons(t, rest) -> match eq_resolved(s, t, o) { R(b, s2) -> eq_args(s2, rest, o, any || b) }
+    Nil -> R(first, s)
+    Cons(t, rest) -> match eq_resolved(s, t, o) { R(w, s2) -> eq_args(s2, rest, o, if first == "" { w } else { first }) }
   }
 }
 fn reported(xs: List(Span2), a: Int, b: Int) -> Bool {
   match xs { Nil -> False  Cons(Span2(x, y), rest) -> if x == a && y == b { True } else { reported(rest, a, b) } }
 }
-// Once per span.
-fn require_data(s: St, t: Ty, start: Int, end: Int, o: Span2) -> St {
+// Once per span. `via`: reached through a variable the comparison `o`
+// marked (Rust's `origin`), not at the comparison itself.
+fn require_data(s: St, t: Ty, start: Int, end: Int, o: Span2, via: Bool) -> St {
   match eq_not_data(s, t, o) {
-    R(bad, s2) -> if !bad { s2 } else {
+    R(why, s2) -> if why == "" { s2 } else {
       match get_eq(s2) {
         R(Eqs(ms, rep, adts), s3) -> if reported(rep, start, end) { s3 } else {
-          diag(set_eq(s3, Eqs(ms, Cons(Span2(start, end), rep), adts)), "E0436", "only data can be compared with `==` or `!=`", start, end)
+          let help = DHelp("data is `Int`, `Float`, `Bool`, `String`, `Unit` and declared types whose fields are data; a function has no equality (two functions that agree on every argument cannot be told apart by running them)", DXEnd)
+          let dx = if via {
+            match o { Span2(oa, ob) -> DLab(start, end, "this makes a comparison compare " <> why, DLab(oa, ob, "the comparison it reaches", help)) }
+          } else { DLab(start, end, "this compares " <> why, help) }
+          diag_x(set_eq(s3, Eqs(ms, Cons(Span2(start, end), rep), adts)), "E0436", "only data can be compared with `==` or `!=`", start, end, dx)
         }
       }
     }
@@ -1363,7 +1374,7 @@ fn bind_checked(s: St, v: Int, t: Ty, start: Int, end: Int) -> St {
         R(l, s3) -> {
           let s4 = set_var(lower_levels(s3, t, l), v, t)
           let s6 = match get_eq(s4) {
-            R(Eqs(ms, _, _), s5) -> match mark_of(ms, v) { Yes(o) -> require_data(s5, t, start, end, o)  No -> s5 }
+            R(Eqs(ms, _, _), s5) -> match mark_of(ms, v) { Yes(o) -> require_data(s5, t, start, end, o, True)  No -> s5 }
           }
           // A duplicable variable's type must be duplicable (D1).
           match get_af(s6) {
@@ -2521,7 +2532,7 @@ fn infer_inner(s: St, node: Expr, start: Int, end: Int, env: List(Entry), amb: I
     EBinary(op, l, r) -> match infer_expr(s, l, env, amb) {
       R(lt, s2) -> match infer_expr(s2, r, env, amb) {
         R(rt, s3) -> if op == "==" || op == "!=" {
-          R(TB(2), require_data(unify(s3, lt, rt, start, end), lt, start, end, Span2(start, end)))
+          R(TB(2), require_data(unify(s3, lt, rt, start, end), lt, start, end, Span2(start, end), False))
         } else {
           let want = binop_left(op)
           R(binop_result(op), unify(unify(s3, lt, want, start, end), rt, want, start, end))
@@ -2556,7 +2567,7 @@ fn infer_inner(s: St, node: Expr, start: Int, end: Int, env: List(Entry), amb: I
 fn infer_arms(s: St, arms: List(Sp(MatchArm)), st: Ty, result: Ty, env: List(Entry), amb: Int) -> St {
   match arms {
     Nil -> s
-    Cons(Sp(MatchArm(pat, body), _, _), rest) -> match check_pattern(s, pat, st, env, env) {
+    Cons(Sp(MatchArm(pat, body), _, _), rest) -> match check_pattern(s, pat, st, env, Cons(scope_mark(), env)) {
       R(env2, s2) -> match infer_expr(note_pat(s2, pat, env2), body, env2, amb) {
         R(bt, s3) -> match body { Sp(_, bs, be) -> infer_arms(unify(s3, bt, result, bs, be), rest, st, result, env, amb) }
       }
@@ -2888,7 +2899,7 @@ fn open_arrows(s: St, t: Ty) -> R(Ty) {
 // ---- Lambdas (`lambda_enter`, `lambda_exit`) ------------------------------
 
 fn infer_lambda(s: St, params: List(Sp(Param)), body: Sp(Block), env: List(Entry)) -> R(Ty) {
-  match lambda_params(s, params, env, Nil) {
+  match lambda_params(s, params, Cons(scope_mark(), env), Nil) {
     R(LamIn(env2, pts), s2) -> match fresh_row(s2) {
       R(lam, s3) -> match get_gx(s3) {
         R(Gx(incl, mincl, ptys, regions, deferred, gparams, gambs), s4) -> {
@@ -3256,7 +3267,7 @@ fn infer_handle(s: St, body: Sp(Expr), h: Handler, start: Int, end: Int, env: Li
               R(result, s5) -> match fresh_row(s5) {
                 R(ret_amb, s6) -> {
                   let s7 = match ret {
-                    Yes(ReturnClause(binder, rbody)) -> match infer_expr(push_region(note_ret(s6, binder, rbody, body_ty), Region(ret_amb, False)), rbody, Cons(Entry(binder, Scheme(Nil, Nil, body_ty)), env), ret_amb) {
+                    Yes(ReturnClause(binder, rbody)) -> match infer_expr(push_region(note_ret(s6, binder, rbody, body_ty), Region(ret_amb, False)), rbody, Cons(Entry(binder, Scheme(Nil, Nil, body_ty)), Cons(scope_mark(), env)), ret_amb) {
                       R(ret_ty, s6b) -> match rbody { Sp(_, rs, re) -> unify(pop_region(s6b), ret_ty, result, rs, re) }
                     }
                     No -> unify(s6, result, body_ty, start, end)
@@ -3312,7 +3323,7 @@ fn infer_any_handle(s: St, body: Sp(Expr), clauses: List(Sp(OpClause)), ret: May
         R(result, s3) -> match fresh_row(s3) {
           R(ret_amb, s4) -> {
             let s5 = match ret {
-              Yes(ReturnClause(binder, rbody)) -> match infer_expr(push_region(note_ret(s4, binder, rbody, body_ty), Region(ret_amb, False)), rbody, Cons(Entry(binder, Scheme(Nil, Nil, body_ty)), env), ret_amb) {
+              Yes(ReturnClause(binder, rbody)) -> match infer_expr(push_region(note_ret(s4, binder, rbody, body_ty), Region(ret_amb, False)), rbody, Cons(Entry(binder, Scheme(Nil, Nil, body_ty)), Cons(scope_mark(), env)), ret_amb) {
                 R(ret_ty, s4b) -> match rbody { Sp(_, rs, re) -> unify(pop_region(s4b), ret_ty, result, rs, re) }
               }
               No -> unify(s4, result, body_ty, start, end)
@@ -3388,7 +3399,7 @@ fn any_clauses(s: St, cs: List(Sp(OpClause)), handled: Row, result: Ty, amb_in: 
         let sk = "'t" <> int.to_string(k + 1)
         let t = TCon(sk, Nil)
         let o = TCon("$Op", Cons(t, Cons(TFn(Nil, handled, t), Nil)))
-        match any_params(set_gn(s1, Gn(k + 1, gr, pg)), params, o, env) {
+        match any_params(set_gn(s1, Gn(k + 1, gr, pg)), params, o, Cons(scope_mark(), env)) {
           R(env2, s2) -> match fresh_row(s2) {
             R(camb, s3) -> match get_hx(s3) {
               R(Hx(_, _, depth, _, _, _, _, _, _), s4) -> match get_ptys(s4) {
@@ -3430,8 +3441,15 @@ fn escapes(s: St, sks: List(Skol), result: Ty, env: List(Entry), amb: Int) -> St
       R(rt, s2) -> match env_mentions(s2, env, sk) {
         R(in_env, s3) -> match resolve_row(s3, ropen(amb)) {
           R(Row(al, _), s4) -> {
-            let hit = mentions_con(rt, sk) || in_env || labs_mention_con(al, sk)
-            escapes(if hit { diag(s4, "E0435", "an operation's answer type escapes its clause", a, b) } else { s4 }, rest, result, env, amb)
+            let wh = if mentions_con(rt, sk) { "the handle's result type" } else {
+              if in_env != "" { "`" <> in_env <> "`, bound outside the clause" } else {
+                if labs_mention_con(al, sk) { "an effect's type argument" } else { "" }
+              }
+            }
+            escapes(if wh != "" {
+              diag_lh(s4, "E0435", "an operation's answer type escapes its clause", a, b, "the answer type of this clause reaches " <> wh,
+                "a `with any` clause runs once per operation, at a different answer type each time; give an answer back with `resume`, or turn it into data with `op.encode`")
+            } else { s4 }, rest, result, env, amb)
           }
         }
       }
@@ -3439,15 +3457,25 @@ fn escapes(s: St, sks: List(Skol), result: Ty, env: List(Entry), amb: Int) -> St
   }
 }
 // Rust walks each scope's open entries: a name bound again in the same
-// scope hides its earlier binding there (`open_entries`).
+// scope hides its earlier binding there (`open_entries`). A scope mark
+// stands where Rust pushes a scope: a block, a function's or lambda's
+// parameters, an arm's bindings, a clause's parameters, a return binder. The one named is
+// in the outermost scope holding one, the first by name there
+// (`open_entries_sorted`); `env` lists the innermost scope first.
 fn scope_mark() -> Entry { Entry("{", Scheme(Nil, Nil, TErr)) }
-fn env_mentions(s: St, env: List(Entry), sk: String) -> R(Bool) { env_mentions_in(s, env, sk, Nil) }
-fn env_mentions_in(s: St, env: List(Entry), sk: String, seen: List(String)) -> R(Bool) {
+// The name of that binding, `""` for none.
+fn env_mentions(s: St, env: List(Entry), sk: String) -> R(String) { env_mentions_in(s, env, sk, Nil, "", "") }
+fn env_mentions_in(s: St, env: List(Entry), sk: String, seen: List(String), cur: String, found: String) -> R(String) {
   match env {
-    Nil -> R(False, s)
-    Cons(Entry("{", _), rest) -> env_mentions_in(s, rest, sk, Nil)
-    Cons(Entry(n, Scheme(_, _, t)), rest) -> if has_str(seen, n) { env_mentions_in(s, rest, sk, seen) } else {
-      match resolve(s, t) { R(rt, s2) -> if mentions_con(rt, sk) { R(True, s2) } else { env_mentions_in(s2, rest, sk, Cons(n, seen)) } }
+    Nil -> R(if cur != "" { cur } else { found }, s)
+    Cons(Entry("{", _), rest) -> env_mentions_in(s, rest, sk, Nil, "", if cur != "" { cur } else { found })
+    Cons(Entry(n, Scheme(_, _, t)), rest) -> if has_str(seen, n) { env_mentions_in(s, rest, sk, seen, cur, found) } else {
+      match resolve(s, t) {
+        R(rt, s2) -> {
+          let better = mentions_con(rt, sk) && (cur == "" || str_lt(n, cur, 0))
+          env_mentions_in(s2, rest, sk, Cons(n, seen), if better { n } else { cur }, found)
+        }
+      }
     }
   }
 }
@@ -3528,7 +3556,7 @@ fn op_clauses(s: St, cs: List(Sp(OpClause)), cx: Resume, ea: EffArgs, env: List(
           No -> Sig(Nil, TErr)
         }
         match sig {
-          Sig(ops, b) -> match clause_params(s1, params, ops, env) {
+          Sig(ops, b) -> match clause_params(s1, params, ops, Cons(scope_mark(), env)) {
             R(env2, s2) -> match fresh_row(s2) {
               R(camb, s3) -> match get_hx(s3) {
                 R(Hx(_, _, depth, _, _, _, _, _, _), s4) -> match cx {
@@ -3923,7 +3951,7 @@ fn bodies(s: St, fns: List(FnInfo), ms: List(Mem), env: List(Entry), acc: List(M
   match ms {
     Nil -> R(rev(acc), set_ann_rows(s, Nil))
     Cons(Mem(i, ps, amb, result, avs, ar, dl), rest) -> match nth_fn(fns, i) {
-      FnInfo(_, _, _, params, _, body, _) -> match bind_params(set_ann_rows(set_ann_vars(s, avs), ar), params, ps, env) {
+      FnInfo(_, _, _, params, _, body, _) -> match bind_params(set_ann_rows(set_ann_vars(s, avs), ar), params, ps, Cons(scope_mark(), env)) {
         R(benv, s2) -> match body {
           Sp(b, bs, be) -> match infer_block(set_param_tys(s2, ps), b, benv, amb) {
             R(bt, s3) -> match ann_rows(unify(set_param_tys(s3, Nil), result, bt, bs, be)) {
@@ -4200,10 +4228,11 @@ fn site_labels(s: St, ls: List(Lab), a: Int, b: Int) -> St {
   match ls {
     Nil -> s
     Cons(Lab(n, args, _, _), rest) -> if n == "IO" {
-      site_labels(diag(s, "E0434", "`IO` cannot be handled by `with any`", a, b), rest, a, b)
+      site_labels(diag_lh(s, "E0434", "`IO` cannot be handled by `with any`", a, b, "the computation given to a `with any` handler performs `IO`",
+        "`IO` is never dispatched to a handler, so a generic handler that does not perform its operations again would hide it; handle a user effect instead"), rest, a, b)
     } else {
       match get_hx(s) {
-        R(Hx(_, _, _, ops, _, _, _, _, _), s2) -> site_labels(ops_data(s2, sort_ops(ops_of(ops, n)), args, a, b), rest, a, b)
+        R(Hx(_, _, _, ops, _, _, _, _, _), s2) -> site_labels(ops_data(s2, n, sort_ops(ops_of(ops, n)), args, a, b), rest, a, b)
       }
     }
   }
@@ -4223,14 +4252,18 @@ fn insert_op(xs: List(OpInfo), o: OpInfo) -> List(OpInfo) {
     }
   }
 }
-fn ops_data(s: St, ops: List(OpInfo), args: List(Ty), a: Int, b: Int) -> St {
+fn ops_data(s: St, label: String, ops: List(OpInfo), args: List(Ty), a: Int, b: Int) -> St {
   match ops {
     Nil -> s
-    Cons(OpInfo(_, _, all, ps, r), rest) -> {
+    Cons(OpInfo(name, _, all, ps, r), rest) -> {
       let m = zip_params(all, args)
       let tys = subst_list(append(ps, Cons(r, Nil)), m, Nil, Nil)
+      let op = "`" <> label <> "." <> name <> "`"
       match any_not_data(s, tys) {
-        R(bad, s2) -> ops_data(if bad { diag(s2, "E0434", "an effect handled by `with any` must be data", a, b) } else { s2 }, rest, args, a, b)
+        R(why, s2) -> ops_data(if why != "" {
+          diag_lh(s2, "E0434", "an effect handled by `with any` must be data", a, b, op <> " is handled here generically",
+            "a `with any` handler shows, encodes and decodes every operation it handles, so their argument and answer types must be data (no functions); " <> op <> " has " <> why)
+        } else { s2 }, label, rest, args, a, b)
       }
     }
   }
@@ -4238,12 +4271,14 @@ fn ops_data(s: St, ops: List(OpInfo), args: List(Ty), a: Int, b: Int) -> St {
 fn zip_params(all: List(RPair), args: List(Ty)) -> List(Pair) {
   match all { Nil -> Nil  Cons(RPair(p, _), rest) -> match args { Nil -> Nil  Cons(t, ar) -> Cons(Pair(p, t), zip_params(rest, ar)) } }
 }
-fn any_not_data(s: St, ts: List(Ty)) -> R(Bool) {
+// The first type's reason, `""` when all are data (each walked afresh, as
+// Rust gives each its own `seen`).
+fn any_not_data(s: St, ts: List(Ty)) -> R(String) {
   match ts {
-    Nil -> R(False, s)
+    Nil -> R("", s)
     Cons(t, rest) -> match resolve(s, t) {
       R(rt, s2) -> match get_eq(s2) {
-        R(Eqs(ms, rep, adts), s3) -> match not_data(adts, rt, Nil) { Why(bad, _) -> if bad { R(True, s3) } else { any_not_data(s3, rest) } }
+        R(Eqs(ms, rep, adts), s3) -> match not_data(adts, rt, Nil) { Why(w, _) -> if w != "" { R(w, s3) } else { any_not_data(s3, rest) } }
       }
     }
   }
@@ -4251,19 +4286,18 @@ fn any_not_data(s: St, ts: List(Ty)) -> R(Bool) {
 // `not_data` on a resolved type.
 fn not_data(adts: List(Adt), t: Ty, seen: List(String)) -> Why {
   match t {
-    TFn(_, _, _) -> Why(True, seen)
-    TVar(_) -> Why(True, seen)
+    TFn(_, _, _) -> Why("a function type", seen)
+    TVar(_) -> Why("a type not known to be data", seen)
     TCon(n, args) -> match not_data_list(adts, args, seen) {
-      Why(True, seen2) -> Why(True, seen2)
-      Why(False, seen2) -> decl_not_data(adts, n, seen2)
+      Why(w, seen2) -> if w != "" { Why(w, seen2) } else { decl_not_data(adts, n, seen2) }
     }
-    _ -> Why(False, seen)
+    _ -> Why("", seen)
   }
 }
 fn not_data_list(adts: List(Adt), ts: List(Ty), seen: List(String)) -> Why {
   match ts {
-    Nil -> Why(False, seen)
-    Cons(t, rest) -> match not_data(adts, t, seen) { Why(True, s2) -> Why(True, s2)  Why(False, s2) -> not_data_list(adts, rest, s2) }
+    Nil -> Why("", seen)
+    Cons(t, rest) -> match not_data(adts, t, seen) { Why(w, s2) -> if w != "" { Why(w, s2) } else { not_data_list(adts, rest, s2) } }
   }
 }
 fn close_phantoms(s: St, v: Int, n: Int) -> St {

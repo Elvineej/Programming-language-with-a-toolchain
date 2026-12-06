@@ -221,6 +221,17 @@
 //! (each through a generic function); two cannot be caught, the wording of
 //! a held value whose `multi` effect is unknown, which neither checker
 //! reports (Rust's `apply_holds` reports a hold once the effect is known).
+//! Part 3, E0434 to E0436: 29 mutants. One survived the corpus and fails
+//! on focused F2b #37 (a declared type's function field compared); two
+//! cannot be caught: the reasons for an unknown type and a free variable
+//! in a declaration's field, which are errors before E0436 can see them.
+//! E0435's binding is the outermost scope's, the first by name there:
+//! Rust took it from a hash map's order, now sorted
+//! (`open_entries_sorted`); focused F4d #43 and #44 fail when Elya picks
+//! the other. The review found Elya's scopes flatter than Rust's (a
+//! function's parameters in its members' scope): scope marks now stand
+//! where Rust pushes a scope; without the parameters' mark, focused F4d
+//! #45 fails.
 
 #[path = "support/selfhost_parse.rs"]
 mod parse_support;
