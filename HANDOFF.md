@@ -932,9 +932,8 @@ spec section 7): measured over the 990 programs in the tests, 39 that Rust
 builds were refused; local generic values, pure top-level functions at
 effectful types, aliases of effect-polymorphic lambdas and operations of
 more than two parameters now build (focused #35, #160-#166). Next for
-Claude, E6's rest: a resume of a leaking handle inside another handle's
-body (4 programs; the clause's frame must reach the inner handle's
-region), a function whose type variable is only in its row (Core in Elya
+Claude, E6's rest (part 2, a resume inside another handle's body, done
+2026-12-06: the refusal was only caution; #106 out of REFUSED): a function whose type variable is only in its row (Core in Elya
 keeps no row: 2), Rust's demand-driven instances for a non-regular type
 (1), the limits of #65, #97, #98. Left
 before Rust can retire (spec D4): handlers in the back end in Elya (E6); a
