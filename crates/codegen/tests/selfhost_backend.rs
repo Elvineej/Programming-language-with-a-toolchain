@@ -142,6 +142,8 @@
 //! lambda not eta-expanded: #162, #163 refused. C4, operations not packed:
 //! #164-#166 refused (by the stage's own check, kept). C5, clauses not
 //! opened while performs are packed: the same three refused.
+//! E6 part 2's: D1, a CPS resume not setting the handler frame's next to
+//! its own continuation: #106, #168, #169, #171 differ.
 
 // Only the module reader is used here.
 #[allow(dead_code)]

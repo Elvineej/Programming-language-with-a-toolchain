@@ -11,7 +11,7 @@ pub const FLOOR: usize = 110;
 /// The focused programs refused on purpose, by index; every other one must
 /// be built and compared (a refusal is never a pass).
 #[allow(dead_code)]
-pub const REFUSED: &[usize] = &[65, 97, 98, 106];
+pub const REFUSED: &[usize] = &[65, 97, 98];
 
 /// A program of one constructor of `fields` strings, each read back: 62 is
 /// the widest a row's one mask word holds, 63 is refused by name.
@@ -382,4 +382,14 @@ pub const FOCUSED: &[&str] = &[
     "effect W { fn w(a: Int, b: Int, c: Int, d: Int) -> Int }\npub fn main() -> Int { handle { w(1, 2, 3, 4) + 1 } with { W.w(a, b, c, d) -> resume(a * 1000 + b * 100 + c * 10 + d)  return(r) -> r } }\n",
     // E6: a three-parameter operation through `with any`, shown, then packed.
     "type Shape { Dot, Box(Int, Int) }\ntype Bag(a) { Empty, Has(a, Bag(a)) }\neffect Q {\nfn mix(a: Int, b: String, c: Shape) -> Int\nfn bag(b: Bag(Bool), u: Unit) -> Int\nfn none() -> Int\n}\nfn replay(body) { handle { body() } with any {\nop(o) -> { io.println(op.name(o))  io.println(op.show(o))  resume(op.decode(o, \"7\")) }\n} }\npub fn main() -> Int {\nreplay(fn() {\nmix(0 - 12, \"a\\\"b\\\\c\\nd\", Box(1, 0 - 1)) + bag(Has(True, Has(False, Empty)), Unit) + none()\n})\n}\n",
+    // E6: a resume inside another handle's body, not in tail position, the inner handler answering the resumed computation.
+    "effect A { fn ask(n: Int) -> Int }\neffect T { fn tick() -> Int }\npub fn main() -> Int {\n  handle {\n    let x = ask(1)\n    let y = ask(10)\n    x + y\n  } with {\n    A.ask(n) -> handle { let r = resume(n + tick())  r * 2 + tick() } with { T.tick() -> resume(100) }\n    return(v) -> { io.println(\"ret \" <> int.to_string(v))  v }\n  }\n}\n",
+    // E6: a resume inside an inner handle whose return clause transforms the outer handle's result.
+    "effect A { fn ask(n: Int) -> Int }\neffect T { fn tick() -> Int }\neffect L { fn log(s: String) -> Unit }\npub fn main() -> Int {\n  handle {\n   handle {\n    handle {\n      log(\"start\")\n      let x = ask(3)\n      log(\"got \" <> int.to_string(x))\n      x + tick()\n    } with {\n      A.ask(n) -> handle { log(\"in\")  let r = resume(n * tick())  log(\"out \" <> int.to_string(r))  r + 1 } with { T.tick() -> resume(7)  return(z) -> z * 10 }\n    }\n   } with { T.tick() -> resume(1000) }\n  } with { L.log(s) -> { io.println(\"log \" <> s)  resume(Unit) } }\n}\n",
+    // E6: a multi-shot resume twice inside another handle's body.
+    "effect multi Pick { fn pick() -> Bool }\neffect T { fn tick() -> Int }\npub fn main() -> Int {\n  handle {\n    handle {\n      let a = if pick() { 1 } else { 2 }\n      let b = if pick() { 10 } else { 20 }\n      a + b + tick()\n    } with multi {\n      Pick.pick() -> handle { resume(True) + resume(False) } with { T.tick() -> resume(100) }\n    }\n  } with { T.tick() -> resume(1000) }\n}\n",
+    // E6: a resume in a handle nested in a clause.
+    "effect S { fn get() -> Int }\neffect T { fn t() -> Int }\nfn body() -> Int { get() + t() }\nfn mid() -> Int {\n  handle { body() } with {\n    S.get() -> handle { resume(1) } with { T.t() -> resume(7)  return(r) -> r }\n    return(r) -> r\n  }\n}\npub fn main() -> Int {\n  handle { mid() } with { T.t() -> resume(100)  return(r) -> r }\n}\n",
+    // E6: a resume of a state handler inside another handle.
+    "effect S { fn get() -> Int }\neffect T { fn t() -> Int }\npub fn main() {\nlet f = handle {\nhandle { get() + t() } with { S.get() -> fn(s) { handle { (resume(s))(s) } with { T.t() -> resume(7) } }  return(x) -> fn(s) { x } }\n} with { T.t() -> resume(10)  return(r) -> r }\nio.println(if f(5) == 12 { \"12\" } else { \"wrong\" })\n}\n",
 ];

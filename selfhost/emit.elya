@@ -1496,7 +1496,7 @@ fn mark(perf: List(EffOp), e: CExpr, own: Bool) -> CExpr {
   }
 }
 // A CPS resume in a handle's body (not in its own clauses) belongs to an
-// outer clause: refused in E3.
+// outer clause (refused in E3; built since E6, see `handle_ok`).
 fn has_cps_resume(e: CExpr) -> Bool {
   match e {
     CExpr(_, _, _, KBuiltin("$resume", _)) -> True
@@ -1565,7 +1565,7 @@ fn any_uses_cps(n: String, xs: List(CExpr)) -> Bool { match xs { Nil -> False  C
 fn handle_ok(x: EffEnv, b: CExpr, m: Int, cs: List(CClause), ret: Maybe(CRet)) -> Stage {
   if any_op_clause(cs) { Outside("a `with any` handler") } else {
     if wide_clause(cs) { Outside("an operation of more than two parameters") } else {
-      if has_cps_resume(b) || match ret { No -> False  Yes(CRet(_, rb)) -> has_cps_resume(rb) } { Outside("a resume of a leaking handle inside another handle's body") } else { InStage }
+      InStage
     }
   }
 }

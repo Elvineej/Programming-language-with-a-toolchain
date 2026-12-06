@@ -391,8 +391,20 @@ Part 1 (2026-12-05):
   (`$Args.<E>.<op>.<n>`), which its clauses open (`any.pack_ops`, after
   `with any`'s expansion); the stage's check stays (#164-#166).
 
+Part 2 (2026-12-06): a resume of a leaking handle inside another handle's
+body or return clause is built. E3 refused it, after the review's defect
+(a resume in an inner return clause emitted direct); that defect was its
+marking, fixed then, and the refusal was kept to be safe. Nothing else is
+needed: the CPS resume sets the resumed handler frame's next to its own
+continuation, which in the inner handle's body is that body's region (the
+inner handle's end), so the outer handle's result comes back into the inner
+body, and the resumed computation runs with the inner handler as its
+frame's parent. Focused #106 compares now (out of `REFUSED`); #167-#171
+add non-tail, return-clause and multi-shot cases; control D1. Making the
+inner handle leak instead (Rust's `region_effects`) was tried and refused
+more: a lambda around it is typed pure.
+
 Left: a function whose type variable is only in its row (Core in Elya keeps
-no function's row, so mono.elya cannot see it generic: 2 programs); a
-resume of a leaking handle inside another handle's body; a non-regular
+no function's row, so mono.elya cannot see it generic: 2 programs); a non-regular
 type Rust builds by demand (this back end walks instances through fields);
 the frame and field limits (#65, #97, #98).
