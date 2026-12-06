@@ -23,7 +23,20 @@ tests, the corpus: 817 files with a diagnostic, 6,744 diagnostics):
 | a skipped stretch (`┆`) | 4 files |
 | a help line | 364 files |
 
+The larger half is not the renderer. The passes in Elya carry one span and
+one message per diagnostic (`Diag(severity, code, message, start, end)`,
+the dump form's fields): no label message, no second label, no help. Rust's
+passes attach about 180 labels and helps (`with_label` / `with_help`, most
+in `types.rs`, then `resolve.rs` and `modules.rs`), each with its own text.
+Rendering byte for byte needs those first.
+
 ## 1. Decisions
+
+R0. First, each pass in Elya carries its diagnostics whole: every label
+(span and message) and the help, built where Rust's pass builds them, with
+the same texts; `--dump` prints them all (a line per label and help), and a
+test compares that with Rust's `--dump` extended the same way, pass by pass.
+This is the bulk of the work, and it can be split by pass (a job per pass).
 
 R1. A module `selfhost/render.elya` takes the diagnostics the passes in Elya
 already carry (code, message, labels as byte spans with messages, helps,

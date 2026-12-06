@@ -937,7 +937,10 @@ Claude, E6's rest (part 2, a resume inside another handle's body, done
 function whose type variable is only in its row, done the same day): Rust's demand-driven instances for a non-regular type
 (1), the limits of #65, #97, #98. Left
 before Rust can retire (spec D4, as of 2026-12-06): a diagnostic renderer in
-Elya (the driver prints the dump form). Decided 2026-12-06 by the maintainer:
+Elya (the driver prints the dump form), spec
+`2026-12-06-elya-renderer-in-elya-design.md`: measured, decided, not built;
+its larger half is the passes in Elya carrying every label and help (R0),
+splittable by pass. Decided 2026-12-06 by the maintainer:
 `elya run` is build and execute (the driver in Elya does it; the evaluator
 stays only as the tests' oracle). The driver's platform flags and exit status
 were done earlier (`io.os`, `io.exit`).
