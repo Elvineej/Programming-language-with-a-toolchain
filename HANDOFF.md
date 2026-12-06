@@ -946,9 +946,9 @@ prints each diagnostic's labels and helps; `selfhost/check.elya` takes
 compares the two with the codes on `NOT_CARRIED`
 (tests/support/selfhost_check.rs) set aside: a list that only shrinks.
 Carried: E0400-E0403, E0420, E0421, E0423, E0424, E0426, E0427, E0430,
-E0432, E0433. Next: the affine codes (E0428, E0429, E0437-E0439: the
-affine pass must keep the second span of each violation, Rust's
-`DupMark`/`Why`), E0434-E0436, E0606, then the other passes (resolve,
+E0432, E0433 (8a4e972), then the affine codes E0428, E0429,
+E0437-E0439 (the checker's `DK` keeps the affine pass's why and
+given-away span). Next: E0434-E0436, E0606, then the other passes (resolve,
 parse, lex, exhaust) and the renderer itself. E0426's set is written
 `{IO}` in Elya, as `OBSERVABLE_EFFECTS` is today. Decided 2026-12-06 by the maintainer:
 `elya run` is build and execute (the driver in Elya does it; the evaluator

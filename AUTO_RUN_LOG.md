@@ -43,6 +43,8 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   carrying Rust's labels and helps (gate 1763; 49 mutants of the labels
   and helps run, three survivors given focused programs; the review agent
   found no mismatch, one usage message fixed).
+- R0 part 2: the five affine codes (40 mutants; six survivors given
+  focused programs through generic functions).
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

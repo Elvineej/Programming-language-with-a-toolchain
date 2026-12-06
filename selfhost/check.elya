@@ -95,7 +95,9 @@ type Gn { Gn(Int, List(Int), List(GSite)) }
 // binding by its binder (`binders`); the spans already blamed
 // (`dup_reported`); the diagnostics reported apart, after the others (D7);
 // the `linear` types.
-type DK { KMany, KHeld(Int, Int, String), KAnyOp(String), KLate, KGiven, KElement, KValue }
+// Why many (the affine pass's, its spans as keys); read after the use (a
+// key) that gave it away.
+type DK { KMany(AWhy), KHeld(Int, Int, String), KAnyOp(String), KLate(Int), KGiven, KElement, KValue }
 // Why a type must be duplicable: the binding's name ("" for none), the use
 // that requires it, the kind, and the instantiation it came through (-1:
 // none).
@@ -421,14 +423,66 @@ fn dup_violation(s: St, m: Mark, what: String) -> St {
       match get_af(s) {
         R(Af(fa, dv, rh, bd, rep, ad, lin), s2) -> if has_int(rep, kk) { s2 } else {
           let who = if name == "" { "an affine value" } else { "affine value `" <> name <> "`" }
+          let holds = if name == "" { "this value holds a `" <> what <> "`, which is `linear`" } else {
+            if has_name(lin, what) && !via {
+              "`" <> name <> "` is " <> (if what == "Array" { "an" } else { "a" }) <> " `" <> what <> "`, which is `linear`"
+            } else { "`" <> name <> "` holds a `" <> what <> "`, which is `linear`" }
+          }
+          let reaches = "a `" <> what <> "` reaches a generic function here"
           let d = match k {
-            KAnyOp(_) -> Diag("error", "E0437", "an operation taking an affine value cannot be handled by `with any`", a, b, DXEnd)
-            KMany -> if via { Diag("error", "E0437", "this would use an affine value more than once", va, vb, DXEnd) } else { Diag("error", "E0428", who <> " used more than once", a, b, DXEnd) }
-            KHeld(_, _, _) -> if via { Diag("error", "E0437", "this would keep an affine value across a multi-shot perform", va, vb, DXEnd) } else { Diag("error", "E0429", who <> " may be captured by a multi-shot handler", a, b, DXEnd) }
-            KLate -> if via { Diag("error", "E0437", "this would read an affine value after it was given away", va, vb, DXEnd) } else { Diag("error", "E0438", "`" <> name <> "` is read here after it was given away", a, b, DXEnd) }
-            KGiven -> if via { Diag("error", "E0437", "this would give away a borrowed value", va, vb, DXEnd) } else { Diag("error", "E0439", "a borrowed value is given away here", a, b, DXEnd) }
-            KElement -> Diag("error", "E0437", "an array's elements must not be affine", a, b, DXEnd)
-            KValue -> Diag("error", "E0439", "`" <> name <> "` borrows its argument: it must be called by its name", a, b, DXEnd)
+            KAnyOp(op) -> Diag("error", "E0437", "an operation taking an affine value cannot be handled by `with any`", a, b,
+              DLab(a, b, "`" <> op <> "` is handled here generically", DHelp("`op.perform` performs an operation again, with its arguments: `" <> op <> "` takes a `" <> what <> "`, which is `linear` (used at most once); handle it by name instead", DXEnd)))
+            KMany(why) -> if via {
+              Diag("error", "E0437", "this would use an affine value more than once", va, vb,
+                DLab(va, vb, reaches, DLab(a, b, "`" <> name <> "` is used more than once here",
+                  DHelp(holds <> ", and the function this calls (or one it calls) uses it more than once: an affine value may be used at most once", DXEnd))))
+            } else {
+              let help = DHelp(holds <> ": an affine value may be used at most once; consume it in one place", DXEnd)
+              Diag("error", "E0428", who <> " used more than once", a, b, match why {
+                WTwice -> DLab(a, b, "second use here", help)
+                WClosure(l) -> DLab(a, b, "used in a closure that may run more than once", DLab(kstart(l), kend(l), "this closure is passed on, or called more than once", help))
+                WClause(c) -> DLab(a, b, "used in an operation clause", DLab(kstart(c), kend(c), "this clause runs once per perform", help))
+              })
+            }
+            KHeld(pa, pb, eff) -> if via {
+              let point = if eff == "" { "this call may resume more than once" } else { "this call may resume more than once: here it performs `" <> eff <> "`, a `multi` effect" }
+              Diag("error", "E0437", "this would keep an affine value across a multi-shot perform", va, vb,
+                DLab(va, vb, reaches, DLab(a, b, "`" <> name <> "` is used after a call", DLab(pa, pb, point,
+                  DHelp(holds <> ", and the function this calls uses it after a call that may resume more than once: what follows would run again", DXEnd)))))
+            } else {
+              let point = if eff == "" { "this may resume more than once" } else { "this may resume more than once: it performs `" <> eff <> "`, a `multi` effect" }
+              Diag("error", "E0429", who <> " may be captured by a multi-shot handler", a, b,
+                DLab(a, b, "used after a multi-shot perform", DLab(pa, pb, point,
+                  DHelp(holds <> ": a multi-shot resume runs what follows the perform again, using it again; consume it before the perform", DXEnd))))
+            }
+            KLate(g) -> if via {
+              Diag("error", "E0437", "this would read an affine value after it was given away", va, vb,
+                DLab(va, vb, reaches, DLab(a, b, "`" <> name <> "` is read here", DLab(kstart(g), kend(g), "after it was given away here",
+                  DHelp(holds <> ": the use that consumes it must be its last", DXEnd)))))
+            } else {
+              Diag("error", "E0438", "`" <> name <> "` is read here after it was given away", a, b,
+                DLab(a, b, "read here", DLab(kstart(g), kend(g), "given away here",
+                  DHelp(holds <> ": the use that consumes it must be its last; a call reads what it borrows when it is made, after its arguments are evaluated", DXEnd))))
+            }
+            KGiven -> if via {
+              Diag("error", "E0437", "this would give away a borrowed value", va, vb,
+                DLab(va, vb, reaches, DLab(a, b, "`" <> name <> "` is a `borrow` parameter, used here",
+                  DHelp(holds <> ", and the caller still has it: a `borrow` parameter may only be read", DXEnd))))
+            } else {
+              Diag("error", "E0439", "a borrowed value is given away here", a, b,
+                DLab(a, b, "`" <> name <> "` is a `borrow` parameter",
+                  DHelp(holds <> ", and the caller still has it: a `borrow` parameter may only be read (given where a parameter borrows), never consumed, returned, stored or captured", DXEnd)))
+            }
+            KElement -> {
+              let help = DHelp("`array.get` copies an element out, and a `" <> what <> "` is `linear` (used at most once): it would be held twice", DXEnd)
+              Diag("error", "E0437", "an array's elements must not be affine", a, b,
+                DLab(a, b, "this array would hold a `" <> what <> "`", if via { DLab(va, vb, reaches, help) } else { help }))
+            }
+            KValue -> {
+              let help = DHelp("a function value does not say which arguments it borrows, so its caller would give the argument away; call it directly, or wrap the call in a lambda", DXEnd)
+              Diag("error", "E0439", "`" <> name <> "` borrows its argument: it must be called by its name", a, b,
+                DLab(a, b, "used as a value here", if via { DLab(va, vb, reaches, help) } else { help }))
+            }
           }
           set_af(s2, Af(fa, dv, rh, bd, Cons(kk, rep), Cons(d, ad), lin))
         }
@@ -448,8 +502,8 @@ fn note_binder(s: St, a: Int, b: Int, name: String, sc: Scheme) -> St {
         let k = skey(a, b)
         match fa {
           Facts(many, _, _, late, given, _) -> {
-            let s4 = match me_get(many, k) { Yes(at) -> require_dup(s3, t, Mark(name, kstart(at), kend(at), KMany, 0 - 1, 0 - 1), vars)  No -> s3 }
-            let s5 = match le_get(late, k) { Yes(at) -> require_dup(s4, t, Mark(name, kstart(at), kend(at), KLate, 0 - 1, 0 - 1), vars)  No -> s4 }
+            let s4 = match me_get(many, k) { MeAt(at, why) -> require_dup(s3, t, Mark(name, kstart(at), kend(at), KMany(why), 0 - 1, 0 - 1), vars)  MeNo -> s3 }
+            let s5 = match le_get(late, k) { LeAt(at, g) -> require_dup(s4, t, Mark(name, kstart(at), kend(at), KLate(g), 0 - 1, 0 - 1), vars)  LeNo -> s4 }
             match kv_get(given, k) { Yes(at) -> require_dup(s5, t, Mark(name, kstart(at), kend(at), KGiven, 0 - 1, 0 - 1), vars)  No -> s5 }
           }
         }
@@ -457,11 +511,14 @@ fn note_binder(s: St, a: Int, b: Int, name: String, sc: Scheme) -> St {
     }
   }
 }
-fn me_get(xs: List(ME), k: Int) -> Maybe(Int) {
-  match xs { Nil -> No  Cons(ME(x, Many(at, _)), rest) -> if x == k { Yes(at) } else { me_get(rest, k) } }
+// Monomorphic hits, not `Maybe`s (the driver's budget of type instances).
+type MeHit { MeNo, MeAt(Int, AWhy) }
+type LeHit { LeNo, LeAt(Int, Int) }
+fn me_get(xs: List(ME), k: Int) -> MeHit {
+  match xs { Nil -> MeNo  Cons(ME(x, Many(at, why)), rest) -> if x == k { MeAt(at, why) } else { me_get(rest, k) } }
 }
-fn le_get(xs: List(LE), k: Int) -> Maybe(Int) {
-  match xs { Nil -> No  Cons(LE(x, r, _), rest) -> if x == k { Yes(r) } else { le_get(rest, k) } }
+fn le_get(xs: List(LE), k: Int) -> LeHit {
+  match xs { Nil -> LeNo  Cons(LE(x, r, g), rest) -> if x == k { LeAt(r, g) } else { le_get(rest, k) } }
 }
 fn kv_get(xs: List(KV), k: Int) -> Maybe(Int) {
   match xs { Nil -> No  Cons(KV(x, v), rest) -> if x == k { Yes(v) } else { kv_get(rest, k) } }

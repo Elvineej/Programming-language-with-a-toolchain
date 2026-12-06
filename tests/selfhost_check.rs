@@ -216,6 +216,11 @@
 //! and E0423's set unsorted, not deduplicated, or cut to its first effect
 //! under a named row (F4a #58, F4a #59, F4c #54). E0400's types not
 //! resolved fails on F2a #16; swapped, on tests/ui/type_mismatch.elya.
+//! Part 2, the affine codes (E0428, E0429, E0437, E0438, E0439): 40
+//! mutants; six survived the corpus and fail on focused F5 #57 to #59
+//! (each through a generic function); two cannot be caught, the wording of
+//! a held value whose `multi` effect is unknown, which neither checker
+//! reports (Rust's `apply_holds` reports a hold once the effect is known).
 
 #[path = "support/selfhost_parse.rs"]
 mod parse_support;

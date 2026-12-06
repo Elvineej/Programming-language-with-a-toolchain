@@ -490,6 +490,11 @@ pub const FOCUSED_F5: &[&str] = &[
     "linear type Tok { Tok(Int) }\neffect Put { fn put(t: Tok) -> Int }\nfn f() { handle { put(Tok(1)) } with any { op(o) -> resume(op.perform(o)) } }\npub fn main() -> Int { 0 }\n",
     // M10, M14, M16, M35 (with any holds and their vias)
     "linear type Tok { Tok(Int) }\neffect Put { fn put(t: Tok) -> Int }\nfn h(body) { handle { body() } with any { op(o) -> resume(op.perform(o)) } }\nfn h2(body) { h(body) }\nfn f() { h2(fn() { put(Tok(1)) }) + h2(fn() { put(Tok(2)) }) }\npub fn main() -> Int { 0 }\n",
+    // R0: the affine labels through a generic function (E0437 read after
+    // given away, E0437 a borrow given away, E0439 a borrowing function as a value).
+    "fn peek(borrow x: a) -> Int { 0 }\nfn eat(x: a) -> Int { 0 }\nfn g(x: a) -> Int { let n = eat(x)\n peek(x) + n }\npub fn main() -> Int { g(array.push(array.new(), 1)) }\n",
+    "fn eat(x: a) -> Int { 0 }\nfn g(borrow x: a) -> Int { eat(x) }\npub fn main() -> Int { let xs = array.push(array.new(), 1)\n g(xs) + array.length(xs) }\n",
+    "fn peek(borrow x: a) -> Int { 0 }\nfn h(y: a) -> Int { let f = peek\n f(y) }\npub fn main() -> Int { h(array.push(array.new(), 1)) }\n",
 ];
 
 /// The self-hosted passes' imports: the parser in Elya, its lexer, the affine
@@ -1059,8 +1064,8 @@ pub fn f6_program(
 #[allow(dead_code)] // each suite uses some of the helpers
 pub const NOT_CARRIED: &[&str] = &[
     "E0200", "E0201", "E0202", "E0203", "E0204", "E0205", "E0206", "E0207", "E0208", "E0209",
-    "E0210", "E0211", "E0428", "E0429", "E0434", "E0435", "E0436", "E0437", "E0438", "E0439",
-    "E0600", "E0601", "E0602", "E0603", "E0604", "E0605", "E0606", "E0607", "E0608",
+    "E0210", "E0211", "E0434", "E0435", "E0436", "E0600", "E0601", "E0602", "E0603", "E0604",
+    "E0605", "E0606", "E0607", "E0608",
 ];
 
 /// A `--dump-full` dump without the label and help lines of the codes on
