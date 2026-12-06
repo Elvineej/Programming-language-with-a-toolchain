@@ -84,6 +84,7 @@ fn usage() -> &'static str {
         "                                                       Compile and link a program (needs codegen).\n",
         "  elya parse --dump <file.elya>                        Print the syntax tree and diagnostics.\n",
         "  elya check --dump <file.elya>                        Print the schemes, every node's type, diagnostics.\n",
+        "  elya check --dump-full <file.elya>                   The same, each diagnostic's labels and helps too.\n",
         "  elya resolve --dump <file.elya>                      Print the merged, resolved program.\n",
         "  elya exhaust --dump <file.elya>                      Print the exhaustiveness diagnostics.\n",
         "  elya affine --dump <file.elya>                       Print the affine analysis's facts.\n",
@@ -138,7 +139,12 @@ fn dispatch(args: &[String], program: Option<Vec<std::ffi::OsString>>) -> ExitCo
             ExitCode::from(2)
         }
         Some("run") => cmd(args, Some(host)),
-        Some("check") if args.get(2).map(String::as_str) == Some("--dump") => check_dump_cmd(args),
+        Some("check") if args.get(2).map(String::as_str) == Some("--dump") => {
+            check_dump_cmd(args, false)
+        }
+        Some("check") if args.get(2).map(String::as_str) == Some("--dump-full") => {
+            check_dump_cmd(args, true)
+        }
         Some("check") => cmd(args, None),
         Some("parse") if args.get(2).map(String::as_str) == Some("--dump") => parse_dump_cmd(args),
         Some("core") if args.get(2).map(String::as_str) == Some("--dump") => core_dump_cmd(args),
@@ -295,9 +301,10 @@ fn core_dump_cmd(args: &[String]) -> ExitCode {
     }
 }
 
-fn check_dump_cmd(args: &[String]) -> ExitCode {
+fn check_dump_cmd(args: &[String], full: bool) -> ExitCode {
     let Some(path) = args.get(3) else {
-        eprintln!("usage: elya check --dump <file.elya>");
+        let flag = if full { "--dump-full" } else { "--dump" };
+        eprintln!("usage: elya check {flag} <file.elya>");
         return ExitCode::from(2);
     };
     let text = match std::fs::read_to_string(path) {
@@ -316,10 +323,17 @@ fn check_dump_cmd(args: &[String]) -> ExitCode {
         .cloned()
         .collect();
     if !before.is_empty() {
-        print!("{}", elya::ast_dump::dump_diagnostics(&before));
+        print!(
+            "{}",
+            if full {
+                elya::ast_dump::dump_diagnostics_full(&before)
+            } else {
+                elya::ast_dump::dump_diagnostics(&before)
+            }
+        );
         return ExitCode::from(1);
     }
-    print!("{}", elya::check_dump::dump(&module));
+    print!("{}", elya::check_dump::dump_with(&module, full));
     if diags
         .iter()
         .any(|d| d.severity == elya::diag::Severity::Error)

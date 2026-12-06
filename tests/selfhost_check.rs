@@ -205,6 +205,17 @@
 //! K109, an inferred label's arguments not walked: F6-27, F6-29, F6-30.
 //! K110, an effect counted once per function, not per import: F6-08.
 //! K111, the grants in reverse order: F6-33, F6-34.
+//!
+//! Renderer R0 (spec 2026-12-06-elya-renderer-in-elya): both tests run the
+//! checker with `--full` against `elya check --dump-full`, the labels and
+//! helps of the codes on `support::NOT_CARRIED` set aside. Carried: E0400
+//! to E0403, E0420, E0421, E0423, E0424, E0426, E0427, E0430, E0432, E0433.
+//! Each label and help was mutated alone, run and reverted (49 mutants, all
+//! caught); three survived the corpus and now fail on focused programs
+//! written for them: E0400's types printed with shared letters (F2b #35)
+//! and E0423's set unsorted, not deduplicated, or cut to its first effect
+//! under a named row (F4a #58, F4a #59, F4c #54). E0400's types not
+//! resolved fails on F2a #16; swapped, on tests/ui/type_mismatch.elya.
 
 #[path = "support/selfhost_parse.rs"]
 mod parse_support;
@@ -294,15 +305,15 @@ fn the_checker_in_elya_agrees_on_its_stages() {
         if stage > BUILT {
             continue;
         }
-        let want = elya::check_dump::dump(&program.module);
+        let want = elya::check_dump::dump_with(&program.module, true);
         let path = scratch.put(&text);
         let host = Host {
-            args: vec![path.into_os_string()],
+            args: vec!["--full".into(), path.into_os_string()],
             ..Host::default()
         };
         let (interpreter, result) = elya::eval::run_module_keeping_host(&module, World::Live, host);
         assert!(result.is_ok(), "{name}: {result:?}");
-        parse_support::assert_dump(&name, interpreter.output(), &want);
+        support::assert_full(&name, interpreter.output(), &want);
         compared += 1;
     }
     println!(
@@ -342,12 +353,13 @@ fn the_checker_in_elya_agrees_on_what_imports_grant() {
     let mut refused = 0;
     for (i, files) in support::FOCUSED_F6.iter().enumerate() {
         let dir = scratch.path().join(format!("f6-{i}"));
-        let (path, want) = support::f6_program(&dir, files);
+        let (path, want) = support::f6_program(&dir, files, true);
         refused += want.matches("E0606").count();
         let host = Host {
             // Forward slashes: the resolver in Elya finds a root's
             // directory by `/` alone (as on Linux, where a backslash is part of a name).
             args: vec![
+                "--full".into(),
                 path.display().to_string().replace('\\', "/").into(),
                 root.join("src/std")
                     .display()
@@ -359,7 +371,7 @@ fn the_checker_in_elya_agrees_on_what_imports_grant() {
         };
         let (interpreter, result) = elya::eval::run_module_keeping_host(&module, World::Live, host);
         assert!(result.is_ok(), "F6-{:02}: {result:?}", i + 1);
-        parse_support::assert_dump(&format!("F6-{:02}", i + 1), interpreter.output(), &want);
+        support::assert_full(&format!("F6-{:02}", i + 1), interpreter.output(), &want);
     }
     assert_eq!(support::FOCUSED_F6.len(), 41);
     assert_eq!(refused, 33, "the E0606 lines across the programs");

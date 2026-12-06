@@ -131,6 +131,9 @@ pub const FOCUSED_F2B: &[&str] = &[
     "fn e(x, y) { x == x && y == y }\nfn h() { e(fn() { 1 }, fn() { 2 }) }\npub fn main() -> Int { 0 }\n",
     "type P(x, y) { P(x, y) }\nfn e(y) { let p = P(fn() { 1 }, y)\n p == p }\nfn h() { e(fn() { 2 }) }\npub fn main() -> Int { 0 }\n",
     "type L { N, C(Int, L) }\nfn e(x: L) -> Bool { x == x }\npub fn main() -> Int { 0 }\n",
+    // R0: E0400's label names each type with its own letters, resolved now.
+    "type P(a, b) { P(a, b) }\ntype Box(a) { Box(a) }\nfn f(x: Box(a), y: P(b, c)) -> Int { let z = if True { x } else { y }\n 0 }\npub fn main() -> Int { 0 }\n",
+    "fn g(h) { let a = h(1)\n let b: Bool = h\n 0 }\npub fn main() -> Int { 0 }\n",
 ];
 
 /// F4a: effect declarations, performs, handlers and their return and
@@ -198,6 +201,9 @@ pub const FOCUSED_F4A: &[&str] = &[
     "effect Log { fn log(msg: String) -> Unit }\neffect Ask { fn ask() -> Int }\nfn id(x) { x }\npub fn main() -> Int { let g = id(fn() { 1 })\n let h = fn() { g() }\n let k = fn() { g() }\n let z = if True { g } else { fn() { log(\"a\")\n ask() } }\n 0 }\n",
     "effect Ask { fn ask() -> Int }\neffect Log { fn log(msg: String) -> Unit }\nfn h() { handle { ask() } with { ask() -> { let k = fn() { resume(1) }\n k() } }\n log(\"after\") }\npub fn main() -> Int { 0 }\n",
     "effect Ask { fn ask() -> Int }\neffect Log { fn log(msg: String) -> Unit }\nfn h() { handle { ask() } with { ask() -> { let k = fn() { resume(1) }\n k }  return(x) -> { log(\"r\")\n fn() { x } } } }\npub fn main() -> Int { 0 }\n",
+    // R0: E0423's help names each effect the rows differ by, sorted, once.
+    "effect Al { fn al() -> Int }\neffect Bo { fn bo() -> Int }\neffect Cy { fn cy() -> Int }\nfn f() / {Cy} -> Int { bo() + al() + cy() }\nfn g() / {Bo, Al, Cy} -> Int { cy() }\npub fn main() -> Int { 0 }\n",
+    "effect Al { fn al() -> Int }\neffect Cy { fn cy() -> Int }\nfn g() / {Al, Al, Cy} -> Int { cy() }\npub fn main() -> Int { 0 }\n",
 ];
 
 /// Stage F4b's focused programs: `with multi` (E0427 over a one-shot
@@ -334,6 +340,8 @@ pub const FOCUSED_F4C: &[&str] = &[
     "effect P(a, b) { fn pp(x: a) -> b }\neffect Rd(e) { fn ask() -> fn() / {e} -> Int }\nfn f1(x0) / {IO} -> Unit { pp(x0)\n x0() }\nfn f2(x0, x1: fn(Int) -> e) / {Rd({Rd({P(Int, {P | r}, Int) | r})}), IO | e} -> Int { pp(handle { ask()() } with { P.pp(p0) -> { let kk = fn() { resume({ let l2: String = 1\n f1(p0) }) }\n kk() } }) }\npub fn main() -> Int { 0 }\n",
     "effect Ask { fn ask() -> Int }\neffect Fx(t) { fn fx(x: t) -> Int }\nfn f() { handle { 1 } with { ask() -> { let k = fn() { resume(fx(1)) }\n k() }  return(r) -> fx(\"s\") } }\npub fn main() -> Int { 0 }\n",
     "effect State(s) { fn get() -> s  fn put(v: s) -> Unit }\neffect E(t) { fn op(x: t) -> t }\nfn f() { handle { get() + 1 } with { get() -> resume(1)  put(v) -> resume(Unit)  op(x) -> resume(x) } }\npub fn main() -> Int { 0 }\n",
+    // R0: E0423 under a named row, two effects left out.
+    "effect Pb(r) { fn pb(f: fn() / {r} -> Int) -> Int }\neffect Pa(r) { fn pa(f: fn() / {r} -> Int) -> Int }\nfn h(f: fn() / {e} -> Int) / {e} -> Int { pb(f) + pa(f) }\npub fn main() -> Int { 0 }\n",
 ];
 
 /// Stage F4d's focused programs: `with any`. A clause's operation is an
@@ -1008,10 +1016,15 @@ pub const FOCUSED_F6: &[&[(&str, &str)]] = &[
 ];
 
 /// Writes F6 program `files` into `dir` (its root `main.elya`) and returns
-/// the root's path and what `elya check --dump` prints for it (the CLI's
+/// the root's path and what `elya check --dump` prints for it (`--dump-full`
+/// when `full`; the CLI's
 /// `check_dump_cmd`: an error outside E04xx, such as E0606, printed alone).
 #[allow(dead_code)] // each suite uses some of the helpers
-pub fn f6_program(dir: &std::path::Path, files: &[(&str, &str)]) -> (std::path::PathBuf, String) {
+pub fn f6_program(
+    dir: &std::path::Path,
+    files: &[(&str, &str)],
+    full: bool,
+) -> (std::path::PathBuf, String) {
     for (name, text) in files {
         let path = dir.join(name);
         std::fs::create_dir_all(path.parent().expect("a file's directory")).expect("mkdir");
@@ -1032,10 +1045,56 @@ pub fn f6_program(dir: &std::path::Path, files: &[(&str, &str)]) -> (std::path::
         .filter(|d| d.severity == elya::diag::Severity::Error && !d.code.starts_with("E04"))
         .cloned()
         .collect();
-    let want = if before.is_empty() {
-        elya::check_dump::dump(&module)
-    } else {
-        elya::ast_dump::dump_diagnostics(&before)
+    let want = match (before.is_empty(), full) {
+        (true, _) => elya::check_dump::dump_with(&module, full),
+        (false, false) => elya::ast_dump::dump_diagnostics(&before),
+        (false, true) => elya::ast_dump::dump_diagnostics_full(&before),
     };
     (root, want)
+}
+
+/// The codes whose labels and helps the checker in Elya does not carry yet
+/// (spec 2026-12-06-elya-renderer-in-elya R0). The list only shrinks: a code
+/// is taken off once every site of it carries Rust's labels and helps.
+#[allow(dead_code)] // each suite uses some of the helpers
+pub const NOT_CARRIED: &[&str] = &[
+    "E0200", "E0201", "E0202", "E0203", "E0204", "E0205", "E0206", "E0207", "E0208", "E0209",
+    "E0210", "E0211", "E0428", "E0429", "E0434", "E0435", "E0436", "E0437", "E0438", "E0439",
+    "E0600", "E0601", "E0602", "E0603", "E0604", "E0605", "E0606", "E0607", "E0608",
+];
+
+/// A `--dump-full` dump without the label and help lines of the codes on
+/// `NOT_CARRIED`.
+#[allow(dead_code)] // each suite uses some of the helpers
+pub fn carried(dump: &str) -> String {
+    let mut out = String::new();
+    let mut keep = true;
+    for line in dump.split_inclusive('\n') {
+        if line.starts_with("  label ") || line.starts_with("  help ") {
+            if keep {
+                out.push_str(line);
+            }
+            continue;
+        }
+        let mut words = line.split(' ');
+        keep = match (words.next(), words.next()) {
+            (Some("error" | "warning"), Some(code)) => !NOT_CARRIED.contains(&code),
+            _ => true,
+        };
+        out.push_str(line);
+    }
+    out
+}
+
+/// The checker in Elya's `--full` output against `elya check --dump-full`:
+/// equal once the codes not carried yet lose their labels and helps, and
+/// none of those codes printing any (a code carried comes off the list).
+#[allow(dead_code)] // each suite uses some of the helpers
+pub fn assert_full(name: &str, elya: &str, rust: &str) {
+    assert_eq!(
+        carried(elya),
+        elya,
+        "{name}: a code on NOT_CARRIED prints labels or helps: take it off the list"
+    );
+    crate::parse_support::assert_dump(name, elya, &carried(rust));
 }

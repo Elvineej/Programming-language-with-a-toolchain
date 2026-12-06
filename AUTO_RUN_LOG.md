@@ -37,6 +37,12 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   `cargo clean -p elya -p elya-cli -p elya-codegen` before a gate. The
   maintainer asked for the work on E: (2026-12-05): a zip of `main` and a
   .bat that unpacks it into the clone's working tree, beside the clone.
+- Then E6 parts 2 and 3, `elya run` (build and execute, the maintainer's
+  decision) and the renderer spec, each landed after gate 1763 and both
+  CI gates. Then renderer R0, part 1: `--dump-full` and 13 checker codes
+  carrying Rust's labels and helps (gate 1763; 49 mutants of the labels
+  and helps run, three survivors given focused programs; the review agent
+  found no mismatch, one usage message fixed).
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

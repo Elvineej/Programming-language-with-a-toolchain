@@ -23,8 +23,13 @@ type Ty { TVar(Int), TB(Int), TFn(List(Ty), Row, Ty), TCon(String, List(Ty)), TE
 // Quantified type variables, quantified row variables, the type.
 type Scheme { Scheme(List(Int), List(Int), Ty) }
 type Entry { Entry(String, Scheme) }
-// A diagnostic: code, message, span.
-type Diag { Diag(String, String, String, Int, Int) }
+// A diagnostic: kind, code, message, span, then its labels and helps
+// (`DX`, for `elya check --dump-full`: spec 2026-12-06-elya-renderer-in-elya
+// R0). A code not carried yet has none (`DXEnd`).
+type Diag { Diag(String, String, String, Int, Int, DX) }
+// The labels in order, the first the primary, and the helps in order; the
+// two kinds may interleave (each is printed in its own order).
+type DX { DXEnd, DLab(Int, Int, String, DX), DHelp(String, DX) }
 // A node's type as recorded, at its span (the last record at a span wins).
 type Rec { Rec(Int, Int, Ty) }
 // A group member: its index, parameter types, ambient row, result type,
@@ -179,11 +184,22 @@ fn push_site(s: St, g: GSite) -> St {
 fn diag_count(s: St) -> R(Int) {
   match s { St(sub, lv, cur, ds, rs, cx, rw, gx, eq, hx) -> R(len(ds), St(sub, lv, cur, ds, rs, cx, rw, gx, eq, hx)) }
 }
-fn diag(s: St, code: String, msg: String, start: Int, end: Int) -> St {
-  match s { St(sub, lv, cur, ds, rs, cx, rw, gx, eq, hx) -> St(sub, lv, cur, Cons(Diag("error", code, msg, start, end), ds), rs, cx, rw, gx, eq, hx) }
+fn diag(s: St, code: String, msg: String, start: Int, end: Int) -> St { diag_x(s, code, msg, start, end, DXEnd) }
+// An error with its labels and helps.
+fn diag_x(s: St, code: String, msg: String, start: Int, end: Int, dx: DX) -> St {
+  match s { St(sub, lv, cur, ds, rs, cx, rw, gx, eq, hx) -> St(sub, lv, cur, Cons(Diag("error", code, msg, start, end, dx), ds), rs, cx, rw, gx, eq, hx) }
 }
-fn warn(s: St, code: String, msg: String, start: Int, end: Int) -> St {
-  match s { St(sub, lv, cur, ds, rs, cx, rw, gx, eq, hx) -> St(sub, lv, cur, Cons(Diag("warning", code, msg, start, end), ds), rs, cx, rw, gx, eq, hx) }
+// An error with one label, at its span.
+fn diag_l(s: St, code: String, msg: String, start: Int, end: Int, label: String) -> St {
+  diag_x(s, code, msg, start, end, DLab(start, end, label, DXEnd))
+}
+// An error with one label, at its span, and one help.
+fn diag_lh(s: St, code: String, msg: String, start: Int, end: Int, label: String, help: String) -> St {
+  diag_x(s, code, msg, start, end, DLab(start, end, label, DHelp(help, DXEnd)))
+}
+fn warn(s: St, code: String, msg: String, start: Int, end: Int) -> St { warn_x(s, code, msg, start, end, DXEnd) }
+fn warn_x(s: St, code: String, msg: String, start: Int, end: Int, dx: DX) -> St {
+  match s { St(sub, lv, cur, ds, rs, cx, rw, gx, eq, hx) -> St(sub, lv, cur, Cons(Diag("warning", code, msg, start, end, dx), ds), rs, cx, rw, gx, eq, hx) }
 }
 fn get_cx(s: St) -> R(Ctx) {
   match s { St(sub, lv, cur, ds, rs, cx, rw, gx, eq, hx) -> R(cx, St(sub, lv, cur, ds, rs, cx, rw, gx, eq, hx)) }
@@ -406,13 +422,13 @@ fn dup_violation(s: St, m: Mark, what: String) -> St {
         R(Af(fa, dv, rh, bd, rep, ad, lin), s2) -> if has_int(rep, kk) { s2 } else {
           let who = if name == "" { "an affine value" } else { "affine value `" <> name <> "`" }
           let d = match k {
-            KAnyOp(_) -> Diag("error", "E0437", "an operation taking an affine value cannot be handled by `with any`", a, b)
-            KMany -> if via { Diag("error", "E0437", "this would use an affine value more than once", va, vb) } else { Diag("error", "E0428", who <> " used more than once", a, b) }
-            KHeld(_, _, _) -> if via { Diag("error", "E0437", "this would keep an affine value across a multi-shot perform", va, vb) } else { Diag("error", "E0429", who <> " may be captured by a multi-shot handler", a, b) }
-            KLate -> if via { Diag("error", "E0437", "this would read an affine value after it was given away", va, vb) } else { Diag("error", "E0438", "`" <> name <> "` is read here after it was given away", a, b) }
-            KGiven -> if via { Diag("error", "E0437", "this would give away a borrowed value", va, vb) } else { Diag("error", "E0439", "a borrowed value is given away here", a, b) }
-            KElement -> Diag("error", "E0437", "an array's elements must not be affine", a, b)
-            KValue -> Diag("error", "E0439", "`" <> name <> "` borrows its argument: it must be called by its name", a, b)
+            KAnyOp(_) -> Diag("error", "E0437", "an operation taking an affine value cannot be handled by `with any`", a, b, DXEnd)
+            KMany -> if via { Diag("error", "E0437", "this would use an affine value more than once", va, vb, DXEnd) } else { Diag("error", "E0428", who <> " used more than once", a, b, DXEnd) }
+            KHeld(_, _, _) -> if via { Diag("error", "E0437", "this would keep an affine value across a multi-shot perform", va, vb, DXEnd) } else { Diag("error", "E0429", who <> " may be captured by a multi-shot handler", a, b, DXEnd) }
+            KLate -> if via { Diag("error", "E0437", "this would read an affine value after it was given away", va, vb, DXEnd) } else { Diag("error", "E0438", "`" <> name <> "` is read here after it was given away", a, b, DXEnd) }
+            KGiven -> if via { Diag("error", "E0437", "this would give away a borrowed value", va, vb, DXEnd) } else { Diag("error", "E0439", "a borrowed value is given away here", a, b, DXEnd) }
+            KElement -> Diag("error", "E0437", "an array's elements must not be affine", a, b, DXEnd)
+            KValue -> Diag("error", "E0439", "`" <> name <> "` borrows its argument: it must be called by its name", a, b, DXEnd)
           }
           set_af(s2, Af(fa, dv, rh, bd, Cons(kk, rep), Cons(d, ad), lin))
         }
@@ -807,7 +823,7 @@ fn bind_row(s: St, v: Int, r: Row, start: Int, end: Int) -> St {
     R(Row(_, bt), s1) -> match bt {
       RNone -> match resolve_row(s1, r) {
         R(Row(rl, rt), s2) -> if tail_eq(rt, ROpen(v)) || mentions_labs(v, rl) {
-          drop_holds(set_row(diag(s2, "E0424", "cyclic effect row", start, end), v, Row(Nil, RError)), v)
+          drop_holds(set_row(diag_l(s2, "E0424", "cyclic effect row", start, end, "an effect row would contain itself"), v, Row(Nil, RError)), v)
         } else {
           match is_phantom(s2, v) {
             R(pv, s3) -> {
@@ -902,7 +918,12 @@ fn unify_effect_args(s: St, eff: String, a1: List(Ty), a2: List(Ty), start: Int,
             let both = concrete(rx) && concrete(ry)
             let conflict = !head_eq(rx, ry) || (ground(rx) && ground(ry))
             if both && !ty_eq(rx, ry) && conflict {
-              diag(s3, "E0423", "effect row mismatch", start, end)
+              match show(rx, Names(Nil, 0)) {
+                Shown(dx, _) -> match show(ry, Names(Nil, 0)) {
+                  Shown(dy, _) -> diag_lh(s3, "E0423", "effect row mismatch", start, end, "the same effect is used at different types here",
+                    "effect `" <> eff <> "` is used at conflicting type arguments: `" <> dx <> "` vs `" <> dy <> "`")
+                }
+              }
             } else { unify_effect_args(unify(s3, x, y, start, end), eff, xr, yr, start, end) }
           }
         }
@@ -1096,7 +1117,7 @@ fn surface(r: R(List(Lab))) -> St {
   match r {
     R(c, s) -> match c {
       Nil -> s
-      Cons(Lab(_, _, a, b), _) -> diag(s, "E0423", "effect row mismatch", a, b)
+      Cons(Lab(_, _, a, b), _) -> row_mismatch(s, c, a, b, "this effect reaches a row that was already closed")
     }
   }
 }
@@ -1279,7 +1300,7 @@ fn bind(s: St, v: Int, t: Ty, start: Int, end: Int) -> St {
 fn bind_checked(s: St, v: Int, t: Ty, start: Int, end: Int) -> St {
   match resolve(s, t) {
     R(rt, s2) -> if occurs(v, rt) {
-      set_var(diag(s2, "E0401", "infinite type", start, end), v, TErr)
+      set_var(diag_l(s2, "E0401", "infinite type", start, end, "a type would have to contain itself"), v, TErr)
     } else {
       match level_of(s2, v) {
         R(l, s3) -> {
@@ -1302,7 +1323,19 @@ fn unify(s: St, a: Ty, b: Ty, start: Int, end: Int) -> St {
     R(x, s1) -> match head(s1, b) { R(y, s2) -> unify_heads(s2, x, y, start, end) }
   }
 }
-fn mismatch(s: St, start: Int, end: Int) -> St { diag(s, "E0400", "type mismatch", start, end) }
+// The label names both types as they stand now, each printed alone
+// (`display_ty`: its own letters).
+fn mismatch(s: St, x: Ty, y: Ty, start: Int, end: Int) -> St {
+  match resolve(s, x) {
+    R(rx, s1) -> match resolve(s1, y) {
+      R(ry, s2) -> match show(rx, Names(Nil, 0)) {
+        Shown(a, _) -> match show(ry, Names(Nil, 0)) {
+          Shown(b, _) -> diag_l(s2, "E0400", "type mismatch", start, end, "expected `" <> a <> "`, found `" <> b <> "`")
+        }
+      }
+    }
+  }
+}
 fn unify_heads(s: St, x: Ty, y: Ty, start: Int, end: Int) -> St {
   match x {
     TErr -> s
@@ -1321,24 +1354,24 @@ fn unify_heads(s: St, x: Ty, y: Ty, start: Int, end: Int) -> St {
 // Functions: the parameters, the result, then the rows (`unify_heads`).
 fn unify_rigid(s: St, x: Ty, y: Ty, start: Int, end: Int) -> St {
   match x {
-    TB(a) -> match y { TB(b) -> if a == b { s } else { mismatch(s, start, end) }  _ -> mismatch(s, start, end) }
+    TB(a) -> match y { TB(b) -> if a == b { s } else { mismatch(s, x, y, start, end) }  _ -> mismatch(s, x, y, start, end) }
     TFn(p1, w1, r1) -> match y {
       TFn(p2, w2, r2) -> if len(p1) != len(p2) {
-        diag(s, "E0402", "wrong number of arguments", start, end)
+        diag_l(s, "E0402", "wrong number of arguments", start, end, "expected " <> int.to_string(len(p1)) <> " argument(s), found " <> int.to_string(len(p2)))
       } else {
         match unify_row(unify(unify_pairs(s, p1, p2, start, end), r1, r2, start, end), w1, w2, start, end) {
-          R(c, s2) -> match c { Nil -> s2  _ -> diag(s2, "E0423", "effect row mismatch", start, end) }
+          R(c, s2) -> match c { Nil -> s2  _ -> row_mismatch(s2, c, start, end, "these function values perform different effects") }
         }
       }
-      _ -> mismatch(s, start, end)
+      _ -> mismatch(s, x, y, start, end)
     }
     TCon(n1, a1) -> match y {
       TCon(n2, a2) -> if n1 == n2 && len(a1) == len(a2) {
         unify_pairs(s, a1, a2, start, end)
-      } else { mismatch(s, start, end) }
-      _ -> mismatch(s, start, end)
+      } else { mismatch(s, x, y, start, end) }
+      _ -> mismatch(s, x, y, start, end)
     }
-    _ -> mismatch(s, start, end)
+    _ -> mismatch(s, x, y, start, end)
   }
 }
 fn unify_pairs(s: St, xs: List(Ty), ys: List(Ty), start: Int, end: Int) -> St {
@@ -1731,9 +1764,9 @@ fn ann_row(s: St, name: String, start: Int, end: Int) -> R(Int) {
           R(eff, s3) -> match ann_vars(s3) {
             R(avs, s4) -> {
               let s5 = if eff || cap == "IO" {
-                diag(s4, "E0432", "row variable `" <> name <> "` is spelled like an effect", start, end)
+                diag_lh(s4, "E0432", "row variable `" <> name <> "` is spelled like an effect", start, end, "a row variable", "write `" <> cap <> "` for the effect, or give the row variable another name")
               } else { match named_get(avs, name) {
-                Yes(_) -> diag(s4, "E0400", "`" <> name <> "` names a type and a row", start, end)
+                Yes(_) -> diag_lh(s4, "E0400", "`" <> name <> "` names a type and a row", start, end, "a row variable here", "a lowercase name in a row is a row; elsewhere it is a type: use two names")
                 No -> s4
               } }
               match fresh_row(s5) { R(v, s6) -> R(v, set_ann_rows(s6, Cons(Arity(name, v), ar))) }
@@ -1753,7 +1786,7 @@ fn elaborate(s: St, a: Sp(TypeAnn), cov: Bool) -> R(Ty) {
     Sp(_, start, end) -> if is_row_arg(a) {
       // A row where a type goes (a type's row argument is read by
       // `ann_row_arg`).
-      R(TErr, diag(s, "E0400", row_not_here(), start, end))
+      R(TErr, diag_l(s, "E0400", row_not_here(), start, end, "a row here"))
     } else { elaborate_inner(s, a, cov) }
   }
 }
@@ -1794,7 +1827,7 @@ fn elaborate_inner(s: St, a: Sp(TypeAnn), cov: Bool) -> R(Ty) {
             No -> match ann_rows(s2) {
               R(ar, s2b) -> {
                 let s2c = match arity_get(ar, name) {
-                  Yes(_) -> diag(s2b, "E0400", "`" <> name <> "` names a type and a row", start, end)
+                  Yes(_) -> diag_lh(s2b, "E0400", "`" <> name <> "` names a type and a row", start, end, "a type here", "a lowercase name in a row is a row; elsewhere it is a type: use two names")
                   No -> s2b
                 }
                 match fresh(s2c) { R(t, s3) -> R(t, set_ann_vars(s3, Cons(Named(name, t), vs))) }
@@ -1805,15 +1838,15 @@ fn elaborate_inner(s: St, a: Sp(TypeAnn), cov: Bool) -> R(Ty) {
       } else {
         let b = base_code(name)
         if b >= 0 && n > 0 {
-          R(TErr, diag(s, "E0400", "`" <> name <> "` takes no type arguments", start, end))
+          R(TErr, diag_l(s, "E0400", "`" <> name <> "` takes no type arguments", start, end, "remove the arguments"))
         } else {
           if b >= 0 { R(base_ty(b), s) } else {
             match known_arity(s, name) {
               R(k, s2) -> if k < 0 {
-                R(TErr, diag(s2, "E0432", "unknown type `" <> name <> "`", start, end))
+                R(TErr, diag_l(s2, "E0432", "unknown type `" <> name <> "`", start, end, "no such type"))
               } else {
                 if k != n {
-                  R(TErr, diag(s2, "E0400", "type `" <> name <> "` expects " <> int.to_string(k) <> " argument(s), found " <> int.to_string(n), start, end))
+                  R(TErr, diag_l(s2, "E0400", "type `" <> name <> "` expects " <> int.to_string(k) <> " argument(s), found " <> int.to_string(n), start, end, "wrong number of type arguments"))
                 } else {
                   match ann_args(s2, name, args, 0, Nil) { R(ts, s3) -> R(TCon(name, ts), s3) }
                 }
@@ -1847,14 +1880,14 @@ fn ann_row_arg(s: St, a: Sp(TypeAnn), decl: String, param: String) -> R(Ty) {
     match a {
       Sp(TypeAnn(n, Nil, No), start, end) -> if is_lower(n) {
         match ann_row(s, n, start, end) { R(v, s2) -> R(phantom(ropen(v)), s2) }
-      } else { R(TErr, diag(s, "E0400", wants_row(decl, param), start, end)) }
-      Sp(_, start, end) -> R(TErr, diag(s, "E0400", wants_row(decl, param), start, end))
+      } else { R(TErr, diag_l(s, "E0400", wants_row(decl, param), start, end, "a type here")) }
+      Sp(_, start, end) -> R(TErr, diag_l(s, "E0400", wants_row(decl, param), start, end, "a type here"))
     }
   }
 }
 fn ann_type_arg(s: St, a: Sp(TypeAnn), decl: String, param: String) -> R(Ty) {
   match a {
-    Sp(_, start, end) -> if is_row_arg(a) { R(TErr, diag(s, "E0400", wants_type(decl, param), start, end)) } else { elaborate(s, a, False) }
+    Sp(_, start, end) -> if is_row_arg(a) { R(TErr, diag_l(s, "E0400", wants_type(decl, param), start, end, "a row here")) } else { elaborate(s, a, False) }
   }
 }
 // A row argument as a type (`phantom`): `fn() / R -> $Row`.
@@ -1872,7 +1905,7 @@ fn ann_labels(s: St, xs: List(LabelAnn), acc: List(Lab)) -> R(List(Lab)) {
               // Unwritten: a fresh variable for each.
               No -> match fresh_list(s3, arity, Nil) { R(ts, s4) -> ann_labels(s4, rest, put_lab(acc, Lab(name, ts, a, b))) }
               Yes(args) -> if len(args) != arity {
-                ann_labels(diag(s3, "E0400", "effect `" <> name <> "` takes " <> int.to_string(arity) <> " argument(s), found " <> int.to_string(len(args)), a, b), rest, acc)
+                ann_labels(diag_l(s3, "E0400", "effect `" <> name <> "` takes " <> int.to_string(arity) <> " argument(s), found " <> int.to_string(len(args)), a, b, "wrong number of arguments"), rest, acc)
               } else {
                 match ann_label_args(s3, ek, name, args, 0, Nil) { R(ts, s4) -> ann_labels(s4, rest, put_lab(acc, Lab(name, ts, a, b))) }
               }
@@ -1880,7 +1913,7 @@ fn ann_labels(s: St, xs: List(LabelAnn), acc: List(Lab)) -> R(List(Lab)) {
           }
         }
       } else {
-        ann_labels(diag(s2, "E0432", "unknown effect `" <> name <> "`", a, b), rest, acc)
+        ann_labels(diag_l(s2, "E0432", "unknown effect `" <> name <> "`", a, b, "no such effect"), rest, acc)
       }
     }
   }
@@ -1937,7 +1970,7 @@ fn check_ann(s: St, ann: Maybe(Sp(TypeAnn)), t: Ty, cov: Bool) -> St {
 type DeclCx { DeclCx(String, List(Named), List(Arity), Maybe(List(Ty))) }
 fn elaborate_adt(s: St, a: Sp(TypeAnn), cx: DeclCx) -> R(Ty) {
   match a {
-    Sp(_, start, end) -> if is_row_arg(a) { R(TErr, diag(s, "E0400", row_not_here(), start, end)) } else { elaborate_adt_inner(s, a, cx) }
+    Sp(_, start, end) -> if is_row_arg(a) { R(TErr, diag_l(s, "E0400", row_not_here(), start, end, "a row here")) } else { elaborate_adt_inner(s, a, cx) }
   }
 }
 fn elaborate_adt_inner(s: St, a: Sp(TypeAnn), cx: DeclCx) -> R(Ty) {
@@ -1957,7 +1990,7 @@ fn elaborate_adt_inner(s: St, a: Sp(TypeAnn), cx: DeclCx) -> R(Ty) {
                   Yes(Sp(v, vs, ve)) -> match cx {
                     DeclCx(decl, _, re, _) -> match arity_get(re, v) {
                       Yes(rv) -> R(TFn(ps, Row(ls, ROpen(rv)), ret), s4)
-                      No -> R(TFn(ps, Row(ls, RClosed), ret), undeclared_row_var(s4, v, vs, ve))
+                      No -> R(TFn(ps, Row(ls, RClosed), ret), undeclared_row_var(s4, v, vs, ve, decl))
                     }
                   }
                 }
@@ -1972,16 +2005,16 @@ fn elaborate_adt_inner(s: St, a: Sp(TypeAnn), cx: DeclCx) -> R(Ty) {
             match p {
               Yes(t) -> R(t, s)
               No -> if n == 0 && has_arity(re, name) {
-                R(TErr, diag(s, "E0400", "`" <> name <> "` is a row parameter of `" <> decl <> "`: a type goes here", start, end))
+                R(TErr, diag_lh(s, "E0400", "`" <> name <> "` is a row parameter of `" <> decl <> "`: a type goes here", start, end, "a type here", "a parameter is a type or a row: the declaration uses this one as a row"))
               } else {
                 let b = base_code(name)
                 if b >= 0 { R(base_ty(b), s) } else {
                   match known_arity(s, name) {
                     R(k, s2) -> if k < 0 {
-                      R(TErr, diag(s2, "E0432", "unknown type `" <> name <> "`", start, end))
+                      R(TErr, diag_l(s2, "E0432", "unknown type `" <> name <> "`", start, end, "no such type"))
                     } else {
                       let s3 = if k != n {
-                        diag(s2, "E0400", "type `" <> name <> "` expects " <> int.to_string(k) <> " argument(s), found " <> int.to_string(n), start, end)
+                        diag_l(s2, "E0400", "type `" <> name <> "` expects " <> int.to_string(k) <> " argument(s), found " <> int.to_string(n), start, end, "wrong number of type arguments")
                       } else { s2 }
                       match adt_args(s3, name, args, 0, cx, Nil) { R(ts, s4) -> R(TCon(name, ts), s4) }
                     }
@@ -2004,20 +2037,20 @@ fn adt_labels(s: St, xs: List(LabelAnn), cx: DeclCx, acc: List(Lab)) -> R(List(L
     Cons(LabelAnn(Sp(name, a, b), written), rest) -> if name == "IO" { adt_labels(s, rest, cx, put_lab(acc, Lab(name, Nil, a, b))) } else {
       match effect_kinds(s) {
         R(ek, s2) -> if !has_kind(ek, name) {
-          adt_labels(diag(s2, "E0432", "unknown effect `" <> name <> "`", a, b), rest, cx, acc)
+          adt_labels(diag_l(s2, "E0432", "unknown effect `" <> name <> "`", a, b, "no such effect"), rest, cx, acc)
         } else {
           let arity = len(kind_params(ek, name))
           match written {
             No -> if arity == 0 { adt_labels(s2, rest, cx, put_lab(acc, Lab(name, Nil, a, b))) } else {
               match cx {
                 DeclCx(decl, _, _, Yes(own)) -> if decl == name { adt_labels(s2, rest, cx, put_lab(acc, Lab(name, own, a, b))) } else {
-                  adt_labels(diag(s2, "E0432", "effect `" <> name <> "` takes type arguments: write them, `" <> name <> "(..)`", a, b), rest, cx, acc)
+                  adt_labels(unwritten_args(s2, name, kind_params(ek, name), a, b), rest, cx, acc)
                 }
-                _ -> adt_labels(diag(s2, "E0432", "effect `" <> name <> "` takes type arguments: write them, `" <> name <> "(..)`", a, b), rest, cx, acc)
+                _ -> adt_labels(unwritten_args(s2, name, kind_params(ek, name), a, b), rest, cx, acc)
               }
             }
             Yes(args) -> if len(args) != arity {
-              adt_labels(diag(s2, "E0400", "effect `" <> name <> "` takes " <> int.to_string(arity) <> " argument(s), found " <> int.to_string(len(args)), a, b), rest, cx, acc)
+              adt_labels(diag_l(s2, "E0400", "effect `" <> name <> "` takes " <> int.to_string(arity) <> " argument(s), found " <> int.to_string(len(args)), a, b, "wrong number of arguments"), rest, cx, acc)
             } else {
               match adt_label_args(s2, ek, name, args, 0, cx, Nil) { R(ts, s3) -> adt_labels(s3, rest, cx, put_lab(acc, Lab(name, ts, a, b))) }
             }
@@ -2044,8 +2077,18 @@ fn has_arity(xs: List(Arity), name: String) -> Bool {
   match arity_get(xs, name) { Yes(_) -> True  No -> False }
 }
 // E0432 for a row variable a declaration does not declare.
-fn undeclared_row_var(s: St, v: String, start: Int, end: Int) -> St {
-  diag(s, "E0432", "a declaration's row cannot name a row variable (`" <> v <> "`) it does not declare", start, end)
+fn undeclared_row_var(s: St, v: String, start: Int, end: Int, decl: String) -> St {
+  diag_lh(s, "E0432", "a declaration's row cannot name a row variable (`" <> v <> "`) it does not declare", start, end, "a row variable in a declaration",
+    "declare it as a parameter (`" <> decl <> "(" <> v <> ")`), or write the row's effects: a declaration's unwritten row is pure")
+}
+// A parameterized effect written bare in a declaration's row.
+fn unwritten_args(s: St, name: String, ps: List(KP), a: Int, b: Int) -> St {
+  let more = if any_row_kp(ps) { DHelp("its argument is a row: `" <> name <> "({Log})`, or a row parameter, `" <> name <> "(e)`", DXEnd) } else { DXEnd }
+  diag_x(s, "E0432", "effect `" <> name <> "` takes type arguments: write them, `" <> name <> "(..)`", a, b,
+    DLab(a, b, "a parameterized effect", DHelp("a declaration's rows are exactly what is written", more)))
+}
+fn any_row_kp(ps: List(KP)) -> Bool {
+  match ps { Nil -> False  Cons(KP(_, r), rest) -> r || any_row_kp(rest) }
 }
 fn adt_args(s: St, decl: String, xs: List(Sp(TypeAnn)), j: Int, cx: DeclCx, acc: List(Ty)) -> R(List(Ty)) {
   match xs {
@@ -2069,19 +2112,19 @@ fn decl_row_arg(s: St, a: Sp(TypeAnn), cx: DeclCx, decl: String, param: String) 
           match arity_get(re, n) {
             Yes(rv) -> R(phantom(ropen(rv)), s)
             No -> match named_get(pe, n) {
-              No -> R(TErr, undeclared_row_var(s, n, start, end))
-              Yes(_) -> R(TErr, diag(s, "E0400", wants_row(decl, param), start, end))
+              No -> R(TErr, undeclared_row_var(s, n, start, end, own))
+              Yes(_) -> R(TErr, diag_l(s, "E0400", wants_row(decl, param), start, end, "a type here"))
             }
           }
-        } else { R(TErr, diag(s, "E0400", wants_row(decl, param), start, end)) }
-        Sp(_, start, end) -> R(TErr, diag(s, "E0400", wants_row(decl, param), start, end))
+        } else { R(TErr, diag_l(s, "E0400", wants_row(decl, param), start, end, "a type here")) }
+        Sp(_, start, end) -> R(TErr, diag_l(s, "E0400", wants_row(decl, param), start, end, "a type here"))
       }
     }
   }
 }
 fn decl_type_arg(s: St, a: Sp(TypeAnn), cx: DeclCx, decl: String, param: String) -> R(Ty) {
   match a {
-    Sp(_, start, end) -> if is_row_arg(a) { R(TErr, diag(s, "E0400", wants_type(decl, param), start, end)) } else { elaborate_adt(s, a, cx) }
+    Sp(_, start, end) -> if is_row_arg(a) { R(TErr, diag_l(s, "E0400", wants_type(decl, param), start, end, "a row here")) } else { elaborate_adt(s, a, cx) }
   }
 }
 fn first_anns(xs: List(Sp(TypeAnn)), n: Int, acc: List(Sp(TypeAnn))) -> List(Sp(TypeAnn)) {
@@ -2484,7 +2527,7 @@ fn check_pattern(s: St, pat: Sp(Pattern), expected: Ty, env: List(Entry), acc: L
             let nf = len(fields)
             let na = len(args)
             let s4 = if na != nf {
-              diag(s3, "E0402", "constructor `" <> name <> "` expects " <> int.to_string(nf) <> " field(s), found " <> int.to_string(na), start, end)
+              diag_l(s3, "E0402", "constructor `" <> name <> "` expects " <> int.to_string(nf) <> " field(s), found " <> int.to_string(na), start, end, "wrong number of fields in pattern")
             } else { s3 }
             check_fields(s4, args, fields, env, acc)
           }
@@ -2516,7 +2559,7 @@ fn check_empty_match(s: St, t: Ty, start: Int, end: Int) -> St {
 }
 fn empty_match_error(s: St, rt: Ty, start: Int, end: Int) -> St {
   match show(rt, Names(Nil, 0)) {
-    Shown(text, _) -> diag(s, "E0430", "a match with no arms needs a scrutinee whose type has no constructors; this is `" <> text <> "`", start, end)
+    Shown(text, _) -> diag_lh(s, "E0430", "a match with no arms needs a scrutinee whose type has no constructors; this is `" <> text <> "`", start, end, "a value of this type may exist", "add arms, or match a value of an empty type such as `type Never { }`")
   }
 }
 fn sp_block(b: Sp(Block)) -> Block { match b { Sp(x, _, _) -> x } }
@@ -2527,7 +2570,7 @@ fn unify_cond(s: St, t: Ty, start: Int, end: Int) -> St {
       TB(2) -> unify(s2, t, TB(2), start, end)
       TErr -> unify(s2, t, TB(2), start, end)
       TVar(_) -> unify(s2, t, TB(2), start, end)
-      _ -> diag(s2, "E0403", "condition must be `Bool`", start, end)
+      _ -> match show(rt, Names(Nil, 0)) { Shown(w, _) -> diag_l(s2, "E0403", "condition must be `Bool`", start, end, "this is `" <> w <> "`") }
     }
   }
 }
@@ -2666,7 +2709,9 @@ fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: In
 fn ctor_call(s: St, name: String, k: Int, ts: List(Ty), start: Int, end: Int, env: List(Entry)) -> R(Ty) {
   if len(ts) != k {
     let plural = if k == 1 { "" } else { "s" }
-    R(TErr, diag(s, "E0433", "constructor `" <> name <> "` takes " <> int.to_string(k) <> " argument" <> plural <> " but was applied to a different number", start, end))
+    R(TErr, diag_lh(s, "E0433", "constructor `" <> name <> "` takes " <> int.to_string(k) <> " argument" <> plural <> " but was applied to a different number", start, end,
+      "wrong number of arguments for this constructor",
+      "Elya constructors are not curried — apply all " <> int.to_string(k) <> " argument" <> plural <> ", or wrap it in a lambda, e.g. `fn(x) { " <> name <> "(x, …) }`"))
   } else {
     match lookup(env, name) {
       No -> R(TErr, s)
@@ -3118,7 +3163,7 @@ fn handler_effect(s: St, cs: List(Sp(OpClause)), found: String) -> R(String) {
       match known {
         R(e, s2) -> if e == "" { handler_effect(s2, rest, found) } else {
           if found == "" { handler_effect(s2, rest, e) } else {
-            if found == e { handler_effect(s2, rest, found) } else { handler_effect(diag(s2, "E0423", "a handler must cover a single effect", a, b), rest, found) }
+            if found == e { handler_effect(s2, rest, found) } else { handler_effect(diag_l(s2, "E0423", "a handler must cover a single effect", a, b, "this clause handles `" <> e <> "`, but the handler already handles `" <> found <> "`"), rest, found) }
           }
         }
       }
@@ -3367,7 +3412,8 @@ fn one_shot(r: R(String), many: Bool, start: Int, end: Int) -> R(String) {
   match r {
     R(eff, s) -> if many && eff != "" {
       match is_multi(s, eff) {
-        R(yes, s2) -> R(eff, if yes { s2 } else { diag(s2, "E0427", "a one-shot effect cannot be handled with `multi`", start, end) })
+        R(yes, s2) -> R(eff, if yes { s2 } else { diag_lh(s2, "E0427", "a one-shot effect cannot be handled with `multi`", start, end, "`" <> eff <> "` is handled `with multi` here",
+          "effect `" <> eff <> "` is one-shot (its continuation resumes at most once); declare it `effect multi " <> eff <> " { … }` to allow multi-shot resumption, or drop `multi`") })
       }
     } else { R(eff, s) }
   }
@@ -3376,7 +3422,8 @@ fn one_shot(r: R(String), many: Bool, start: Int, end: Int) -> R(String) {
 // effect (`IO`), which a second resume repeats.
 fn repeats(s: St, amb_in: Int, start: Int, end: Int) -> St {
   match resolve_row(s, ropen(amb_in)) {
-    R(Row(ls, _), s2) -> if has_lab(ls, "IO") { warn(s2, "E0426", "a multi-shot handler may run its continuation's effects more than once", start, end) } else { s2 }
+    R(Row(ls, _), s2) -> if has_lab(ls, "IO") { warn_x(s2, "E0426", "a multi-shot handler may run its continuation's effects more than once", start, end,
+      DLab(start, end, "the handled computation performs {IO}; a multi-shot resume repeats those effects", DHelp("best-effort lint — a full guarantee awaits linear/affine types", DXEnd))) } else { s2 }
   }
 }
 // One instantiation of the handled effect's parameters, shared by the
@@ -3935,7 +3982,7 @@ fn named_rows(s: St, fns: List(FnInfo), ms: List(Mem)) -> St {
 fn check_named_row(s: St, amb: Int, labels: List(LabelAnn), v: Sp(String)) -> St {
   match resolve_row(s, ropen(amb)) {
     R(Row(performed, _), s2) -> match unused_labs(labels, performed) {
-      Cons(Lab(_, _, a, b), _) -> diag(s2, "E0423", "effect row mismatch", a, b)
+      Cons(Lab(k, x, a, b), more) -> row_mismatch(s2, Cons(Lab(k, x, a, b), more), a, b, "the declared row includes an effect the body never performs")
       Nil -> match v {
         Sp(name, vs, ve) -> match ann_row(s2, name, vs, ve) {
           R(tail, s2b) -> match rhead(s2b, ROpen(tail)) {
@@ -3944,7 +3991,7 @@ fn check_named_row(s: St, amb: Int, labels: List(LabelAnn), v: Sp(String)) -> St
           // own `Async(e)` under `/ {e}`) cannot be in it.
           let now = match now_t { ROpen(w) -> w  _ -> tail }
           match left_out(s2c, performed, labels, now) {
-          R(Cons(Lab(_, _, a, b), _), s2d) -> diag(s2d, "E0423", "effect row mismatch", a, b)
+          R(Cons(Lab(k, _, a, b), more), s2d) -> row_mismatch(s2d, Cons(Lab(k, Nil, a, b), more), a, b, "the body performs an effect the declared row does not")
           R(Nil, s3) -> {
             let m = performed_of(labels, performed, Nil)
             match labels {
@@ -4014,14 +4061,32 @@ fn check_exact_row(s: St, amb: Int, declared: List(LabelAnn)) -> St {
     R(Row(performed, _), s2) -> match declared {
       Nil -> match performed {
         Nil -> s2
-        Cons(Lab(_, _, a, b), _) -> diag(s2, "E0421", "this function is declared pure but performs `" <> join_labs(performed, "") <> "`", a, b)
+        Cons(Lab(_, _, a, b), _) -> diag_x(s2, "E0421", "this function is declared pure but performs `" <> join_labs(performed, "") <> "`", a, b,
+          DLab(a, b, "performed here", DHelp("the declared row is {} (pure); the body performs {" <> join_labs(performed, "") <> "}", DXEnd)))
       }
       _ -> {
-        let s3 = match extra_labs(performed, declared) { Cons(Lab(_, _, a, b), _) -> diag(s2, "E0423", "effect row mismatch", a, b)  Nil -> s2 }
-        match unused_labs(declared, performed) { Cons(Lab(_, _, a, b), _) -> diag(s3, "E0423", "effect row mismatch", a, b)  Nil -> s3 }
+        let s3 = match extra_labs(performed, declared) { Cons(Lab(k, x, a, b), more) -> row_mismatch(s2, Cons(Lab(k, x, a, b), more), a, b, "the body performs an effect the declared row does not")  Nil -> s2 }
+        match unused_labs(declared, performed) { Cons(Lab(k, x, a, b), more) -> row_mismatch(s3, Cons(Lab(k, x, a, b), more), a, b, "the declared row includes an effect the body never performs")  Nil -> s3 }
       }
     }
   }
+}
+// `emit_row_mismatch`: E0423 with its note, and the names the rows differ
+// by, sorted and each once, as its help.
+fn row_mismatch(s: St, differ: List(Lab), start: Int, end: Int, note: String) -> St {
+  diag_lh(s, "E0423", "effect row mismatch", start, end, note, "the rows differ by exactly: {" <> join_names(sorted_names(differ, Nil), "") <> "}")
+}
+fn sorted_names(ls: List(Lab), acc: List(String)) -> List(String) {
+  match ls { Nil -> acc  Cons(Lab(n, _, _, _), rest) -> sorted_names(rest, insert_name(acc, n)) }
+}
+fn insert_name(xs: List(String), n: String) -> List(String) {
+  match xs {
+    Nil -> Cons(n, Nil)
+    Cons(x, rest) -> if x == n { xs } else { if str_lt(n, x, 0) { Cons(n, xs) } else { Cons(x, insert_name(rest, n)) } }
+  }
+}
+fn join_names(xs: List(String), acc: String) -> String {
+  match xs { Nil -> acc  Cons(x, rest) -> join_names(rest, if acc == "" { x } else { acc <> ", " <> x }) }
 }
 fn join_labs(ls: List(Lab), acc: String) -> String {
   match ls { Nil -> acc  Cons(Lab(n, _, _, _), rest) -> join_labs(rest, if acc == "" { n } else { acc <> ", " <> n }) }
@@ -4046,7 +4111,8 @@ fn check_main_discharge(s: St, amb: Int) -> St {
 fn unhandled(s: St, ls: List(Lab)) -> St {
   match ls {
     Nil -> s
-    Cons(Lab(n, _, a, b), rest) -> unhandled(if n == "IO" { s } else { diag(s, "E0420", "effect `" <> n <> "` is never handled", a, b) }, rest)
+    Cons(Lab(n, _, a, b), rest) -> unhandled(if n == "IO" { s } else { diag_lh(s, "E0420", "effect `" <> n <> "` is never handled", a, b, "`" <> n <> "` is performed here",
+      "`main` may perform only {IO}; handle it with `handle … with { " <> n <> ".op(..) -> … }`") }, rest)
   }
 }
 // 2.8, E0434: every row a `with any` handler handles is data: each label a
@@ -4374,12 +4440,32 @@ fn dump_schemes(ls: List(SchemeLine), b: Buffer) -> Buffer {
   }
 }
 fn any_error(ds: List(Diag)) -> Bool {
-  match ds { Nil -> False  Cons(Diag(k, _, _, _, _), rest) -> k == "error" || any_error(rest) }
+  match ds { Nil -> False  Cons(Diag(k, _, _, _, _, _), rest) -> k == "error" || any_error(rest) }
 }
-fn dump_diags(ds: List(Diag), b: Buffer) -> Buffer {
+fn dump_diags(ds: List(Diag), b: Buffer) -> Buffer { dump_diags_with(ds, b, False) }
+// With `full`, each diagnostic's labels then its helps, indented
+// (`ast_dump::dump_diagnostics_full`).
+fn dump_diags_with(ds: List(Diag), b: Buffer, full: Bool) -> Buffer {
   match ds {
     Nil -> b
-    Cons(Diag(kind, code, msg, start, end), rest) -> dump_diags(rest, buffer.push(b, kind <> " " <> code <> " " <> int.to_string(start) <> " " <> int.to_string(end) <> " " <> quoted(msg) <> "\n"))
+    Cons(Diag(kind, code, msg, start, end, dx), rest) -> {
+      let b1 = buffer.push(b, kind <> " " <> code <> " " <> int.to_string(start) <> " " <> int.to_string(end) <> " " <> quoted(msg) <> "\n")
+      dump_diags_with(rest, if full { dump_helps(dx, dump_labs(dx, b1)) } else { b1 }, full)
+    }
+  }
+}
+fn dump_labs(dx: DX, b: Buffer) -> Buffer {
+  match dx {
+    DXEnd -> b
+    DLab(a, e, m, rest) -> dump_labs(rest, buffer.push(b, "  label " <> int.to_string(a) <> " " <> int.to_string(e) <> " " <> quoted(m) <> "\n"))
+    DHelp(_, rest) -> dump_labs(rest, b)
+  }
+}
+fn dump_helps(dx: DX, b: Buffer) -> Buffer {
+  match dx {
+    DXEnd -> b
+    DLab(_, _, _, rest) -> dump_helps(rest, b)
+    DHelp(h, rest) -> dump_helps(rest, buffer.push(b, "  help " <> quoted(h) <> "\n"))
   }
 }
 
@@ -4425,17 +4511,19 @@ fn all_diags(ds0: List(Diag), hx: Hx) -> List(Diag) {
 pub fn check_dump(m: Module, size: Int) -> String { check_dump_with_grants(m, size, F6End) }
 // `elya check --dump` over a program of modules: a refused grant's errors
 // are printed alone, as Rust's CLI prints every error outside E04xx.
-pub fn check_dump_with_grants(m: Module, size: Int, grants: F6Grants) -> String {
+pub fn check_dump_with_grants(m: Module, size: Int, grants: F6Grants) -> String { check_dump_full(m, size, grants, False) }
+// With `full`, `elya check --dump-full`: each diagnostic's labels and helps.
+fn check_dump_full(m: Module, size: Int, grants: F6Grants, full: Bool) -> String {
   match infer_module(m, size) {
     Ran(lines, env, s0) -> match f6_pass(m, s0, env, grants) {
-     F6Diags(Cons(g, gs), s) -> match s { St(_, _, _, _, _, _, _, _, _, _) -> buffer.finish(dump_diags(Cons(g, gs), buffer.new())) }
+     F6Diags(Cons(g, gs), s) -> match s { St(_, _, _, _, _, _, _, _, _, _) -> buffer.finish(dump_diags_with(Cons(g, gs), buffer.new(), full)) }
      F6Diags(Nil, s) -> match s {
       St(sub, lv, cur, ds0, rs, cx, rw, gx, eq, hx) -> {
         let ds = all_diags(ds0, hx)
         let b1 = dump_schemes(sort_by(rev(lines), line_le), buffer.new())
         let recs = last_per_span(sort_by(rs, rec_le), 0 - 1, 0 - 1, Nil)
         match dump_types(St(sub, lv, cur, Nil, Nil, cx, rw, gx, eq, hx), recs, b1) {
-          R(b2, _) -> buffer.finish(dump_diags(ds, b2))
+          R(b2, _) -> buffer.finish(dump_diags_with(ds, b2, full))
         }
       }
      }
@@ -4502,23 +4590,27 @@ pub fn check_parts(m: Module, size: Int, grants: F6Grants) -> Parts {
 pub fn no_names() -> Names { Names(Nil, 0) }
 
 // One file, parsed alone; or with the standard modules' directory as the
-// second argument, a program of modules through the resolver (F6).
+// second argument, a program of modules through the resolver (F6). A first
+// argument `--full` prints each diagnostic's labels and helps too (`elya
+// check --dump-full`).
 pub fn main() / {IO} {
-  if io.arg_count() > 1 { main_modules() } else { main_file() }
+  let full = io.arg_count() > 0 && io.arg(0) == "--full"
+  let k = if full { 1 } else { 0 }
+  if io.arg_count() > k + 1 { main_modules(k, full) } else { main_file(k, full) }
 }
-fn main_modules() / {IO} -> Unit {
-  match resolver.resolved(io.arg(0), io.arg(1)) {
+fn main_modules(k: Int, full: Bool) / {IO} -> Unit {
+  match resolver.resolved(io.arg(k), io.arg(k + 1)) {
     Resolved(m, size, bad, rtext, grants) -> {
-      let out = if bad { rtext } else { check_dump_with_grants(m, size, grants) }
+      let out = if bad { rtext } else { check_dump_full(m, size, grants, full) }
       if string.length(out) == 0 { Unit } else { io.println(string.slice(out, 0, string.length(out) - 1)) }
     }
   }
 }
-fn main_file() / {IO} -> Unit {
-  let text = io.read_file(io.arg(0))
+fn main_file(k: Int, full: Bool) / {IO} -> Unit {
+  let text = io.read_file(io.arg(k))
   match parse.parse_tree(text) {
     Parsed(m, _) -> {
-      let out = check_dump(m, string.length(text))
+      let out = check_dump_full(m, string.length(text), F6End, full)
       if string.length(out) == 0 { Unit } else { io.println(string.slice(out, 0, string.length(out) - 1)) }
     }
     ParseError(_, _, _) -> Unit
@@ -4691,7 +4783,7 @@ fn f6_emit(target: String, granted: List(Sp(String)), a: Int, b: Int, exposed: L
     Nil -> acc
     Cons(eff, rest) -> {
       let acc = if f6_has_grant(granted, eff) { acc } else {
-        Cons(Diag("error", "E0606", "module `" <> target <> "` can perform `" <> eff <> "`, which this import does not grant", a, b), acc)
+        Cons(Diag("error", "E0606", "module `" <> target <> "` can perform `" <> eff <> "`, which this import does not grant", a, b, DXEnd), acc)
       }
       f6_emit(target, granted, a, b, rest, acc)
     }

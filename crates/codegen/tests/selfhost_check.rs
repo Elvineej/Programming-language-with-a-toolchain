@@ -159,7 +159,7 @@ fn native_proof() {
     let std_dir = root.join("src/std");
     for (i, files) in support::FOCUSED_F6.iter().enumerate() {
         let dir = scratch.path().join(format!("f6-{i}"));
-        let (path, want) = support::f6_program(&dir, files);
+        let (path, want) = support::f6_program(&dir, files, false);
         let output = Command::new(&executable)
             // Forward slashes: the resolver in Elya finds a root's
             // directory by `/` alone (as on Linux, where a backslash is part of a name).

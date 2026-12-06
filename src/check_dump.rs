@@ -20,6 +20,12 @@ use std::fmt::Write;
 /// The checker's verdict on `module` (resolved and merged, as the front end
 /// leaves it).
 pub fn dump(module: &Module) -> String {
+    dump_with(module, false)
+}
+
+/// `dump`, its diagnostics with their labels and helps when `full`
+/// (`elya check --dump-full`, spec 2026-12-06-elya-renderer-in-elya R0).
+pub fn dump_with(module: &Module, full: bool) -> String {
     let (mut schemes, diags, typed) = crate::types::infer_for_dump(module);
     schemes.sort();
     let mut out = String::new();
@@ -30,7 +36,11 @@ pub fn dump(module: &Module) -> String {
         let t = TyPrinter::new().render(ty);
         writeln!(out, "type {} {} {t}", span.start, span.end).expect("a String takes writes");
     }
-    out.push_str(&crate::ast_dump::dump_diagnostics(&diags));
+    out.push_str(&if full {
+        crate::ast_dump::dump_diagnostics_full(&diags)
+    } else {
+        crate::ast_dump::dump_diagnostics(&diags)
+    });
     out
 }
 

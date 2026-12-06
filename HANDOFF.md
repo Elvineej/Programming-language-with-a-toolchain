@@ -940,7 +940,17 @@ before Rust can retire (spec D4, as of 2026-12-06): a diagnostic renderer in
 Elya (the driver prints the dump form), spec
 `2026-12-06-elya-renderer-in-elya-design.md`: measured, decided, not built;
 its larger half is the passes in Elya carrying every label and help (R0),
-splittable by pass. Decided 2026-12-06 by the maintainer:
+splittable by pass. **R0 begun (2026-12-06):** `elya check --dump-full`
+prints each diagnostic's labels and helps; `selfhost/check.elya` takes
+`--full`, its `Diag` carries a `DX` chain, and tests/selfhost_check.rs
+compares the two with the codes on `NOT_CARRIED`
+(tests/support/selfhost_check.rs) set aside: a list that only shrinks.
+Carried: E0400-E0403, E0420, E0421, E0423, E0424, E0426, E0427, E0430,
+E0432, E0433. Next: the affine codes (E0428, E0429, E0437-E0439: the
+affine pass must keep the second span of each violation, Rust's
+`DupMark`/`Why`), E0434-E0436, E0606, then the other passes (resolve,
+parse, lex, exhaust) and the renderer itself. E0426's set is written
+`{IO}` in Elya, as `OBSERVABLE_EFFECTS` is today. Decided 2026-12-06 by the maintainer:
 `elya run` is build and execute (the driver in Elya does it; the evaluator
 stays only as the tests' oracle). The driver's platform flags and exit status
 were done earlier (`io.os`, `io.exit`).

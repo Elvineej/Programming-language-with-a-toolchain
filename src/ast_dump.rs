@@ -62,6 +62,31 @@ pub fn dump_diagnostics(diags: &[crate::diag::Diagnostic]) -> String {
     out
 }
 
+/// `dump_diagnostics` with every label and help under each line (spec
+/// 2026-12-06-elya-renderer-in-elya R0): `  label <start> <end> "<message>"`
+/// for each label, the first included, then `  help "<text>"` for each help.
+/// What the passes in Elya must carry before they can render.
+pub fn dump_diagnostics_full(diags: &[crate::diag::Diagnostic]) -> String {
+    let mut out = String::new();
+    for d in diags {
+        out.push_str(&dump_diagnostics(std::slice::from_ref(d)));
+        for l in &d.labels {
+            writeln!(
+                out,
+                "  label {} {} {}",
+                l.span.start,
+                l.span.end,
+                quoted(&l.message)
+            )
+            .expect("a String takes writes");
+        }
+        for h in &d.helps {
+            writeln!(out, "  help {}", quoted(h)).expect("a String takes writes");
+        }
+    }
+    out
+}
+
 /// `text` quoted, `\n`, `\t`, `\r`, `\\` and `"` escaped (the lexer's dump).
 pub fn quoted(text: &str) -> String {
     let mut out = String::from("\"");
