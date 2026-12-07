@@ -1,6 +1,7 @@
 # The diagnostic renderer in Elya
 
-2026-12-06. Status: decided, not built. The last item left before Rust can
+2026-12-06. Status: R0 built (every pass carries its labels and helps);
+R1 stage (a) built 2026-12-07 (`selfhost/render.elya`). The last item left before Rust can
 retire besides the evaluator's role as the tests' oracle (spec
 `2026-11-28-elya-retiring-rust-design.md` T1 (3); T2 decided: `run` is build
 and execute). Design choices are Claude's.

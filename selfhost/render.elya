@@ -1,0 +1,399 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// The diagnostic renderer in Elya (spec
+// docs/superpowers/specs/2026-12-06-elya-renderer-in-elya-design.md R1).
+// Oracle: `src/diag.rs`'s `render`, through ariadne 0.4.1's `write.rs`
+// (byte offsets, every label red, the default config: Unicode, colours,
+// not compact, underlines, a label attached at its middle, a cross gap).
+// It ports that algorithm as written, the paths stage (a) takes: one file,
+// every label on one line, any number of labels on one or more lines,
+// the header, the margin, underlines and arrows, the help (the last one,
+// as `render` keeps it), warnings. A diagnostic outside the stage prints
+// `fallback` instead, counted by the test, never drawn wrongly: a label
+// spanning lines, one outside the file, or a line it draws holding a
+// byte outside ASCII (character widths, R4, not ported yet).
+//
+// Input: the diagnostics in `--dump-full`'s form (`error <code> <start>
+// <end> "<message>"`, then `  label ..` and `  help ..` lines).
+
+// The lines of a text (ariadne's `Source::from`): each its character
+// offset and length, byte offset and length, its terminator included; a
+// line ends after `\r`, `\n`, `\x0B`, `\x0C`, U+0085, U+2028 or U+2029,
+// and `\r\n` is one terminator.
+type Lines { LEnd, LCons(Int, Int, Int, Int, Lines) }
+// A line found: its index, character offset and length, byte offset and
+// length.
+type LHit { LNo, LAt(Int, Int, Int, Int, Int) }
+// Labels: byte spans and messages, as given.
+type RLabs { REnd, RL(Int, Int, String, RLabs) }
+// A diagnostic: an error (or a warning), code, message, labels, whether it
+// has a help, and the one kept (the last).
+type RD { RD(Bool, String, String, RLabs, Bool, String) }
+type RDs { RDEnd, RDCons(RD, RDs) }
+// A label as drawn: its character span and message.
+type CLabs { CEnd, CL(Int, Int, String, CLabs) }
+// A line's labels in drawing order: column, character span, message.
+type LLs { LLEnd, LL(Int, Int, Int, String, LLs) }
+
+// ---- Text ---------------------------------------------------------------
+
+// The escape byte (Elya's strings have no escape for it).
+fn esc() -> String { "" }
+fn paint(colour: String, s: String) -> String { esc() <> "[" <> colour <> "m" <> s <> esc() <> "[0m" }
+fn red() -> String { "31" }
+fn margin_colour() -> String { "38;5;246" }
+fn skipped_colour() -> String { "38;5;240" }
+fn unimportant_colour() -> String { "38;5;249" }
+fn note_colour() -> String { "38;5;115" }
+fn repeat(s: String, n: Int, acc: String) -> String { if n <= 0 { acc } else { repeat(s, n - 1, acc <> s) } }
+fn spaces(n: Int) -> String { repeat(" ", n, "") }
+fn digits(n: Int) -> Int { if n < 10 { 1 } else { 1 + digits(n / 10) } }
+fn its(n: Int) -> String { int.to_string(n) }
+// UTF-8: a character starts at every byte that does not continue one.
+fn chars_in(t: String, from: Int, to: Int, acc: Int) -> Int {
+  if from >= to { acc } else {
+    let c = string.byte_at(t, from)
+    chars_in(t, from + 1, to, if c >= 128 && c < 192 { acc } else { acc + 1 })
+  }
+}
+fn ascii(t: String, from: Int, to: Int) -> Bool {
+  if from >= to { True } else { string.byte_at(t, from) < 128 && ascii(t, from + 1, to) }
+}
+
+// ---- Lines (`source.rs`) -------------------------------------------------
+
+// The bytes of a terminator at `i` (0: none) and the characters it counts.
+fn term_bytes(t: String, i: Int) -> Int {
+  let n = string.length(t)
+  let c = string.byte_at(t, i)
+  if c == 13 { if i + 1 < n && string.byte_at(t, i + 1) == 10 { 2 } else { 1 } } else {
+    if c == 10 || c == 11 || c == 12 { 1 } else {
+      if c == 194 && i + 1 < n && string.byte_at(t, i + 1) == 133 { 2 } else {
+        if c == 226 && i + 2 < n && string.byte_at(t, i + 1) == 128 && (string.byte_at(t, i + 2) == 168 || string.byte_at(t, i + 2) == 169) { 3 } else { 0 }
+      }
+    }
+  }
+}
+// Newest first: `bs`/`cs` the line's byte and character offsets, `cc` the
+// characters seen in it.
+fn split_at(t: String, i: Int, bs: Int, cs: Int, cc: Int, acc: Lines) -> Lines {
+  if i >= string.length(t) {
+    if i > bs { LCons(cs, cc, bs, i - bs, acc) } else { acc }
+  } else {
+    let k = term_bytes(t, i)
+    if k > 0 {
+      let tc = if k == 2 && string.byte_at(t, i) == 13 { 2 } else { 1 }
+      split_at(t, i + k, i + k, cs + cc + tc, 0, LCons(cs, cc + tc, bs, i + k - bs, acc))
+    } else {
+      let c = string.byte_at(t, i)
+      split_at(t, i + 1, bs, cs, if c >= 128 && c < 192 { cc } else { cc + 1 }, acc)
+    }
+  }
+}
+fn rev_lines(ls: Lines, acc: Lines) -> Lines {
+  match ls { LEnd -> acc  LCons(a, b, c, d, rest) -> rev_lines(rest, LCons(a, b, c, d, acc)) }
+}
+fn lines_of(t: String) -> Lines { rev_lines(split_at(t, 0, 0, 0, 0, LEnd), LEnd) }
+fn line_count(ls: Lines, n: Int) -> Int { match ls { LEnd -> n  LCons(_, _, _, _, rest) -> line_count(rest, n + 1) } }
+fn line_at(ls: Lines, idx: Int, i: Int) -> LHit {
+  match ls { LEnd -> LNo  LCons(o, cl, bo, bl, rest) -> if i == idx { LAt(i, o, cl, bo, bl) } else { line_at(rest, idx, i + 1) } }
+}
+// `get_byte_line`: the last line starting at or before `b` (none past the
+// text's end).
+fn byte_line(ls: Lines, b: Int, total: Int) -> LHit { if b > total { LNo } else { byte_line_in(ls, b, 0, LNo) } }
+fn byte_line_in(ls: Lines, b: Int, i: Int, found: LHit) -> LHit {
+  match ls { LEnd -> found  LCons(o, cl, bo, bl, rest) -> if bo <= b { byte_line_in(rest, b, i + 1, LAt(i, o, cl, bo, bl)) } else { found } }
+}
+// `get_offset_line`, by characters.
+fn char_line(ls: Lines, c: Int, total: Int) -> LHit { if c > total { LNo } else { char_line_in(ls, c, 0, LNo) } }
+fn char_line_in(ls: Lines, c: Int, i: Int, found: LHit) -> LHit {
+  match ls { LEnd -> found  LCons(o, cl, bo, bl, rest) -> if o <= c { char_line_in(rest, c, i + 1, LAt(i, o, cl, bo, bl)) } else { found } }
+}
+fn total_chars(ls: Lines, acc: Int) -> Int { match ls { LEnd -> acc  LCons(_, cl, _, _, rest) -> total_chars(rest, acc + cl) } }
+fn hit_idx(h: LHit, none: Int) -> Int { match h { LNo -> none  LAt(i, _, _, _, _) -> i } }
+
+// ---- Labels (`get_source_groups`) ----------------------------------------
+
+// A label's character span, or `ok` false: outside the text, or spanning
+// lines (stage (c)).
+type CSpan { CSpan(Bool, Int, Int) }
+fn char_span(t: String, ls: Lines, s: Int, e: Int) -> CSpan {
+  let n = string.length(t)
+  match byte_line(ls, s, n) {
+    LNo -> CSpan(False, 0, 0)
+    LAt(si, so, _, sbo, sbl) -> {
+      let col = s - sbo
+      let sc = so + chars_in(t, sbo, sbo + (if col < sbl { col } else { sbl }), 0)
+      if s >= e { CSpan(True, sc, sc) } else {
+        match byte_line(ls, e - 1, n) {
+          LNo -> CSpan(False, 0, 0)
+          LAt(ei, eo, _, ebo, _) -> if ei != si { CSpan(False, 0, 0) } else { CSpan(True, sc, eo + chars_in(t, ebo, e, 0)) }
+        }
+      }
+    }
+  }
+}
+// The labels as drawn, in order, or fallback when one is not in stage (a).
+type Conv { Conv(Bool, CLabs) }
+fn convert(t: String, ls: Lines, xs: RLabs) -> Conv {
+  match xs {
+    REnd -> Conv(True, CEnd)
+    // Past the text's end ariadne drops the label, or panics (an end one
+    // byte past it): both fall back.
+    RL(s, e, m, rest) -> if s > string.length(t) || e > string.length(t) { Conv(False, CEnd) } else {
+      match char_span(t, ls, s, e) {
+        CSpan(ok, a, b) -> if !ok { Conv(False, CEnd) } else {
+          match convert(t, ls, rest) { Conv(ok2, cs) -> Conv(ok2, CL(a, b, m, cs)) }
+        }
+      }
+    }
+  }
+}
+fn span_min(cs: CLabs, acc: Int) -> Int { match cs { CEnd -> acc  CL(a, _, _, rest) -> span_min(rest, if a < acc { a } else { acc }) } }
+fn span_max(cs: CLabs, acc: Int) -> Int { match cs { CEnd -> acc  CL(_, b, _, rest) -> span_max(rest, if b > acc { b } else { acc }) } }
+
+// ---- One line's labels ---------------------------------------------------
+
+// The labels within the line, sorted by column then by start, later first
+// (`sort_by_key(order, col, !start)`, stable).
+fn line_labels(cs: CLabs, lo: Int, le: Int, acc: LLs) -> LLs {
+  match cs {
+    CEnd -> acc
+    CL(a, b, m, rest) -> if a >= lo && b <= le {
+      let mid = (a + b) / 2
+      line_labels(rest, lo, le, insert_ll(acc, (if mid > a { mid } else { a }) - lo, a, b, m))
+    } else { line_labels(rest, lo, le, acc) }
+  }
+}
+fn insert_ll(xs: LLs, col: Int, a: Int, b: Int, m: String) -> LLs {
+  match xs {
+    LLEnd -> LL(col, a, b, m, LLEnd)
+    LL(c2, a2, b2, m2, rest) -> if col < c2 || (col == c2 && a > a2) { LL(col, a, b, m, xs) } else { LL(c2, a2, b2, m2, insert_ll(rest, col, a, b, m)) }
+  }
+}
+fn ll_len(xs: LLs, n: Int) -> Int { match xs { LLEnd -> n  LL(_, _, _, _, rest) -> ll_len(rest, n + 1) } }
+fn arrow_len(xs: LLs, lo: Int, acc: Int) -> Int {
+  match xs { LLEnd -> acc + 2  LL(_, _, b, _, rest) -> arrow_len(rest, lo, if b - lo > acc { b - lo } else { acc }) }
+}
+// A label at index `row` or later with its arrow at `col` (`get_vbar`).
+fn vbar_at(xs: LLs, col: Int, row: Int, j: Int) -> Bool {
+  match xs { LLEnd -> False  LL(c, _, _, _, rest) -> (j >= row && c == col) || vbar_at(rest, col, row, j + 1) }
+}
+// A label covering character `at` (`get_highlight`, `get_underline`: every
+// label is red, so which one does not matter).
+fn covered(xs: LLs, at: Int) -> Bool {
+  match xs { LLEnd -> False  LL(_, a, b, _, rest) -> (a <= at && at < b) || covered(rest, at) }
+}
+fn nth_ll(xs: LLs, n: Int) -> LLs { match xs { LLEnd -> LLEnd  LL(_, _, _, _, rest) -> if n == 0 { xs } else { nth_ll(rest, n - 1) } } }
+
+// ---- Drawing -------------------------------------------------------------
+
+fn margin_line(w: Int, idx: Int) -> String {
+  " " <> paint(margin_colour(), spaces(w - digits(idx + 1)) <> its(idx + 1) <> " │") <> " "
+}
+fn margin_skip(w: Int, ell: Bool) -> String {
+  " " <> paint(skipped_colour(), spaces(w + 1) <> (if ell { "┆" } else { "│" })) <> " "
+}
+// The line's text without its trailing whitespace (`trim_end`), as a byte
+// range.
+fn trimmed_end(t: String, from: Int, to: Int) -> Int {
+  if to <= from { from } else {
+    let c = string.byte_at(t, to - 1)
+    if c == 32 || (c >= 9 && c <= 13) { trimmed_end(t, from, to - 1) } else { to }
+  }
+}
+// A character's width at column `col` (`char_width`): a tab reaches the
+// next stop of 4.
+fn width_at(t: String, i: Int, col: Int) -> Int {
+  if string.byte_at(t, i) == 9 { (col / 4 + 1) * 4 - col } else { 1 }
+}
+fn draw_text(b: Buffer, t: String, i: Int, end: Int, col: Int, lo: Int, xs: LLs) -> Buffer {
+  if i >= end { b } else {
+    let c = string.byte_at(t, i)
+    let colour = if covered(xs, lo + col) { red() } else { unimportant_colour() }
+    let b2 = if c == 9 { buffer.push(b, repeat(paint(colour, " "), width_at(t, i, col), "")) } else {
+      if c == 32 || (c >= 9 && c <= 13) { buffer.push(b, paint(colour, " ")) } else { buffer.push(b, paint(colour, string.slice(t, i, i + 1))) }
+    }
+    draw_text(b2, t, i + 1, end, col + 1, lo, xs)
+  }
+}
+// The width of column `col`: the character there, or 1 past the text.
+fn col_width(t: String, from: Int, end: Int, col: Int) -> Int {
+  if from + col < end { width_at(t, from + col, col) } else { 1 }
+}
+// A cell drawn `width` times: its first character, then its tail.
+fn cell(c: String, tail: String, width: Int) -> String { if width > 0 { c <> repeat(tail, width - 1, "") } else { "" } }
+// The underline row's line (`Lines alternate`).
+fn under_row(b: Buffer, t: String, from: Int, end: Int, col: Int, n: Int, lo: Int, xs: LLs, row: Int) -> Buffer {
+  if col >= n { b } else {
+    let width = col_width(t, from, end, col)
+    let vbar = vbar_at(xs, col, row, 0)
+    let under = row == 0 && covered(xs, lo + col)
+    let s = if vbar {
+      if under { cell(paint(red(), "┬"), paint(red(), "─"), width) } else { cell(paint(red(), "│"), paint(red(), " "), width) }
+    } else { if under { cell(paint(red(), "─"), paint(red(), "─"), width) } else { cell(" ", " ", width) } }
+    under_row(buffer.push(b, s), t, from, end, col + 1, n, lo, xs, row)
+  }
+}
+// The arrow row's line (`Lines`) for the label at `lcol`.
+fn arrow_row(b: Buffer, t: String, from: Int, end: Int, col: Int, n: Int, xs: LLs, row: Int, lcol: Int) -> Buffer {
+  if col >= n { b } else {
+    let width = col_width(t, from, end, col)
+    let hbar = col > lcol
+    let s = if col == lcol { cell(paint(red(), "╰"), paint(red(), "─"), width) } else {
+      if vbar_at(xs, col, row, 0) {
+        if hbar { cell(paint(red(), "─"), paint(red(), "─"), width) } else { cell(paint(red(), "│"), paint(red(), " "), width) }
+      } else { if hbar { cell(paint(red(), "─"), paint(red(), "─"), width) } else { cell(" ", " ", width) } }
+    }
+    arrow_row(buffer.push(b, s), t, from, end, col + 1, n, xs, row, lcol)
+  }
+}
+fn arrows(b: Buffer, t: String, from: Int, end: Int, n: Int, lo: Int, w: Int, xs: LLs, row: Int) -> Buffer {
+  match nth_ll(xs, row) {
+    LLEnd -> b
+    LL(lcol, _, _, m, _) -> {
+      let b = buffer.push(under_row(buffer.push(b, margin_skip(w, False)), t, from, end, 0, n, lo, xs, row), "\n")
+      let b = buffer.push(arrow_row(buffer.push(b, margin_skip(w, False)), t, from, end, 0, n, xs, row, lcol), " " <> m <> "\n")
+      arrows(b, t, from, end, n, lo, w, xs, row + 1)
+    }
+  }
+}
+// The lines `idx` to `last`, `ell` after a line without labels.
+fn draw_lines(b: Buffer, t: String, ls: Lines, cs: CLabs, idx: Int, last: Int, w: Int, ell: Bool) -> Buffer {
+  if idx >= last { b } else {
+    match line_at(ls, idx, 0) {
+      LNo -> draw_lines(b, t, ls, cs, idx + 1, last, w, ell)
+      LAt(_, lo, cl, bo, bl) -> {
+        let xs = line_labels(cs, lo, lo + cl, LLEnd)
+        match xs {
+          LLEnd -> if ell { draw_lines(b, t, ls, cs, idx + 1, last, w, True) } else {
+            draw_lines(buffer.push(b, margin_skip(w, False) <> "\n"), t, ls, cs, idx + 1, last, w, True)
+          }
+          _ -> {
+            let end = trimmed_end(t, bo, bo + bl)
+            let b = buffer.push(draw_text(buffer.push(b, margin_line(w, idx)), t, bo, end, 0, lo, xs), "\n")
+            let b = arrows(b, t, bo, end, arrow_len(xs, lo, 0), lo, w, xs, 0)
+            draw_lines(b, t, ls, cs, idx + 1, last, w, False)
+          }
+        }
+      }
+    }
+  }
+}
+// Every line it draws holds ASCII only (stage (a)).
+fn lines_ascii(t: String, ls: Lines, idx: Int, last: Int) -> Bool {
+  if idx >= last { True } else {
+    match line_at(ls, idx, 0) { LNo -> True  LAt(_, _, _, bo, bl) -> ascii(t, bo, bo + bl) && lines_ascii(t, ls, idx + 1, last) }
+  }
+}
+
+// One diagnostic, rendered, or `fallback`.
+pub fn render_one(d: RD, name: String, t: String, ls: Lines) -> String {
+  match d {
+    RD(err, code, msg, labs, helped, help) -> {
+      let header = paint(if err { red() } else { "33" }, "[" <> code <> "] " <> (if err { "Error" } else { "Warning" }) <> ":") <> " " <> msg <> "\n"
+      match convert(t, ls, labs) {
+        Conv(ok, cs) -> if !ok { "fallback\n" } else {
+          match cs {
+            CEnd -> header
+            CL(_, _, _, _) -> {
+              let total = total_chars(ls, 0)
+              let lo = span_min(cs, 1000000000)
+              let hi = span_max(cs, 0)
+              let first = hit_idx(char_line(ls, lo, total), 0)
+              let last = hit_idx(char_line(ls, if hi - 1 > lo { hi - 1 } else { lo }, total), line_count(ls, 0) - 1) + 1
+              if !lines_ascii(t, ls, first, last) { "fallback\n" } else {
+                let w = digits(last)
+                let at = match labs { RL(s, _, _, _) -> s  REnd -> 0 }
+                let lc = match byte_line(ls, at, string.length(t)) {
+                  LNo -> ":?:?"
+                  LAt(i, _, _, bo, bl) -> ":" <> its(i + 1) <> ":" <> its(chars_in(t, bo, bo + (if at - bo < bl { at - bo } else { bl }), 0) + 1)
+                }
+                let b = buffer.push(buffer.new(), header)
+                let b = buffer.push(b, spaces(w + 2) <> paint(margin_colour(), "╭") <> paint(margin_colour(), "─") <> paint(margin_colour(), "[") <> name <> lc <> paint(margin_colour(), "]") <> "\n")
+                let b = buffer.push(b, spaces(w + 2) <> paint(margin_colour(), "│") <> "\n")
+                let b = draw_lines(b, t, ls, cs, first, last, w, False)
+                let b = if !helped { b } else {
+                  buffer.push(buffer.push(b, margin_skip(w, False) <> "\n"), margin_skip(w, False) <> paint(note_colour(), "Help") <> ": " <> help <> "\n")
+                }
+                buffer.finish(buffer.push(b, paint(margin_colour(), repeat("─", w + 2, "") <> "╯") <> "\n"))
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// ---- Reading the dump form -----------------------------------------------
+
+// `ast_dump::quoted`, undone.
+fn unquote(s: String, i: Int, acc: Buffer) -> String {
+  if i >= string.length(s) - 1 { buffer.finish(acc) } else {
+    let c = string.byte_at(s, i)
+    if c == 92 {
+      let d = string.byte_at(s, i + 1)
+      let r = if d == 110 { "\n" } else { if d == 116 { "\t" } else { if d == 114 { "\r" } else { string.slice(s, i + 1, i + 2) } } }
+      unquote(s, i + 2, buffer.push(acc, r))
+    } else {
+      // A run up to the next escape or the closing quote, whole (a slice
+      // must not split a UTF-8 character).
+      let j = run_end(s, i, string.length(s) - 1)
+      unquote(s, j, buffer.push(acc, string.slice(s, i, j)))
+    }
+  }
+}
+fn run_end(s: String, i: Int, end: Int) -> Int { if i >= end || string.byte_at(s, i) == 92 { i } else { run_end(s, i + 1, end) } }
+// The text after the `k`th space of `line` (0: the whole line).
+fn after_space(line: String, k: Int, i: Int) -> Int {
+  if k == 0 || i >= string.length(line) { i } else { after_space(line, if string.byte_at(line, i) == 32 { k - 1 } else { k }, i + 1) }
+}
+fn word(line: String, k: Int) -> String {
+  let a = after_space(line, k, 0)
+  string.slice(line, a, next_space(line, a))
+}
+fn next_space(line: String, i: Int) -> Int { if i >= string.length(line) || string.byte_at(line, i) == 32 { i } else { next_space(line, i + 1) } }
+fn num(s: String, i: Int, acc: Int) -> Int { if i >= string.length(s) { acc } else { num(s, i + 1, acc * 10 + string.byte_at(s, i) - 48) } }
+fn starts(s: String, p: String) -> Bool { string.length(s) >= string.length(p) && string.slice(s, 0, string.length(p)) == p }
+// The dump's lines, one diagnostic gathered at a time.
+type Pending { Pending(Bool, Bool, String, String, RLabs, Bool, String) }
+fn rev_labs(xs: RLabs, acc: RLabs) -> RLabs { match xs { REnd -> acc  RL(a, b, m, rest) -> rev_labs(rest, RL(a, b, m, acc)) } }
+fn flush(p: Pending, acc: RDs) -> RDs {
+  match p { Pending(open, err, code, msg, labs, helped, help) -> if open { RDCons(RD(err, code, msg, rev_labs(labs, REnd), helped, help), acc) } else { acc } }
+}
+fn read_lines(t: String, i: Int, p: Pending, acc: RDs) -> RDs {
+  if i >= string.length(t) { flush(p, acc) } else {
+    let j = line_end(t, i)
+    let line = string.slice(t, i, j)
+    let next = j + 1
+    if starts(line, "error ") || starts(line, "warning ") {
+      let q = after_space(line, 4, 0)
+      read_lines(t, next, Pending(True, starts(line, "error "), word(line, 1), unquote(line, q + 1, buffer.new()), REnd, False, ""), flush(p, acc))
+    } else {
+      if starts(line, "  label ") {
+        let q = after_space(line, 5, 0)
+        match p { Pending(o, e, c, m, labs, hd, h) -> read_lines(t, next, Pending(o, e, c, m, RL(num(word(line, 3), 0, 0), num(word(line, 4), 0, 0), unquote(line, q + 1, buffer.new()), labs), hd, h), acc) }
+      } else {
+        if starts(line, "  help ") {
+          match p { Pending(o, e, c, m, labs, _, _) -> read_lines(t, next, Pending(o, e, c, m, labs, True, unquote(line, 8, buffer.new())), acc) }
+        } else { read_lines(t, next, p, acc) }
+      }
+    }
+  }
+}
+fn line_end(t: String, i: Int) -> Int { if i >= string.length(t) || string.byte_at(t, i) == 10 { i } else { line_end(t, i + 1) } }
+fn rev_ds(xs: RDs, acc: RDs) -> RDs { match xs { RDEnd -> acc  RDCons(d, rest) -> rev_ds(rest, RDCons(d, acc)) } }
+pub fn read_dump(t: String) -> RDs { rev_ds(read_lines(t, 0, Pending(False, True, "", "", REnd, False, ""), RDEnd), RDEnd) }
+
+fn render_all(ds: RDs, name: String, t: String, ls: Lines, b: Buffer) -> Buffer {
+  match ds { RDEnd -> b  RDCons(d, rest) -> render_all(rest, name, t, ls, buffer.push(buffer.push(b, render_one(d, name, t, ls)), "-- end --\n")) }
+}
+
+// The file's name as shown, the file, and its diagnostics' `--dump-full`
+// form: each diagnostic rendered (or `fallback`), then `-- end --`.
+pub fn main() / {IO} {
+  let t = io.read_file(io.arg(1))
+  let out = buffer.finish(render_all(read_dump(io.read_file(io.arg(2))), io.arg(0), t, lines_of(t), buffer.new()))
+  if string.length(out) == 0 { Unit } else { io.println(string.slice(out, 0, string.length(out) - 1)) }
+}
