@@ -957,3 +957,27 @@ fn extra_clean_programs() -> Vec<String> {
         "fn f() { 1.7976931348623157e308\n2.4703282292062328e-324\n0.0e999999999999999999 }".to_owned(),
     ]
 }
+
+/// A `--dump-full` dump without the label and help lines of the diagnostics
+/// whose code is in `codes` (spec 2026-12-06-elya-renderer-in-elya R0: the
+/// codes a pass in Elya does not carry yet).
+#[allow(dead_code)] // each suite uses some of the helpers
+pub fn strip_not_carried(dump: &str, codes: &[&str]) -> String {
+    let mut out = String::new();
+    let mut keep = true;
+    for line in dump.split_inclusive('\n') {
+        if line.starts_with("  label ") || line.starts_with("  help ") {
+            if keep {
+                out.push_str(line);
+            }
+            continue;
+        }
+        let mut words = line.split(' ');
+        keep = match (words.next(), words.next()) {
+            (Some("error" | "warning"), Some(code)) => !codes.contains(&code),
+            _ => true,
+        };
+        out.push_str(line);
+    }
+    out
+}

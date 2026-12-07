@@ -1085,23 +1085,7 @@ pub const NOT_CARRIED: &[&str] = &[
 /// `NOT_CARRIED`.
 #[allow(dead_code)] // each suite uses some of the helpers
 pub fn carried(dump: &str) -> String {
-    let mut out = String::new();
-    let mut keep = true;
-    for line in dump.split_inclusive('\n') {
-        if line.starts_with("  label ") || line.starts_with("  help ") {
-            if keep {
-                out.push_str(line);
-            }
-            continue;
-        }
-        let mut words = line.split(' ');
-        keep = match (words.next(), words.next()) {
-            (Some("error" | "warning"), Some(code)) => !NOT_CARRIED.contains(&code),
-            _ => true,
-        };
-        out.push_str(line);
-    }
-    out
+    crate::parse_support::strip_not_carried(dump, NOT_CARRIED)
 }
 
 /// The checker in Elya's `--full` output against `elya check --dump-full`:

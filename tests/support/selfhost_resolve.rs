@@ -71,6 +71,31 @@ pub fn oracle(path: &Path) -> (String, Vec<String>) {
     (out, diags.into_iter().map(|d| d.code).collect())
 }
 
+/// `oracle` as `elya resolve --dump-full` prints it, less the labels and
+/// helps of the codes on `NOT_CARRIED`.
+#[allow(dead_code)] // each suite uses some of the helpers
+pub fn oracle_full(path: &Path) -> (String, Vec<String>) {
+    let text = std::fs::read_to_string(path).expect("the root");
+    let name = path.display().to_string();
+    let (program, diags) = elya::resolved(&elya::Session::new(), &name, &text, &mut files(path));
+    let merged = elya::merged_text(&program.sources);
+    let mut out = elya::ast_dump::dump(&program.module, &merged);
+    out.push_str(&elya::ast_dump::dump_diagnostics_full(&diags));
+    (
+        crate::parse_support::strip_not_carried(&out, NOT_CARRIED),
+        diags.into_iter().map(|d| d.code).collect(),
+    )
+}
+
+/// The codes whose labels and helps the resolver in Elya (and the lexer and
+/// parser under it) does not carry yet (spec 2026-12-06-elya-renderer-in-elya
+/// R0). The list only shrinks.
+#[allow(dead_code)] // each suite uses some of the helpers
+pub const NOT_CARRIED: &[&str] = &[
+    "E0001", "E0002", "E0003", "E0100", "E0101", "E0102", "E0103", "E0600", "E0601", "E0602",
+    "E0603", "E0604", "E0605", "E0607", "E0608",
+];
+
 /// Writes `p` in its own directory `dir/c<i>`; returns the root's path.
 pub fn materialise(dir: &Path, i: usize, p: &Program) -> PathBuf {
     let case = dir.join(format!("c{i}"));
@@ -605,6 +630,8 @@ pub fn focused() -> Vec<Program> {
             "effect A { fn a(x: Int) -> Int }\neffect B { fn b() -> Int }\nfn f() { handle 1 with { zz() -> 1  B.a(x) -> 1  Q.a(x) -> 2  a() -> 3  Q.zz() -> 4 } }\n",
             &[],
         ),
+        // R0: a declared effect's qualifier on an operation no effect declares.
+        program("E0203 an unknown operation, qualified", "effect B { fn b() -> Int }\nfn f() { handle 1 with { B.zz() -> 1  b() -> 2 } }\n", &[]),
         program("E0204", "effect A { fn a() -> Int }\nfn f() { handle 1 with { a() -> 1  A.a() -> 2 } }\n", &[]),
         program("E0205", "effect A { fn a() -> Int }\nfn a() -> Int { 1 }\n", &[]),
         program("E0206", "effect A { fn a(x: Int, y: Int) -> Int }\nfn f() { let g = a\n let h = fn(a) { a }\n g }\n", &[]),

@@ -89,7 +89,11 @@ fn newline_before(borrow ts: Array(Token), src: String, i: Int) -> Bool {
 }
 
 // Internal parsing returns immutable state; the public Parsed API stays stable.
-type ParseDiag { ParseDiag(String, Int, Int, String) }
+// A diagnostic: code, span, message, then its labels and helps (spec
+// 2026-12-06-elya-renderer-in-elya R0; `PXEnd` while a code is not carried).
+type ParseDiag { ParseDiag(String, Int, Int, String, PX) }
+// The labels in order, the first the primary, and the helps in order.
+type PX { PXEnd, PLab(Int, Int, String, PX), PHelp(String, PX) }
 type State { State(Int, List(ParseDiag), Bool, Int, Int, Int, Int, Int) }
 type Read(a) { Read(a, State), Failed(State) }
 fn state_pos(s: State) -> Int { match s { State(x, _, _, _, _, _, _, _) -> x } }
@@ -164,11 +168,11 @@ fn bump(borrow ts: Array(Token), src: String, s: State) -> State {
   } }
 }
 fn last_at_eof(ds: List(ParseDiag), a: Int, b: Int, eof: Int) -> Bool {
-  match ds { Nil -> False Cons(ParseDiag(_, x, y, _), _) -> a == x && b == y && a == eof }
+  match ds { Nil -> False Cons(ParseDiag(_, x, y, _, _), _) -> a == x && b == y && a == eof }
 }
 fn push_diag(s: State, src: String, code: String, a: Int, b: Int, message: String) -> State {
   match s { State(p, ds, eof, d, r, dep, h, stop) -> {
-    let ds = if stop >= 0 || last_at_eof(ds, a, b, string.length(src)) { ds } else { Cons(ParseDiag(code, a, b, message), ds) }
+    let ds = if stop >= 0 || last_at_eof(ds, a, b, string.length(src)) { ds } else { Cons(ParseDiag(code, a, b, message, PXEnd), ds) }
     State(p, ds, eof, d, r + 1, dep, h, stop)
   } }
 }
@@ -1814,7 +1818,7 @@ fn dump_arms(xs: List(Sp(MatchArm)), src: String, depth: Int, b: Buffer) -> Buff
 fn lex_message(code: String) -> String { if code == "E0003" { "an exponent needs a float literal" } else { "unexpected character" } }
 fn remaining_lex_diags(borrow ds: Array(LexDiag), j: Int, acc: List(ParseDiag)) -> List(ParseDiag) {
   if j >= array.length(ds) { rev(acc) } else {
-    match array.get(ds, j) { LexDiag(code, a, b) -> remaining_lex_diags(ds, j + 1, Cons(ParseDiag(code, a, b, lex_message(code)), acc)) }
+    match array.get(ds, j) { LexDiag(code, a, b) -> remaining_lex_diags(ds, j + 1, Cons(ParseDiag(code, a, b, lex_message(code), PXEnd), acc)) }
   }
 }
 fn lexical_diags(borrow ts: Array(Token), borrow ds: Array(LexDiag), i: Int, j: Int, acc: List(ParseDiag)) -> List(ParseDiag) {
@@ -1822,10 +1826,10 @@ fn lexical_diags(borrow ts: Array(Token), borrow ds: Array(LexDiag), i: Int, j: 
     match array.get(ts, i) { Token(kind, a, b, text) -> {
       let prior = if j < array.length(ds) { match array.get(ds, j) { LexDiag(_, start, _) -> start <= a } } else { False }
       if prior {
-        match array.get(ds, j) { LexDiag(code, start, end) -> lexical_diags(ts, ds, i, j + 1, Cons(ParseDiag(code, start, end, lex_message(code)), acc)) }
+        match array.get(ds, j) { LexDiag(code, start, end) -> lexical_diags(ts, ds, i, j + 1, Cons(ParseDiag(code, start, end, lex_message(code), PXEnd), acc)) }
       } else {
         let acc = if kind == 1 {
-          if float_out_of_range(text) { Cons(ParseDiag("E0002", a, b, "float literal out of range"), acc) } else { acc }
+          if float_out_of_range(text) { Cons(ParseDiag("E0002", a, b, "float literal out of range", PXEnd), acc) } else { acc }
         } else { acc }
         lexical_diags(ts, ds, i + 1, j, acc)
       }
@@ -1847,7 +1851,7 @@ fn error_line(code: String, a: Int, b: Int, message: String, out: Buffer) -> Buf
   buffer.push(out, "error " <> code <> " " <> int.to_string(a) <> " " <> int.to_string(b) <> " \"" <> message <> "\"\n")
 }
 fn dump_errors(ds: List(ParseDiag), out: Buffer) -> Buffer {
-  match ds { Nil -> out Cons(ParseDiag(code, a, b, message), rest) -> dump_errors(rest, error_line(code, a, b, message, out)) }
+  match ds { Nil -> out Cons(ParseDiag(code, a, b, message, _), rest) -> dump_errors(rest, error_line(code, a, b, message, out)) }
 }
 pub fn parse_dump(src: String) -> String {
   match parse_source(src) { ParsedSource(Module(imports, decls), ds, _) -> {
@@ -1861,7 +1865,7 @@ pub fn parse_dump(src: String) -> String {
 // retain their original arity and cursor type; diagnostics stay internal.
 pub fn parse_tree(src: String) -> Parsed(Module) {
   match parse_source(src) { ParsedSource(m, ds, pos) -> {
-    match ds { Nil -> Parsed(m, pos) Cons(ParseDiag(code, a, b, _), _) -> ParseError(code, a, b) }
+    match ds { Nil -> Parsed(m, pos) Cons(ParseDiag(code, a, b, _, _), _) -> ParseError(code, a, b) }
   } }
 }
 // The tree and every diagnostic, and the tree's dump: what the resolver in

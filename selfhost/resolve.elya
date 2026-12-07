@@ -279,7 +279,10 @@ fn sh_module(m: Module, d: Int) -> Module {
   if d == 0 { m } else { match m { Module(imps, decls) -> Module(sh_imports(imps, d), sh_decls(decls, d)) } }
 }
 fn sh_diags(xs: List(ParseDiag), d: Int) -> List(ParseDiag) {
-  match xs { Nil -> Nil Cons(ParseDiag(c, a, b, m), rest) -> Cons(ParseDiag(c, a + d, b + d, m), sh_diags(rest, d)) }
+  match xs { Nil -> Nil Cons(ParseDiag(c, a, b, m, px), rest) -> Cons(ParseDiag(c, a + d, b + d, m, sh_px(px, d)), sh_diags(rest, d)) }
+}
+fn sh_px(px: PX, d: Int) -> PX {
+  match px { PXEnd -> PXEnd  PLab(a, b, m, rest) -> PLab(a + d, b + d, m, sh_px(rest, d))  PHelp(h, rest) -> PHelp(h, sh_px(rest, d)) }
 }
 
 // ---- Loading (modules::load) --------------------------------------------
@@ -341,26 +344,26 @@ fn load_imports(ls: RvLS, imps: List(Sp(Import)), binds: List(RBind), imports: L
           No -> ls
           Yes(es) -> {
             let at = match es { Nil -> Sp("", a, b) Cons(e, _) -> e }
-            ls_diag(ls, ParseDiag("E0608", sp_start(at), sp_end(at), "a standard module takes no effect list"))
+            ls_diag(ls, ParseDiag("E0608", sp_start(at), sp_end(at), "a standard module takes no effect list", PXEnd))
           }
         }
         let m = nth_str(path, 1)
         let std_ok = count(path) == 2 && has_str(builtin_modules(), m)
         let ls = match alias {
-          Yes(_) -> if std_ok { ls_diag(ls, ParseDiag("E0604", a, b, "the standard module `" <> target <> "` keeps its name `" <> m <> "`")) } else { ls }
+          Yes(_) -> if std_ok { ls_diag(ls, ParseDiag("E0604", a, b, "the standard module `" <> target <> "` keeps its name `" <> m <> "`", PXEnd)) } else { ls }
           No -> ls
         }
-        let ls = if std_ok { ls } else { ls_diag(ls, ParseDiag("E0600", a, b, "no module `" <> target <> "`")) }
+        let ls = if std_ok { ls } else { ls_diag(ls, ParseDiag("E0600", a, b, "no module `" <> target <> "`", PXEnd)) }
         load_imports(ls, rest, binds, imports, failed)
       } else {
         let name = match alias { Yes(n) -> n No -> last_str(path, "") }
         if has_str(builtin_modules(), name) || bind_has(binds, name) {
           let what = if has_str(builtin_modules(), name) { "a builtin module" } else { "another import" }
-          load_imports(ls_diag(ls, ParseDiag("E0604", a, b, "the import name `" <> name <> "` is already " <> what)), rest, binds, imports, failed)
+          load_imports(ls_diag(ls, ParseDiag("E0604", a, b, "the import name `" <> name <> "` is already " <> what, PXEnd)), rest, binds, imports, failed)
         } else {
           if has_str(ls_stack(ls), target) {
             let chain = reverse_into(rev(drop_until(rev(ls_stack(ls)), target)), Cons(target, Nil))
-            let d = ParseDiag("E0601", a, b, "an import cycle: " <> join(ticked(chain), " -> "))
+            let d = ParseDiag("E0601", a, b, "an import cycle: " <> join(ticked(chain), " -> "), PXEnd)
             load_imports(ls_diag(ls, d), rest, binds, imports, Cons(name, failed))
           } else {
             if has_str(ls_loaded(ls), target) {
@@ -368,7 +371,7 @@ fn load_imports(ls: RvLS, imps: List(Sp(Import)), binds: List(RBind), imports: L
             } else {
               match read_module(ls, target) {
                 No -> {
-                  let d = ParseDiag("E0600", a, b, "no module `" <> target <> "`")
+                  let d = ParseDiag("E0600", a, b, "no module `" <> target <> "`", PXEnd)
                   load_imports(ls_diag(ls, d), rest, binds, imports, Cons(name, failed))
                 }
                 Yes(text) -> match ls {
@@ -418,11 +421,11 @@ fn grant_list(all: List(RUnit), u: RUnit, me: Int, es: List(Sp(String)), seen: L
     Nil -> ds
     Cons(Sp(e, a, b), rest) -> {
       if has_str(seen, e) {
-        grant_list(all, u, me, rest, seen, Cons(ParseDiag("E0607", a, b, "`" <> e <> "` is listed twice"), ds))
+        grant_list(all, u, me, rest, seen, Cons(ParseDiag("E0607", a, b, "`" <> e <> "` is listed twice", PXEnd), ds))
       } else {
         let o = effect_owner(all, e, 0)
         let visible = e == "IO" || (o >= 0 && (o == me || has_str(u_imports(u), u_path(nth_unit(all, o)))))
-        let ds = if visible { ds } else { Cons(ParseDiag("E0607", a, b, "no effect `" <> e <> "` here"), ds) }
+        let ds = if visible { ds } else { Cons(ParseDiag("E0607", a, b, "no effect `" <> e <> "` here", PXEnd), ds) }
         grant_list(all, u, me, rest, Cons(e, seen), ds)
       }
     }
@@ -452,7 +455,8 @@ fn grants(all: List(RUnit), us: List(RUnit), me: Int, ds: List(ParseDiag)) -> Li
 // ---- Merging (modules::merge) -------------------------------------------
 
 // A table's value: a flag or index, a name, a list of names.
-type RV { RI(Int), RvRS(String), RL(List(String)) }
+// A span kept for a second declaration's label (`RvSp`).
+type RV { RI(Int), RvRS(String), RL(List(String)), RvSp(Int, Int) }
 
 fn put_new(m: Array(MapSlot(RV)), k: String, v: RV) -> Array(MapSlot(RV)) {
   if map.has(m, k) { m } else { map.put(m, k, v) }
@@ -501,7 +505,7 @@ fn op_named_fns(borrow m: Array(MapSlot(RV)), ds: List(Sp(Decl)), out: List(Pars
     Nil -> out
     Cons(Sp(DFn(_, n, _, _, _, _), a, b), rest) -> {
       let out = match map.get(m, "x" <> n) {
-        MapFound(RvRS(eff)) -> Cons(ParseDiag("E0205", a, b, "function `" <> n <> "` has the name of an operation of `" <> eff <> "`"), out)
+        MapFound(RvRS(eff)) -> Cons(ParseDiag("E0205", a, b, "function `" <> n <> "` has the name of an operation of `" <> eff <> "`", e0205_px(a, b)), out)
         _ -> out
       }
       op_named_fns(m, rest, out)
@@ -567,7 +571,7 @@ fn visible(borrow tab: Array(MapSlot(RV)), cx: RCx, kind: String, name: String, 
       } else {
         "`" <> name <> "` is declared in module `" <> nth_str(paths, owner) <> "`, which this file does not import"
       }
-      rw_diag(rw, ParseDiag("E0605", a, b, message))
+      rw_diag(rw, ParseDiag("E0605", a, b, message, PXEnd))
     }
   }
 }
@@ -685,7 +689,7 @@ fn rw_var(borrow tab: Array(MapSlot(RV)), cx: RCx, n: String, a: Int, b: Int, rw
       let kind = if is_upper(n) { "C" } else { "O" }
       let program_name = map.has(tab, "o" <> kind <> n)
       if !cx_root(cx) && !program_name && map.has(tab, "f" <> its(cx_root_index(cx)) <> ":" <> n) {
-        RR(EVar(n), rw_diag(rw, ParseDiag("E0200", a, b, "unresolved name `" <> n <> "`")))
+        RR(EVar(n), rw_diag(rw, ParseDiag("E0200", a, b, "unresolved name `" <> n <> "`", PLab(a, b, "not found in this scope", PXEnd))))
       } else { RR(EVar(n), visible(tab, cx, kind, n, a, b, rw)) }
     }
   }
@@ -699,9 +703,9 @@ fn rw_qualified(borrow tab: Array(MapSlot(RV)), cx: RCx, md: String, n: String, 
       let f = get_int(tab, "f" <> its(t) <> ":" <> n)
       if f == 1 { RR(EVar(mangle(path, n)), rw) } else {
         if f == 0 {
-          RR(EVar(mangle(path, n)), rw_diag(rw, ParseDiag("E0602", a, b, "`" <> n <> "` is private to module `" <> path <> "`")))
+          RR(EVar(mangle(path, n)), rw_diag(rw, ParseDiag("E0602", a, b, "`" <> n <> "` is private to module `" <> path <> "`", PXEnd)))
         } else {
-          let rw = rw_diag(rw, ParseDiag("E0603", a, b, "module `" <> path <> "` has no function `" <> n <> "`"))
+          let rw = rw_diag(rw, ParseDiag("E0603", a, b, "module `" <> path <> "` has no function `" <> n <> "`", PXEnd))
           RR(EQualified(md, n), rw_refuse(rw, a, b))
         }
       }
@@ -833,9 +837,15 @@ fn dup(t: RTab, kind: String, n: String, a: Int, b: Int) -> RTab {
   match t {
     RTab(m, ds) -> {
       let k = "S" <> kind <> ":" <> n
-      if map.has(m, k) {
-        RTab(m, Cons(ParseDiag("E0209", a, b, kind <> " `" <> n <> "` is declared more than once"), ds))
-      } else { RTab(map.put(m, k, RI(1)), ds) }
+      match map.get(m, k) {
+        MapFound(RvSp(fa, fb)) -> {
+          let scope = if kind == "function" { "within its file" } else { "across the program, imported files included" }
+          let an = if kind == "effect" { "an" } else { "a" }
+          RTab(m, Cons(ParseDiag("E0209", a, b, kind <> " `" <> n <> "` is declared more than once",
+            PLab(a, b, "a second declaration of this name", PLab(fa, fb, "first declared here", PHelp("rename one of them: " <> an <> " " <> kind <> " name is unique " <> scope, PXEnd)))), ds))
+        }
+        _ -> RTab(map.put(m, k, RvSp(a, b)), ds)
+      }
     }
   }
 }
@@ -852,13 +862,15 @@ fn rt_diag(t: RTab, d: ParseDiag) -> RTab { match t { RTab(m, ds) -> RTab(m, Con
 fn rt_ops(t: RTab, eff: String, ops: List(Sp(OpSig))) -> RTab {
   match ops {
     Nil -> t
-    Cons(Sp(OpSig(n, _, tys, _), a, b), rest) -> match t {
+    Cons(Sp(OpSig(n, ps, tys, _), a, b), rest) -> match t {
       RTab(m, ds) -> {
         let t = if map.has(m, "X" <> n) {
+          let first = match map.get(m, "X" <> n) { MapFound(RvRS(e)) -> e  _ -> "" }
+          let at = match map.get(m, "F" <> n) { MapFound(RvSp(fa, fb)) -> PLab(fa, fb, "first declared here", PHelp("operation names are unique across a module: a perform names only the operation, so it must say which effect it performs", PXEnd))  _ -> PXEnd }
           let m = map.put(m, "D" <> n, RI(1))
-          RTab(m, Cons(ParseDiag("E0202", a, b, "operation `" <> n <> "` is declared more than once"), ds))
+          RTab(m, Cons(ParseDiag("E0202", a, b, "operation `" <> n <> "` is declared more than once", PLab(a, b, "`" <> n <> "` is already declared by effect `" <> first <> "`", at)), ds))
         } else {
-          let m = map.put(map.put(m, "X" <> n, RvRS(eff)), "A" <> n, RI(count(tys)))
+          let m = map.put(map.put(map.put(map.put(m, "X" <> n, RvRS(eff)), "A" <> n, RI(count(tys))), "F" <> n, RvSp(a, b)), "P" <> n, RL(param_names(ps)))
           let known = match map.get(m, "L" <> eff) { MapFound(RL(xs)) -> xs _ -> Nil }
           RTab(map.put(m, "L" <> eff, RL(Cons(n, known))), ds)
         }
@@ -881,14 +893,14 @@ fn rt_decls(t: RTab, ds: List(Sp(Decl))) -> RTab {
         DFn(_, n, _, _, _, _) -> rt_mask(dup(t, "function", n, a, b), n, 1)
         DEffect(n, _, _, ops) -> {
           let t = dup(t, "effect", n, a, b)
-          let t = if n == "IO" { rt_diag(t, ParseDiag("E0209", a, b, "effect `IO` is built in")) } else { t }
+          let t = if n == "IO" { rt_diag(t, ParseDiag("E0209", a, b, "effect `IO` is built in", PLab(a, b, "the built-in effect already has this name", PHelp("rename this effect: `IO` is the effect `io.*` performs", PXEnd)))) } else { t }
           let t = match t { RTab(m, ds) -> if map.has(m, "E" <> n) { RTab(map.put(m, "Q" <> n, RI(1)), ds) } else { RTab(map.put(m, "E" <> n, RI(1)), ds) } }
           rt_ops(t, n, ops)
         }
         DType(n, _, _, vs) -> {
           let t = dup(t, "type", n, a, b)
-          let t = if n == "Buffer" { rt_diag(t, ParseDiag("E0211", a, b, "`Buffer` is a builtin type")) } else { t }
-          let t = if n == "Array" { rt_diag(t, ParseDiag("E0211", a, b, "`Array` is a builtin type")) } else { t }
+          let t = if n == "Buffer" { rt_diag(t, ParseDiag("E0211", a, b, "`Buffer` is a builtin type", PLab(a, b, "this declares a type named `Buffer`", PHelp("`Buffer` is the linear text buffer of `buffer.new`, `buffer.push` and `buffer.finish`: give this type another name", PXEnd)))) } else { t }
+          let t = if n == "Array" { rt_diag(t, ParseDiag("E0211", a, b, "`Array` is a builtin type", PLab(a, b, "this declares a type named `Array`", PHelp("`Array` is the linear array of `array.new`, `array.push`, `array.set` and `array.get`: give this type another name", PXEnd)))) } else { t }
           rt_variants(t, vs)
         }
       }
@@ -896,13 +908,16 @@ fn rt_decls(t: RTab, ds: List(Sp(Decl))) -> RTab {
     }
   }
 }
+fn e0205_px(a: Int, b: Int) -> PX {
+  PLab(a, b, "a call of this name performs the operation instead", PHelp("rename the function; a local binding may shadow an operation, a top-level function may not", PXEnd))
+}
 // E0205 (slice 5c-2), after every declaration is seen.
 fn op_fns(borrow m: Array(MapSlot(RV)), ds: List(Sp(Decl)), out: List(ParseDiag)) -> List(ParseDiag) {
   match ds {
     Nil -> out
     Cons(Sp(DFn(_, n, _, _, _, _), a, b), rest) -> {
       let out = match map.get(m, "X" <> n) {
-        MapFound(RvRS(eff)) -> Cons(ParseDiag("E0205", a, b, "function `" <> n <> "` has the name of an operation of `" <> eff <> "`"), out)
+        MapFound(RvRS(eff)) -> Cons(ParseDiag("E0205", a, b, "function `" <> n <> "` has the name of an operation of `" <> eff <> "`", e0205_px(a, b)), out)
         _ -> out
       }
       op_fns(m, rest, out)
@@ -921,19 +936,41 @@ fn resolves_var(borrow r: Array(MapSlot(RV)), n: String, sc: List(List(String)))
   has_in_scopes(sc, n) || map.has(r, "N" <> n)
 }
 fn check_name(borrow r: Array(MapSlot(RV)), n: String, a: Int, b: Int, sc: List(List(String)), ds: List(ParseDiag)) -> List(ParseDiag) {
-  if resolves_var(r, n, sc) { ds } else { Cons(ParseDiag("E0200", a, b, "unresolved name `" <> n <> "`"), ds) }
+  if resolves_var(r, n, sc) { ds } else { Cons(ParseDiag("E0200", a, b, "unresolved name `" <> n <> "`", PLab(a, b, "not found in this scope", PXEnd)), ds) }
 }
 fn check_var(borrow r: Array(MapSlot(RV)), n: String, a: Int, b: Int, sc: List(List(String)), ds: List(ParseDiag)) -> List(ParseDiag) {
   let ds = check_name(r, n, a, b, sc, ds)
   let mask = get_int(r, "N" <> n)
   if mask >= 0 && int.and(mask, 3) == 2 && !has_in_scopes(sc, n) {
-    Cons(ParseDiag("E0206", a, b, "operation `" <> n <> "` used as a value"), ds)
+    let ps = wrapper_params(0, get_int(r, "A" <> n), "")
+    Cons(ParseDiag("E0206", a, b, "operation `" <> n <> "` used as a value", PLab(a, b, "an operation can only be called", PHelp("to pass it on, wrap it in a function: `fn(" <> ps <> ") { " <> n <> "(" <> ps <> ") }`", PXEnd))), ds)
   } else { ds }
 }
 fn check_builtin(md: String, n: String, a: Int, b: Int, called: Bool, ds: List(ParseDiag)) -> List(ParseDiag) {
   let full = md <> "." <> n
-  if !has_str(builtin_names(), full) { Cons(ParseDiag("E0201", a, b, "unknown builtin `" <> full <> "`"), ds) } else {
-    if called { ds } else { Cons(ParseDiag("E0208", a, b, "builtin `" <> full <> "` used as a value"), ds) }
+  if !has_str(builtin_names(), full) { Cons(ParseDiag("E0201", a, b, "unknown builtin `" <> full <> "`", PLab(a, b, "no such function", PXEnd)), ds) } else {
+    if called { ds } else {
+      let ps = wrapper_params(0, builtin_arity(md, n), "")
+      Cons(ParseDiag("E0208", a, b, "builtin `" <> full <> "` used as a value", PLab(a, b, "a builtin can only be called", PHelp("to pass it on, wrap it in a function: `fn(" <> ps <> ") { " <> full <> "(" <> ps <> ") }`", PXEnd))), ds)
+    }
+  }
+}
+// The wrapper's parameters: `a`, `b`, .. `z`, then `a26`, `a27`, ..
+fn wrapper_params(i: Int, n: Int, acc: String) -> String {
+  if i >= n { acc } else {
+    let p = if i < 26 { string.slice("abcdefghijklmnopqrstuvwxyz", i, i + 1) } else { "a" <> int.to_string(i) }
+    wrapper_params(i + 1, n, if acc == "" { p } else { acc <> ", " <> p })
+  }
+}
+// `resolve::builtin_arity`.
+fn builtin_arity(md: String, n: String) -> Int {
+  let full = md <> "." <> n
+  if full == "time.now_ms" || full == "io.read_stdin" || full == "io.arg_count" || full == "io.os" || full == "buffer.new" || full == "array.new" { 0 } else {
+    if full == "op.encode" || full == "op.decode" || full == "string.byte_at" || full == "io.write_file" || full == "buffer.push" || full == "array.push" || full == "array.get" { 2 } else {
+      if full == "string.slice" || full == "array.set" { 3 } else {
+        if md == "int" && has_str(int_binary_builtins(), n) { 2 } else { 1 }
+      }
+    }
   }
 }
 fn check_block(borrow r: Array(MapSlot(RV)), blk: Block, sc: List(List(String)), inh: Int, ds: List(ParseDiag)) -> List(ParseDiag) {
@@ -954,7 +991,7 @@ fn bind_pattern(borrow r: Array(MapSlot(RV)), p: Sp(Pattern), bound: List(String
     Sp(PVar(n), _, _) -> RPat(Cons(n, bound), ds)
     Sp(PCtor(n, args), a, b) -> {
       let mask = get_int(r, "N" <> n)
-      let ds = if mask >= 0 && int.and(mask, 4) == 4 { ds } else { Cons(ParseDiag("E0432", a, b, "unknown constructor `" <> n <> "`"), ds) }
+      let ds = if mask >= 0 && int.and(mask, 4) == 4 { ds } else { Cons(ParseDiag("E0432", a, b, "unknown constructor `" <> n <> "`", PLab(a, b, "no such constructor", PXEnd)), ds) }
       bind_patterns(r, args, bound, ds)
     }
     _ -> RPat(bound, ds)
@@ -994,7 +1031,7 @@ fn check_expr(borrow r: Array(MapSlot(RV)), e: Sp(Expr), sc: List(List(String)),
       EBlock(blk) -> check_block(r, blk, sc, inh, ds)
       EHandle(body, h) -> check_handle(r, body, h, a, b, sc, inh, ds)
       EResume(v) -> {
-        let ds = if inh == 0 { Cons(ParseDiag("E0210", a, b, "`resume` used outside a handler"), ds) } else { ds }
+        let ds = if inh == 0 { Cons(ParseDiag("E0210", a, b, "`resume` used outside a handler", PLab(a, b, "`resume` is only valid inside a handler clause", PXEnd)), ds) } else { ds }
         check_expr(r, v, sc, inh, ds)
       }
       EMatch(s, arms) -> check_arms(r, arms, sc, inh, check_expr(r, s, sc, inh, ds))
@@ -1015,6 +1052,25 @@ fn clause_bad(borrow r: Array(MapSlot(RV)), q: Maybe(String), op: String, n: Int
     }
   }
 }
+// `check_clause_names_an_op`'s label, and its fix-it where the qualifier is
+// what is wrong.
+fn clause_px(borrow r: Array(MapSlot(RV)), q: Maybe(String), op: String, n: Int, a: Int, b: Int) -> PX {
+  let owner = match map.get(r, "X" <> op) { MapFound(RvRS(o)) -> o  _ -> "" }
+  let msg = match q {
+    Yes(qq) -> if !map.has(r, "E" <> qq) { "`" <> qq <> "` is not a declared effect" } else {
+      if owner == "" { "no effect declares an operation `" <> op <> "`" } else {
+        if owner != qq { "`" <> op <> "` is an operation of `" <> owner <> "`, not `" <> qq <> "`" } else { arity_msg(r, op, n) }
+      }
+    }
+    No -> if owner == "" { "no effect declares an operation `" <> op <> "`" } else { arity_msg(r, op, n) }
+  }
+  let wrong = match q { Yes(qq) -> owner != qq  No -> False }
+  PLab(a, b, msg, if owner != "" && wrong { PHelp("write `" <> owner <> "." <> op <> "(…)`, or just `" <> op <> "(…)`", PXEnd) } else { PXEnd })
+}
+fn arity_msg(borrow r: Array(MapSlot(RV)), op: String, n: Int) -> String {
+  let k = get_int(r, "A" <> op)
+  "`" <> op <> "` takes " <> int.to_string(k) <> " argument" <> (if k == 1 { "" } else { "s" }) <> ", but this clause binds " <> int.to_string(n)
+}
 type RHs { RHs(List(String), List(ParseDiag)) }
 fn check_clauses(borrow r: Array(MapSlot(RV)), any: Bool, cs: List(Sp(OpClause)), sc: List(List(String)), inh: Int, handled: List(String), ds: List(ParseDiag)) -> List(ParseDiag) {
   match cs {
@@ -1022,11 +1078,11 @@ fn check_clauses(borrow r: Array(MapSlot(RV)), any: Bool, cs: List(Sp(OpClause))
     Cons(Sp(OpClause(q, op, ps, body), a, b), rest) -> {
       let hs = if any { RHs(handled, ds) } else {
         let malformed = clause_bad(r, q, op, count(ps))
-        let ds = if malformed { Cons(ParseDiag("E0203", a, b, "this clause does not match a declared operation"), ds) } else { ds }
+        let ds = if malformed { Cons(ParseDiag("E0203", a, b, "this clause does not match a declared operation", clause_px(r, q, op, count(ps), a, b)), ds) } else { ds }
         let known = !malformed && map.has(r, "X" <> op) && !map.has(r, "D" <> op)
         if known {
           if has_str(handled, op) {
-            RHs(handled, Cons(ParseDiag("E0204", a, b, "a handler has more than one clause for an operation"), ds))
+            RHs(handled, Cons(ParseDiag("E0204", a, b, "a handler has more than one clause for an operation", PLab(a, b, "`" <> op <> "` already has a clause in this handler; this one can never run", PXEnd)), ds))
           } else { RHs(Cons(op, handled), ds) }
         } else { RHs(handled, ds) }
       }
@@ -1052,6 +1108,22 @@ fn clause_effects(borrow r: Array(MapSlot(RV)), ops: List(String), acc: List(Str
 fn missing_ops(borrow r: Array(MapSlot(RV)), ops: List(String), named: List(String)) -> Bool {
   match ops { Nil -> False Cons(op, rest) -> (!has_str(named, op) && !map.has(r, "D" <> op)) || missing_ops(r, rest, named) }
 }
+// The operations without a clause, in declaration order.
+fn missing_list(borrow r: Array(MapSlot(RV)), ops: List(String), named: List(String)) -> List(String) {
+  match ops { Nil -> Nil Cons(op, rest) -> if !has_str(named, op) && !map.has(r, "D" <> op) { Cons(op, missing_list(r, rest, named)) } else { missing_list(r, rest, named) } }
+}
+fn miss_names(xs: List(String), acc: String) -> String {
+  match xs { Nil -> acc Cons(x, rest) -> miss_names(rest, (if acc == "" { "" } else { acc <> ", " }) <> "`" <> x <> "`") }
+}
+fn miss_stubs(borrow r: Array(MapSlot(RV)), eff: String, xs: List(String), acc: String) -> String {
+  match xs {
+    Nil -> acc
+    Cons(x, rest) -> {
+      let ps = match map.get(r, "P" <> x) { MapFound(RL(ns)) -> join(ns, ", ")  _ -> "" }
+      miss_stubs(r, eff, rest, (if acc == "" { "" } else { acc <> ", " }) <> "`" <> eff <> "." <> x <> "(" <> ps <> ") -> …`")
+    }
+  }
+}
 // E0207: a handler covers every operation of its effect.
 fn check_covers(borrow r: Array(MapSlot(RV)), cs: List(Sp(OpClause)), a: Int, b: Int, ds: List(ParseDiag)) -> List(ParseDiag) {
   let named = clause_ops(cs)
@@ -1059,7 +1131,11 @@ fn check_covers(borrow r: Array(MapSlot(RV)), cs: List(Sp(OpClause)), a: Int, b:
     Cons(eff, Nil) -> {
       if map.has(r, "Q" <> eff) { ds } else {
         match map.get(r, "L" <> eff) {
-          MapFound(RL(ops)) -> if missing_ops(r, ops, named) { Cons(ParseDiag("E0207", a, b, "this handler does not cover every operation of `" <> eff <> "`"), ds) } else { ds }
+          MapFound(RL(ops)) -> if missing_ops(r, ops, named) {
+            let miss = missing_list(r, rev(ops), named)
+            Cons(ParseDiag("E0207", a, b, "this handler does not cover every operation of `" <> eff <> "`",
+              PLab(a, b, "no clause for " <> miss_names(miss, ""), PHelp("a handler handles its whole effect: add " <> miss_stubs(r, eff, miss, ""), PXEnd))), ds)
+          } else { ds }
           _ -> ds
         }
       }
@@ -1103,7 +1179,7 @@ fn refused(xs: List(RSpan), a: Int, b: Int) -> Bool {
 fn r3(ds: List(ParseDiag), rf: List(RSpan)) -> List(ParseDiag) {
   match ds {
     Nil -> Nil
-    Cons(ParseDiag(c, a, b, m), rest) -> if refused(rf, a, b) { r3(rest, rf) } else { Cons(ParseDiag(c, a, b, m), r3(rest, rf)) }
+    Cons(ParseDiag(c, a, b, m, px), rest) -> if refused(rf, a, b) { r3(rest, rf) } else { Cons(ParseDiag(c, a, b, m, px), r3(rest, rf)) }
   }
 }
 // `ast_dump::quoted`.
@@ -1116,13 +1192,29 @@ fn quote_loop(s: String, i: Int, from: Int, b: Buffer) -> Buffer {
     }
   }
 }
-fn diag_lines(ds: List(ParseDiag), b: Buffer) -> Buffer {
+fn diag_lines(ds: List(ParseDiag), b: Buffer, full: Bool) -> Buffer {
   match ds {
     Nil -> b
-    Cons(ParseDiag(code, x, y, m), rest) -> {
+    Cons(ParseDiag(code, x, y, m, px), rest) -> {
       let b = buffer.push(b, "error " <> code <> " " <> its(x) <> " " <> its(y) <> " \"")
-      diag_lines(rest, buffer.push(quote_loop(m, 0, 0, b), "\"\n"))
+      let b = buffer.push(quote_loop(m, 0, 0, b), "\"\n")
+      diag_lines(rest, if full { px_helps(px, px_labs(px, b)) } else { b }, full)
     }
+  }
+}
+// With `full`, each diagnostic's labels then its helps (`--dump-full`).
+fn px_labs(px: PX, b: Buffer) -> Buffer {
+  match px {
+    PXEnd -> b
+    PLab(x, y, m, rest) -> px_labs(rest, buffer.push(quote_loop(m, 0, 0, buffer.push(b, "  label " <> its(x) <> " " <> its(y) <> " \"")), "\"\n"))
+    PHelp(_, rest) -> px_labs(rest, b)
+  }
+}
+fn px_helps(px: PX, b: Buffer) -> Buffer {
+  match px {
+    PXEnd -> b
+    PLab(_, _, _, rest) -> px_helps(rest, b)
+    PHelp(h, rest) -> px_helps(rest, buffer.push(quote_loop(h, 0, 0, buffer.push(b, "  help \"")), "\"\n"))
   }
 }
 fn texts_joined(ts: List(String), b: Buffer, first: Bool) -> Buffer {
@@ -1131,7 +1223,9 @@ fn texts_joined(ts: List(String), b: Buffer, first: Bool) -> Buffer {
     Cons(t, rest) -> texts_joined(rest, buffer.push(if first { b } else { buffer.push(b, "\n") }, t), False)
   }
 }
-pub fn resolve_dump(file: String, std: String) -> String {
+pub fn resolve_dump(file: String, std: String) -> String { resolve_dump_full(file, std, False) }
+// With `full`, `elya resolve --dump-full`: each diagnostic's labels and helps.
+pub fn resolve_dump_full(file: String, std: String, full: Bool) -> String {
   let text = io.read_file(file)
   match parse.parse_full(text) {
     ParsedSource(root, pds, _) -> {
@@ -1146,8 +1240,8 @@ pub fn resolve_dump(file: String, std: String) -> String {
               let merged = buffer.finish(texts_joined(rev(texts), buffer.new(), True))
               let tree = parse.dump_tree(m, merged)
               let out = buffer.push(buffer.new(), tree)
-              let out = diag_lines(rev(ds), out)
-              buffer.finish(diag_lines(r3(resolve_check(m), rf), out))
+              let out = diag_lines(rev(ds), out, full)
+              buffer.finish(diag_lines(r3(resolve_check(m), rf), out, full))
             }
           }
         }
@@ -1222,7 +1316,9 @@ fn f6_collect_grants(all: List(RUnit), us: List(RUnit), acc: F6Grants) -> F6Gran
 // (spans index the merged text) and whether loading or resolving it found
 // an error, its diagnostics in the dump form, and what its imports grant.
 type Resolved { Resolved(Module, Int, Bool, String, F6Grants) }
-pub fn resolved(file: String, std: String) -> Resolved {
+pub fn resolved(file: String, std: String) -> Resolved { resolved_full(file, std, False) }
+// With `full`, its diagnostics' labels and helps too (`elya check --dump-full`).
+pub fn resolved_full(file: String, std: String, full: Bool) -> Resolved {
   let text = io.read_file(file)
   match parse.parse_full(text) {
     ParsedSource(root, pds, _) -> {
@@ -1237,7 +1333,7 @@ pub fn resolved(file: String, std: String) -> Resolved {
               let merged = buffer.finish(texts_joined(rev(texts), buffer.new(), True))
               let rds = r3(resolve_check(m), rf)
               let bad = match ds { Nil -> match rds { Nil -> False  _ -> True }  _ -> True }
-              Resolved(m, string.length(merged), bad, buffer.finish(diag_lines(rds, diag_lines(rev(ds), buffer.new()))), gs)
+              Resolved(m, string.length(merged), bad, buffer.finish(diag_lines(rds, diag_lines(rev(ds), buffer.new(), full), full)), gs)
             }
           }
         }
@@ -1257,6 +1353,7 @@ fn tables() -> String {
 }
 
 pub fn main() / {IO} {
-  let result = if io.arg_count() > 2 && io.arg(2) == "--tables" { tables() } else { resolve_dump(io.arg(0), io.arg(1)) }
+  let full = io.arg_count() > 2 && io.arg(2) == "--full"
+  let result = if io.arg_count() > 2 && io.arg(2) == "--tables" { tables() } else { resolve_dump_full(io.arg(0), io.arg(1), full) }
   io.println(string.slice(result, 0, string.length(result) - 1))
 }

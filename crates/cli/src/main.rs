@@ -86,6 +86,7 @@ fn usage() -> &'static str {
         "  elya check --dump <file.elya>                        Print the schemes, every node's type, diagnostics.\n",
         "  elya check --dump-full <file.elya>                   The same, each diagnostic's labels and helps too.\n",
         "  elya resolve --dump <file.elya>                      Print the merged, resolved program.\n",
+        "  elya resolve --dump-full <file.elya>                 The same, each diagnostic's labels and helps too.\n",
         "  elya exhaust --dump <file.elya>                      Print the exhaustiveness diagnostics.\n",
         "  elya affine --dump <file.elya>                       Print the affine analysis's facts.\n",
         "  elya core --dump <file.elya>                         Print the typed Core.\n",
@@ -149,7 +150,10 @@ fn dispatch(args: &[String], program: Option<Vec<std::ffi::OsString>>) -> ExitCo
         Some("parse") if args.get(2).map(String::as_str) == Some("--dump") => parse_dump_cmd(args),
         Some("core") if args.get(2).map(String::as_str) == Some("--dump") => core_dump_cmd(args),
         Some("resolve") if args.get(2).map(String::as_str) == Some("--dump") => {
-            resolve_dump_cmd(args)
+            resolve_dump_cmd(args, false)
+        }
+        Some("resolve") if args.get(2).map(String::as_str) == Some("--dump-full") => {
+            resolve_dump_cmd(args, true)
         }
         Some(pass @ ("exhaust" | "affine"))
             if args.get(2).map(String::as_str) == Some("--dump") =>
@@ -194,9 +198,10 @@ fn parse_dump_cmd(args: &[String]) -> ExitCode {
 /// diagnostics of loading and resolving it (`elya::resolved`, spec
 /// 2026-11-15-elya-resolution-in-elya D1), what the resolver in Elya prints.
 /// Exit 1 when there is an error.
-fn resolve_dump_cmd(args: &[String]) -> ExitCode {
+fn resolve_dump_cmd(args: &[String], full: bool) -> ExitCode {
     let Some(path) = args.get(3) else {
-        eprintln!("usage: elya resolve --dump <file.elya>");
+        let flag = if full { "--dump-full" } else { "--dump" };
+        eprintln!("usage: elya resolve {flag} <file.elya>");
         return ExitCode::from(2);
     };
     let text = match std::fs::read_to_string(path) {
@@ -209,7 +214,11 @@ fn resolve_dump_cmd(args: &[String]) -> ExitCode {
     let (program, diags) = elya::resolved(&elya::Session::new(), path, &text, &mut files(path));
     let merged = elya::merged_text(&program.sources);
     print!("{}", elya::ast_dump::dump(&program.module, &merged));
-    print!("{}", elya::ast_dump::dump_diagnostics(&diags));
+    if full {
+        print!("{}", elya::ast_dump::dump_diagnostics_full(&diags));
+    } else {
+        print!("{}", elya::ast_dump::dump_diagnostics(&diags));
+    }
     if diags
         .iter()
         .any(|d| d.severity == elya::diag::Severity::Error)

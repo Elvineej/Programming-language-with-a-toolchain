@@ -30,6 +30,14 @@
 //! bytes (1,123 s in the gate's configuration A before).
 //! The focused set has a program for each besides (shadowing by every kind
 //! of binder; a refused name; both passes in one program).
+//!
+//! Renderer R0 (spec 2026-12-06-elya-renderer-in-elya): the evaluator's run
+//! prints `elya resolve --dump-full`, the labels and helps of the codes on
+//! `support::NOT_CARRIED` set aside. Carried: resolution's E0200 to E0211
+//! and E0432, and E0200 and E0205 where the module loader reports them.
+//! Each label and help mutated alone (34 mutants); one survived the corpus
+//! (a declared effect's qualifier on an unknown operation) and fails on the
+//! focused program written for it.
 
 #[path = "support/selfhost_parse.rs"]
 mod parse_support;
@@ -47,7 +55,7 @@ fn batch_source(resolver: &str) -> String {
         .rfind("pub fn main(")
         .expect("the resolver has a public main");
     format!(
-        "{}\nfn selfhost_test_batch_loop(i: Int, n: Int) / {{IO}} {{\n  if i == n {{ Unit }} else {{\n    let dump = resolve_dump(io.arg(i), io.arg(0))\n    io.println(string.slice(dump, 0, string.length(dump) - 1))\n    selfhost_test_batch_loop(i + 1, n)\n  }}\n}}\npub fn main() / {{IO}} {{ selfhost_test_batch_loop(1, io.arg_count()) }}\n",
+        "{}\nfn selfhost_test_batch_loop(i: Int, n: Int) / {{IO}} {{\n  if i == n {{ Unit }} else {{\n    let dump = resolve_dump_full(io.arg(i), io.arg(0), True)\n    io.println(string.slice(dump, 0, string.length(dump) - 1))\n    selfhost_test_batch_loop(i + 1, n)\n  }}\n}}\npub fn main() / {{IO}} {{ selfhost_test_batch_loop(1, io.arg_count()) }}\n",
         &resolver[..main]
     )
 }
@@ -155,7 +163,7 @@ fn evaluator_proof() {
     let mut kept = Vec::new();
     for (i, p) in programs.iter().enumerate() {
         let path = support::materialise(scratch.path(), i, p);
-        let (want, cs) = support::oracle(&path);
+        let (want, cs) = support::oracle_full(&path);
         // The evaluator runs on every multi-file and focused program, and on
         // the corpus programs with something to resolve: a module or
         // resolution error, or an import; and none over 100 KB (the

@@ -4690,7 +4690,7 @@ pub fn main() / {IO} {
   if io.arg_count() > k + 1 { main_modules(k, full) } else { main_file(k, full) }
 }
 fn main_modules(k: Int, full: Bool) / {IO} -> Unit {
-  match resolver.resolved(io.arg(k), io.arg(k + 1)) {
+  match resolver.resolved_full(io.arg(k), io.arg(k + 1), full) {
     Resolved(m, size, bad, rtext, grants) -> {
       let out = if bad { rtext } else { check_dump_full(m, size, grants, full) }
       if string.length(out) == 0 { Unit } else { io.println(string.slice(out, 0, string.length(out) - 1)) }
