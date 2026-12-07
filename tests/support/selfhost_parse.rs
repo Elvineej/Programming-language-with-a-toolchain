@@ -75,6 +75,9 @@ pub struct Case {
     pub name: String,
     pub text: String,
     pub dump: String,
+    /// `dump` with each diagnostic's labels and helps (`--dump-full`, spec
+    /// 2026-12-06-elya-renderer-in-elya R0).
+    pub dump_full: String,
     pub broken: bool,
 }
 
@@ -125,6 +128,7 @@ fn clean_case(name: String, text: String, require_module: bool) -> Option<Case> 
     Some(Case {
         name,
         text,
+        dump_full: dump.clone(),
         dump,
         broken: false,
     })
@@ -392,12 +396,14 @@ pub fn case_label(case: &Case) -> String {
 
 fn case(name: String, text: String) -> Case {
     let (module, diagnostics) = elya::parse::parse_module(&elya::Session::new(), &text);
-    let mut dump = elya::ast_dump::dump(&module, &text);
-    dump.push_str(&elya::ast_dump::dump_diagnostics(&diagnostics));
+    let tree = elya::ast_dump::dump(&module, &text);
+    let dump = tree.clone() + &elya::ast_dump::dump_diagnostics(&diagnostics);
+    let dump_full = tree + &elya::ast_dump::dump_diagnostics_full(&diagnostics);
     Case {
         name,
         text,
         dump,
+        dump_full,
         broken: !diagnostics.is_empty(),
     }
 }

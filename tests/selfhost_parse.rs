@@ -30,7 +30,7 @@ fn batch_source(parser: &str, count: usize) -> String {
         .expect("parser has a public main");
     assert!(!parser[..main].contains("fn selfhost_test_batch_loop("));
     format!(
-        "{}\nfn selfhost_test_batch_loop(i: Int) / {{IO}} {{\n  if i == {count} {{ Unit }} else {{\n    let dump = parse_dump(io.read_file(io.arg(i)))\n    io.println(string.slice(dump, 0, string.length(dump) - 1))\n    selfhost_test_batch_loop(i + 1)\n  }}\n}}\npub fn main() / {{IO}} {{ selfhost_test_batch_loop(0) }}\n",
+        "{}\nfn selfhost_test_batch_loop(i: Int) / {{IO}} {{\n  if i == {count} {{ Unit }} else {{\n    let dump = parse_dump_full(io.read_file(io.arg(i)), True)\n    io.println(string.slice(dump, 0, string.length(dump) - 1))\n    selfhost_test_batch_loop(i + 1)\n  }}\n}}\npub fn main() / {{IO}} {{ selfhost_test_batch_loop(0) }}\n",
         &parser[..main]
     )
 }
@@ -50,13 +50,13 @@ fn evaluator_proof() {
         .min(4);
     let mut order: Vec<_> = (0..corpus.cases.len()).collect();
     order.sort_by_key(|&i| {
-        std::cmp::Reverse(corpus.cases[i].text.len() + corpus.cases[i].dump.len())
+        std::cmp::Reverse(corpus.cases[i].text.len() + corpus.cases[i].dump_full.len())
     });
     let mut groups = vec![Vec::new(); workers];
     let mut weights = vec![0usize; workers];
     for index in order {
         let worker = (0..workers).min_by_key(|&i| weights[i]).unwrap();
-        weights[worker] += corpus.cases[index].text.len() + corpus.cases[index].dump.len();
+        weights[worker] += corpus.cases[index].text.len() + corpus.cases[index].dump_full.len();
         groups[worker].push(index);
     }
     let mut assigned: Vec<_> = groups.iter().flatten().copied().collect();
@@ -104,7 +104,7 @@ fn evaluator_proof() {
                         let mut at = 0;
                         for &index in &group {
                             let case = &cases[index];
-                            let end = at + case.dump.len();
+                            let end = at + case.dump_full.len();
                             let got = actual
                                 .get(at..end)
                                 .unwrap_or_else(|| actual.get(at..).unwrap_or(""));
@@ -114,7 +114,7 @@ fn evaluator_proof() {
                                     support::case_label(case)
                                 ),
                                 got,
-                                &case.dump,
+                                &case.dump_full,
                             );
                             at = end;
                         }

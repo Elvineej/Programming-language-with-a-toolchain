@@ -83,6 +83,7 @@ fn usage() -> &'static str {
         "  elya build <file.elya> [-o <out>] [--target host|cortex-m3|riscv32]\n",
         "                                                       Compile and link a program (needs codegen).\n",
         "  elya parse --dump <file.elya>                        Print the syntax tree and diagnostics.\n",
+        "  elya parse --dump-full <file.elya>                   The same, each diagnostic's labels and helps too.\n",
         "  elya check --dump <file.elya>                        Print the schemes, every node's type, diagnostics.\n",
         "  elya check --dump-full <file.elya>                   The same, each diagnostic's labels and helps too.\n",
         "  elya resolve --dump <file.elya>                      Print the merged, resolved program.\n",
@@ -147,7 +148,12 @@ fn dispatch(args: &[String], program: Option<Vec<std::ffi::OsString>>) -> ExitCo
             check_dump_cmd(args, true)
         }
         Some("check") => cmd(args, None),
-        Some("parse") if args.get(2).map(String::as_str) == Some("--dump") => parse_dump_cmd(args),
+        Some("parse") if args.get(2).map(String::as_str) == Some("--dump") => {
+            parse_dump_cmd(args, false)
+        }
+        Some("parse") if args.get(2).map(String::as_str) == Some("--dump-full") => {
+            parse_dump_cmd(args, true)
+        }
         Some("core") if args.get(2).map(String::as_str) == Some("--dump") => core_dump_cmd(args),
         Some("resolve") if args.get(2).map(String::as_str) == Some("--dump") => {
             resolve_dump_cmd(args, false)
@@ -172,9 +178,10 @@ fn dispatch(args: &[String], program: Option<Vec<std::ffi::OsString>>) -> ExitCo
 /// `elya parse --dump <file>`: the parser's tree and diagnostics as text
 /// (`elya::ast_dump`, spec 2026-11-15-elya-parser-in-elya D2), what the
 /// parser in Elya prints. Exit 1 when the file has a parse error.
-fn parse_dump_cmd(args: &[String]) -> ExitCode {
+fn parse_dump_cmd(args: &[String], full: bool) -> ExitCode {
     let Some(path) = args.get(3) else {
-        eprintln!("usage: elya parse --dump <file.elya>");
+        let flag = if full { "--dump-full" } else { "--dump" };
+        eprintln!("usage: elya parse {flag} <file.elya>");
         return ExitCode::from(2);
     };
     let text = match std::fs::read_to_string(path) {
@@ -186,7 +193,11 @@ fn parse_dump_cmd(args: &[String]) -> ExitCode {
     };
     let (module, diags) = elya::parse::parse_module(&elya::Session::new(), &text);
     print!("{}", elya::ast_dump::dump(&module, &text));
-    print!("{}", elya::ast_dump::dump_diagnostics(&diags));
+    if full {
+        print!("{}", elya::ast_dump::dump_diagnostics_full(&diags));
+    } else {
+        print!("{}", elya::ast_dump::dump_diagnostics(&diags));
+    }
     if diags.is_empty() {
         ExitCode::SUCCESS
     } else {

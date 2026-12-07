@@ -91,9 +91,7 @@ pub fn oracle_full(path: &Path) -> (String, Vec<String>) {
 /// parser under it) does not carry yet (spec 2026-12-06-elya-renderer-in-elya
 /// R0). The list only shrinks.
 #[allow(dead_code)] // each suite uses some of the helpers
-pub const NOT_CARRIED: &[&str] = &[
-    "E0001", "E0002", "E0003", "E0100", "E0101", "E0102", "E0103",
-];
+pub const NOT_CARRIED: &[&str] = &[];
 
 /// Writes `p` in its own directory `dir/c<i>`; returns the root's path.
 pub fn materialise(dir: &Path, i: usize, p: &Program) -> PathBuf {

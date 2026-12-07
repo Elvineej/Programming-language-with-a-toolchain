@@ -953,9 +953,9 @@ scope first, by name: Rust's had been a hash map's order), then E0606:
 every code the checker reports is carried. Then resolution's codes
 (E0200-E0211, E0432; `elya resolve --dump-full`, `ParseDiag`'s `PX` chain,
 tests/support/selfhost_resolve.rs `NOT_CARRIED`), then the module codes
-(E0600-E0608): the checker's list is empty, the resolver's holds only the
-lexer's and the parser's codes. Next: those (parse, lex), exhaust's, and
-the renderer itself. E0426's set is written
+(E0600-E0608), then the lexer's and the parser's (tests/selfhost_parse.rs
+compares `parse_dump_full` on the whole corpus): every list is empty. Next:
+exhaust's diagnostics (`XDiag`), then the renderer itself (stages a-c). E0426's set is written
 `{IO}` in Elya, as `OBSERVABLE_EFFECTS` is today. Decided 2026-12-06 by the maintainer:
 `elya run` is build and execute (the driver in Elya does it; the evaluator
 stays only as the tests' oracle). The driver's platform flags and exit status

@@ -167,12 +167,47 @@ fn bump(borrow ts: Array(Token), src: String, s: State) -> State {
     if stop >= 0 || p >= array.length(ts) { s } else { State(p + 1, ds, e, d, r, dep, h, stop) }
   } }
 }
+// A parse diagnostic's labels and helps, as `src/parse.rs` writes them.
+fn parse_px(src: String, code: String, a: Int, b: Int, message: String) -> PX {
+  if code == "E0100" { PLab(a, b, if message == "unexpected end of file" { "the file ends here" } else { "here" }, PXEnd) } else {
+    if code == "E0101" { PLab(a, b, "starts a line", PHelp("end the line before with `" <> string.slice(src, a, b) <> "`, or put the whole expression in parentheses", PXEnd)) } else {
+      if code == "E0102" { PLab(a, b, "more than 1024 levels deep here", PHelp("bind an inner part with `let`, or move it into a function", PXEnd)) } else {
+        if code == "E0002" { PLab(a, b, "does not fit in `Int`", PHelp("`Int` is 64-bit: from -9223372036854775808 to 9223372036854775807", PXEnd)) } else {
+          if code == "E0103" {
+            if message == "a block has no value" { PLab(a, b, "an empty block", PHelp("write the value it has, `Unit` for none", PXEnd)) } else {
+              PLab(a, b, "the block's last statement", PHelp("end the block with its value: the bound name, another expression, or `Unit`", PXEnd))
+            }
+          } else { PXEnd }
+        }
+      }
+    }
+  }
+}
+// A lexical diagnostic's (`src/lex.rs`); E0003's fix-it moves the exponent
+// after a `.0`, the mantissa's trailing `_`s dropped.
+fn lex_px(src: String, code: String, a: Int, b: Int) -> PX {
+  if code == "E0001" { PLab(a, b, "not a valid Elya token", PXEnd) } else {
+    if code == "E0002" { PLab(a, b, "not a finite, non-zero `Float`", PHelp("`Float` is 64-bit: magnitudes from about 4.9e-324 to 1.8e308", PXEnd)) } else {
+      if code == "E0003" {
+        let text = string.slice(src, a, b)
+        let e = exp_at(text, 0)
+        PLab(a, b, "an integer with an exponent", PHelp("write `" <> trim_underscores(string.slice(text, 0, e)) <> ".0" <> string.slice(text, e, string.length(text)) <> "`", PXEnd))
+      } else { PXEnd }
+    }
+  }
+}
+fn exp_at(t: String, i: Int) -> Int {
+  if i >= string.length(t) { 0 } else { let c = string.byte_at(t, i)  if c == 101 || c == 69 { i } else { exp_at(t, i + 1) } }
+}
+fn trim_underscores(t: String) -> String {
+  if string.length(t) > 0 && string.byte_at(t, string.length(t) - 1) == 95 { trim_underscores(string.slice(t, 0, string.length(t) - 1)) } else { t }
+}
 fn last_at_eof(ds: List(ParseDiag), a: Int, b: Int, eof: Int) -> Bool {
   match ds { Nil -> False Cons(ParseDiag(_, x, y, _, _), _) -> a == x && b == y && a == eof }
 }
 fn push_diag(s: State, src: String, code: String, a: Int, b: Int, message: String) -> State {
   match s { State(p, ds, eof, d, r, dep, h, stop) -> {
-    let ds = if stop >= 0 || last_at_eof(ds, a, b, string.length(src)) { ds } else { Cons(ParseDiag(code, a, b, message, PXEnd), ds) }
+    let ds = if stop >= 0 || last_at_eof(ds, a, b, string.length(src)) { ds } else { Cons(ParseDiag(code, a, b, message, parse_px(src, code, a, b, message)), ds) }
     State(p, ds, eof, d, r + 1, dep, h, stop)
   } }
 }
@@ -1816,22 +1851,22 @@ fn dump_arms(xs: List(Sp(MatchArm)), src: String, depth: Int, b: Buffer) -> Buff
 // The lexer and parser use separate diagnostic streams. Merge lexical range
 // errors at their scan position, then append all parser diagnostics.
 fn lex_message(code: String) -> String { if code == "E0003" { "an exponent needs a float literal" } else { "unexpected character" } }
-fn remaining_lex_diags(borrow ds: Array(LexDiag), j: Int, acc: List(ParseDiag)) -> List(ParseDiag) {
+fn remaining_lex_diags(src: String, borrow ds: Array(LexDiag), j: Int, acc: List(ParseDiag)) -> List(ParseDiag) {
   if j >= array.length(ds) { rev(acc) } else {
-    match array.get(ds, j) { LexDiag(code, a, b) -> remaining_lex_diags(ds, j + 1, Cons(ParseDiag(code, a, b, lex_message(code), PXEnd), acc)) }
+    match array.get(ds, j) { LexDiag(code, a, b) -> remaining_lex_diags(src, ds, j + 1, Cons(ParseDiag(code, a, b, lex_message(code), lex_px(src, code, a, b)), acc)) }
   }
 }
-fn lexical_diags(borrow ts: Array(Token), borrow ds: Array(LexDiag), i: Int, j: Int, acc: List(ParseDiag)) -> List(ParseDiag) {
-  if i >= array.length(ts) { remaining_lex_diags(ds, j, acc) } else {
+fn lexical_diags(src: String, borrow ts: Array(Token), borrow ds: Array(LexDiag), i: Int, j: Int, acc: List(ParseDiag)) -> List(ParseDiag) {
+  if i >= array.length(ts) { remaining_lex_diags(src, ds, j, acc) } else {
     match array.get(ts, i) { Token(kind, a, b, text) -> {
       let prior = if j < array.length(ds) { match array.get(ds, j) { LexDiag(_, start, _) -> start <= a } } else { False }
       if prior {
-        match array.get(ds, j) { LexDiag(code, start, end) -> lexical_diags(ts, ds, i, j + 1, Cons(ParseDiag(code, start, end, lex_message(code), PXEnd), acc)) }
+        match array.get(ds, j) { LexDiag(code, start, end) -> lexical_diags(src, ts, ds, i, j + 1, Cons(ParseDiag(code, start, end, lex_message(code), lex_px(src, code, start, end)), acc)) }
       } else {
         let acc = if kind == 1 {
-          if float_out_of_range(text) { Cons(ParseDiag("E0002", a, b, "float literal out of range", PXEnd), acc) } else { acc }
+          if float_out_of_range(text) { Cons(ParseDiag("E0002", a, b, "float literal out of range", lex_px(src, "E0002", a, b)), acc) } else { acc }
         } else { acc }
-        lexical_diags(ts, ds, i + 1, j, acc)
+        lexical_diags(src, ts, ds, i + 1, j, acc)
       }
     } }
   }
@@ -1839,7 +1874,7 @@ fn lexical_diags(borrow ts: Array(Token), borrow ds: Array(LexDiag), i: Int, j: 
 type ParsedSource { ParsedSource(Module, List(ParseDiag), Int) }
 fn parse_source(src: String) -> ParsedSource {
   match lex.lex(src) { Lexed(ts, ds) -> {
-    let lexical = lexical_diags(ts, ds, 0, 0, Nil)
+    let lexical = lexical_diags(src, ts, ds, 0, 0, Nil)
     let initial = State(0, Nil, False, 0, 0, 0, 0, -1)
     match parse_module(ts, src, initial, Nil, Nil) {
       Read(m, s) -> ParsedSource(m, reverse_into(rev(lexical), rev(state_diags(s))), state_pos(s))
@@ -1850,15 +1885,39 @@ fn parse_source(src: String) -> ParsedSource {
 fn error_line(code: String, a: Int, b: Int, message: String, out: Buffer) -> Buffer {
   buffer.push(out, "error " <> code <> " " <> int.to_string(a) <> " " <> int.to_string(b) <> " \"" <> message <> "\"\n")
 }
-fn dump_errors(ds: List(ParseDiag), out: Buffer) -> Buffer {
-  match ds { Nil -> out Cons(ParseDiag(code, a, b, message, _), rest) -> dump_errors(rest, error_line(code, a, b, message, out)) }
+fn dump_errors(ds: List(ParseDiag), out: Buffer, full: Bool) -> Buffer {
+  match ds {
+    Nil -> out
+    Cons(ParseDiag(code, a, b, message, px), rest) -> {
+      let out = error_line(code, a, b, message, out)
+      dump_errors(rest, if full { px_help_lines(px, px_lab_lines(px, out)) } else { out }, full)
+    }
+  }
 }
-pub fn parse_dump(src: String) -> String {
+// With `full`, each diagnostic's labels then its helps (`--dump-full`; no
+// text here needs escaping).
+fn px_lab_lines(px: PX, out: Buffer) -> Buffer {
+  match px {
+    PXEnd -> out
+    PLab(a, b, m, rest) -> px_lab_lines(rest, buffer.push(out, "  label " <> int.to_string(a) <> " " <> int.to_string(b) <> " \"" <> m <> "\"\n"))
+    PHelp(_, rest) -> px_lab_lines(rest, out)
+  }
+}
+fn px_help_lines(px: PX, out: Buffer) -> Buffer {
+  match px {
+    PXEnd -> out
+    PLab(_, _, _, rest) -> px_help_lines(rest, out)
+    PHelp(h, rest) -> px_help_lines(rest, buffer.push(out, "  help \"" <> h <> "\"\n"))
+  }
+}
+pub fn parse_dump(src: String) -> String { parse_dump_full(src, False) }
+// With `full`, `elya parse --dump-full`: each diagnostic's labels and helps.
+pub fn parse_dump_full(src: String, full: Bool) -> String {
   match parse_source(src) { ParsedSource(Module(imports, decls), ds, _) -> {
     let out = dump_line(buffer.new(), 0, "Module", -1, -1, "")
     let out = dump_imports(imports, src, out)
     let out = dump_decls(decls, src, out)
-    buffer.finish(dump_errors(ds, out))
+    buffer.finish(dump_errors(ds, out, full))
   } }
 }
 // Stable tree API used by selfhost/check.elya. Public Parsed's constructors
