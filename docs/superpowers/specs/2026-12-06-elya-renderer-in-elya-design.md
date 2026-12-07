@@ -1,7 +1,7 @@
 # The diagnostic renderer in Elya
 
 2026-12-06. Status: R0 built (every pass carries its labels and helps);
-R1 stages (a) to (c) and R4 built 2026-12-07 (`selfhost/render.elya`). The last item left before Rust can
+R1 stages (a) to (c) and R4 built 2026-12-07 (`selfhost/render.elya`); R3 built 2026-12-07. The last item left before Rust can
 retire besides the evaluator's role as the tests' oracle (spec
 `2026-11-28-elya-retiring-rust-design.md` T1 (3); T2 decided: `run` is build
 and execute). Design choices are Claude's.
@@ -81,3 +81,35 @@ underline; tabs widen to the next stop of 4 (`char_width`). Both are ported.
 - Order: the checker (51 constructions in `types.rs`, E0400 first: most of
   the 6,744), then the resolver and modules (54), the parser (12), the lexer
   (5), exhaustiveness (2).
+
+## 3. R3's plan (2026-12-07)
+
+- The resolver in Elya keeps each file's name beside its text (`RvFiles`,
+  oldest first, in `Resolved`), named as Rust's CLI names it: the program's
+  path as given, a standard module `elya/<name>.elya`, another module its
+  directory joined with `<module>.elya` (`Path::join`: a backslash between
+  them on Windows, none after a trailing `/`).
+- The checker and exhaustiveness give the driver their parts in the
+  `--dump-full` form (`check_parts_full`, `diagnostics_full`); the driver
+  concatenates them in Rust's order (`front_end_with`) and the renderer
+  renders the whole (`render.render_text`), each diagnostic in turn, or its
+  dump line where ariadne would panic. `--dump` keeps the dump form.
+- Constructor names are unique across a program: the renderer's `LNo`,
+  `LAt`, `RL` and `Cx` clashed with the other passes' and are renamed.
+- Tested natively, in the switch test: stage 2 against `elya check`'s
+  rendering, byte for byte, on the four rejected programs (and `--dump` on
+  each), an error in a module, a warning on a program that builds, and every
+  program of the corpus the front end rejects.
+- The review (2026-12-07): `run` holds a built program's warnings back and
+  shows them after its output when it ends with 0, as Rust's `elya run` does
+  (Rust shows none after `io.exit`; a native program's `io.exit(0)` cannot be
+  told from an end with 0, so there the two differ). The program's directory
+  is Rust's `parent`: trailing `/` and `/.` dropped, a drive's root keeping
+  its `/`. Known differences, kept: the driver prints on standard output
+  where Rust prints diagnostics on standard error (as before R3); two files
+  of one name (a program in a directory `elya/` importing `map` and
+  `elya/map`) render correctly here, where ariadne's cache, keyed by name,
+  keeps the last text. Not tested: a diagnostic inside a standard module.
+- Mutants, 17: killed 14; the survivors are a directory ending in `/` (only a
+  program at the root) and the dump line where ariadne would panic, twice
+  (no pass puts a label inside a character).

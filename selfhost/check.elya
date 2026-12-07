@@ -4664,15 +4664,17 @@ pub fn diagnostics(m: Module, size: Int) -> Checked {
 // and the grants' (E0606), for Rust's order with exhaustiveness between the
 // first two (`front_end_with`).
 type Parts { Parts(String, Bool, String, Bool, String, Bool) }
-pub fn check_parts(m: Module, size: Int, grants: F6Grants) -> Parts {
+pub fn check_parts(m: Module, size: Int, grants: F6Grants) -> Parts { check_parts_full(m, size, grants, False) }
+// With `full`, each diagnostic's labels and helps too, for the renderer.
+pub fn check_parts_full(m: Module, size: Int, grants: F6Grants, full: Bool) -> Parts {
   match infer_module(m, size) {
     Ran(_, env, s0) -> match f6_pass(m, s0, env, grants) {
       F6Diags(gds, s) -> match s {
         St(_, _, _, ds0, _, _, _, _, _, Hx(_, _, _, _, _, _, _, _, Af(_, _, _, _, _, ad, _))) -> {
           let ibad = any_error(ds0)
           let affine = if ibad { Nil } else { rev(ad) }
-          Parts(buffer.finish(dump_diags(rev(ds0), buffer.new())), ibad, buffer.finish(dump_diags(affine, buffer.new())), any_error(affine),
-            buffer.finish(dump_diags(gds, buffer.new())), any_error(gds))
+          Parts(buffer.finish(dump_diags_with(rev(ds0), buffer.new(), full)), ibad, buffer.finish(dump_diags_with(affine, buffer.new(), full)), any_error(affine),
+            buffer.finish(dump_diags_with(gds, buffer.new(), full)), any_error(gds))
         }
       }
     }
@@ -4691,7 +4693,7 @@ pub fn main() / {IO} {
 }
 fn main_modules(k: Int, full: Bool) / {IO} -> Unit {
   match resolver.resolved_full(io.arg(k), io.arg(k + 1), full) {
-    Resolved(m, size, bad, rtext, grants) -> {
+    Resolved(m, size, bad, rtext, grants, _) -> {
       let out = if bad { rtext } else { check_dump_full(m, size, grants, full) }
       if string.length(out) == 0 { Unit } else { io.println(string.slice(out, 0, string.length(out) - 1)) }
     }

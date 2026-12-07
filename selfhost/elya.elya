@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
 // The driver, self-hosting part 6 (spec
 // docs/superpowers/specs/2026-11-27-elya-the-switch-design.md D2):
-//   elya build <file> [-o <out>] [--runtime <dir>] [--std <dir>]
-//   elya run <file> [--runtime <dir>] [--std <dir>]
+//   elya build <file> [-o <out>] [--runtime <dir>] [--std <dir>] [--dump]
+//   elya run <file> [--runtime <dir>] [--std <dir>] [--dump]
 // (`run` builds, quietly, then runs the program and ends with its status:
 // spec 2026-11-28-elya-retiring-rust T2, decided 2026-12-06.)
 // The resolver in Elya, the checker (with the affine facts) and
-// exhaustiveness, any error printed in the dump form; else Core,
+// exhaustiveness, their diagnostics rendered as `elya check` renders them
+// (the renderer in Elya, spec 2026-12-06-elya-renderer-in-elya R3; with
+// `--dump`, in the dump form), warnings too; without an error, Core,
 // monomorphization and the back end in Elya, the IR written beside the
 // output, and `clang` run on it with the runtime (`<dir>/runtime.c`, the
 // Rust back end's flags). `main`'s value is the status: 0 built, 1 not.
@@ -16,6 +18,7 @@ import check / {IO}
 import exhaust / {IO}
 import resolve / {IO}
 import emit / {IO}
+import render / {IO}
 
 type Opts { Opts(String, String, String, String) }
 
@@ -30,35 +33,56 @@ fn stem(p: String) -> String {
   let n = string.length(p)
   if n > 5 && string.slice(p, n - 5, n) == ".elya" { string.slice(p, 0, n - 5) } else { p <> ".out" }
 }
+fn has_flag(i: Int, flag: String) -> Bool { if i >= io.arg_count() { False } else { io.arg(i) == flag || has_flag(i + 1, flag) } }
 fn say(s: String) -> Unit { if string.length(s) == 0 { Unit } else { io.println(string.slice(s, 0, string.length(s) - 1)) } }
 
-fn build(o: Opts, quiet: Bool) -> Int {
+// Diagnostics in the `--dump-full` form, rendered over the program's files
+// (or with `dump`, as they are).
+fn show(t: String, files: RvFiles, dump: Bool) -> Unit { say(shown(t, files, dump)) }
+fn shown(t: String, files: RvFiles, dump: Bool) -> String {
+  if dump || string.length(t) == 0 { t } else {
+    let ds = render.read_dump(t)
+    render.render_text(t, ds, sources(files, 0, ds), render.widths())
+  }
+}
+fn sources(fs: RvFiles, base: Int, ds: RDs) -> Srcs {
+  match fs {
+    RvFEnd -> SEnd
+    RvF(name, text, rest) -> render.source(name, text, base, ds, sources(rest, base + string.length(text) + 1, ds))
+  }
+}
+
+// The status, and for `run` (`quiet`) the warnings of a program that built,
+// held back: Rust's `elya run` shows them after the program's output.
+type Made { Made(Int, String) }
+fn build(o: Opts, quiet: Bool, dump: Bool) -> Made {
   match o {
-    Opts(file, out, runtime, std) -> match resolve.resolved(file, std) {
-      Resolved(m, size, bad, rtext, grants) -> if bad { say(rtext)
-        1 } else {
+    Opts(file, out, runtime, std) -> match resolve.resolved_full(file, std, !dump) {
+      Resolved(m, size, bad, rtext, grants, files) -> if bad { show(rtext, files, dump)
+        Made(1, "") } else {
         // Rust's order (`front_end_with`): inference, and only without its
         // errors exhaustiveness, the affine pass, the grants (E0606).
-        match check.check_parts(m, size, grants) {
-          Parts(itext, ibad, atext, abad, gtext, gbad) -> if ibad { say(itext)
-            1 } else {
-            match exhaust.diagnostics(m) {
+        match check.check_parts_full(m, size, grants, !dump) {
+          Parts(itext, ibad, atext, abad, gtext, gbad) -> if ibad { show(itext, files, dump)
+            Made(1, "") } else {
+            match exhaust.diagnostics_full(m, !dump) {
               Exhausted(etext, ebad) -> {
-                say(itext)
-                say(etext)
-                say(atext)
-                say(gtext)
-                if ebad || abad || gbad { 1 } else {
+                let all = itext <> etext <> atext <> gtext
+                let held = if quiet && !(ebad || abad || gbad) { shown(all, files, dump) } else {
+                  show(all, files, dump)
+                  ""
+                }
+                if ebad || abad || gbad { Made(1, "") } else {
                   match emit.compile(m, size) {
                     NotBuilt(w) -> { io.println("elya: build: unsupported " <> w)
-                      1 }
+                      Made(1, "") }
                     BuiltIr(ir) -> {
                       let ll = out <> ".ll"
                       io.write_file(ll, ir)
                       let status = io.run("clang\n-w\n-O2\n" <> ll <> "\n" <> runtime <> "/runtime.c\n-o\n" <> out <> link_flags(io.os()))
-                      if status == 0 { if quiet { 0 } else { io.println("built " <> out)
-                        0 } } else { io.println("elya: build: clang exited " <> int.to_string(status))
-                        1 }
+                      if status == 0 { if quiet { Made(0, held) } else { io.println("built " <> out)
+                        Made(0, "") } } else { io.println("elya: build: clang exited " <> int.to_string(status))
+                        Made(1, "") }
                     }
                   }
                 }
@@ -85,20 +109,28 @@ fn program(file: String) -> String {
   if has_slash(p, 0) { p } else { "./" <> p }
 }
 fn has_slash(p: String, i: Int) -> Bool { if i >= string.length(p) { False } else { string.byte_at(p, i) == 47 || has_slash(p, i + 1) } }
+// The warnings after the program's output, when it ends with 0 (Rust shows
+// none after a failure or `io.exit`; a native program's `io.exit(0)` cannot
+// be told apart, so there the two differ).
 fn run(file: String) -> Int {
   let out = program(file)
-  let built = build(Opts(file, out, flag_value(2, "--runtime", "crates/codegen/src"), flag_value(2, "--std", "src/std")), True)
-  if built != 0 { built } else { io.run(out) }
+  match build(Opts(file, out, flag_value(2, "--runtime", "crates/codegen/src"), flag_value(2, "--std", "src/std")), True, has_flag(2, "--dump")) {
+    Made(built, held) -> if built != 0 { built } else {
+      let status = io.run(out)
+      if status == 0 { say(held) } else { Unit }
+      status
+    }
+  }
 }
 pub fn main() / {IO} {
   io.exit(if io.arg_count() < 2 || (io.arg(0) != "build" && io.arg(0) != "run") {
-    io.println("usage: elya build <file.elya> [-o <out>] [--runtime <dir>] [--std <dir>]")
-    io.println("       elya run <file.elya> [--runtime <dir>] [--std <dir>]")
+    io.println("usage: elya build <file.elya> [-o <out>] [--runtime <dir>] [--std <dir>] [--dump]")
+    io.println("       elya run <file.elya> [--runtime <dir>] [--std <dir>] [--dump]")
     2
   } else {
     let file = io.arg(1)
     if io.arg(0) == "run" { run(file) } else {
-      build(Opts(file, flag_value(2, "-o", stem(file)), flag_value(2, "--runtime", "crates/codegen/src"), flag_value(2, "--std", "src/std")), False)
+      match build(Opts(file, flag_value(2, "-o", stem(file)), flag_value(2, "--runtime", "crates/codegen/src"), flag_value(2, "--std", "src/std")), False, has_flag(2, "--dump")) { Made(status, _) -> status }
     }
   })
 }

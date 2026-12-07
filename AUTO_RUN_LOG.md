@@ -68,6 +68,12 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   checks it); 4,852 rendered, none fall back; 1,200 random layouts (17
   where ariadne panics, the port falls back); 14 mutants (13 caught, 1
   equivalent).
+- R3: `elya build` and `elya run` in Elya print their diagnostics rendered,
+  `--dump` keeping the dump form; the switch test compares stage 2 with
+  `elya check` on 454 rejected corpus programs, modules, path spellings and
+  `run`'s warnings; 17 mutants (14 caught; the survivors a directory ending
+  in `/` and the unreachable fallback line). The review's fixes: `run` shows
+  warnings after the program's output, the directory as Rust's `parent`.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

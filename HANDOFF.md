@@ -962,8 +962,12 @@ writes ariadne's bytes, colours included, a group per file, labels
 spanning lines with their margin, characters' widths (unicode-width
 0.1.14's table, generated and checked by a test); all 4,852 of the
 corpus's diagnostics agree, none fall back, and 1,200 layouts drawn at
-random agree (17 fall back where ariadne panics). Next: R3 (the driver
-renders). E0426's set is written
+random agree (17 fall back where ariadne panics). **R3 built**: the driver
+in Elya prints its diagnostics rendered (`--dump` keeps the dump form),
+byte for byte with `elya check` on the corpus's 454 rejected programs
+(stage 2, natively, in the switch test). The renderer is done; what is left
+before Rust can retire is the evaluator's role as the tests' oracle (spec
+2026-11-28-elya-retiring-rust T1 (3)). E0426's set is written
 `{IO}` in Elya, as `OBSERVABLE_EFFECTS` is today. Decided 2026-12-06 by the maintainer:
 `elya run` is build and execute (the driver in Elya does it; the evaluator
 stays only as the tests' oracle). The driver's platform flags and exit status

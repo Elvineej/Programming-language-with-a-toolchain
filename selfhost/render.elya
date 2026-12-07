@@ -28,9 +28,9 @@
 type Lines { LEnd, LCons(Int, Int, Int, Int, Lines) }
 // A line found: its index, character offset and length, byte offset and
 // length.
-type LHit { LNo, LAt(Int, Int, Int, Int, Int) }
+type LHit { LHNo, LHAt(Int, Int, Int, Int, Int) }
 // Labels: byte spans and messages, as given.
-type RLabs { REnd, RL(Int, Int, String, RLabs) }
+type RLabs { REnd, RLb(Int, Int, String, RLabs) }
 // A diagnostic: an error (or a warning), code, message, labels, whether it
 // has a help, and the one kept (the last).
 type RD { RD(Bool, String, String, RLabs, Bool, String) }
@@ -234,17 +234,17 @@ fn lines_of(t: String) -> Lines { rev_lines(split_at(t, 0, 0, 0, 0, LEnd), LEnd)
 fn line_count(ls: Lines, n: Int) -> Int { match ls { LEnd -> n  LCons(_, _, _, _, rest) -> line_count(rest, n + 1) } }
 // `get_byte_line`: the last line starting at or before `b` (none past the
 // text's end).
-fn byte_line(ls: Lines, b: Int, total: Int) -> LHit { if b > total { LNo } else { byte_line_in(ls, b, 0, LNo) } }
+fn byte_line(ls: Lines, b: Int, total: Int) -> LHit { if b > total { LHNo } else { byte_line_in(ls, b, 0, LHNo) } }
 fn byte_line_in(ls: Lines, b: Int, i: Int, found: LHit) -> LHit {
-  match ls { LEnd -> found  LCons(o, cl, bo, bl, rest) -> if bo <= b { byte_line_in(rest, b, i + 1, LAt(i, o, cl, bo, bl)) } else { found } }
+  match ls { LEnd -> found  LCons(o, cl, bo, bl, rest) -> if bo <= b { byte_line_in(rest, b, i + 1, LHAt(i, o, cl, bo, bl)) } else { found } }
 }
 // `get_offset_line`, by characters.
-fn char_line(ls: Lines, c: Int, total: Int) -> LHit { if c > total { LNo } else { char_line_in(ls, c, 0, LNo) } }
+fn char_line(ls: Lines, c: Int, total: Int) -> LHit { if c > total { LHNo } else { char_line_in(ls, c, 0, LHNo) } }
 fn char_line_in(ls: Lines, c: Int, i: Int, found: LHit) -> LHit {
-  match ls { LEnd -> found  LCons(o, cl, bo, bl, rest) -> if o <= c { char_line_in(rest, c, i + 1, LAt(i, o, cl, bo, bl)) } else { found } }
+  match ls { LEnd -> found  LCons(o, cl, bo, bl, rest) -> if o <= c { char_line_in(rest, c, i + 1, LHAt(i, o, cl, bo, bl)) } else { found } }
 }
 fn total_chars(ls: Lines, acc: Int) -> Int { match ls { LEnd -> acc  LCons(_, cl, _, _, rest) -> total_chars(rest, acc + cl) } }
-fn hit_idx(h: LHit, none: Int) -> Int { match h { LNo -> none  LAt(i, _, _, _, _) -> i } }
+fn hit_idx(h: LHit, none: Int) -> Int { match h { LHNo -> none  LHAt(i, _, _, _, _) -> i } }
 
 // ---- Labels (`get_source_groups`) ----------------------------------------
 
@@ -254,14 +254,14 @@ type CSpan { CSpan(Bool, Int, Int, Bool) }
 fn char_span(t: String, ls: Lines, s: Int, e: Int) -> CSpan {
   let n = string.length(t)
   match byte_line(ls, s, n) {
-    LNo -> CSpan(False, 0, 0, False)
-    LAt(si, so, _, sbo, sbl) -> {
+    LHNo -> CSpan(False, 0, 0, False)
+    LHAt(si, so, _, sbo, sbl) -> {
       let col = s - sbo
       let sc = so + chars_in(t, sbo, sbo + (if col < sbl { col } else { sbl }), 0)
       if s >= e { CSpan(True, sc, sc, False) } else {
         match byte_line(ls, e - 1, n) {
-          LNo -> CSpan(False, 0, 0, False)
-          LAt(ei, eo, _, ebo, _) -> CSpan(True, sc, eo + chars_in(t, ebo, e, 0), ei != si)
+          LHNo -> CSpan(False, 0, 0, False)
+          LHAt(ei, eo, _, ebo, _) -> CSpan(True, sc, eo + chars_in(t, ebo, e, 0), ei != si)
         }
       }
     }
@@ -294,7 +294,7 @@ type LLs { LLEnd, LL(Int, Int, Int, String, Int, Bool, Bool, LLs) }
 // A group's drawing context: its text and lines, the margin's width, the
 // labels spanning lines (longest first) and their number, every label,
 // the widths.
-type Cx { Cx(String, Lines, Int, CLabs, Int, CLabs, WT) }
+type Dx { Dx(String, Lines, Int, CLabs, Int, CLabs, WT) }
 // The margin label (`margin_label`): of the labels spanning lines, one
 // starting or ending on the line, the least by (column, later start
 // first), the first of equals; none is `LLEnd`.
@@ -436,9 +436,9 @@ fn mcols(b: Buffer, ms: CLabs, nm: Int, col: Int, lo: Int, le: Int, is_line: Boo
 // column per label spanning lines and one more, when `draw`.
 // `lo` to `le`: the line's characters (passed in: finding a line walks
 // the list).
-fn margin(b: Buffer, c: Cx, idx: Int, lo: Int, le: Int, is_line: Bool, ell: Bool, draw: Bool, rr: Int, arrow: Bool, xs: LLs, mid: Int) -> Buffer {
+fn margin(b: Buffer, c: Dx, idx: Int, lo: Int, le: Int, is_line: Bool, ell: Bool, draw: Bool, rr: Int, arrow: Bool, xs: LLs, mid: Int) -> Buffer {
   match c {
-    Cx(_, _, w, ms, nm, _, _) -> {
+    Dx(_, _, w, ms, nm, _, _) -> {
       let head = if is_line && !ell {
         " " <> paint(margin_colour(), spaces(w - digits(idx + 1)) <> its(idx + 1) <> " │") <> " "
       } else {
@@ -505,9 +505,9 @@ fn arrow_row(b: Buffer, wt: WT, chs: Chs, col: Int, n: Int, xs: LLs, row: Int, m
     }
   }
 }
-fn arrows(b: Buffer, c: Cx, idx: Int, chs: Chs, n: Int, lo: Int, le: Int, ell: Bool, xs: LLs, mid: Int, row: Int) -> Buffer {
+fn arrows(b: Buffer, c: Dx, idx: Int, chs: Chs, n: Int, lo: Int, le: Int, ell: Bool, xs: LLs, mid: Int, row: Int) -> Buffer {
   match c {
-    Cx(_, _, _, _, _, _, wt) -> match nth_ll(xs, row) {
+    Dx(_, _, _, _, _, _, wt) -> match nth_ll(xs, row) {
       LLEnd -> b
       LL(_, _, _, m, _, _, dm, _) -> {
         let ll = nth_ll(xs, row)
@@ -520,10 +520,10 @@ fn arrows(b: Buffer, c: Cx, idx: Int, chs: Chs, n: Int, lo: Int, le: Int, ell: B
 }
 // The lines `idx` to `last` (`rest` the lines from `idx` on), `ell` after
 // a line skipped.
-fn draw_lines(b: Buffer, c: Cx, rest: Lines, idx: Int, last: Int, ell: Bool) -> Buffer {
+fn draw_lines(b: Buffer, c: Dx, rest: Lines, idx: Int, last: Int, ell: Bool) -> Buffer {
   if idx >= last { b } else {
     match c {
-      Cx(t, _, _, ms, _, cs, wt) -> match rest {
+      Dx(t, _, _, ms, _, cs, wt) -> match rest {
         LEnd -> b
         LCons(lo, cl, bo, bl, tail) -> {
           let mg = margin_label(ms, lo, lo + cl, LLEnd)
@@ -576,7 +576,7 @@ type GConv { GConv(Bool, Grps) }
 fn groups(ss: Srcs, xs: RLabs, id: Int, acc: Grps) -> GConv {
   match xs {
     REnd -> GConv(True, fix_groups(acc))
-    RL(s, e, m, rest) -> match src_of(ss, s, SEnd) {
+    RLb(s, e, m, rest) -> match src_of(ss, s, SEnd) {
       SEnd -> GConv(False, GEnd)
       SCons(name, t, ls, base, _) -> {
         let ls0 = s - base
@@ -614,7 +614,7 @@ fn locations_sliceable(gs: Grps, first: Bool) -> Bool {
   match gs { GEnd -> True  GCons(Grp(_, t, ls, _, a, _), rest) -> (first || at_boundary(t, ls, a)) && locations_sliceable(rest, False) }
 }
 fn at_boundary(t: String, ls: Lines, at: Int) -> Bool {
-  match byte_line(ls, at, string.length(t)) { LNo -> True  LAt(_, _, _, bo, bl) -> at - bo >= bl || boundary(t, at) }
+  match byte_line(ls, at, string.length(t)) { LHNo -> True  LHAt(_, _, _, bo, bl) -> at - bo >= bl || boundary(t, at) }
 }
 // The margin's width: the widest last line number over the groups.
 fn groups_width(gs: Grps, acc: Int) -> Int {
@@ -625,8 +625,8 @@ fn groups_width(gs: Grps, acc: Int) -> Int {
 // character start, read as bytes all the same).
 fn line_ref(t: String, ls: Lines, at: Int) -> String {
   match byte_line(ls, at, string.length(t)) {
-    LNo -> ":?:?"
-    LAt(i, _, _, bo, bl) -> ":" <> its(i + 1) <> ":" <> its(chars_in(t, bo, bo + (if at - bo < bl { at - bo } else { bl }), 0) + 1)
+    LHNo -> ":?:?"
+    LHAt(i, _, _, bo, bl) -> ":" <> its(i + 1) <> ":" <> its(chars_in(t, bo, bo + (if at - bo < bl { at - bo } else { bl }), 0) + 1)
   }
 }
 fn draw_groups(b: Buffer, gs: Grps, w: Int, first: Bool, helped: Bool, help: String, wt: WT) -> Buffer {
@@ -638,7 +638,7 @@ fn draw_groups(b: Buffer, gs: Grps, w: Int, first: Bool, helped: Bool, help: Str
         let b = buffer.push(b, spaces(w + 2) <> paint(margin_colour(), if first { "╭" } else { "├" }) <> paint(margin_colour(), "─") <> paint(margin_colour(), "[") <> name <> line_ref(t, ls, if first { s } else { a }) <> paint(margin_colour(), "]") <> "\n")
         let b = buffer.push(b, spaces(w + 2) <> paint(margin_colour(), "│") <> "\n")
         let ms = multis(cs, CEnd)
-        let cx = Cx(t, ls, w, ms, cl_len(ms, 0), cs, wt)
+        let cx = Dx(t, ls, w, ms, cl_len(ms, 0), cs, wt)
         let b = draw_lines(b, cx, drop_lines(ls, first_line(g)), first_line(g), last_line(g), False)
         // The help's margin is drawn as at the file's first line, for the
         // labels spanning lines too (ariadne's `write_margin(0, ..)`).
@@ -706,7 +706,7 @@ fn num(s: String, i: Int, acc: Int) -> Int { if i >= string.length(s) { acc } el
 fn starts(s: String, p: String) -> Bool { string.length(s) >= string.length(p) && string.slice(s, 0, string.length(p)) == p }
 // The dump's lines, one diagnostic gathered at a time.
 type Pending { Pending(Bool, Bool, String, String, RLabs, Bool, String) }
-fn rev_labs(xs: RLabs, acc: RLabs) -> RLabs { match xs { REnd -> acc  RL(a, b, m, rest) -> rev_labs(rest, RL(a, b, m, acc)) } }
+fn rev_labs(xs: RLabs, acc: RLabs) -> RLabs { match xs { REnd -> acc  RLb(a, b, m, rest) -> rev_labs(rest, RLb(a, b, m, acc)) } }
 fn flush(p: Pending, acc: RDs) -> RDs {
   match p { Pending(open, err, code, msg, labs, helped, help) -> if open { RDCons(RD(err, code, msg, rev_labs(labs, REnd), helped, help), acc) } else { acc } }
 }
@@ -721,7 +721,7 @@ fn read_lines(t: String, i: Int, p: Pending, acc: RDs) -> RDs {
     } else {
       if starts(line, "  label ") {
         let q = after_space(line, 5, 0)
-        match p { Pending(o, e, c, m, labs, hd, h) -> read_lines(t, next, Pending(o, e, c, m, RL(num(word(line, 3), 0, 0), num(word(line, 4), 0, 0), unquote(line, q + 1, buffer.new()), labs), hd, h), acc) }
+        match p { Pending(o, e, c, m, labs, hd, h) -> read_lines(t, next, Pending(o, e, c, m, RLb(num(word(line, 3), 0, 0), num(word(line, 4), 0, 0), unquote(line, q + 1, buffer.new()), labs), hd, h), acc) }
       } else {
         if starts(line, "  help ") {
           match p { Pending(o, e, c, m, labs, _, _) -> read_lines(t, next, Pending(o, e, c, m, labs, True, unquote(line, 8, buffer.new())), acc) }
@@ -744,7 +744,7 @@ fn touched(ds: RDs, from: Int, to: Int) -> Bool {
   match ds { RDEnd -> False  RDCons(RD(_, _, _, labs, _, _), rest) -> labs_in(labs, from, to) || touched(rest, from, to) }
 }
 fn labs_in(xs: RLabs, from: Int, to: Int) -> Bool {
-  match xs { REnd -> False  RL(s, _, _, rest) -> (s >= from && s <= to) || labs_in(rest, from, to) }
+  match xs { REnd -> False  RLb(s, _, _, rest) -> (s >= from && s <= to) || labs_in(rest, from, to) }
 }
 // The files, from argument `k` on (a name and a path each), the first at
 // base 0.
@@ -753,6 +753,33 @@ fn read_srcs(k: Int, base: Int, ds: RDs) / {IO} -> Srcs {
     let t = io.read_file(io.arg(k + 1))
     let n = string.length(t)
     SCons(io.arg(k), t, if touched(ds, base, base + n) { lines_of(t) } else { LEnd }, base, read_srcs(k + 2, base + n + 1, ds))
+  }
+}
+
+// For the driver (spec R3): one of the program's files, `base` its first
+// offset (its lines split only when a label starts in it).
+pub fn source(name: String, text: String, base: Int, ds: RDs, rest: Srcs) -> Srcs {
+  SCons(name, text, if touched(ds, base, base + string.length(text)) { lines_of(text) } else { LEnd }, base, rest)
+}
+// A `--dump-full` text, `ds` read from it, rendered as `elya check` renders
+// it: each diagnostic in turn, or where ariadne would panic, its dump line.
+pub fn render_text(t: String, ds: RDs, ss: Srcs, wt: WT) -> String { buffer.finish(text_loop(t, 0, ds, ss, wt, buffer.new())) }
+fn text_loop(t: String, i: Int, ds: RDs, ss: Srcs, wt: WT, b: Buffer) -> Buffer {
+  match ds {
+    RDEnd -> b
+    RDCons(d, rest) -> {
+      let h = header_at(t, i)
+      let j = line_end(t, h)
+      let r = render_one(d, ss, wt)
+      text_loop(t, j + 1, rest, ss, wt, buffer.push(b, if r == "fallback\n" { string.slice(t, h, j) <> "\n" } else { r }))
+    }
+  }
+}
+// The start of the first diagnostic's line at or after `i`.
+fn header_at(t: String, i: Int) -> Int {
+  if i >= string.length(t) { i } else {
+    let line = string.slice(t, i, line_end(t, i))
+    if starts(line, "error ") || starts(line, "warning ") { i } else { header_at(t, line_end(t, i) + 1) }
   }
 }
 

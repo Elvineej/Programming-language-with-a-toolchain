@@ -11,6 +11,15 @@
 //! On every platform since the driver asks `io.os()` for `clang`'s flags
 //! (spec 2026-11-28-elya-io-os D4). Paths reach it with `/`, as the resolver
 //! in Elya splits a module's path there.
+//!
+//! The driver's diagnostics (spec 2026-12-06-elya-renderer-in-elya R3) are
+//! compared byte for byte with `elya check`'s (and `run`'s warnings follow
+//! the program's output, as Rust's `elya run` shows them). Mutants, 17:
+//! killed 14; the
+//! survivors are a directory ending in `/` (a program at the file system's
+//! root) and the dump line printed where ariadne would panic, twice (the line
+//! and finding it): no pass in Elya puts a label inside a character, and the
+//! renderer's own test covers the fallback's detection.
 
 #[allow(dead_code)]
 #[path = "../../../tests/support/selfhost_check.rs"]
@@ -67,6 +76,20 @@ fn stage_build(root: &Path, compiler: &Path, source: &Path, out: &Path) -> (bool
     (out.exists(), text)
 }
 
+/// What `elya check` prints for `text` at `path`: its diagnostics rendered,
+/// its modules read beside it as the CLI reads them.
+fn rendered(path: &Path, text: &str) -> String {
+    let dir = path.parent().expect("a directory").to_path_buf();
+    let mut read = |module: &str| {
+        let file = PathBuf::from(slashed(&dir)).join(format!("{module}.elya"));
+        std::fs::read_to_string(&file)
+            .ok()
+            .map(|t| (file.display().to_string(), t))
+    };
+    let (_, diags, sources) = elya::front_end_with(&slashed(path), text, &mut read);
+    elya::diag::render(&diags, &sources)
+}
+
 fn switch() {
     let root = parse_support::root();
     let scratch = parse_support::Scratch::new("native-switch");
@@ -99,23 +122,160 @@ fn switch() {
         ir2 == ir3,
         "stages 2 and 3 write different IR: no fixed point"
     );
-    // A program the front end rejects is not built: the error in the dump
-    // form, nothing written (the back end alone would emit each of these).
+    // A program the front end rejects is not built: its diagnostics rendered
+    // as `elya check` renders them (spec 2026-12-06-elya-renderer-in-elya
+    // R3), or with `--dump` in the dump form, nothing written (the back end
+    // alone would emit each of these).
     for (code, bad) in [
         ("E0400", "pub fn main() -> Int { 1 + \"a\" }\n"),
         ("E0430", "type T { A, B }\nfn f(t: T) -> Int { match t { A -> 1 } }\npub fn main() -> Int { f(B) }\n"),
         ("E0428", "pub fn main() -> Int { let a = array.new()\n let b = array.push(a, 1)\n let c = array.push(a, 2)\n array.length(b) + array.length(c) }\n"),
         ("E0436", "fn g(x: Int) -> Int { x }\npub fn main() -> Bool { g == g }\n"),
+        // Exhaustiveness's error before the affine pass's, Rust's order.
+        ("E0430", "type T { A, B }\nfn f(t: T) -> Int { match t { A -> 1 } }\npub fn main() -> Int { let a = array.new()\n let b = array.push(a, 1)\n let c = array.push(a, 2)\n array.length(b) + array.length(c) + f(B) }\n"),
     ] {
         let src = dir.join(format!("{code}.elya"));
         std::fs::write(&src, bad).expect("write a rejected program");
         let out_exe = exe(dir, code);
         let (built, said) = stage_build(&root, &stage2, &src, &out_exe);
+        assert!(!built, "stage 2 built a program with {code}");
+        assert_eq!(said, rendered(&src, bad), "stage 2 on a program with {code}");
+        let o = Command::new(&stage2)
+            .current_dir(&root)
+            .args(["build", &slashed(&src), "-o", &slashed(&out_exe), "--dump"])
+            .output()
+            .expect("run a stage");
+        let said = String::from_utf8_lossy(&o.stdout);
         assert!(
-            !built && said.contains(&format!("error {code} ")),
-            "stage 2 on a program with {code}: {said}"
+            o.status.code() == Some(1) && said.starts_with(&format!("error {code} ")),
+            "stage 2 --dump on a program with {code}: {said}"
         );
     }
+    // A module's error, named by its file as the CLI names it, and a warning
+    // on a program that builds, rendered before `built`.
+    let two = dir.join("two");
+    std::fs::create_dir_all(&two).expect("a directory");
+    let main_text = "import util\npub fn main() -> Int { util.g(1) }\n";
+    std::fs::write(two.join("main.elya"), main_text).expect("write");
+    std::fs::write(
+        two.join("util.elya"),
+        "pub fn g(x: Int) -> Int { x <> \"a\" }\n",
+    )
+    .expect("write");
+    let (built, said) = stage_build(&root, &stage2, &two.join("main.elya"), &exe(&two, "main"));
+    assert!(!built);
+    assert_eq!(
+        said,
+        rendered(&two.join("main.elya"), main_text),
+        "a module's error"
+    );
+    // The program's path spelled as the CLI's reader sees it (`parent`
+    // drops a trailing `/.` and repeated `/`): from its own directory by a
+    // bare name, and from above it.
+    for (cwd, arg) in [
+        (two.as_path(), "main.elya"),
+        (dir, "two/./main.elya"),
+        (dir, "two//main.elya"),
+        (dir, "./two/main.elya"),
+    ] {
+        let o = Command::new(&stage2)
+            .current_dir(cwd)
+            .args([
+                "build",
+                arg,
+                "--runtime",
+                &slashed(&root.join("crates/codegen/src")),
+                "--std",
+                &slashed(&root.join("src/std")),
+            ])
+            .output()
+            .expect("run a stage");
+        let parent = Path::new(arg).parent().expect("a parent").to_path_buf();
+        let (_, diags, sources) = elya::front_end_with(arg, main_text, &mut |m: &str| {
+            let file = parent.join(format!("{m}.elya"));
+            std::fs::read_to_string(cwd.join(&file))
+                .ok()
+                .map(|t| (file.display().to_string(), t))
+        });
+        assert_eq!(
+            String::from_utf8_lossy(&o.stdout),
+            elya::diag::render(&diags, &sources),
+            "a module's error, the program given as {arg}"
+        );
+    }
+    let warned = "type T { A, B }\nfn f(t: T) -> Int { match t { A -> 1  B -> 2  _ -> 3 } }\npub fn main() -> Int { f(B) }\n";
+    let src = dir.join("warned.elya");
+    std::fs::write(&src, warned).expect("write");
+    let out_exe = exe(dir, "warned");
+    let (built, said) = stage_build(&root, &stage2, &src, &out_exe);
+    assert!(built, "a warning stops nothing: {said}");
+    assert_eq!(
+        said,
+        format!("{}built {}\n", rendered(&src, warned), slashed(&out_exe)),
+        "a warning on a program that builds"
+    );
+    // `run` shows a built program's warnings after its output, as Rust's
+    // `elya run` does when the program ends with 0.
+    let printed = "type T { A, B }\nfn f(t: T) -> Int { match t { A -> 1  B -> 2  _ -> 3 } }\npub fn main() / {IO} -> Int { io.println(\"hi\")\n f(B) - 2 }\n";
+    let src = dir.join("printed.elya");
+    std::fs::write(&src, printed).expect("write");
+    let (built, _) = stage_build(&root, &stage2, &src, &exe(dir, "printed-built"));
+    assert!(built);
+    let alone = Command::new(exe(dir, "printed-built"))
+        .output()
+        .expect("run");
+    let got = Command::new(&stage2)
+        .current_dir(&root)
+        .args([
+            "run",
+            &slashed(&src),
+            "--runtime",
+            &slashed(&root.join("crates/codegen/src")),
+            "--std",
+            &slashed(&root.join("src/std")),
+        ])
+        .output()
+        .expect("run a stage");
+    assert_eq!(got.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&got.stdout),
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&alone.stdout),
+            rendered(&src, printed)
+        ),
+        "run's warnings after the program's output"
+    );
+    // Every program of the corpus the front end rejects: stage 2 says what
+    // `elya check` says, byte for byte.
+    let corpus = parse_support::corpus(&root);
+    let cases = dir.join("corpus");
+    std::fs::create_dir_all(&cases).expect("a directory");
+    let mut compared = 0;
+    for (i, case) in corpus.cases.iter().enumerate() {
+        let src = cases.join(format!("c{i}.elya"));
+        let (_, diags, _) = elya::front_end_with(&slashed(&src), &case.text, &mut |_| None);
+        if !diags
+            .iter()
+            .any(|d| d.severity == elya::diag::Severity::Error)
+        {
+            continue;
+        }
+        std::fs::write(&src, &case.text).expect("write a case");
+        let (built, said) = stage_build(&root, &stage2, &src, &exe(&cases, &format!("c{i}")));
+        assert!(!built, "{}: built", case.name);
+        let want = rendered(&src, &case.text);
+        if said != want {
+            parse_support::assert_dump(&case.name, &said, &want);
+        }
+        compared += 1;
+    }
+    println!("stage 2 renders the diagnostics of {compared} programs as Rust does");
+    // Measured 2026-12-07: 454.
+    assert!(
+        compared >= 454,
+        "the corpus's rejected programs ({compared})"
+    );
     // Each stage builds the examples as the Rust compiler does, or refuses one
     // by name.
     let mut examples: Vec<_> = std::fs::read_dir(root.join("examples"))

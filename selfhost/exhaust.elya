@@ -330,9 +330,11 @@ fn dump_with(ds: List(XDiag), b: Buffer, full: Bool) -> Buffer {
 // error (E0430; E0431 is a warning).
 type Exhausted { Exhausted(String, Bool) }
 fn any_err(ds: List(XDiag)) -> Bool { match ds { Nil -> False  Cons(XDiag(e, _, _, _, _), rest) -> e || any_err(rest) } }
-pub fn diagnostics(m: Module) -> Exhausted {
+pub fn diagnostics(m: Module) -> Exhausted { diagnostics_full(m, False) }
+// With `full`, each diagnostic's label too, for the renderer.
+pub fn diagnostics_full(m: Module, full: Bool) -> Exhausted {
   let ds = check(m)
-  Exhausted(buffer.finish(dump(ds, buffer.new())), any_err(ds))
+  Exhausted(buffer.finish(dump_with(ds, buffer.new(), full)), any_err(ds))
 }
 
 // A first argument `--full` prints each diagnostic's label too.

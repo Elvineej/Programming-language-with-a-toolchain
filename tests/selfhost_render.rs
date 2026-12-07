@@ -300,9 +300,12 @@ fn the_renderer_in_elya_agrees() {
         "rendered {rendered}, fallback {fallback}, over {programs} programs ({large} over 100 KB not run)"
     );
     // Measured 2026-12-07: 4,852 and none (the review: a regression falling
-    // back more must fail).
+    // back more must fail); 4,849 since R3, as the self-hosted sources are
+    // in the corpus, each read alone, and their own diagnostics (imports not
+    // found, names they leave unresolved) moved: resolve.elya's 902 to 895,
+    // elya.elya's 10 to 14.
     assert!(
-        rendered >= 4_852 && fallback == 0,
+        rendered >= 4_849 && fallback == 0,
         "rendered {rendered}, fallback {fallback}"
     );
 }

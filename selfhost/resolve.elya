@@ -133,9 +133,20 @@ fn root_path(name: String) -> String {
   if n >= 5 && string.slice(file, n - 5, n) == ".elya" { string.slice(file, 0, n - 5) } else { "" }
 }
 // The CLI's reader: `Path::new(program).parent()`, joined with the module.
+// The parent as Rust shows it: trailing `/` and `/.` dropped (but a lone
+// root), and a drive's root keeps its `/` (`C:/`).
 fn root_dir(name: String) -> String {
   let i = last_fwd_slash(name, 0, -1)
-  if i < 0 { "" } else { if i == 0 { "/" } else { string.slice(name, 0, i) } }
+  if i < 0 { "" } else {
+    let d = trim_dir(string.slice(name, 0, i + 1))
+    if string.length(d) == 2 && string.byte_at(d, 1) == 58 { d <> "/" } else { d }
+  }
+}
+fn trim_dir(d: String) -> String {
+  let n = string.length(d)
+  if n > 1 && string.byte_at(d, n - 1) == 47 { trim_dir(string.slice(d, 0, n - 1)) } else {
+    if n >= 2 && string.byte_at(d, n - 1) == 46 && string.byte_at(d, n - 2) == 47 { trim_dir(string.slice(d, 0, n - 1)) } else { d }
+  }
 }
 fn in_dir(dir: String, file: String) -> String {
   if dir == "" { file } else {
@@ -299,10 +310,22 @@ type RBind { RBind(String, String) }
 // One file: its path, its tree, its binds, the paths it imports, the
 // import names whose module failed to load.
 type RUnit { RUnit(String, Module, List(RBind), List(String), List(String)) }
-// The files' texts (newest first), the next file's base, the units (newest
-// first), the loaded paths, the paths being loaded (innermost first), the
-// diagnostics (newest first), the root's directory, the standard modules'.
-type RvLS { RvLS(List(String), Int, List(RUnit), List(String), List(String), List(ParseDiag), String, String) }
+// The files, each named as Rust's CLI names it, and their texts (newest
+// first), the next file's base, the units (newest first), the loaded paths,
+// the paths being loaded (innermost first), the diagnostics (newest first),
+// the root's directory, the standard modules'.
+type RvFiles { RvFEnd, RvF(String, String, RvFiles) }
+fn rev_files(fs: RvFiles, acc: RvFiles) -> RvFiles { match fs { RvFEnd -> acc  RvF(n, t, rest) -> rev_files(rest, RvF(n, t, acc)) } }
+// A module's file's name as the CLI's reader shows it: a standard module's
+// `elya/<name>.elya` (`std_source`), another `Path::join` of the program's
+// directory and `<module>.elya` (a backslash between them on Windows).
+fn file_name(dir: String, target: String) -> String {
+  let f = target <> ".elya"
+  if has_str(std_modules(), target) || dir == "" { f } else {
+    if string.byte_at(dir, string.length(dir) - 1) == 47 { dir <> f } else { dir <> (if io.os() == "windows" { "\\" } else { "/" }) <> f }
+  }
+}
+type RvLS { RvLS(RvFiles, Int, List(RUnit), List(String), List(String), List(ParseDiag), String, String) }
 type LI { LI(RvLS, List(RBind), List(String), List(String)) }
 
 fn bind_get(xs: List(RBind), k: String) -> Maybe(String) {
@@ -385,7 +408,7 @@ fn load_imports(ls: RvLS, imps: List(Sp(Import)), binds: List(RBind), imports: L
                   RvLS(t, base, us, ld, st, ds, dir, std) -> match parse.parse_full(text) {
                     ParsedSource(m, pds, _) -> {
                       let ds = reverse_into(sh_diags(pds, base), ds)
-                      let ls = RvLS(Cons(text, t), base + string.length(text) + 1, us, ld, st, ds, dir, std)
+                      let ls = RvLS(RvF(file_name(dir, target), text, t), base + string.length(text) + 1, us, ld, st, ds, dir, std)
                       let ls = load_unit(ls, target, sh_module(m, base))
                       let ls = match ls { RvLS(t, nb, us, ld, st, ds, dir, std) -> RvLS(t, nb, us, Cons(target, ld), st, ds, dir, std) }
                       load_imports(ls, rest, Cons(RBind(name, target), binds), Cons(target, imports), failed)
@@ -1226,10 +1249,10 @@ fn px_helps(px: PX, b: Buffer) -> Buffer {
     PHelp(h, rest) -> px_helps(rest, buffer.push(quote_loop(h, 0, 0, buffer.push(b, "  help \"")), "\"\n"))
   }
 }
-fn texts_joined(ts: List(String), b: Buffer, first: Bool) -> Buffer {
+fn texts_joined(ts: RvFiles, b: Buffer, first: Bool) -> Buffer {
   match ts {
-    Nil -> b
-    Cons(t, rest) -> texts_joined(rest, buffer.push(if first { b } else { buffer.push(b, "\n") }, t), False)
+    RvFEnd -> b
+    RvF(_, t, rest) -> texts_joined(rest, buffer.push(if first { b } else { buffer.push(b, "\n") }, t), False)
   }
 }
 pub fn resolve_dump(file: String, std: String) -> String { resolve_dump_full(file, std, False) }
@@ -1238,7 +1261,7 @@ pub fn resolve_dump_full(file: String, std: String, full: Bool) -> String {
   let text = io.read_file(file)
   match parse.parse_full(text) {
     ParsedSource(root, pds, _) -> {
-      let ls = RvLS(Cons(text, Nil), string.length(text) + 1, Nil, Nil, Nil, rev(pds), root_dir(file), std)
+      let ls = RvLS(RvF(file, text, RvFEnd), string.length(text) + 1, Nil, Nil, Nil, rev(pds), root_dir(file), std)
       match load_unit(ls, root_path(file), root) {
         RvLS(texts, _, us, _, _, ds, _, _) -> {
           let us = rev(us)
@@ -1246,7 +1269,7 @@ pub fn resolve_dump_full(file: String, std: String, full: Bool) -> String {
           let gs = f6_collect_grants(us, us, F6End)
           match merge(us, ds) {
             Merged(m, ds, rf) -> {
-              let merged = buffer.finish(texts_joined(rev(texts), buffer.new(), True))
+              let merged = buffer.finish(texts_joined(rev_files(texts, RvFEnd), buffer.new(), True))
               let tree = parse.dump_tree(m, merged)
               let out = buffer.push(buffer.new(), tree)
               let out = diag_lines(rev(ds), out, full)
@@ -1324,14 +1347,14 @@ fn f6_collect_grants(all: List(RUnit), us: List(RUnit), acc: F6Grants) -> F6Gran
 // in Elya, self-hosting part 5's stage B7): its tree, its text's length
 // (spans index the merged text) and whether loading or resolving it found
 // an error, its diagnostics in the dump form, and what its imports grant.
-type Resolved { Resolved(Module, Int, Bool, String, F6Grants) }
+type Resolved { Resolved(Module, Int, Bool, String, F6Grants, RvFiles) }
 pub fn resolved(file: String, std: String) -> Resolved { resolved_full(file, std, False) }
 // With `full`, its diagnostics' labels and helps too (`elya check --dump-full`).
 pub fn resolved_full(file: String, std: String, full: Bool) -> Resolved {
   let text = io.read_file(file)
   match parse.parse_full(text) {
     ParsedSource(root, pds, _) -> {
-      let ls = RvLS(Cons(text, Nil), string.length(text) + 1, Nil, Nil, Nil, rev(pds), root_dir(file), std)
+      let ls = RvLS(RvF(file, text, RvFEnd), string.length(text) + 1, Nil, Nil, Nil, rev(pds), root_dir(file), std)
       match load_unit(ls, root_path(file), root) {
         RvLS(texts, _, us, _, _, ds, _, _) -> {
           let us = rev(us)
@@ -1339,10 +1362,10 @@ pub fn resolved_full(file: String, std: String, full: Bool) -> Resolved {
           let gs = f6_collect_grants(us, us, F6End)
           match merge(us, ds) {
             Merged(m, ds, rf) -> {
-              let merged = buffer.finish(texts_joined(rev(texts), buffer.new(), True))
+              let merged = buffer.finish(texts_joined(rev_files(texts, RvFEnd), buffer.new(), True))
               let rds = r3(resolve_check(m), rf)
               let bad = match ds { Nil -> match rds { Nil -> False  _ -> True }  _ -> True }
-              Resolved(m, string.length(merged), bad, buffer.finish(diag_lines(rds, diag_lines(rev(ds), buffer.new(), full), full)), gs)
+              Resolved(m, string.length(merged), bad, buffer.finish(diag_lines(rds, diag_lines(rev(ds), buffer.new(), full), full)), gs, rev_files(texts, RvFEnd))
             }
           }
         }

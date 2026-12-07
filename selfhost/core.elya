@@ -389,7 +389,8 @@ fn unescape(raw: String) -> String { buffer.finish(unescape_from(raw, 1, string.
 // Whether every character of a literal is one Rust's `{:?}` prints as it is
 // or escapes as `debug_from` does: ASCII, and the letters of the ranges
 // below (Latin-1 and Latin Extended but U+00AD, general punctuation to U+2027,
-// arrows, box drawing, CJK ideographs). Rust also escapes the characters Unicode calls non-printable or
+// arrows, box drawing, block elements and geometric shapes (the renderer's
+// `▶` and `▲`), CJK ideographs). Rust also escapes the characters Unicode calls non-printable or
 // grapheme-extending (U+0301, U+200B, U+00AD, ...); a literal with one of
 // those, or with anything outside the ranges, is refused, so not compared.
 fn plain(s: String, i: Int) -> Bool {
@@ -398,7 +399,7 @@ fn plain(s: String, i: Int) -> Bool {
     if c < 128 { plain(s, i + 1) } else {
       if c >= 240 || i + 1 >= string.length(s) { False } else {
         let cp = if c >= 224 { (c - 224) * 4096 + (string.byte_at(s, i + 1) - 128) * 64 + (string.byte_at(s, i + 2) - 128) } else { (c - 192) * 64 + (string.byte_at(s, i + 1) - 128) }
-        let ok = (cp >= 161 && cp <= 591 && cp != 173) || (cp >= 8208 && cp <= 8231) || (cp >= 8592 && cp <= 8703) || (cp >= 9472 && cp <= 9599) || (cp >= 19968 && cp <= 40959)
+        let ok = (cp >= 161 && cp <= 591 && cp != 173) || (cp >= 8208 && cp <= 8231) || (cp >= 8592 && cp <= 8703) || (cp >= 9472 && cp <= 9727) || (cp >= 19968 && cp <= 40959)
         if ok { plain(s, i + (if c >= 224 { 3 } else { 2 })) } else { False }
       }
     }

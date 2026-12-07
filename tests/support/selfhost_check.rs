@@ -507,7 +507,8 @@ pub const FOCUSED_F5: &[&str] = &[
 
 /// The self-hosted passes' imports: the parser in Elya, its lexer, the affine
 /// pass (its facts, from stage F5), the checker (its types, for Core) and
-/// Core and monomorphization (for the back end).
+/// Core and monomorphization (for the back end), and the renderer (for the
+/// driver).
 pub fn reader(name: &str) -> Option<(String, String)> {
     let file = match name {
         "parse" => "selfhost/parse.elya",
@@ -521,6 +522,7 @@ pub fn reader(name: &str) -> Option<(String, String)> {
         "emit" => "selfhost/emit.elya",
         "rows" => "selfhost/rows.elya",
         "any" => "selfhost/any.elya",
+        "render" => "selfhost/render.elya",
         _ => return None,
     };
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
