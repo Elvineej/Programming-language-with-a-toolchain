@@ -64,6 +64,10 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
 - R1 stage (c): labels spanning lines, the margin and its gaps; 4,848
   rendered, 4 fall back (outside ASCII); 840 random layouts agree; 25
   mutants (23 caught, 2 equivalent).
+- R4: characters' widths (unicode-width 0.1.14's table, generated, a test
+  checks it); 4,852 rendered, none fall back; 1,200 random layouts (17
+  where ariadne panics, the port falls back); 14 mutants (13 caught, 1
+  equivalent).
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

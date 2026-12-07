@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
 //! The diagnostic renderer in Elya (spec
 //! docs/superpowers/specs/2026-12-06-elya-renderer-in-elya-design.md R1,
-//! stages (a) to (c)): `selfhost/render.elya`, given a program's
+//! stages (a) to (c), R4): `selfhost/render.elya`, given a program's
 //! diagnostics in `--dump-full`'s form and its files, writes the bytes
 //! `elya::diag::render` writes for each, colour escapes included, on every
-//! program of the corpus; or it says `fallback` for a layout not yet ported
-//! (a label outside its file, a line holding a byte outside ASCII: R4),
-//! counted here. Measured: 4,848 rendered (6 with labels in two files, 5
-//! with a label spanning lines), 4 fallback, over 455 programs; and 840
-//! layouts drawn at random.
+//! program of the corpus; or it says `fallback` where ariadne would drop
+//! a label or panic (a label outside its file or inside a character, a
+//! later file's location inside one), counted here. Measured: 4,852
+//! rendered (6 with labels in two files, 5 with a label spanning lines, 4
+//! with characters outside ASCII), none fall back, over 455 programs; and
+//! 1,200 layouts drawn at random, 17 of them where ariadne panics.
 //!
 //! Negative controls, each run and reverted (21 mutants): the colours, the
 //! warning's, its name, the label's column, the arrows' length, the vbar
@@ -40,6 +41,13 @@
 //! gives a later column (ariadne drops it again on a line, where alone it
 //! is set) and the arrows' length reset by a label spanning lines (an
 //! inline label never reaches past its line).
+//!
+//! R4's, 14 more: the tab's width, other whitespace (no-break, ideographic)
+//! as 1 and drawn as a space, the table, a two-, three- and four-byte
+//! character decoded, trailing whitespace outside ASCII trimmed, the width
+//! past the text, the boundaries of a label's start and end and of a later
+//! file's location failed; one is equivalent (the tree's shape: any shape
+//! finds the same ranges).
 
 #[allow(dead_code)]
 #[path = "support/selfhost_check.rs"]
@@ -291,10 +299,10 @@ fn the_renderer_in_elya_agrees() {
     println!(
         "rendered {rendered}, fallback {fallback}, over {programs} programs ({large} over 100 KB not run)"
     );
-    // Measured 2026-12-07: 4,848 and 4 (the review: a regression falling
+    // Measured 2026-12-07: 4,852 and none (the review: a regression falling
     // back more must fail).
     assert!(
-        rendered >= 4_848 && fallback <= 4,
+        rendered >= 4_852 && fallback == 0,
         "rendered {rendered}, fallback {fallback}"
     );
 }
@@ -335,6 +343,41 @@ fn the_renderer_in_elya_agrees_on_layouts_the_corpus_misses() {
     let diags = [error("E0400", &[(0, 1, "here"), (8, 9, "there")])];
     let got = run_renderer(&module, &scratch, &diags, &sources, "inside a character");
     assert_eq!(got, "fallback\n-- end --\n");
+    // A label starting or ending inside a character: ariadne's slices
+    // panic there too.
+    let sources = SourceMap::new("main.elya", "a\u{e9}b\n");
+    for span in [(2, 3), (0, 2), (2, 2)] {
+        let diags = [error("E0400", &[(span.0, span.1, "inside")])];
+        let got = run_renderer(
+            &module,
+            &scratch,
+            &diags,
+            &sources,
+            "a label inside a character",
+        );
+        assert_eq!(got, "fallback\n-- end --\n", "{span:?}");
+        assert!(quietly(|| elya::diag::render(&diags, &sources)).is_err());
+    }
+}
+
+/// `f` run where it may panic, the panic message kept quiet (the hook
+/// swapped under a lock: the tests run at once).
+fn quietly<T>(f: impl FnOnce() -> T + std::panic::UnwindSafe) -> std::thread::Result<T> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _held = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let r = std::panic::catch_unwind(f);
+    std::panic::set_hook(hook);
+    r
+}
+
+/// `i`, or the start of the character holding it.
+fn floor(t: &str, mut i: u32) -> u32 {
+    while !t.is_char_boundary(i as usize) {
+        i -= 1;
+    }
+    i
 }
 
 /// A small generator (xorshift), so the layouts are the same every run.
@@ -389,11 +432,23 @@ fn the_renderer_in_elya_agrees_on_random_layouts() {
             "pub fn f(x: Int) -> Int {\n  x\n}\n".into(),
         ],
         vec![twelve, "short\n".into()],
+        // R4: characters outside ASCII, wide, combining, zero-width, other
+        // whitespace (inside a line and trailing), a control, a tab after
+        // a wide character.
+        vec!["caf\u{e9} = 1\n\u{6f22}\u{5b57}\tx \u{1f600}!\ne\u{301}\u{200b}y\u{a0}z\u{a0}\n\u{3000}w\u{1}v\n".into()],
+        vec![
+            "\u{e9}t\u{e9}\n\u{4e00}\u{4e01}\u{4e02}\n".into(),
+            "\u{c5}ngstr\u{f6}m\n\u{ff21}\u{ff22}\t\u{ff23}\n".into(),
+        ],
+        // The review's: terminators outside ASCII (one, two and three
+        // bytes after the first), trailing whitespace before them.
+        vec!["ab\u{85}cd \u{2028}ef\u{a0}\u{2029}g\u{3000}\n".into()],
     ];
     let messages = ["", "here", "a longer message", "x"];
     let mut gen = Gen(0x5eed_2026_1207);
     let mut compared = 0;
     let mut marks = [0; 6];
+    let mut panicked = 0;
     for (k, files) in texts.iter().enumerate() {
         let mut sources = SourceMap::new("main.elya", files[0].clone());
         for (i, text) in files.iter().enumerate().skip(1) {
@@ -417,13 +472,15 @@ fn the_renderer_in_elya_agrees_on_random_layouts() {
             };
             for _ in 0..gen.below(5) {
                 let (base, len) = spans[gen.below(spans.len() as u64) as usize];
-                let s = gen.below(u64::from(len) + 1) as u32;
+                let text = &files[spans.iter().position(|x| x.0 == base).unwrap()];
+                let s = floor(text, gen.below(u64::from(len) + 1) as u32);
                 let max = u64::from(len - s);
                 let l = match gen.below(3) {
                     0 => gen.below(max.min(4) + 1),
                     1 => gen.below(max.min(12) + 1),
                     _ => gen.below(max + 1),
                 } as u32;
+                let l = floor(text, s + l) - s;
                 let m = messages[gen.below(messages.len() as u64) as usize];
                 d = d.with_label(Span::new(base + s, base + s + l), m);
             }
@@ -437,7 +494,14 @@ fn the_renderer_in_elya_agrees_on_random_layouts() {
         assert_eq!(pieces.len(), diags.len(), "text {k}: one rendering each");
         for (j, (d, piece)) in diags.iter().zip(pieces).enumerate() {
             let got = piece.strip_suffix("-- end --\n").expect("the separator");
-            let want = elya::diag::render(std::slice::from_ref(d), &sources);
+            // A later file's location inside a character: ariadne panics,
+            // the port falls back (the only fallback allowed here).
+            let want = quietly(|| elya::diag::render(std::slice::from_ref(d), &sources));
+            let Ok(want) = want else {
+                assert_eq!(got, "fallback\n", "text {k} diagnostic {j}");
+                panicked += 1;
+                continue;
+            };
             parse_support::assert_dump(&format!("text {k} diagnostic {j}: {d:?}"), got, &want);
             compared += 1;
             for (i, mark) in ["▶", "┆", "\x1b[31m├", "▲", "┴", "Help"].iter().enumerate()
@@ -448,9 +512,67 @@ fn the_renderer_in_elya_agrees_on_random_layouts() {
             }
         }
     }
-    // Measured: 412 with a margin arrow, 135 with a gap, 412 with a
-    // margin's `├` (a label ending), 96 with an up arrow, 63 with a label
-    // ending beside another's message, 214 with a help.
-    assert_eq!(compared, 840);
-    assert_eq!(marks, [412, 135, 412, 96, 63, 214], "the layouts drawn");
+    // Measured: 1,183 compared and 17 where ariadne panics (the port
+    // falls back); 550 with a margin arrow, 148 with a gap, 550 with a
+    // margin's `├` (a label ending), 116 with an up arrow, 77 with a label
+    // ending beside another's message, 293 with a help.
+    assert_eq!((compared, panicked), (1_183, 17));
+    assert_eq!(marks, [550, 148, 550, 116, 77, 293], "the layouts drawn");
+}
+
+/// The width table `selfhost/render.elya` carries (spec R4): every
+/// character whose width (`unicode-width` 0.1.14, ariadne's, a control
+/// counted 1 as ariadne's `unwrap_or(1)` does) is not 1, as ranges `lo hi
+/// width`, written as the Elya function `width_table`.
+fn width_table() -> String {
+    use unicode_width::UnicodeWidthChar;
+    let mut ranges: Vec<(u32, u32, usize)> = Vec::new();
+    for cp in 0..=0x10_FFFFu32 {
+        let Some(c) = char::from_u32(cp) else {
+            continue;
+        };
+        let w = c.width().unwrap_or(1);
+        if w == 1 {
+            continue;
+        }
+        match ranges.last_mut() {
+            Some((_, hi, lw)) if *hi + 1 == cp && *lw == w => *hi = cp,
+            _ => ranges.push((cp, cp, w)),
+        }
+    }
+    let mut out = String::from(
+        "// ---- Widths (generated by tests/selfhost_render.rs `width_table`) ----\n\n\
+         // Every character whose width is not 1 (unicode-width 0.1.14): `lo hi\n\
+         // width` ranges, ascending.\nfn width_table() -> String {\n  \"\"",
+    );
+    for chunk in ranges.chunks(8) {
+        out.push_str(" <>\n  \"");
+        for (lo, hi, w) in chunk {
+            out.push_str(&format!("{lo} {hi} {w} "));
+        }
+        out.push('"');
+    }
+    out.push_str("\n}\n// ---- End of the widths ----\n");
+    out
+}
+
+#[test]
+fn the_renderer_s_width_table_is_ariadne_s() {
+    let root = parse_support::root();
+    let renderer =
+        std::fs::read_to_string(root.join("selfhost/render.elya")).expect("the renderer");
+    let want = width_table();
+    if std::env::var_os("ELYA_WRITE_WIDTHS").is_some() {
+        std::fs::write(root.join("target/widths.elya"), &want).expect("write");
+    }
+    let start = renderer.find("// ---- Widths").expect("the table's start");
+    let end = renderer
+        .find("// ---- End of the widths ----\n")
+        .expect("the table's end")
+        + "// ---- End of the widths ----\n".len();
+    assert_eq!(
+        &renderer[start..end],
+        want,
+        "regenerate: ELYA_WRITE_WIDTHS=1"
+    );
 }

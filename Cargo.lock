@@ -70,6 +70,7 @@ dependencies = [
  "ariadne",
  "insta",
  "logos",
+ "unicode-width",
 ]
 
 [[package]]

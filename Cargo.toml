@@ -29,3 +29,6 @@ ariadne = "0.4"
 
 [dev-dependencies]
 insta = "1"
+# The renderer in Elya ports ariadne's widths; its table is checked
+# against the version ariadne uses (tests/selfhost_render.rs).
+unicode-width = "=0.1.14"
