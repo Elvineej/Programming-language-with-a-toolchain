@@ -312,10 +312,17 @@ fn quote_from(s: String, i: Int, from: Int, acc: String) -> String {
     }
   }
 }
-fn dump(ds: List(XDiag), b: Buffer) -> Buffer {
+fn dump(ds: List(XDiag), b: Buffer) -> Buffer { dump_with(ds, b, False) }
+// With `full`, each diagnostic's one label, at its own span (`elya exhaust
+// --dump-full`, spec 2026-12-06-elya-renderer-in-elya R0).
+fn dump_with(ds: List(XDiag), b: Buffer, full: Bool) -> Buffer {
   match ds {
     Nil -> b
-    Cons(XDiag(err, code, s, e, msg), rest) -> dump(rest, buffer.push(b, (if err { "error " } else { "warning " }) <> code <> " " <> int.to_string(s) <> " " <> int.to_string(e) <> " \"" <> quote_from(msg, 0, 0, "") <> "\"\n"))
+    Cons(XDiag(err, code, s, e, msg), rest) -> {
+      let b = buffer.push(b, (if err { "error " } else { "warning " }) <> code <> " " <> int.to_string(s) <> " " <> int.to_string(e) <> " \"" <> quote_from(msg, 0, 0, "") <> "\"\n")
+      let label = if code == "E0431" { "already covered by an earlier pattern" } else { "add an arm for the missing pattern (or a `_` catch-all)" }
+      dump_with(rest, if full { buffer.push(b, "  label " <> int.to_string(s) <> " " <> int.to_string(e) <> " \"" <> label <> "\"\n") } else { b }, full)
+    }
   }
 }
 
@@ -328,11 +335,13 @@ pub fn diagnostics(m: Module) -> Exhausted {
   Exhausted(buffer.finish(dump(ds, buffer.new())), any_err(ds))
 }
 
+// A first argument `--full` prints each diagnostic's label too.
 pub fn main() / {IO} {
-  let text = io.read_file(io.arg(0))
+  let full = io.arg_count() > 1 && io.arg(0) == "--full"
+  let text = io.read_file(io.arg(if full { 1 } else { 0 }))
   match parse.parse_tree(text) {
     Parsed(m, _) -> {
-      let out = buffer.finish(dump(check(m), buffer.new()))
+      let out = buffer.finish(dump_with(check(m), buffer.new(), full))
       if string.length(out) == 0 { Unit } else { io.println(string.slice(out, 0, string.length(out) - 1)) }
     }
     ParseError(_, _, _) -> Unit

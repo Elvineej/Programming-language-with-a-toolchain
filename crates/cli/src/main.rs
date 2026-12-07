@@ -89,6 +89,7 @@ fn usage() -> &'static str {
         "  elya resolve --dump <file.elya>                      Print the merged, resolved program.\n",
         "  elya resolve --dump-full <file.elya>                 The same, each diagnostic's labels and helps too.\n",
         "  elya exhaust --dump <file.elya>                      Print the exhaustiveness diagnostics.\n",
+        "  elya exhaust --dump-full <file.elya>                 The same, each diagnostic's labels and helps too.\n",
         "  elya affine --dump <file.elya>                       Print the affine analysis's facts.\n",
         "  elya core --dump <file.elya>                         Print the typed Core.\n",
         "  elya --version                                       Print the version, copyright and license.\n",
@@ -164,7 +165,10 @@ fn dispatch(args: &[String], program: Option<Vec<std::ffi::OsString>>) -> ExitCo
         Some(pass @ ("exhaust" | "affine"))
             if args.get(2).map(String::as_str) == Some("--dump") =>
         {
-            pass_dump_cmd(pass, args)
+            pass_dump_cmd(pass, args, false)
+        }
+        Some("exhaust") if args.get(2).map(String::as_str) == Some("--dump-full") => {
+            pass_dump_cmd("exhaust", args, true)
         }
         #[cfg(feature = "codegen")]
         Some("build") => build_cmd(args),
@@ -244,9 +248,10 @@ fn resolve_dump_cmd(args: &[String], full: bool) -> ExitCode {
 /// 2026-11-15-elya-checker-in-elya D2): a checker pass that reads only the
 /// syntax, run on the resolved program; when loading or resolving it failed,
 /// those diagnostics alone. Exit 1 when there is an error.
-fn pass_dump_cmd(pass: &str, args: &[String]) -> ExitCode {
+fn pass_dump_cmd(pass: &str, args: &[String], full: bool) -> ExitCode {
     let Some(path) = args.get(3) else {
-        eprintln!("usage: elya {pass} --dump <file.elya>");
+        let flag = if full { "--dump-full" } else { "--dump" };
+        eprintln!("usage: elya {pass} {flag} <file.elya>");
         return ExitCode::from(2);
     };
     let text = match std::fs::read_to_string(path) {
@@ -258,13 +263,20 @@ fn pass_dump_cmd(pass: &str, args: &[String]) -> ExitCode {
     };
     let (program, diags) = elya::resolved(&elya::Session::new(), path, &text, &mut files(path));
     let is_error = |d: &elya::diag::Diagnostic| d.severity == elya::diag::Severity::Error;
+    let dump = |ds: &[elya::diag::Diagnostic]| {
+        if full {
+            elya::ast_dump::dump_diagnostics_full(ds)
+        } else {
+            elya::ast_dump::dump_diagnostics(ds)
+        }
+    };
     if diags.iter().any(is_error) {
-        print!("{}", elya::ast_dump::dump_diagnostics(&diags));
+        print!("{}", dump(&diags));
         return ExitCode::from(1);
     }
     if pass == "exhaust" {
         let found = elya::exhaust::check(&program.module);
-        print!("{}", elya::ast_dump::dump_diagnostics(&found));
+        print!("{}", dump(&found));
         if found.iter().any(is_error) {
             return ExitCode::from(1);
         }

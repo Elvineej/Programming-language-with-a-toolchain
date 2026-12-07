@@ -54,6 +54,7 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
 - R0 part 5b: the module codes (21 mutants, all caught).
 - R0 part 6: the lexer's and the parser's codes (19 mutants, all caught
   on the parser's own test, which runs the whole corpus).
+- R0 part 7: exhaust's two labels. R0 done: every pass carries every label.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

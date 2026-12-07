@@ -28,6 +28,9 @@
 //! E16, `Unit` taken as infinite: focused #4.
 //! E17, an `if` condition not walked: focused #11.
 //! E18, a resume's argument not walked: focused #10.
+//! Renderer R0: it prints `elya exhaust --dump-full` (with `--full`), each
+//! diagnostic's label; either label changed fails (tests/adt.rs,
+//! tests/ui/nonexhaustive_int.elya).
 
 // Only the module reader is used here.
 #[allow(dead_code)]
@@ -82,10 +85,10 @@ fn exhaustiveness_in_elya_agrees() {
         {
             continue; // the resolver's errors are printed alone
         }
-        let want = elya::ast_dump::dump_diagnostics(&elya::exhaust::check(&program.module));
+        let want = elya::ast_dump::dump_diagnostics_full(&elya::exhaust::check(&program.module));
         let path = scratch.put(&text);
         let host = Host {
-            args: vec![path.into_os_string()],
+            args: vec!["--full".into(), path.into_os_string()],
             ..Host::default()
         };
         let (interpreter, result) = elya::eval::run_module_keeping_host(&module, World::Live, host);
