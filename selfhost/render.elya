@@ -5,15 +5,15 @@
 // Oracle: `src/diag.rs`'s `render`, through ariadne 0.4.1's `write.rs`
 // (byte offsets, every label red, the default config: Unicode, colours,
 // not compact, underlines, a label attached at its middle, a cross gap).
-// It ports that algorithm as written, the paths stages (a) and (b) take:
-// every label on one line, any number of labels on one or more lines, in
-// one file or several (a group per file, `├─[` after the first), the
-// header, the margin, underlines and arrows, the help (the last one, as
-// `render` keeps it, after the last group), warnings. A diagnostic outside
-// the stages prints `fallback` instead, counted by the test, never drawn
-// wrongly: a label spanning lines, one outside its file, or a line it
-// draws holding a byte outside ASCII (character widths, R4, not ported
-// yet).
+// It ports that algorithm as written, the paths stages (a) to (c) take:
+// labels on one line or spanning lines (the margin's columns, its arrows
+// and corners, the gaps `┆`), any number, in one file or several (a group
+// per file, `├─[` after the first), the header, underlines and arrows, the
+// help (the last one, as `render` keeps it, after the last group, its
+// margin drawn as at the file's first line), warnings. A diagnostic
+// outside them prints `fallback` instead, counted by the test, never drawn
+// wrongly: a label outside its file, or a line it draws holding a byte
+// outside ASCII (character widths, R4, not ported yet).
 //
 // Input: the diagnostics in `--dump-full`'s form (`error <code> <start>
 // <end> "<message>"`, then `  label ..` and `  help ..` lines), and the
@@ -33,10 +33,9 @@ type RLabs { REnd, RL(Int, Int, String, RLabs) }
 // has a help, and the one kept (the last).
 type RD { RD(Bool, String, String, RLabs, Bool, String) }
 type RDs { RDEnd, RDCons(RD, RDs) }
-// A label as drawn: its character span and message.
-type CLabs { CEnd, CL(Int, Int, String, CLabs) }
-// A line's labels in drawing order: column, character span, message.
-type LLs { LLEnd, LL(Int, Int, Int, String, LLs) }
+// A label as drawn: its character span, message, identity (its index in
+// the diagnostic) and whether it spans lines.
+type CLabs { CEnd, CL(Int, Int, String, Int, Bool, CLabs) }
 
 // ---- Text ---------------------------------------------------------------
 
@@ -98,9 +97,6 @@ fn rev_lines(ls: Lines, acc: Lines) -> Lines {
 }
 fn lines_of(t: String) -> Lines { rev_lines(split_at(t, 0, 0, 0, 0, LEnd), LEnd) }
 fn line_count(ls: Lines, n: Int) -> Int { match ls { LEnd -> n  LCons(_, _, _, _, rest) -> line_count(rest, n + 1) } }
-fn line_at(ls: Lines, idx: Int, i: Int) -> LHit {
-  match ls { LEnd -> LNo  LCons(o, cl, bo, bl, rest) -> if i == idx { LAt(i, o, cl, bo, bl) } else { line_at(rest, idx, i + 1) } }
-}
 // `get_byte_line`: the last line starting at or before `b` (none past the
 // text's end).
 fn byte_line(ls: Lines, b: Int, total: Int) -> LHit { if b > total { LNo } else { byte_line_in(ls, b, 0, LNo) } }
@@ -117,70 +113,209 @@ fn hit_idx(h: LHit, none: Int) -> Int { match h { LNo -> none  LAt(i, _, _, _, _
 
 // ---- Labels (`get_source_groups`) ----------------------------------------
 
-// A label's character span, or `ok` false: outside the text, or spanning
-// lines (stage (c)).
-type CSpan { CSpan(Bool, Int, Int) }
+// A label's character span and whether it spans lines (its start and its
+// last byte on different lines), or `ok` false: outside the text.
+type CSpan { CSpan(Bool, Int, Int, Bool) }
 fn char_span(t: String, ls: Lines, s: Int, e: Int) -> CSpan {
   let n = string.length(t)
   match byte_line(ls, s, n) {
-    LNo -> CSpan(False, 0, 0)
+    LNo -> CSpan(False, 0, 0, False)
     LAt(si, so, _, sbo, sbl) -> {
       let col = s - sbo
       let sc = so + chars_in(t, sbo, sbo + (if col < sbl { col } else { sbl }), 0)
-      if s >= e { CSpan(True, sc, sc) } else {
+      if s >= e { CSpan(True, sc, sc, False) } else {
         match byte_line(ls, e - 1, n) {
-          LNo -> CSpan(False, 0, 0)
-          LAt(ei, eo, _, ebo, _) -> if ei != si { CSpan(False, 0, 0) } else { CSpan(True, sc, eo + chars_in(t, ebo, e, 0)) }
+          LNo -> CSpan(False, 0, 0, False)
+          LAt(ei, eo, _, ebo, _) -> CSpan(True, sc, eo + chars_in(t, ebo, e, 0), ei != si)
         }
       }
     }
   }
 }
-fn span_min(cs: CLabs, acc: Int) -> Int { match cs { CEnd -> acc  CL(a, _, _, rest) -> span_min(rest, if a < acc { a } else { acc }) } }
-fn span_max(cs: CLabs, acc: Int) -> Int { match cs { CEnd -> acc  CL(_, b, _, rest) -> span_max(rest, if b > acc { b } else { acc }) } }
+fn span_min(cs: CLabs, acc: Int) -> Int { match cs { CEnd -> acc  CL(a, _, _, _, _, rest) -> span_min(rest, if a < acc { a } else { acc }) } }
+fn span_max(cs: CLabs, acc: Int) -> Int { match cs { CEnd -> acc  CL(_, b, _, _, _, rest) -> span_max(rest, if b > acc { b } else { acc }) } }
+// `last_offset`: the label's last character, or its start when empty.
+fn last_of(a: Int, b: Int) -> Int { if b - 1 > a { b - 1 } else { a } }
+fn within(a: Int, b: Int, x: Int) -> Bool { a <= x && x < b }
+// The labels spanning lines, longest first (`sort_by_key(-len)`, stable).
+fn multis(cs: CLabs, acc: CLabs) -> CLabs {
+  match cs { CEnd -> acc  CL(a, b, m, id, mu, rest) -> multis(rest, if mu { insert_ml(acc, a, b, m, id) } else { acc }) }
+}
+fn insert_ml(xs: CLabs, a: Int, b: Int, m: String, id: Int) -> CLabs {
+  match xs {
+    CEnd -> CL(a, b, m, id, True, CEnd)
+    CL(a2, b2, m2, id2, x2, rest) -> if b - a > b2 - a2 { CL(a, b, m, id, True, xs) } else { CL(a2, b2, m2, id2, x2, insert_ml(rest, a, b, m, id)) }
+  }
+}
+fn cl_len(xs: CLabs, n: Int) -> Int { match xs { CEnd -> n  CL(_, _, _, _, _, rest) -> cl_len(rest, n + 1) } }
+fn cl_id_at(xs: CLabs, n: Int) -> Int { match xs { CEnd -> -1  CL(_, _, _, id, _, rest) -> if n == 0 { id } else { cl_id_at(rest, n - 1) } } }
 
 // ---- One line's labels ---------------------------------------------------
 
-// The labels within the line, sorted by column then by start, later first
-// (`sort_by_key(order, col, !start)`, stable).
-fn line_labels(cs: CLabs, lo: Int, le: Int, acc: LLs) -> LLs {
+// A line's labels in drawing order (`LineLabel`): column, character span,
+// message, the label's identity (its index in the diagnostic), whether it
+// spans lines, whether its message is drawn here.
+type LLs { LLEnd, LL(Int, Int, Int, String, Int, Bool, Bool, LLs) }
+// A group's drawing context: its text and lines, the margin's width, the
+// labels spanning lines (longest first) and their number, every label.
+type Cx { Cx(String, Lines, Int, CLabs, Int, CLabs) }
+// The margin label (`margin_label`): of the labels spanning lines, one
+// starting or ending on the line, the least by (column, later start
+// first), the first of equals; none is `LLEnd`.
+fn margin_label(ms: CLabs, lo: Int, le: Int, best: LLs) -> LLs {
+  match ms {
+    CEnd -> best
+    CL(a, b, m, id, _, rest) -> {
+      let cand = if within(lo, le, a) { LL(a - lo, a, b, m, id, True, False, LLEnd) } else {
+        if within(lo, le, last_of(a, b)) { LL(last_of(a, b) - lo, a, b, m, id, True, True, LLEnd) } else { LLEnd }
+      }
+      let better = match cand {
+        LLEnd -> False
+        LL(c, ca, _, _, _, _, _, _) -> match best { LLEnd -> True  LL(c2, a2, _, _, _, _, _, _) -> c < c2 || (c == c2 && ca > a2) }
+      }
+      margin_label(rest, lo, le, if better { cand } else { best })
+    }
+  }
+}
+fn ll_id(xs: LLs) -> Int { match xs { LLEnd -> -1  LL(_, _, _, _, id, _, _, _) -> id } }
+// The line's labels: those spanning lines that start here (but the margin
+// label) or end here, then the inline ones within it, sorted by column
+// then later start first (stable).
+fn line_multis(ms: CLabs, lo: Int, le: Int, mid: Int, acc: LLs) -> LLs {
+  match ms {
+    CEnd -> acc
+    CL(a, b, m, id, _, rest) -> {
+      let acc2 = if within(lo, le, a) && id != mid { insert_ll(acc, LL(a - lo, a, b, m, id, True, False, LLEnd)) } else {
+        if within(lo, le, last_of(a, b)) { insert_ll(acc, LL(last_of(a, b) - lo, a, b, m, id, True, True, LLEnd)) } else { acc }
+      }
+      line_multis(rest, lo, le, mid, acc2)
+    }
+  }
+}
+fn line_inlines(cs: CLabs, lo: Int, le: Int, acc: LLs) -> LLs {
   match cs {
     CEnd -> acc
-    CL(a, b, m, rest) -> if a >= lo && b <= le {
+    CL(a, b, m, id, mu, rest) -> if a >= lo && b <= le && !mu {
       let mid = (a + b) / 2
-      line_labels(rest, lo, le, insert_ll(acc, (if mid > a { mid } else { a }) - lo, a, b, m))
-    } else { line_labels(rest, lo, le, acc) }
+      line_inlines(rest, lo, le, insert_ll(acc, LL((if mid > a { mid } else { a }) - lo, a, b, m, id, False, True, LLEnd)))
+    } else { line_inlines(rest, lo, le, acc) }
   }
 }
-fn insert_ll(xs: LLs, col: Int, a: Int, b: Int, m: String) -> LLs {
-  match xs {
-    LLEnd -> LL(col, a, b, m, LLEnd)
-    LL(c2, a2, b2, m2, rest) -> if col < c2 || (col == c2 && a > a2) { LL(col, a, b, m, xs) } else { LL(c2, a2, b2, m2, insert_ll(rest, col, a, b, m)) }
+fn insert_ll(xs: LLs, x: LLs) -> LLs {
+  match x {
+    LLEnd -> xs
+    LL(col, a, b, m, id, mu, dm, _) -> match xs {
+      LLEnd -> LL(col, a, b, m, id, mu, dm, LLEnd)
+      LL(c2, a2, b2, m2, id2, mu2, dm2, rest) -> if col < c2 || (col == c2 && a > a2) { LL(col, a, b, m, id, mu, dm, xs) } else { LL(c2, a2, b2, m2, id2, mu2, dm2, insert_ll(rest, x)) }
+    }
   }
 }
-fn ll_len(xs: LLs, n: Int) -> Int { match xs { LLEnd -> n  LL(_, _, _, _, rest) -> ll_len(rest, n + 1) } }
-fn arrow_len(xs: LLs, lo: Int, acc: Int) -> Int {
-  match xs { LLEnd -> acc + 2  LL(_, _, b, _, rest) -> arrow_len(rest, lo, if b - lo > acc { b - lo } else { acc }) }
+fn ll_len(xs: LLs, n: Int) -> Int { match xs { LLEnd -> n  LL(_, _, _, _, _, _, _, rest) -> ll_len(rest, n + 1) } }
+fn nth_ll(xs: LLs, n: Int) -> LLs { match xs { LLEnd -> LLEnd  LL(_, _, _, _, _, _, _, rest) -> if n == 0 { xs } else { nth_ll(rest, n - 1) } } }
+// A label's row among the line's labels, 0 when absent.
+fn ll_row(xs: LLs, id: Int, j: Int) -> Int { match xs { LLEnd -> 0  LL(_, _, _, _, id2, _, _, rest) -> if id2 == id { j } else { ll_row(rest, id, j + 1) } } }
+// The arrows' length: a label spanning lines sets it to the line's length,
+// an inline one widens it to its end; then 2.
+fn arrow_len(xs: LLs, lo: Int, cl: Int, acc: Int) -> Int {
+  match xs { LLEnd -> acc + 2  LL(_, _, b, _, _, mu, _, rest) -> arrow_len(rest, lo, cl, if mu { cl } else { if b - lo > acc { b - lo } else { acc } }) }
 }
-// A label at index `row` or later with its arrow at `col` (`get_vbar`).
-fn vbar_at(xs: LLs, col: Int, row: Int, j: Int) -> Bool {
-  match xs { LLEnd -> False  LL(c, _, _, _, rest) -> (j >= row && c == col) || vbar_at(rest, col, row, j + 1) }
+// The label, not the margin label, at row `row` or later with its arrow at
+// `col` (`get_vbar`).
+fn vbar_at(xs: LLs, col: Int, row: Int, mid: Int, j: Int) -> LLs {
+  match xs { LLEnd -> LLEnd  LL(c, _, _, _, id, _, _, rest) -> if j >= row && c == col && id != mid { xs } else { vbar_at(rest, col, row, mid, j + 1) } }
 }
-// A label covering character `at` (`get_highlight`, `get_underline`: every
-// label is red, so which one does not matter).
-fn covered(xs: LLs, at: Int) -> Bool {
-  match xs { LLEnd -> False  LL(_, a, b, _, rest) -> (a <= at && at < b) || covered(rest, at) }
+fn ll_multi(xs: LLs) -> Bool { match xs { LLEnd -> False  LL(_, _, _, _, _, mu, _, _) -> mu } }
+// An inline label of the line covering `at` (`get_underline`).
+fn underlined(xs: LLs, at: Int) -> Bool {
+  match xs { LLEnd -> False  LL(_, a, b, _, _, mu, _, rest) -> (!mu && within(a, b, at)) || underlined(rest, at) }
 }
-fn nth_ll(xs: LLs, n: Int) -> LLs { match xs { LLEnd -> LLEnd  LL(_, _, _, _, rest) -> if n == 0 { xs } else { nth_ll(rest, n - 1) } } }
+// Highlighted (`get_highlight`: every label is red): a label spanning
+// lines, or one of the line's, covers `at`.
+fn ml_covers(ms: CLabs, at: Int) -> Bool { match ms { CEnd -> False  CL(a, b, _, _, _, rest) -> within(a, b, at) || ml_covers(rest, at) } }
+fn highlighted(ms: CLabs, xs: LLs, at: Int) -> Bool { ml_covers(ms, at) || underlined(xs, at) }
+
+// ---- The margin (`write_margin`) -------------------------------------------
+
+// One column's state: the corner (0 none, 1 a start, 2 an end), the hbar's
+// label (-1 none), a vbar, the margin label's pointer (0 none, 1 at its
+// start, 2 elsewhere).
+type MS { MS(Int, Int, Bool, Int) }
+fn mstep(ms: CLabs, i: Int, upto: Int, col: Int, lo: Int, le: Int, is_line: Bool, rr: Int, arrow: Bool, xs: LLs, mid: Int, st: MS) -> MS {
+  if i >= upto { st } else {
+    match ms {
+      CEnd -> st
+      CL(a, b, _, id, _, rest) -> {
+        let next = match st {
+          MS(corner, hbar, vbar, mptr) -> if !(a <= le && b > lo) { st } else {
+            let parent = i != col
+            let is_start = within(lo, le, a)
+            let is_end = within(lo, le, last_of(a, b))
+            let is_margin = id == mid
+            if is_margin && is_line { MS(corner, hbar, vbar, if is_start { 1 } else { 2 }) } else {
+              if !is_start && (!is_end || is_line) { MS(corner, hbar, vbar || !parent, mptr) } else {
+                if rr < 0 { st } else {
+                  let lrow = ll_row(xs, id, 0)
+                  if rr == lrow {
+                    let vbar1 = if is_margin { col == i } else { vbar }
+                    if is_margin && is_start { MS(corner, hbar, vbar1, mptr) } else {
+                      if arrow { MS(if !parent { if is_start { 1 } else { 2 } } else { corner }, id, vbar1, mptr) } else {
+                        MS(corner, hbar, if !is_start { vbar1 || !parent } else { vbar1 }, mptr)
+                      }
+                    }
+                  } else { MS(corner, hbar, vbar || (!parent && (is_start != (rr < lrow))), mptr) }
+                }
+              }
+            }
+          }
+        }
+        mstep(rest, i + 1, upto, col, lo, le, is_line, rr, arrow, xs, mid, next)
+      }
+    }
+  }
+}
+fn mcols(b: Buffer, ms: CLabs, nm: Int, col: Int, lo: Int, le: Int, is_line: Bool, ell: Bool, rr: Int, arrow: Bool, xs: LLs, mid: Int) -> Buffer {
+  if col >= nm + (if nm > 0 { 1 } else { 0 }) { b } else {
+    let upto = if col + 1 < nm { col + 1 } else { nm }
+    let ml = cl_id_at(ms, col)
+    let s = match mstep(ms, 0, upto, col, lo, le, is_line, rr, arrow, xs, mid, MS(0, -1, False, 0)) {
+      MS(corner, hbar0, vbar, mptr) -> {
+        let hbar1 = if mptr != 0 && is_line && ml != mid && col + 1 != nm && hbar0 < 0 { mid } else { hbar0 }
+        let hbar = if is_line && hbar1 == mid { -1 } else { hbar1 }
+        if corner != 0 { paint(red(), if corner == 1 { "╭" } else { "╰" }) <> paint(red(), "─") } else {
+          if hbar >= 0 { paint(red(), "─") <> paint(red(), "─") } else {
+            if vbar { paint(red(), if ell { "┆" } else { "│" }) <> " " } else {
+              if mptr != 0 && is_line {
+                let is_limit = col == nm
+                paint(red(), if is_limit { "▶" } else { if ml == mid { if mptr == 1 { "╭" } else { "├" } } else { "─" } }) <> paint(red(), if is_limit { " " } else { "─" })
+              } else { "  " }
+            }
+          }
+        }
+      }
+    }
+    mcols(buffer.push(b, s), ms, nm, col + 1, lo, le, is_line, ell, rr, arrow, xs, mid)
+  }
+}
+// The margin before a line or a row: the line number (or a gap), then a
+// column per label spanning lines and one more, when `draw`.
+// `lo` to `le`: the line's characters (passed in: finding a line walks
+// the list).
+fn margin(b: Buffer, c: Cx, idx: Int, lo: Int, le: Int, is_line: Bool, ell: Bool, draw: Bool, rr: Int, arrow: Bool, xs: LLs, mid: Int) -> Buffer {
+  match c {
+    Cx(_, _, w, ms, nm, _) -> {
+      let head = if is_line && !ell {
+        " " <> paint(margin_colour(), spaces(w - digits(idx + 1)) <> its(idx + 1) <> " │") <> " "
+      } else {
+        " " <> paint(skipped_colour(), spaces(w + 1) <> (if ell { "┆" } else { "│" })) <> " "
+      }
+      let b = buffer.push(b, head)
+      if !draw { b } else { mcols(b, ms, nm, 0, lo, le, is_line, ell, rr, arrow, xs, mid) }
+    }
+  }
+}
 
 // ---- Drawing -------------------------------------------------------------
 
-fn margin_line(w: Int, idx: Int) -> String {
-  " " <> paint(margin_colour(), spaces(w - digits(idx + 1)) <> its(idx + 1) <> " │") <> " "
-}
-fn margin_skip(w: Int, ell: Bool) -> String {
-  " " <> paint(skipped_colour(), spaces(w + 1) <> (if ell { "┆" } else { "│" })) <> " "
-}
 // The line's text without its trailing whitespace (`trim_end`), as a byte
 // range.
 fn trimmed_end(t: String, from: Int, to: Int) -> Int {
@@ -194,14 +329,14 @@ fn trimmed_end(t: String, from: Int, to: Int) -> Int {
 fn width_at(t: String, i: Int, col: Int) -> Int {
   if string.byte_at(t, i) == 9 { (col / 4 + 1) * 4 - col } else { 1 }
 }
-fn draw_text(b: Buffer, t: String, i: Int, end: Int, col: Int, lo: Int, xs: LLs) -> Buffer {
+fn draw_text(b: Buffer, t: String, i: Int, end: Int, col: Int, lo: Int, ms: CLabs, xs: LLs) -> Buffer {
   if i >= end { b } else {
     let c = string.byte_at(t, i)
-    let colour = if covered(xs, lo + col) { red() } else { unimportant_colour() }
+    let colour = if highlighted(ms, xs, lo + col) { red() } else { unimportant_colour() }
     let b2 = if c == 9 { buffer.push(b, repeat(paint(colour, " "), width_at(t, i, col), "")) } else {
       if c == 32 || (c >= 9 && c <= 13) { buffer.push(b, paint(colour, " ")) } else { buffer.push(b, paint(colour, string.slice(t, i, i + 1))) }
     }
-    draw_text(b2, t, i + 1, end, col + 1, lo, xs)
+    draw_text(b2, t, i + 1, end, col + 1, lo, ms, xs)
   }
 }
 // The width of column `col`: the character there, or 1 past the text.
@@ -211,66 +346,88 @@ fn col_width(t: String, from: Int, end: Int, col: Int) -> Int {
 // A cell drawn `width` times: its first character, then its tail.
 fn cell(c: String, tail: String, width: Int) -> String { if width > 0 { c <> repeat(tail, width - 1, "") } else { "" } }
 // The underline row's line (`Lines alternate`).
-fn under_row(b: Buffer, t: String, from: Int, end: Int, col: Int, n: Int, lo: Int, xs: LLs, row: Int) -> Buffer {
+fn under_row(b: Buffer, t: String, from: Int, end: Int, col: Int, n: Int, lo: Int, xs: LLs, row: Int, mid: Int) -> Buffer {
   if col >= n { b } else {
     let width = col_width(t, from, end, col)
-    let vbar = vbar_at(xs, col, row, 0)
-    let under = row == 0 && covered(xs, lo + col)
-    let s = if vbar {
-      if under { cell(paint(red(), "┬"), paint(red(), "─"), width) } else { cell(paint(red(), "│"), paint(red(), " "), width) }
-    } else { if under { cell(paint(red(), "─"), paint(red(), "─"), width) } else { cell(" ", " ", width) } }
-    under_row(buffer.push(b, s), t, from, end, col + 1, n, lo, xs, row)
+    let vb = vbar_at(xs, col, row, mid, 0)
+    let under = row == 0 && underlined(xs, lo + col)
+    let s = match vb {
+      LLEnd -> if under { cell(paint(red(), "─"), paint(red(), "─"), width) } else { cell(" ", " ", width) }
+      LL(_, _, _, _, _, _, _, _) -> if under { cell(paint(red(), "┬"), paint(red(), "─"), width) } else {
+        if ll_multi(vb) && row == 0 { cell(paint(red(), "▲"), paint(red(), " "), width) } else { cell(paint(red(), "│"), paint(red(), " "), width) }
+      }
+    }
+    under_row(buffer.push(b, s), t, from, end, col + 1, n, lo, xs, row, mid)
   }
 }
-// The arrow row's line (`Lines`) for the label at `lcol`.
-fn arrow_row(b: Buffer, t: String, from: Int, end: Int, col: Int, n: Int, xs: LLs, row: Int, lcol: Int) -> Buffer {
+// The arrow row's line (`Lines`) for the label `ll`.
+fn arrow_row(b: Buffer, t: String, from: Int, end: Int, col: Int, n: Int, xs: LLs, row: Int, mid: Int, ll: LLs) -> Buffer {
   if col >= n { b } else {
-    let width = col_width(t, from, end, col)
-    let hbar = col > lcol
-    let s = if col == lcol { cell(paint(red(), "╰"), paint(red(), "─"), width) } else {
-      if vbar_at(xs, col, row, 0) {
-        if hbar { cell(paint(red(), "─"), paint(red(), "─"), width) } else { cell(paint(red(), "│"), paint(red(), " "), width) }
-      } else { if hbar { cell(paint(red(), "─"), paint(red(), "─"), width) } else { cell(" ", " ", width) } }
-    }
-    arrow_row(buffer.push(b, s), t, from, end, col + 1, n, xs, row, lcol)
-  }
-}
-fn arrows(b: Buffer, t: String, from: Int, end: Int, n: Int, lo: Int, w: Int, xs: LLs, row: Int) -> Buffer {
-  match nth_ll(xs, row) {
-    LLEnd -> b
-    LL(lcol, _, _, m, _) -> {
-      let b = buffer.push(under_row(buffer.push(b, margin_skip(w, False)), t, from, end, 0, n, lo, xs, row), "\n")
-      let b = buffer.push(arrow_row(buffer.push(b, margin_skip(w, False)), t, from, end, 0, n, xs, row, lcol), " " <> m <> "\n")
-      arrows(b, t, from, end, n, lo, w, xs, row + 1)
-    }
-  }
-}
-// The lines `idx` to `last`, `ell` after a line without labels.
-fn draw_lines(b: Buffer, t: String, ls: Lines, cs: CLabs, idx: Int, last: Int, w: Int, ell: Bool) -> Buffer {
-  if idx >= last { b } else {
-    match line_at(ls, idx, 0) {
-      LNo -> draw_lines(b, t, ls, cs, idx + 1, last, w, ell)
-      LAt(_, lo, cl, bo, bl) -> {
-        let xs = line_labels(cs, lo, lo + cl, LLEnd)
-        match xs {
-          LLEnd -> if ell { draw_lines(b, t, ls, cs, idx + 1, last, w, True) } else {
-            draw_lines(buffer.push(b, margin_skip(w, False) <> "\n"), t, ls, cs, idx + 1, last, w, True)
+    match ll {
+      LLEnd -> b
+      LL(lcol, _, _, _, id, mu, dm, _) -> {
+        let width = col_width(t, from, end, col)
+        let hbar = ((col > lcol) != mu) || (dm && col > lcol)
+        let s = if col == lcol && id != mid {
+          cell(paint(red(), if mu { if dm { "┴" } else { "╯" } } else { "╰" }), paint(red(), "─"), width)
+        } else {
+          match vbar_at(xs, col, row, mid, 0) {
+            LLEnd -> if hbar { cell(paint(red(), "─"), paint(red(), "─"), width) } else { cell(" ", " ", width) }
+            LL(_, _, _, _, _, _, _, _) -> if hbar { cell(paint(red(), "─"), paint(red(), "─"), width) } else { cell(paint(red(), "│"), paint(red(), " "), width) }
           }
-          _ -> {
+        }
+        arrow_row(buffer.push(b, s), t, from, end, col + 1, n, xs, row, mid, ll)
+      }
+    }
+  }
+}
+fn arrows(b: Buffer, c: Cx, idx: Int, from: Int, end: Int, n: Int, lo: Int, le: Int, ell: Bool, xs: LLs, mid: Int, row: Int) -> Buffer {
+  match c {
+    Cx(t, _, _, _, _, _) -> match nth_ll(xs, row) {
+      LLEnd -> b
+      LL(_, _, _, m, _, _, dm, _) -> {
+        let ll = nth_ll(xs, row)
+        let b = buffer.push(under_row(margin(b, c, idx, lo, le, False, ell, True, row, False, xs, mid), t, from, end, 0, n, lo, xs, row, mid), "\n")
+        let b = buffer.push(arrow_row(margin(b, c, idx, lo, le, False, ell, True, row, True, xs, mid), t, from, end, 0, n, xs, row, mid, ll), (if dm { " " <> m } else { "" }) <> "\n")
+        arrows(b, c, idx, from, end, n, lo, le, ell, xs, mid, row + 1)
+      }
+    }
+  }
+}
+// The lines `idx` to `last` (`rest` the lines from `idx` on), `ell` after
+// a line skipped.
+fn draw_lines(b: Buffer, c: Cx, rest: Lines, idx: Int, last: Int, ell: Bool) -> Buffer {
+  if idx >= last { b } else {
+    match c {
+      Cx(t, _, _, ms, _, cs) -> match rest {
+        LEnd -> b
+        LCons(lo, cl, bo, bl, tail) -> {
+          let mg = margin_label(ms, lo, lo + cl, LLEnd)
+          let mid = ll_id(mg)
+          let xs = line_inlines(cs, lo, lo + cl, line_multis(ms, lo, lo + cl, mid, LLEnd))
+          let bare = ll_len(xs, 0) == 0 && mid < 0
+          if bare && (ell || !ml_covers(ms, lo)) {
+            draw_lines(if ell { b } else { buffer.push(margin(b, c, idx, lo, lo + cl, False, False, False, -1, False, LLEnd, -1), "\n") }, c, tail, idx + 1, last, True)
+          } else {
+            let ell2 = bare
             let end = trimmed_end(t, bo, bo + bl)
-            let b = buffer.push(draw_text(buffer.push(b, margin_line(w, idx)), t, bo, end, 0, lo, xs), "\n")
-            let b = arrows(b, t, bo, end, arrow_len(xs, lo, 0), lo, w, xs, 0)
-            draw_lines(b, t, ls, cs, idx + 1, last, w, False)
+            let b = margin(b, c, idx, lo, lo + cl, True, ell2, True, -1, False, xs, mid)
+            let b = buffer.push(if ell2 { b } else { draw_text(b, t, bo, end, 0, lo, ms, xs) }, "\n")
+            let b = arrows(b, c, idx, bo, end, arrow_len(xs, lo, cl, 0), lo, lo + cl, ell2, xs, mid, 0)
+            draw_lines(b, c, tail, idx + 1, last, ell2)
           }
         }
       }
     }
   }
 }
-// Every line it draws holds ASCII only (stage (a)).
-fn lines_ascii(t: String, ls: Lines, idx: Int, last: Int) -> Bool {
+fn drop_lines(ls: Lines, n: Int) -> Lines { if n <= 0 { ls } else { match ls { LEnd -> LEnd  LCons(_, _, _, _, rest) -> drop_lines(rest, n - 1) } } }
+fn first_len(ls: Lines) -> Int { match ls { LEnd -> 0  LCons(_, cl, _, _, _) -> cl } }
+// Every line it draws holds ASCII only (until R4).
+fn lines_ascii(t: String, ls: Lines, idx: Int, last: Int) -> Bool { ascii_from(t, drop_lines(ls, idx), idx, last) }
+fn ascii_from(t: String, ls: Lines, idx: Int, last: Int) -> Bool {
   if idx >= last { True } else {
-    match line_at(ls, idx, 0) { LNo -> True  LAt(_, _, _, bo, bl) -> ascii(t, bo, bo + bl) && lines_ascii(t, ls, idx + 1, last) }
+    match ls { LEnd -> True  LCons(_, _, bo, bl, rest) -> ascii(t, bo, bo + bl) && ascii_from(t, rest, idx + 1, last) }
   }
 }
 
@@ -288,19 +445,19 @@ fn src_of(ss: Srcs, off: Int, found: Srcs) -> Srcs {
 // gathering).
 type Grp { Grp(String, String, Lines, Int, Int, CLabs) }
 type Grps { GEnd, GCons(Grp, Grps) }
-fn rev_cl(xs: CLabs, acc: CLabs) -> CLabs { match xs { CEnd -> acc  CL(a, b, m, rest) -> rev_cl(rest, CL(a, b, m, acc)) } }
+fn rev_cl(xs: CLabs, acc: CLabs) -> CLabs { match xs { CEnd -> acc  CL(a, b, m, id, mu, rest) -> rev_cl(rest, CL(a, b, m, id, mu, acc)) } }
 // The label added to its file's group, or a group opened at the end.
-fn add_label(gs: Grps, name: String, t: String, ls: Lines, s: Int, a: Int, b: Int, m: String) -> Grps {
+fn add_label(gs: Grps, name: String, t: String, ls: Lines, s: Int, a: Int, b: Int, m: String, id: Int, mu: Bool) -> Grps {
   match gs {
-    GEnd -> GCons(Grp(name, t, ls, s, a, CL(a, b, m, CEnd)), GEnd)
-    GCons(Grp(n2, t2, ls2, s2, a2, cs), rest) -> if n2 == name { GCons(Grp(n2, t2, ls2, s2, a2, CL(a, b, m, cs)), rest) } else {
-      GCons(Grp(n2, t2, ls2, s2, a2, cs), add_label(rest, name, t, ls, s, a, b, m))
+    GEnd -> GCons(Grp(name, t, ls, s, a, CL(a, b, m, id, mu, CEnd)), GEnd)
+    GCons(Grp(n2, t2, ls2, s2, a2, cs), rest) -> if n2 == name { GCons(Grp(n2, t2, ls2, s2, a2, CL(a, b, m, id, mu, cs)), rest) } else {
+      GCons(Grp(n2, t2, ls2, s2, a2, cs), add_label(rest, name, t, ls, s, a, b, m, id, mu))
     }
   }
 }
 // The groups, or `ok` false when a label is not in the stages built.
 type GConv { GConv(Bool, Grps) }
-fn groups(ss: Srcs, xs: RLabs, acc: Grps) -> GConv {
+fn groups(ss: Srcs, xs: RLabs, id: Int, acc: Grps) -> GConv {
   match xs {
     REnd -> GConv(True, fix_groups(acc))
     RL(s, e, m, rest) -> match src_of(ss, s, SEnd) {
@@ -312,7 +469,7 @@ fn groups(ss: Srcs, xs: RLabs, acc: Grps) -> GConv {
         // byte past it): both fall back.
         if ls0 > string.length(t) || le > string.length(t) { GConv(False, GEnd) } else {
           match char_span(t, ls, ls0, le) {
-            CSpan(ok, a, b) -> if !ok { GConv(False, GEnd) } else { groups(ss, rest, add_label(acc, name, t, ls, ls0, a, b, m)) }
+            CSpan(ok, a, b, mu) -> if !ok { GConv(False, GEnd) } else { groups(ss, rest, id + 1, add_label(acc, name, t, ls, ls0, a, b, m, id, mu)) }
           }
         }
       }
@@ -365,9 +522,14 @@ fn draw_groups(b: Buffer, gs: Grps, w: Int, first: Bool, helped: Bool, help: Str
         let last_g = match rest { GEnd -> True  GCons(_, _) -> False }
         let b = buffer.push(b, spaces(w + 2) <> paint(margin_colour(), if first { "╭" } else { "├" }) <> paint(margin_colour(), "─") <> paint(margin_colour(), "[") <> name <> line_ref(t, ls, if first { s } else { a }) <> paint(margin_colour(), "]") <> "\n")
         let b = buffer.push(b, spaces(w + 2) <> paint(margin_colour(), "│") <> "\n")
-        let b = draw_lines(b, t, ls, cs, first_line(g), last_line(g), w, False)
+        let ms = multis(cs, CEnd)
+        let cx = Cx(t, ls, w, ms, cl_len(ms, 0), cs)
+        let b = draw_lines(b, cx, drop_lines(ls, first_line(g)), first_line(g), last_line(g), False)
+        // The help's margin is drawn as at the file's first line, for the
+        // labels spanning lines too (ariadne's `write_margin(0, ..)`).
         let b = if !helped || !last_g { b } else {
-          buffer.push(buffer.push(b, margin_skip(w, False) <> "\n"), margin_skip(w, False) <> paint(note_colour(), "Help") <> ": " <> help <> "\n")
+          let b = buffer.push(margin(b, cx, 0, 0, first_len(ls), False, False, True, 0, False, LLEnd, -1), "\n")
+          buffer.push(margin(b, cx, 0, 0, first_len(ls), False, False, True, 0, False, LLEnd, -1), paint(note_colour(), "Help") <> ": " <> help <> "\n")
         }
         let b = if last_g { buffer.push(b, paint(margin_colour(), repeat("─", w + 2, "") <> "╯") <> "\n") } else {
           buffer.push(b, spaces(w + 2) <> paint(margin_colour(), "│") <> "\n")
@@ -383,7 +545,7 @@ pub fn render_one(d: RD, ss: Srcs) -> String {
   match d {
     RD(err, code, msg, labs, helped, help) -> {
       let header = paint(if err { red() } else { "33" }, "[" <> code <> "] " <> (if err { "Error" } else { "Warning" }) <> ":") <> " " <> msg <> "\n"
-      match groups(ss, labs, GEnd) {
+      match groups(ss, labs, 0, GEnd) {
         GConv(ok, gs) -> if !ok { "fallback\n" } else {
           match gs {
             GEnd -> header

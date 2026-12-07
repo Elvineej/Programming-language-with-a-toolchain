@@ -61,6 +61,9 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
 - R1 stage (b): labels in several files, a group per file; 4,842 rendered,
   9 fall back; 11 mutants (one survivor given a synthetic case); the
   review's fix: a later file's location inside a character falls back.
+- R1 stage (c): labels spanning lines, the margin and its gaps; 4,848
+  rendered, 4 fall back (outside ASCII); 840 random layouts agree; 25
+  mutants (23 caught, 2 equivalent).
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

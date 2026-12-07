@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
 //! The diagnostic renderer in Elya (spec
 //! docs/superpowers/specs/2026-12-06-elya-renderer-in-elya-design.md R1,
-//! stages (a) and (b)): `selfhost/render.elya`, given a program's
+//! stages (a) to (c)): `selfhost/render.elya`, given a program's
 //! diagnostics in `--dump-full`'s form and its files, writes the bytes
 //! `elya::diag::render` writes for each, colour escapes included, on every
 //! program of the corpus; or it says `fallback` for a layout not yet ported
-//! (a label spanning lines or outside its file, a line holding a byte
-//! outside ASCII), counted here. Measured: 4,842 rendered (6 with labels in
-//! two files), 9 fallback, over 454 programs.
+//! (a label outside its file, a line holding a byte outside ASCII: R4),
+//! counted here. Measured: 4,848 rendered (6 with labels in two files, 5
+//! with a label spanning lines), 4 fallback, over 455 programs; and 840
+//! layouts drawn at random.
 //!
 //! Negative controls, each run and reverted (21 mutants): the colours, the
 //! warning's, its name, the label's column, the arrows' length, the vbar
@@ -27,6 +28,18 @@
 //! groups failed on the synthetic cases; the labels' order within a group
 //! survived them and fails on the case written for it (two labels alike
 //! but for their messages).
+//!
+//! Stage (c)'s, 25 more, on the random layouts: the margin's arrow, its
+//! corners (a start's, an end's), the gap, the overlap test, the parent
+//! test, the vbar on a line, the margin label's vbar and its skip, the
+//! rows' order test, the hbar filter, the extra column, the margin label's
+//! tie, its exclusion from the line's labels, the up arrow, the end's
+//! corner beside a message, the arrow row's hbar, the length order, the
+//! gap line drawn, the highlight, the help's margin, the last offset, the
+//! corner of a parent failed; two are equivalent: the hbar a margin label
+//! gives a later column (ariadne drops it again on a line, where alone it
+//! is set) and the arrows' length reset by a label spanning lines (an
+//! inline label never reaches past its line).
 
 #[allow(dead_code)]
 #[path = "support/selfhost_check.rs"]
@@ -195,6 +208,19 @@ fn synthetic() -> Vec<(Files, Vec<Diagnostic>)> {
         vec![("main.elya", main.clone()), ("accented.elya", accented)],
         vec![error("E0400", &[(0, 6, "first"), (b1 + 7, b1 + 10, "def")])],
     ));
+    // The review's: two labels spanning the same lines, and an inline one
+    // (identity, not span, tells the margin label from the other).
+    all.push((
+        vec![("main.elya", main.clone())],
+        vec![error(
+            "E0400",
+            &[
+                (2, 20, "the first"),
+                (2, 20, "the second"),
+                (11, 14, "inline"),
+            ],
+        )],
+    ));
     // Two labels alike but for their messages: drawn in the order given.
     all.push((
         vec![("main.elya", main.clone())],
@@ -265,10 +291,10 @@ fn the_renderer_in_elya_agrees() {
     println!(
         "rendered {rendered}, fallback {fallback}, over {programs} programs ({large} over 100 KB not run)"
     );
-    // Measured 2026-12-07: 4,842 and 9 (the review: a regression falling
+    // Measured 2026-12-07: 4,848 and 4 (the review: a regression falling
     // back more must fail).
     assert!(
-        rendered >= 4_842 && fallback <= 9,
+        rendered >= 4_848 && fallback <= 4,
         "rendered {rendered}, fallback {fallback}"
     );
 }
@@ -278,11 +304,12 @@ fn the_renderer_in_elya_agrees_on_layouts_the_corpus_misses() {
     let root = parse_support::root();
     let renderer =
         std::fs::read_to_string(root.join("selfhost/render.elya")).expect("the renderer");
-    let (module, _, _) = elya::front_end_with(
+    let (module, diagnostics, _) = elya::front_end_with(
         "selfhost/render.elya",
         &renderer,
         &mut check_support::reader,
     );
+    assert!(diagnostics.is_empty(), "the renderer's front end");
     let scratch = parse_support::Scratch::new("render-synthetic");
     for (i, (files, diags)) in synthetic().into_iter().enumerate() {
         let mut sources = SourceMap::new(files[0].0, files[0].1.clone());
@@ -308,4 +335,122 @@ fn the_renderer_in_elya_agrees_on_layouts_the_corpus_misses() {
     let diags = [error("E0400", &[(0, 1, "here"), (8, 9, "there")])];
     let got = run_renderer(&module, &scratch, &diags, &sources, "inside a character");
     assert_eq!(got, "fallback\n-- end --\n");
+}
+
+/// A small generator (xorshift), so the layouts are the same every run.
+struct Gen(u64);
+
+impl Gen {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, n: u64) -> u64 {
+        if n == 0 {
+            0
+        } else {
+            self.next() % n
+        }
+    }
+}
+
+/// Stage (c) and the rest, on layouts drawn at random: labels spanning
+/// lines among inline ones, nested, crossing, sharing lines, ending at a
+/// line's newline or at the text's end, empty; lines skipped inside and
+/// outside them; a help drawn beside them; one or two files. Each text's
+/// diagnostics are rendered in one run and compared one by one with
+/// `elya::diag::render`; none may fall back (every text is ASCII and every
+/// label within its file).
+#[test]
+fn the_renderer_in_elya_agrees_on_random_layouts() {
+    let root = parse_support::root();
+    let renderer =
+        std::fs::read_to_string(root.join("selfhost/render.elya")).expect("the renderer");
+    let (module, diagnostics, _) = elya::front_end_with(
+        "selfhost/render.elya",
+        &renderer,
+        &mut check_support::reader,
+    );
+    assert!(diagnostics.is_empty(), "the renderer's front end");
+    let scratch = parse_support::Scratch::new("render-random");
+    let twelve: String = (1..=12).map(|i| format!("line {i} here\n")).collect();
+    let texts: Vec<Vec<String>> = vec![
+        vec!["fn main() {\n  let x = 1\n  x + y\n}\n".into()],
+        vec!["a\n\nbc\n\n\ndef\tg\nh   \n".into()],
+        vec![twelve.clone()],
+        vec!["one\r\ntwo\r\nthree\r\nfour".into()],
+        // The review's: the other terminators, alone.
+        vec!["ab\rcd\u{b}ef\u{c}gh\r\rij\n".into()],
+        vec![
+            "import lib\nlet y = lib.f(1)\nlet z = 2\n".into(),
+            "pub fn f(x: Int) -> Int {\n  x\n}\n".into(),
+        ],
+        vec![twelve, "short\n".into()],
+    ];
+    let messages = ["", "here", "a longer message", "x"];
+    let mut gen = Gen(0x5eed_2026_1207);
+    let mut compared = 0;
+    let mut marks = [0; 6];
+    for (k, files) in texts.iter().enumerate() {
+        let mut sources = SourceMap::new("main.elya", files[0].clone());
+        for (i, text) in files.iter().enumerate().skip(1) {
+            sources.add_file(format!("f{i}.elya"), text.clone());
+        }
+        // Each label within one file: a start, then a length, short or long.
+        let spans: Vec<(u32, u32)> = files
+            .iter()
+            .scan(0u32, |base, t| {
+                let b = *base;
+                *base += t.len() as u32 + 1;
+                Some((b, t.len() as u32))
+            })
+            .collect();
+        let mut diags = Vec::new();
+        for _ in 0..120 {
+            let mut d = if gen.below(4) == 0 {
+                Diagnostic::warning("E0426", "a warning")
+            } else {
+                Diagnostic::error("E0400", "an error")
+            };
+            for _ in 0..gen.below(5) {
+                let (base, len) = spans[gen.below(spans.len() as u64) as usize];
+                let s = gen.below(u64::from(len) + 1) as u32;
+                let max = u64::from(len - s);
+                let l = match gen.below(3) {
+                    0 => gen.below(max.min(4) + 1),
+                    1 => gen.below(max.min(12) + 1),
+                    _ => gen.below(max + 1),
+                } as u32;
+                let m = messages[gen.below(messages.len() as u64) as usize];
+                d = d.with_label(Span::new(base + s, base + s + l), m);
+            }
+            if gen.below(3) == 0 {
+                d = d.with_help("a help");
+            }
+            diags.push(d);
+        }
+        let out = run_renderer(&module, &scratch, &diags, &sources, &format!("text {k}"));
+        let pieces: Vec<&str> = out.split_inclusive("-- end --\n").collect();
+        assert_eq!(pieces.len(), diags.len(), "text {k}: one rendering each");
+        for (j, (d, piece)) in diags.iter().zip(pieces).enumerate() {
+            let got = piece.strip_suffix("-- end --\n").expect("the separator");
+            let want = elya::diag::render(std::slice::from_ref(d), &sources);
+            parse_support::assert_dump(&format!("text {k} diagnostic {j}: {d:?}"), got, &want);
+            compared += 1;
+            for (i, mark) in ["▶", "┆", "\x1b[31m├", "▲", "┴", "Help"].iter().enumerate()
+            {
+                if want.contains(mark) {
+                    marks[i] += 1;
+                }
+            }
+        }
+    }
+    // Measured: 412 with a margin arrow, 135 with a gap, 412 with a
+    // margin's `├` (a label ending), 96 with an up arrow, 63 with a label
+    // ending beside another's message, 214 with a help.
+    assert_eq!(compared, 840);
+    assert_eq!(marks, [412, 135, 412, 96, 63, 214], "the layouts drawn");
 }
