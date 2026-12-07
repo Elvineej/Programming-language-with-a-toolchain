@@ -956,11 +956,12 @@ tests/support/selfhost_resolve.rs `NOT_CARRIED`), then the module codes
 (E0600-E0608), then the lexer's and the parser's (tests/selfhost_parse.rs
 compares `parse_dump_full` on the whole corpus): every list is empty; and
 exhaust's two codes. **R0 is done**: every pass in Elya carries every
-label and help. **R1 stage (a) built** (`selfhost/render.elya`,
-tests/selfhost_render.rs): from a `--dump-full` it writes ariadne's
-bytes, colours included; 4,837 of the corpus's diagnostics agree, 14 fall
-back (a label spanning lines, a line outside ASCII). Next: stage (b)
-(several files), stage (c) (labels spanning lines, skipped stretches),
+label and help. **R1 stages (a) and (b) built** (`selfhost/render.elya`,
+tests/selfhost_render.rs): from a `--dump-full` and the program's files it
+writes ariadne's bytes, colours included, a group per file; 4,842 of the
+corpus's diagnostics agree (6 in two files), 9 fall back (a label spanning
+lines, a line outside ASCII). Next: stage (c) (labels spanning lines,
+skipped stretches),
 character widths (R4), then R3 (the driver renders). E0426's set is written
 `{IO}` in Elya, as `OBSERVABLE_EFFECTS` is today. Decided 2026-12-06 by the maintainer:
 `elya run` is build and execute (the driver in Elya does it; the evaluator

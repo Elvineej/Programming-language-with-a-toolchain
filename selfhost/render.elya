@@ -5,16 +5,19 @@
 // Oracle: `src/diag.rs`'s `render`, through ariadne 0.4.1's `write.rs`
 // (byte offsets, every label red, the default config: Unicode, colours,
 // not compact, underlines, a label attached at its middle, a cross gap).
-// It ports that algorithm as written, the paths stage (a) takes: one file,
-// every label on one line, any number of labels on one or more lines,
-// the header, the margin, underlines and arrows, the help (the last one,
-// as `render` keeps it), warnings. A diagnostic outside the stage prints
-// `fallback` instead, counted by the test, never drawn wrongly: a label
-// spanning lines, one outside the file, or a line it draws holding a
-// byte outside ASCII (character widths, R4, not ported yet).
+// It ports that algorithm as written, the paths stages (a) and (b) take:
+// every label on one line, any number of labels on one or more lines, in
+// one file or several (a group per file, `├─[` after the first), the
+// header, the margin, underlines and arrows, the help (the last one, as
+// `render` keeps it, after the last group), warnings. A diagnostic outside
+// the stages prints `fallback` instead, counted by the test, never drawn
+// wrongly: a label spanning lines, one outside its file, or a line it
+// draws holding a byte outside ASCII (character widths, R4, not ported
+// yet).
 //
 // Input: the diagnostics in `--dump-full`'s form (`error <code> <start>
-// <end> "<message>"`, then `  label ..` and `  help ..` lines).
+// <end> "<message>"`, then `  label ..` and `  help ..` lines), and the
+// program's files in its `SourceMap`'s order.
 
 // The lines of a text (ariadne's `Source::from`): each its character
 // offset and length, byte offset and length, its terminator included; a
@@ -128,22 +131,6 @@ fn char_span(t: String, ls: Lines, s: Int, e: Int) -> CSpan {
         match byte_line(ls, e - 1, n) {
           LNo -> CSpan(False, 0, 0)
           LAt(ei, eo, _, ebo, _) -> if ei != si { CSpan(False, 0, 0) } else { CSpan(True, sc, eo + chars_in(t, ebo, e, 0)) }
-        }
-      }
-    }
-  }
-}
-// The labels as drawn, in order, or fallback when one is not in stage (a).
-type Conv { Conv(Bool, CLabs) }
-fn convert(t: String, ls: Lines, xs: RLabs) -> Conv {
-  match xs {
-    REnd -> Conv(True, CEnd)
-    // Past the text's end ariadne drops the label, or panics (an end one
-    // byte past it): both fall back.
-    RL(s, e, m, rest) -> if s > string.length(t) || e > string.length(t) { Conv(False, CEnd) } else {
-      match char_span(t, ls, s, e) {
-        CSpan(ok, a, b) -> if !ok { Conv(False, CEnd) } else {
-          match convert(t, ls, rest) { Conv(ok2, cs) -> Conv(ok2, CL(a, b, m, cs)) }
         }
       }
     }
@@ -287,37 +274,121 @@ fn lines_ascii(t: String, ls: Lines, idx: Int, last: Int) -> Bool {
   }
 }
 
+// ---- Files and groups (`get_source_groups`) -----------------------------
+
+// The program's files: name, text, lines, and base (`SourceMap`: each file
+// starts one byte past the previous one's end).
+type Srcs { SEnd, SCons(String, String, Lines, Int, Srcs) }
+// A label's file: the last whose base is at or before its start.
+fn src_of(ss: Srcs, off: Int, found: Srcs) -> Srcs {
+  match ss { SEnd -> found  SCons(_, _, _, b, rest) -> if b <= off { src_of(rest, off, ss) } else { found } }
+}
+// A file's labels, in the order given: name, text, lines, the first
+// label's byte and character starts, and its labels (newest first while
+// gathering).
+type Grp { Grp(String, String, Lines, Int, Int, CLabs) }
+type Grps { GEnd, GCons(Grp, Grps) }
+fn rev_cl(xs: CLabs, acc: CLabs) -> CLabs { match xs { CEnd -> acc  CL(a, b, m, rest) -> rev_cl(rest, CL(a, b, m, acc)) } }
+// The label added to its file's group, or a group opened at the end.
+fn add_label(gs: Grps, name: String, t: String, ls: Lines, s: Int, a: Int, b: Int, m: String) -> Grps {
+  match gs {
+    GEnd -> GCons(Grp(name, t, ls, s, a, CL(a, b, m, CEnd)), GEnd)
+    GCons(Grp(n2, t2, ls2, s2, a2, cs), rest) -> if n2 == name { GCons(Grp(n2, t2, ls2, s2, a2, CL(a, b, m, cs)), rest) } else {
+      GCons(Grp(n2, t2, ls2, s2, a2, cs), add_label(rest, name, t, ls, s, a, b, m))
+    }
+  }
+}
+// The groups, or `ok` false when a label is not in the stages built.
+type GConv { GConv(Bool, Grps) }
+fn groups(ss: Srcs, xs: RLabs, acc: Grps) -> GConv {
+  match xs {
+    REnd -> GConv(True, fix_groups(acc))
+    RL(s, e, m, rest) -> match src_of(ss, s, SEnd) {
+      SEnd -> GConv(False, GEnd)
+      SCons(name, t, ls, base, _) -> {
+        let ls0 = s - base
+        let le = ls0 + (if e > s { e - s } else { 0 })
+        // Past the text's end ariadne drops the label, or panics (an end one
+        // byte past it): both fall back.
+        if ls0 > string.length(t) || le > string.length(t) { GConv(False, GEnd) } else {
+          match char_span(t, ls, ls0, le) {
+            CSpan(ok, a, b) -> if !ok { GConv(False, GEnd) } else { groups(ss, rest, add_label(acc, name, t, ls, ls0, a, b, m)) }
+          }
+        }
+      }
+    }
+  }
+}
+fn fix_groups(gs: Grps) -> Grps {
+  match gs { GEnd -> GEnd  GCons(Grp(n, t, ls, s, a, cs), rest) -> GCons(Grp(n, t, ls, s, a, rev_cl(cs, CEnd)), fix_groups(rest)) }
+}
+// A group's lines drawn: the first, and one past the last (`get_line_range`).
+fn first_line(g: Grp) -> Int {
+  match g { Grp(_, _, ls, _, _, cs) -> hit_idx(char_line(ls, span_min(cs, 1000000000), total_chars(ls, 0)), 0) }
+}
+fn last_line(g: Grp) -> Int {
+  match g {
+    Grp(_, _, ls, _, _, cs) -> {
+      let lo = span_min(cs, 1000000000)
+      let hi = span_max(cs, 0)
+      hit_idx(char_line(ls, if hi - 1 > lo { hi - 1 } else { lo }, total_chars(ls, 0)), line_count(ls, 0) - 1) + 1
+    }
+  }
+}
+// Every group draws ASCII lines only (stage (a)), and the margin's width:
+// the widest last line number over the groups.
+// A later group's location line too: its character start read as bytes
+// can land inside a character there, where ariadne's slice panics.
+fn groups_ascii(gs: Grps, first: Bool) -> Bool {
+  match gs { GEnd -> True  GCons(g, rest) -> match g { Grp(_, t, ls, _, a, _) -> lines_ascii(t, ls, first_line(g), last_line(g)) && (first || at_ascii(t, ls, a)) && groups_ascii(rest, False) } }
+}
+fn at_ascii(t: String, ls: Lines, at: Int) -> Bool {
+  match byte_line(ls, at, string.length(t)) { LNo -> True  LAt(_, _, _, bo, bl) -> ascii(t, bo, bo + bl) }
+}
+fn groups_width(gs: Grps, acc: Int) -> Int {
+  match gs { GEnd -> acc  GCons(g, rest) -> groups_width(rest, if digits(last_line(g)) > acc { digits(last_line(g)) } else { acc }) }
+}
+// `:line:col` of `at` read as a byte offset (the first group's is the
+// report's location, a byte offset; a later group's is its first label's
+// character start, read as bytes all the same).
+fn line_ref(t: String, ls: Lines, at: Int) -> String {
+  match byte_line(ls, at, string.length(t)) {
+    LNo -> ":?:?"
+    LAt(i, _, _, bo, bl) -> ":" <> its(i + 1) <> ":" <> its(chars_in(t, bo, bo + (if at - bo < bl { at - bo } else { bl }), 0) + 1)
+  }
+}
+fn draw_groups(b: Buffer, gs: Grps, w: Int, first: Bool, helped: Bool, help: String) -> Buffer {
+  match gs {
+    GEnd -> b
+    GCons(g, rest) -> match g {
+      Grp(name, t, ls, s, a, cs) -> {
+        let last_g = match rest { GEnd -> True  GCons(_, _) -> False }
+        let b = buffer.push(b, spaces(w + 2) <> paint(margin_colour(), if first { "╭" } else { "├" }) <> paint(margin_colour(), "─") <> paint(margin_colour(), "[") <> name <> line_ref(t, ls, if first { s } else { a }) <> paint(margin_colour(), "]") <> "\n")
+        let b = buffer.push(b, spaces(w + 2) <> paint(margin_colour(), "│") <> "\n")
+        let b = draw_lines(b, t, ls, cs, first_line(g), last_line(g), w, False)
+        let b = if !helped || !last_g { b } else {
+          buffer.push(buffer.push(b, margin_skip(w, False) <> "\n"), margin_skip(w, False) <> paint(note_colour(), "Help") <> ": " <> help <> "\n")
+        }
+        let b = if last_g { buffer.push(b, paint(margin_colour(), repeat("─", w + 2, "") <> "╯") <> "\n") } else {
+          buffer.push(b, spaces(w + 2) <> paint(margin_colour(), "│") <> "\n")
+        }
+        draw_groups(b, rest, w, False, helped, help)
+      }
+    }
+  }
+}
+
 // One diagnostic, rendered, or `fallback`.
-pub fn render_one(d: RD, name: String, t: String, ls: Lines) -> String {
+pub fn render_one(d: RD, ss: Srcs) -> String {
   match d {
     RD(err, code, msg, labs, helped, help) -> {
       let header = paint(if err { red() } else { "33" }, "[" <> code <> "] " <> (if err { "Error" } else { "Warning" }) <> ":") <> " " <> msg <> "\n"
-      match convert(t, ls, labs) {
-        Conv(ok, cs) -> if !ok { "fallback\n" } else {
-          match cs {
-            CEnd -> header
-            CL(_, _, _, _) -> {
-              let total = total_chars(ls, 0)
-              let lo = span_min(cs, 1000000000)
-              let hi = span_max(cs, 0)
-              let first = hit_idx(char_line(ls, lo, total), 0)
-              let last = hit_idx(char_line(ls, if hi - 1 > lo { hi - 1 } else { lo }, total), line_count(ls, 0) - 1) + 1
-              if !lines_ascii(t, ls, first, last) { "fallback\n" } else {
-                let w = digits(last)
-                let at = match labs { RL(s, _, _, _) -> s  REnd -> 0 }
-                let lc = match byte_line(ls, at, string.length(t)) {
-                  LNo -> ":?:?"
-                  LAt(i, _, _, bo, bl) -> ":" <> its(i + 1) <> ":" <> its(chars_in(t, bo, bo + (if at - bo < bl { at - bo } else { bl }), 0) + 1)
-                }
-                let b = buffer.push(buffer.new(), header)
-                let b = buffer.push(b, spaces(w + 2) <> paint(margin_colour(), "╭") <> paint(margin_colour(), "─") <> paint(margin_colour(), "[") <> name <> lc <> paint(margin_colour(), "]") <> "\n")
-                let b = buffer.push(b, spaces(w + 2) <> paint(margin_colour(), "│") <> "\n")
-                let b = draw_lines(b, t, ls, cs, first, last, w, False)
-                let b = if !helped { b } else {
-                  buffer.push(buffer.push(b, margin_skip(w, False) <> "\n"), margin_skip(w, False) <> paint(note_colour(), "Help") <> ": " <> help <> "\n")
-                }
-                buffer.finish(buffer.push(b, paint(margin_colour(), repeat("─", w + 2, "") <> "╯") <> "\n"))
-              }
+      match groups(ss, labs, GEnd) {
+        GConv(ok, gs) -> if !ok { "fallback\n" } else {
+          match gs {
+            GEnd -> header
+            GCons(_, _) -> if !groups_ascii(gs, True) { "fallback\n" } else {
+              buffer.finish(draw_groups(buffer.push(buffer.new(), header), gs, groups_width(gs, 0), True, helped, help))
             }
           }
         }
@@ -386,14 +457,32 @@ fn line_end(t: String, i: Int) -> Int { if i >= string.length(t) || string.byte_
 fn rev_ds(xs: RDs, acc: RDs) -> RDs { match xs { RDEnd -> acc  RDCons(d, rest) -> rev_ds(rest, RDCons(d, acc)) } }
 pub fn read_dump(t: String) -> RDs { rev_ds(read_lines(t, 0, Pending(False, True, "", "", REnd, False, ""), RDEnd), RDEnd) }
 
-fn render_all(ds: RDs, name: String, t: String, ls: Lines, b: Buffer) -> Buffer {
-  match ds { RDEnd -> b  RDCons(d, rest) -> render_all(rest, name, t, ls, buffer.push(buffer.push(b, render_one(d, name, t, ls)), "-- end --\n")) }
+fn render_all(ds: RDs, ss: Srcs, b: Buffer) -> Buffer {
+  match ds { RDEnd -> b  RDCons(d, rest) -> render_all(rest, ss, buffer.push(buffer.push(b, render_one(d, ss)), "-- end --\n")) }
 }
 
-// The file's name as shown, the file, and its diagnostics' `--dump-full`
-// form: each diagnostic rendered (or `fallback`), then `-- end --`.
+// Whether a label of `ds` starts within `from` to `to` (a file's lines are
+// split only when one does: a program's imports can be long).
+fn touched(ds: RDs, from: Int, to: Int) -> Bool {
+  match ds { RDEnd -> False  RDCons(RD(_, _, _, labs, _, _), rest) -> labs_in(labs, from, to) || touched(rest, from, to) }
+}
+fn labs_in(xs: RLabs, from: Int, to: Int) -> Bool {
+  match xs { REnd -> False  RL(s, _, _, rest) -> (s >= from && s <= to) || labs_in(rest, from, to) }
+}
+// The files, from argument `k` on (a name and a path each), the first at
+// base 0.
+fn read_srcs(k: Int, base: Int, ds: RDs) / {IO} -> Srcs {
+  if k + 1 >= io.arg_count() { SEnd } else {
+    let t = io.read_file(io.arg(k + 1))
+    let n = string.length(t)
+    SCons(io.arg(k), t, if touched(ds, base, base + n) { lines_of(t) } else { LEnd }, base, read_srcs(k + 2, base + n + 1, ds))
+  }
+}
+
+// The diagnostics' `--dump-full` form, then each file's name as shown and
+// path: each diagnostic rendered (or `fallback`), then `-- end --`.
 pub fn main() / {IO} {
-  let t = io.read_file(io.arg(1))
-  let out = buffer.finish(render_all(read_dump(io.read_file(io.arg(2))), io.arg(0), t, lines_of(t), buffer.new()))
+  let ds = read_dump(io.read_file(io.arg(0)))
+  let out = buffer.finish(render_all(ds, read_srcs(1, 0, ds), buffer.new()))
   if string.length(out) == 0 { Unit } else { io.println(string.slice(out, 0, string.length(out) - 1)) }
 }

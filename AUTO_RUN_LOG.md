@@ -58,6 +58,9 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
 - R1 stage (a): `selfhost/render.elya`, 4,837 diagnostics rendered byte
   for byte, 14 fall back; 21 mutants (six survived the corpus, five now
   fail on synthetic cases, one equivalent).
+- R1 stage (b): labels in several files, a group per file; 4,842 rendered,
+  9 fall back; 11 mutants (one survivor given a synthetic case); the
+  review's fix: a later file's location inside a character falls back.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 
