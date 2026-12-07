@@ -51,6 +51,7 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   codes are all carried; the resolver's are next.
 - R0 part 5a: resolution's codes (34 mutants; one survivor given a focused
   program). Cline given one file of all its jobs (E:\Elya\CLINE-ALL.md).
+- R0 part 5b: the module codes (21 mutants, all caught).
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

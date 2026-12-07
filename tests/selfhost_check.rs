@@ -234,7 +234,8 @@
 //! #45 fails.
 //! Part 4, E0606: 7 mutants; one survived (the path's last segment as the
 //! import's name) and fails on F6-42, written for it. Every code the
-//! checker reports is carried now; the resolver's are left.
+//! checker reports is carried now, and (part 5b) the resolver's, which
+//! the F6 programs print through `resolved_full`: `NOT_CARRIED` is empty.
 
 #[path = "support/selfhost_parse.rs"]
 mod parse_support;

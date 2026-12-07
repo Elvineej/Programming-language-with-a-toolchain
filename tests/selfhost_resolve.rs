@@ -37,7 +37,9 @@
 //! and E0432, and E0200 and E0205 where the module loader reports them.
 //! Each label and help mutated alone (34 mutants); one survived the corpus
 //! (a declared effect's qualifier on an unknown operation) and fails on the
-//! focused program written for it.
+//! focused program written for it. Part 5b, the module loader's E0600 to
+//! E0608: 21 mutants, all caught. Only the lexer's and the parser's codes
+//! are left on the list.
 
 #[path = "support/selfhost_parse.rs"]
 mod parse_support;

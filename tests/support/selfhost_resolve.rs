@@ -92,8 +92,7 @@ pub fn oracle_full(path: &Path) -> (String, Vec<String>) {
 /// R0). The list only shrinks.
 #[allow(dead_code)] // each suite uses some of the helpers
 pub const NOT_CARRIED: &[&str] = &[
-    "E0001", "E0002", "E0003", "E0100", "E0101", "E0102", "E0103", "E0600", "E0601", "E0602",
-    "E0603", "E0604", "E0605", "E0607", "E0608",
+    "E0001", "E0002", "E0003", "E0100", "E0101", "E0102", "E0103",
 ];
 
 /// Writes `p` in its own directory `dir/c<i>`; returns the root's path.

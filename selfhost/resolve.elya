@@ -49,6 +49,13 @@ fn builtin_modules() -> List(String) {
 }
 // The paths of `modules::STD_SOURCES`: `elya/<name>` is the file
 // `<name>.elya` in the standard modules' directory.
+// `elya/<m>` for each builtin module, then each standard source, ticked.
+fn std_list() -> String {
+  join(reverse_into(rev(ticked(prefixed("elya/", builtin_modules()))), ticked(std_modules())), ", ")
+}
+fn prefixed(p: String, xs: List(String)) -> List(String) {
+  match xs { Nil -> Nil Cons(x, rest) -> Cons(p <> x, prefixed(p, rest)) }
+}
 fn std_modules() -> List(String) {
   Cons("elya/replay", Cons("elya/console", Cons("elya/clock", Cons("elya/host", Cons("elya/files",
   Cons("elya/async", Cons("elya/async_host", Cons("elya/map", Cons("elya/math", Nil)))))))))
@@ -344,26 +351,26 @@ fn load_imports(ls: RvLS, imps: List(Sp(Import)), binds: List(RBind), imports: L
           No -> ls
           Yes(es) -> {
             let at = match es { Nil -> Sp("", a, b) Cons(e, _) -> e }
-            ls_diag(ls, ParseDiag("E0608", sp_start(at), sp_end(at), "a standard module takes no effect list", PXEnd))
+            ls_diag(ls, ParseDiag("E0608", sp_start(at), sp_end(at), "a standard module takes no effect list", PLab(sp_start(at), sp_end(at), "an effect allow-list", PHelp("write `import " <> target <> "`: the program itself holds every capability", PXEnd))))
           }
         }
         let m = nth_str(path, 1)
         let std_ok = count(path) == 2 && has_str(builtin_modules(), m)
         let ls = match alias {
-          Yes(_) -> if std_ok { ls_diag(ls, ParseDiag("E0604", a, b, "the standard module `" <> target <> "` keeps its name `" <> m <> "`", PXEnd)) } else { ls }
+          Yes(_) -> if std_ok { ls_diag(ls, ParseDiag("E0604", a, b, "the standard module `" <> target <> "` keeps its name `" <> m <> "`", PLab(a, b, "a builtin module cannot be renamed", PHelp("write `import " <> target <> "` and call `" <> m <> ".f`", PXEnd)))) } else { ls }
           No -> ls
         }
-        let ls = if std_ok { ls } else { ls_diag(ls, ParseDiag("E0600", a, b, "no module `" <> target <> "`", PXEnd)) }
+        let ls = if std_ok { ls } else { ls_diag(ls, ParseDiag("E0600", a, b, "no module `" <> target <> "`", PLab(a, b, "not in the standard library", PHelp("the standard modules are " <> std_list(), PXEnd)))) }
         load_imports(ls, rest, binds, imports, failed)
       } else {
         let name = match alias { Yes(n) -> n No -> last_str(path, "") }
         if has_str(builtin_modules(), name) || bind_has(binds, name) {
           let what = if has_str(builtin_modules(), name) { "a builtin module" } else { "another import" }
-          load_imports(ls_diag(ls, ParseDiag("E0604", a, b, "the import name `" <> name <> "` is already " <> what, PXEnd)), rest, binds, imports, failed)
+          load_imports(ls_diag(ls, ParseDiag("E0604", a, b, "the import name `" <> name <> "` is already " <> what, PLab(a, b, "a second meaning for this name", PHelp("give it another name: `import " <> target <> " as ...`", PXEnd)))), rest, binds, imports, failed)
         } else {
           if has_str(ls_stack(ls), target) {
             let chain = reverse_into(rev(drop_until(rev(ls_stack(ls)), target)), Cons(target, Nil))
-            let d = ParseDiag("E0601", a, b, "an import cycle: " <> join(ticked(chain), " -> "), PXEnd)
+            let d = ParseDiag("E0601", a, b, "an import cycle: " <> join(ticked(chain), " -> "), PLab(a, b, "closes the cycle", PXEnd))
             load_imports(ls_diag(ls, d), rest, binds, imports, Cons(name, failed))
           } else {
             if has_str(ls_loaded(ls), target) {
@@ -371,7 +378,7 @@ fn load_imports(ls: RvLS, imps: List(Sp(Import)), binds: List(RBind), imports: L
             } else {
               match read_module(ls, target) {
                 No -> {
-                  let d = ParseDiag("E0600", a, b, "no module `" <> target <> "`", PXEnd)
+                  let d = ParseDiag("E0600", a, b, "no module `" <> target <> "`", PLab(a, b, "no such file", PHelp("a module `" <> target <> "` is the file `" <> target <> ".elya` next to the program", PXEnd)))
                   load_imports(ls_diag(ls, d), rest, binds, imports, Cons(name, failed))
                 }
                 Yes(text) -> match ls {
@@ -421,11 +428,11 @@ fn grant_list(all: List(RUnit), u: RUnit, me: Int, es: List(Sp(String)), seen: L
     Nil -> ds
     Cons(Sp(e, a, b), rest) -> {
       if has_str(seen, e) {
-        grant_list(all, u, me, rest, seen, Cons(ParseDiag("E0607", a, b, "`" <> e <> "` is listed twice", PXEnd), ds))
+        grant_list(all, u, me, rest, seen, Cons(ParseDiag("E0607", a, b, "`" <> e <> "` is listed twice", PLab(a, b, "a second time", PXEnd)), ds))
       } else {
         let o = effect_owner(all, e, 0)
         let visible = e == "IO" || (o >= 0 && (o == me || has_str(u_imports(u), u_path(nth_unit(all, o)))))
-        let ds = if visible { ds } else { Cons(ParseDiag("E0607", a, b, "no effect `" <> e <> "` here", PXEnd), ds) }
+        let ds = if visible { ds } else { Cons(ParseDiag("E0607", a, b, "no effect `" <> e <> "` here", PLab(a, b, "not `IO` or an effect this file can see", PHelp("an effect is visible where it is declared and in the files that import its module", PXEnd))), ds) }
         grant_list(all, u, me, rest, Cons(e, seen), ds)
       }
     }
@@ -566,12 +573,14 @@ fn visible(borrow tab: Array(MapSlot(RV)), cx: RCx, kind: String, name: String, 
       any_declares(tab, paths, cx_imports(cx), key) ||
       has_str(cx_imports(cx), nth_str(paths, owner))
     if ok { rw } else {
-      let message = if owner == cx_root_index(cx) {
+      let root = owner == cx_root_index(cx)
+      let message = if root {
         "`" <> name <> "` is declared in the root program, which no module can import"
       } else {
         "`" <> name <> "` is declared in module `" <> nth_str(paths, owner) <> "`, which this file does not import"
       }
-      rw_diag(rw, ParseDiag("E0605", a, b, message, PXEnd))
+      let help = if root { "move the declaration into a module that both files import" } else { "add `import " <> nth_str(paths, owner) <> "`" }
+      rw_diag(rw, ParseDiag("E0605", a, b, message, PLab(a, b, "not visible here", PHelp(help, PXEnd))))
     }
   }
 }
@@ -703,9 +712,9 @@ fn rw_qualified(borrow tab: Array(MapSlot(RV)), cx: RCx, md: String, n: String, 
       let f = get_int(tab, "f" <> its(t) <> ":" <> n)
       if f == 1 { RR(EVar(mangle(path, n)), rw) } else {
         if f == 0 {
-          RR(EVar(mangle(path, n)), rw_diag(rw, ParseDiag("E0602", a, b, "`" <> n <> "` is private to module `" <> path <> "`", PXEnd)))
+          RR(EVar(mangle(path, n)), rw_diag(rw, ParseDiag("E0602", a, b, "`" <> n <> "` is private to module `" <> path <> "`", PLab(a, b, "not `pub`", PHelp("mark it `pub fn " <> n <> "` in `" <> path <> "` to export it", PXEnd)))))
         } else {
-          let rw = rw_diag(rw, ParseDiag("E0603", a, b, "module `" <> path <> "` has no function `" <> n <> "`", PXEnd))
+          let rw = rw_diag(rw, ParseDiag("E0603", a, b, "module `" <> path <> "` has no function `" <> n <> "`", PLab(a, b, "not declared there", PXEnd)))
           RR(EQualified(md, n), rw_refuse(rw, a, b))
         }
       }

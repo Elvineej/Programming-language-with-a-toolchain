@@ -1076,10 +1076,7 @@ pub fn f6_program(
 /// (spec 2026-12-06-elya-renderer-in-elya R0). The list only shrinks: a code
 /// is taken off once every site of it carries Rust's labels and helps.
 #[allow(dead_code)] // each suite uses some of the helpers
-pub const NOT_CARRIED: &[&str] = &[
-    "E0200", "E0201", "E0202", "E0203", "E0204", "E0205", "E0206", "E0207", "E0208", "E0209",
-    "E0210", "E0211", "E0600", "E0601", "E0602", "E0603", "E0604", "E0605", "E0607", "E0608",
-];
+pub const NOT_CARRIED: &[&str] = &[];
 
 /// A `--dump-full` dump without the label and help lines of the codes on
 /// `NOT_CARRIED`.
