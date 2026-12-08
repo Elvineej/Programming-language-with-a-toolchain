@@ -279,60 +279,93 @@ fn switch() {
         compared >= 454,
         "the corpus's rejected programs ({compared})"
     );
-    // The golden programs (spec 2026-12-08-elya-the-golden-programs O2):
+    // The golden programs (spec 2026-12-08-elya-the-golden-programs O2, O4):
     // stage 2's `run`, from the program's own directory, says what each
     // expects (its stdout, then its diagnostics) and ends with its status.
-    let gold = dir.join("golden");
-    std::fs::create_dir_all(&gold).expect("a directory");
-    let work: Vec<_> = golden::programs(&root)
-        .into_iter()
-        .filter(|(name, _, _)| !golden::NOT_NATIVE.contains(&name.as_str()))
-        .collect();
-    let total = work.len();
-    let work = std::sync::Arc::new(std::sync::Mutex::new(work));
-    let failures = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let workers: Vec<_> = (0..4)
-        .map(|_| {
-            let (work, failures) = (work.clone(), failures.clone());
-            let (gold, stage2, root) = (gold.clone(), stage2.clone(), root.clone());
-            std::thread::spawn(move || loop {
-                let Some((name, text, want)) = work.lock().unwrap().pop() else {
-                    break;
-                };
-                std::fs::write(gold.join(&name), &text).expect("write a program");
-                let o = Command::new(&stage2)
-                    .current_dir(&gold)
-                    .stdin(std::process::Stdio::null())
-                    .args([
-                        "run",
-                        &name,
-                        "--runtime",
-                        &slashed(&root.join("crates/codegen/src")),
-                        "--std",
-                        &slashed(&root.join("src/std")),
-                    ])
-                    .output()
-                    .expect("run stage 2");
-                let said = String::from_utf8_lossy(&o.stdout);
-                let wanted = format!("{}{}", want.stdout, want.diagnostics);
-                if said != wanted || o.status.code() != Some(want.status) {
-                    failures.lock().unwrap().push(format!(
-                        "{name}: status {:?} (want {}), said {said:?} (want {wanted:?})",
-                        o.status.code(),
-                        want.status
-                    ));
-                }
+    // Where there is a shell, by scripts/golden.sh, the runner that needs no
+    // Rust; on Windows, here.
+    if cfg!(windows) {
+        let gold = dir.join("golden");
+        std::fs::create_dir_all(&gold).expect("a directory");
+        let not_native = golden::not_native(&root);
+        let work: Vec<_> = golden::programs(&root)
+            .into_iter()
+            .filter(|(name, _, _)| !not_native.contains(name))
+            .collect();
+        let total = work.len();
+        let work = std::sync::Arc::new(std::sync::Mutex::new(work));
+        let failures = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let workers: Vec<_> = (0..4)
+            .map(|_| {
+                let (work, failures) = (work.clone(), failures.clone());
+                let (gold, stage2, root) = (gold.clone(), stage2.clone(), root.clone());
+                std::thread::spawn(move || loop {
+                    let Some((name, text, want)) = work.lock().unwrap().pop() else {
+                        break;
+                    };
+                    std::fs::write(gold.join(&name), &text).expect("write a program");
+                    let o = Command::new(&stage2)
+                        .current_dir(&gold)
+                        .stdin(std::process::Stdio::null())
+                        .args([
+                            "run",
+                            &name,
+                            "--runtime",
+                            &slashed(&root.join("crates/codegen/src")),
+                            "--std",
+                            &slashed(&root.join("src/std")),
+                        ])
+                        .output()
+                        .expect("run stage 2");
+                    let said = String::from_utf8_lossy(&o.stdout);
+                    let wanted = format!("{}{}", want.stdout, want.diagnostics);
+                    if said != wanted || o.status.code() != Some(want.status) {
+                        failures.lock().unwrap().push(format!(
+                            "{name}: status {:?} (want {}), said {said:?} (want {wanted:?})",
+                            o.status.code(),
+                            want.status
+                        ));
+                    }
+                })
             })
-        })
-        .collect();
-    for w in workers {
-        w.join().expect("a worker");
+            .collect();
+        for w in workers {
+            w.join().expect("a worker");
+        }
+        let failures = failures.lock().unwrap();
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        println!("stage 2 runs {total} golden programs as they expect");
+        // Measured 2026-12-08 (O1): 568.
+        assert!(total >= 568, "the golden programs ({total})");
+    } else {
+        let o = Command::new("sh")
+            .current_dir(&root)
+            .args([
+                "scripts/golden.sh",
+                &slashed(&stage2),
+                "--runtime",
+                "crates/codegen/src",
+                "--std",
+                "src/std",
+            ])
+            .output()
+            .expect("run scripts/golden.sh");
+        let said = String::from_utf8_lossy(&o.stdout);
+        assert!(
+            o.status.success(),
+            "scripts/golden.sh with stage 2:\n{said}"
+        );
+        let agree: usize = said
+            .lines()
+            .last()
+            .and_then(|l| l.strip_prefix("golden: "))
+            .and_then(|l| l.split(' ').next())
+            .and_then(|n| n.parse().ok())
+            .expect("the runner's count");
+        println!("stage 2 runs {agree} golden programs as they expect");
+        // Measured 2026-12-08 (O1): 568.
+        assert!(agree >= 568, "the golden programs ({agree})");
     }
-    let failures = failures.lock().unwrap();
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-    println!("stage 2 runs {total} golden programs as they expect");
-    // Measured 2026-12-08 (O1): 568.
-    assert!(total >= 568, "the golden programs ({total})");
     // Each stage builds the examples as the Rust compiler does, or refuses one
     // by name.
     let mut examples: Vec<_> = std::fs::read_dir(root.join("examples"))

@@ -975,8 +975,9 @@ checks them against the evaluator, crates/codegen/tests/native_golden.rs
 against the Rust back end, the switch test against stage 2. From now on a
 test of the language's behaviour adds a golden program (O3). Next: O3,
 moving the Rust tests' programs over file by file (the programs inside
-`crates/codegen/tests/native_*.rs` first: the corpus does not read them),
-then O4, `scripts/golden.sh`, the runner without Rust. E0426's set is written
+`crates/codegen/tests/native_*.rs` first: the corpus does not read them).
+**O4 built**: `scripts/golden.sh`, the runner without Rust, which the
+switch test runs with stage 2 on Unix (568 agree). E0426's set is written
 `{IO}` in Elya, as `OBSERVABLE_EFFECTS` is today. Decided 2026-12-06 by the maintainer:
 `elya run` is build and execute (the driver in Elya does it; the evaluator
 stays only as the tests' oracle). The driver's platform flags and exit status

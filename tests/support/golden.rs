@@ -75,9 +75,17 @@ pub fn programs(root: &Path) -> Vec<(String, String, Expect)> {
         .collect()
 }
 
-/// The programs the Rust back end cannot build, checked against the evaluator
-/// alone (O2): a list that only shrinks.
-pub const NOT_NATIVE: &[&str] = &["any_handler-18276.elya", "levels_agree-10553.elya"];
+/// The programs the back ends cannot build yet, checked against the evaluator
+/// alone (O2): `tests/golden/NOT_NATIVE`, which scripts/golden.sh reads too,
+/// a list that only shrinks.
+pub fn not_native(root: &Path) -> Vec<String> {
+    std::fs::read_to_string(dir(root).join("NOT_NATIVE"))
+        .expect("tests/golden/NOT_NATIVE")
+        .lines()
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(str::to_string)
+        .collect()
+}
 
 /// Programs whose output is not theirs alone to decide (an elapsed time
 /// printed): left out of the snapshot. So is every program the front end

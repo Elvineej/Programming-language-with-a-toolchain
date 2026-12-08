@@ -80,6 +80,9 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   (stdout, status, diagnostics, the NOT_NATIVE list, main's value line).
   The review: programs reaching the host (files, `io.run`, `io.os`) left
   out, two stray files removed, no input given to the evaluator.
+- O4: `scripts/golden.sh`, the golden runner without Rust; the switch
+  test runs it with stage 2 on Unix (568 agree); the list of programs the
+  back ends cannot build is a file both runners read.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

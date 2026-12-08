@@ -1,0 +1,5 @@
+# Golden programs the back ends cannot build yet, checked against the
+# evaluator alone (spec 2026-12-08-elya-the-golden-programs O2): a list that
+# only shrinks.
+any_handler-18276.elya
+levels_agree-10553.elya

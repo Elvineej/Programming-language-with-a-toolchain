@@ -3,7 +3,7 @@
 //! The golden programs (spec 2026-12-08-elya-the-golden-programs O2) built by
 //! the Rust back end: every one the front end accepts prints its expected
 //! stdout and ends with its expected status. The ones it cannot build are
-//! `NOT_NATIVE`, a list that only shrinks: each must still fail to build.
+//! `tests/golden/NOT_NATIVE`, a list that only shrinks: each must still fail to build.
 
 #[allow(dead_code)]
 #[path = "../../../tests/support/golden.rs"]
@@ -63,18 +63,20 @@ fn the_golden_programs_built_natively_agree() {
         })
         .collect();
     let total = work.len();
+    let not_native = Arc::new(golden::not_native(&root));
     let work = Arc::new(Mutex::new(work));
     let failures = Arc::new(Mutex::new(Vec::new()));
     let threads: Vec<_> = (0..4)
         .map(|_| {
             let (work, failures, dir) = (work.clone(), failures.clone(), dir.clone());
+            let not_native = not_native.clone();
             std::thread::Builder::new()
                 .stack_size(256 << 20)
                 .spawn(move || loop {
                     let Some((name, text, want)) = work.lock().unwrap().pop() else {
                         break;
                     };
-                    let listed = golden::NOT_NATIVE.contains(&name.as_str());
+                    let listed = not_native.contains(&name);
                     let why = match (build_and_run(&name, &text, &dir), listed) {
                         (Ok(_), true) => Some("builds: take it off NOT_NATIVE".to_string()),
                         (Err(_), true) => None,

@@ -118,3 +118,14 @@ is built after O1, once the files exist.
   - `io.exit(0)` with warnings: the driver prints them, the expectation does
     not. No program does this today; if one does, the switch check will
     flag it.
+- O4 built 2026-12-08: `scripts/golden.sh <elya> [arguments for run]` runs
+  every golden program through the given compiler's `run`, from a scratch
+  copy, with no input. It compares the output with the bytes after the
+  `.expect`'s header and the status with the header's.
+  - `tests/golden/NOT_NATIVE` is the list of programs the back ends cannot
+    build yet; the script and the Rust checks read the same file.
+  - On Unix the switch test runs the script with stage 2, so the check that
+    needs no Rust is the one that runs. Windows keeps the loop in Rust,
+    since its runner may have no `sh`.
+  - Negative controls: a wrong status and a wrong byte of diagnostics are
+    each reported, and the runner fails.
