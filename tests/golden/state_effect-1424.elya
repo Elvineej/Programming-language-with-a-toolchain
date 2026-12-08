@@ -1,0 +1,18 @@
+effect State {
+fn get() -> String
+fn set(v: String) -> Unit
+}
+fn run() {
+let _ = set("a")
+let x = get()
+let _ = set(x <> "b")
+get()
+}
+pub fn main() {
+let program = handle { run() } with {
+State.get() -> fn(s) { (resume(s))(s) }
+State.set(v) -> fn(s) { (resume(Unit))(v) }
+return(x) -> fn(s) { x }
+}
+io.println(program("init"))
+}

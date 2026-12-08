@@ -1,0 +1,8 @@
+effect multi Flip { fn flip() -> Bool }
+pub fn main() {
+  let xs = array.push(array.new(), 1)
+  io.println(int.to_string(handle {
+    let _ = flip()
+    array.length(xs)
+  } with multi { Flip.flip() -> resume(True) }))
+}

@@ -1,0 +1,13 @@
+effect Log { fn log(msg: String) -> String }
+fn make_relay() { fn(thunk) { thunk() } }
+pub fn main() {
+let g = make_relay()
+let a = g(fn() { "pure" })
+let r = handle {
+g(fn() { log("hi") })
+} with {
+Log.log(m) -> resume(m <> "!")
+return(x) -> x
+}
+if a == "pure" { io.println(r) } else { io.println("no") }
+}

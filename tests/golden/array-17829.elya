@@ -1,0 +1,3 @@
+linear type File { File(Int) }
+fn made() -> Array(a) { array.new() }
+pub fn main() -> Int { array.length(array.push(made(), File(1))) }

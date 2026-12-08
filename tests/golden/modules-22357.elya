@@ -1,0 +1,2 @@
+import a/b as c
+pub fn main() -> Int { c.go() }

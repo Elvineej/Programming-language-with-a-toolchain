@@ -1,0 +1,6 @@
+pub fn main() {
+let id = fn(x) { x }
+let _ = id(1)
+let _ = id("a")
+io.println("ok")
+}

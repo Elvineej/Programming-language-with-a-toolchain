@@ -1,0 +1,3 @@
+effect St(s) { fn get() -> s }
+fn f(n) { if n > 0 { handle { let b = get()  if b { f(n - 1) } else { 0 } } with { St.get() -> resume(True)  return(r) -> r } } else { get() + 1 } }
+pub fn main() -> Int { handle { f(2) } with { St.get() -> resume(10)  return(r) -> r } }

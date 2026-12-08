@@ -1,0 +1,5 @@
+linear type Tok { Tok }
+fn keep(t) { match t { Tok -> "k" } }
+fn pair_use(x) { let _ = keep(x)  keep(x) }
+pub fn main() { let t = Tok
+ io.println(pair_use(t)) }

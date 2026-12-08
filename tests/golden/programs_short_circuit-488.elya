@@ -1,0 +1,8 @@
+fn crash(n: Int) -> Bool { 10 / n == 1 }
+pub fn main() -> Int {
+  let a = if False && crash(0) { 1 } else { 2 }
+  let b = if True || crash(0) { 10 } else { 20 }
+  let c = if True && crash(10) { 100 } else { 200 }
+  let d = if False || crash(5) { 1000 } else { 2000 }
+  a + b + c + d
+}

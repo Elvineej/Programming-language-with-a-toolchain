@@ -1,0 +1,23 @@
+fn ticking(body: fn() / {Clock, Log} -> Int) / {Log} -> Int {
+  let go = handle { body() } with {
+    Clock.now() -> fn(t: Int) { resume(t)(t + 1) }
+    Clock.wait_until(d) -> fn(t: Int) { if d > t { resume(Unit)(d) } else { resume(Unit)(t) } }
+    return(x) -> fn(t: Int) { x }
+  }
+  go(0)
+}
+fn spin(n: Int) -> Int {
+  if n == 0 { let _ = say("spinner done")  0 } else { let _ = async_yield()  spin(n - 1) }
+}
+pub fn main() -> Int {
+  handle {
+    ticking(fn() { scope(fn() {
+      let a = async_spawn(fn() { let _ = async_sleep(5)  let _ = say("sleeper woke")  1 })
+      let b = async_spawn(fn() { spin(100) })
+      async_await(a) + async_await(b)
+    }) })
+  } with {
+    Log.say(line) -> { io.println(line)  resume(Unit) }
+    return(v) -> v
+  }
+}

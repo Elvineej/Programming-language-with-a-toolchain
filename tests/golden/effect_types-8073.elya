@@ -1,0 +1,6 @@
+effect multi Flip { fn flip() -> Bool }
+fn noisy() { let x = flip()  let _ = io.println("tick")  x }
+pub fn main() {
+let _ = handle noisy() with multi { Flip.flip() -> resume(True) }
+io.println("done")
+}

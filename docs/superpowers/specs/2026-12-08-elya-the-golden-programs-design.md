@@ -1,0 +1,120 @@
+# The golden programs: the tests' oracle without Rust
+
+2026-12-08. Status: O1 built 2026-12-08: 570 programs (220 run, 350
+rejected), each agreeing with the evaluator, the Rust back end (all but
+the two `NOT_NATIVE`) and stage 2. It follows spec
+`2026-11-28-elya-retiring-rust-design.md` T1 (6) and T2. The maintainer
+decided on 2026-12-06 that `elya run` is build and execute, so the
+evaluator's one remaining role is to be the tests' oracle. Design choices
+are Claude's (rule 2).
+
+## 0. Measured first
+
+Measured on `main` at 64d7af6:
+- The gate runs 901 test functions in `tests/` and `crates/*/tests/`, plus
+  190 unit tests inside the crates.
+- 10 test files (188 functions, all in `crates/codegen/tests/native_*.rs`)
+  use the evaluator as the oracle: the native program must print what the
+  evaluator prints.
+- Another 25 files (135 functions) run programs through the evaluator alone
+  and assert its output.
+- The 16 `selfhost_*` files compare each pass in Elya with its Rust twin.
+
+The corpus (`tests/support/selfhost_parse.rs`) holds every program found
+in the tests' string literals and `.elya` files: 872 programs.
+- 454 are rejected by the front end.
+- 164 have no `main` (modules, or programs only checked).
+- 254 run. In the evaluator, 219 end normally, 32 fail at run time and 3
+  end with `io.exit`.
+
+The 250 programs that run and come from the tests' Rust sources or files
+were built with the Rust back end and run. On 248 of them, stdout and the
+exit status agree with `elya run --value`. That includes every run-time
+failure (stdout so far, status 1) and every `io.exit`. The other 2 do not
+build natively: `tests/any_handler.rs` byte 18276 has too many type
+instances, and `tests/levels_agree.rs` byte 10553 has a type variable only
+in an effect row.
+
+So the evaluator and the native back end already agree wherever both run.
+What keeps Rust in the loop is that the expected answer is computed live,
+by Rust, on every run.
+
+## 1. Decisions
+
+**O1. The answers become files.** `tests/golden/` holds a snapshot of the
+corpus's programs that come from the tests' Rust sources. These are the
+programs that would disappear with Rust; the `.elya` files in `examples/`,
+`selfhost/` and `src/std/` stay where they are.
+- Each program is `tests/golden/<file>-<byte>.elya`, named after where it
+  was found, for example `adt-1234.elya` for `tests/adt.rs` at byte 1234.
+- Beside it, `<file>-<byte>.expect` holds what the driver in Elya's
+  `elya run` gives:
+  - a header line: `status <n> stdout <bytes> diagnostics <bytes>`;
+  - then the program's stdout, with `main`'s value line as native programs
+    print it;
+  - then its rendered diagnostics.
+- A rejected program has status 1, an empty stdout and its errors. A
+  program that runs has its status, its stdout and any warnings.
+- Lengths rather than separators, so any bytes can appear in the output,
+  and the file can be read with `head -c` as easily as from Rust.
+- Stderr is not recorded. A run-time failure's message differs between
+  the evaluator and the runtime, and the status already says it failed.
+
+**O2. While Rust lives, Rust checks the files.**
+- `tests/golden.rs` checks every expectation against the evaluator: its
+  stdout and value line, its status, and Rust's rendering of the
+  diagnostics.
+- `crates/codegen/tests/` checks them against the Rust back end's
+  programs.
+- The switch test checks them against stage 2: the compiler in Elya,
+  built by itself, running `build` and `run`.
+- The two programs the Rust back end cannot build are listed and checked
+  against the evaluator only. That list only shrinks.
+- `ELYA_WRITE_GOLDEN=1` writes the expectations of new programs. Changing
+  an existing expectation is rule 8's: a maintainer's decision, called out
+  in the commit.
+
+**O3. A new program goes in as a file.** From O1 on, a test of the
+language's behaviour adds a golden program rather than an assertion in
+Rust, so the set only grows. The Rust tests whose programs are in the set
+may then be dropped one file at a time, each a slice of its own, with the
+same programs still checked.
+
+**O4. Later, the runner without Rust.** `scripts/golden.sh <elya>` runs
+every golden program through a given compiler and compares. With the
+compiler in Elya as `<elya>`, it is the test suite that survives Rust. It
+is built after O1, once the files exist.
+
+## 2. O1's plan and predictions
+
+- The snapshot: the corpus's programs from `.rs` sources whose front end
+  says something or that have a `main`. That is the 454 rejected programs,
+  less those from `.elya` files, plus the runnable ones from `.rs`
+  sources. The count will be measured when the files are written.
+- `tests/golden.rs` adds one test function, which runs in both of the
+  gate's passes. The codegen check and the switch check go into existing
+  functions. The gate is predicted to rise from 1,771 by 2.
+- Negative controls:
+  - change one byte of an expectation's stdout, of its status and of its
+    diagnostics, and each check must fail;
+  - drop a program from the list of unbuildable ones, and the codegen
+    check must fail;
+  - make the writer write the evaluator's stderr into stdout, and
+    `golden.rs` must fail.
+- The review (2026-12-08):
+  - A program the front end accepts that reaches the host is left out
+    (`host_bound`): files, `io.run` and `io.os`. Its outcome depends on the
+    working directory, on files other programs left behind, and on the
+    platform. The Rust templates' `@D@` stood for a temporary directory
+    and was never substituted.
+  - Those programs stay tested where they are (tests/files_and_arguments.rs,
+    tests/programs/), so the gap is stated rather than hidden.
+  - The evaluator is given no input and no arguments, as the native
+    runners are.
+  - The corpus reads only `tests/`, so the programs inside
+    `crates/codegen/tests/native_*.rs` are not in the set yet. They go in as
+    O3 moves those tests over.
+  - `.gitattributes` keeps `tests/golden/` byte for byte.
+  - `io.exit(0)` with warnings: the driver prints them, the expectation does
+    not. No program does this today; if one does, the switch check will
+    flag it.

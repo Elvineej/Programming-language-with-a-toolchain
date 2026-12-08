@@ -1,0 +1,9 @@
+effect Two { fn a() -> Int  fn b() -> Int }
+fn both() { a() + b() }
+pub fn main() -> Int {
+  handle { both() } with {
+    Two.a() -> resume(10)
+    b() -> resume(4)
+    return(x) -> x
+  }
+}

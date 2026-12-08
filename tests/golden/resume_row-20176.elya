@@ -1,0 +1,14 @@
+effect Get(t) { fn get() -> t }
+fn f() -> Int {
+  let r = handle { get() } with {
+    Get.get() -> {
+      let g = fn(y) { resume(y) }
+      let h = fn(q) { resume(fn(z) { z }) }
+      let a = h(0)(1)
+      let b = h(0)("s")
+      fn(n) { n }
+    }
+  }
+  0
+}
+pub fn main() -> Int { f() }

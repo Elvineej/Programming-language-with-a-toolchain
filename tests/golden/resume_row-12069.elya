@@ -1,0 +1,1 @@
+fn task(body) { handle { body() } with { Y.yld() -> fn() { let a = z()  let r = resume(Unit)  r() + a }  return(x) -> fn() { x } } }

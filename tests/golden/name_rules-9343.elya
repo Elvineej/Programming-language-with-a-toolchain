@@ -1,0 +1,2 @@
+fn apply(g) { g() }
+fn user() -> Int { apply(ping) }

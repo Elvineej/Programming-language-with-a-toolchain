@@ -1,0 +1,6 @@
+type Box(a) { Box(fn(a) -> a) }
+fn ap(b, x) { match b { Box(f) -> f(x) } }
+pub fn main() {
+let r = ap(Box(fn(x) { x * 3 }), 14)
+io.println(if r == 42 { "42" } else { "wrong" })
+}

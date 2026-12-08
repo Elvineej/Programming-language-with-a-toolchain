@@ -1,0 +1,11 @@
+effect State(s) { fn get() -> s  fn set(v: s) -> Unit }
+fn fs() { set(get() <> "x") }
+fn fi() { set(get() + 1) }
+pub fn main() {
+let _ = handle { let _ = fs()  fi() } with {
+State.get() -> fn(st) { (resume(st))(st) }
+State.set(v) -> fn(st) { (resume(Unit))(v) }
+return(x) -> fn(st) { x }
+}
+io.println("x")
+}

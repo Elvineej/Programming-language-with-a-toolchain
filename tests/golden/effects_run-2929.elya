@@ -1,0 +1,10 @@
+effect Exn {
+  fn fail() -> String
+}
+fn risky(b) { if b == 0 { fail() } else { "ok" } }
+pub fn main() {
+  io.println(handle risky(0) with {
+    Exn.fail() -> "caught"
+    return(x) -> x
+  })
+}

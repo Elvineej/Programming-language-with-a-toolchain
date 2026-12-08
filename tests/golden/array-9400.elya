@@ -1,0 +1,5 @@
+fn probe(borrow a: Array(Int)) -> Int {
+  let first = array.get(a, 0)
+  let _ = pause()
+  first * 100 + array.get(a, 0)
+}

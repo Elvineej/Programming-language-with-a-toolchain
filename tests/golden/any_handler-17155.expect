@@ -1,0 +1,10 @@
+status 1 stdout 0 diagnostics 1160
+[31m[E0434] Error:[0m `IO` cannot be handled by `with any`
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0many_handler-17155.elya:4:17[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m4 │[0m [38;5;249ml[0m[38;5;249me[0m[38;5;249mt[0m[38;5;249m [0m[38;5;249mr[0m[38;5;249m [0m[38;5;249m=[0m[38;5;249m [0m[38;5;249mf[0m[38;5;249mn[0m[38;5;249m([0m[38;5;249mb[0m[38;5;249m)[0m[38;5;249m [0m[38;5;249m{[0m[38;5;249m [0m[31mr[0m[31me[0m[31mp[0m[31ml[0m[31ma[0m[31my[0m[31m([0m[31mb[0m[31m)[0m[38;5;249m [0m[38;5;249m}[0m
+ [38;5;240m  │[0m                 [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m                     [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m the computation given to a `with any` handler performs `IO`
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: `IO` is never dispatched to a handler, so a generic handler that does not perform its operations again would hide it; handle a user effect instead
+[38;5;246m───╯[0m

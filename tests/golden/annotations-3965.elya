@@ -1,0 +1,2 @@
+fn first(x: a, y: a) -> a { x }
+pub fn main() -> Int { first(1, True) }

@@ -1,0 +1,10 @@
+status 1 stdout 0 diagnostics 980
+[31m[E0606] Error:[0m module `elya/host` can perform `IO`, which this import does not grant
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mstd_capabilities-3316.elya:1:1[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m [31mi[0m[31mm[0m[31mp[0m[31mo[0m[31mr[0m[31mt[0m[31m [0m[31me[0m[31ml[0m[31my[0m[31ma[0m[31m/[0m[31mh[0m[31mo[0m[31ms[0m[31mt[0m
+ [38;5;240m  │[0m [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m         [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m grants no `IO`
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: `host.console` performs it, or hands it out; grant it with `/ {IO}` after the path if this module may
+[38;5;246m───╯[0m

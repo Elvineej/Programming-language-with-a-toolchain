@@ -1,0 +1,5 @@
+import m / {St}
+pub fn main() -> Int {
+let k = handle { m.go() } with { St.get() -> fn(s) { resume(s)(s) }  St.put(x) -> fn(s) { resume(Unit)(x) }  return(v) -> fn(s) { s() + v } }
+k(fn() { 0 })
+}

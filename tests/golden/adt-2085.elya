@@ -1,0 +1,3 @@
+type Option(a) { None, Some(a) }
+fn f(o) { match o { Some(x) -> x  Some(y) -> y  None -> 0 } }
+pub fn main() { io.println("ok") }

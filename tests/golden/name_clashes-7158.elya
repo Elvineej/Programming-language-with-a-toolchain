@@ -1,0 +1,2 @@
+import lib/a
+pub fn main() -> Int { match Counted(2) { Counted(k) -> k + a.a() } }

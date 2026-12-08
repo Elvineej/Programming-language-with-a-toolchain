@@ -1,0 +1,41 @@
+import elya/replay
+effect Ask {
+  fn ask(q: String) -> String
+  fn n(k: Int) -> Int
+}
+
+fn prog() / {Ask} -> Int {
+  let a = ask("x = y")
+  let b = ask("p")
+  string.length(a) * 100 + string.length(b) * 10 + n(3)
+}
+
+fn live(body: fn() / {Ask} -> Recorded(Int)) -> Recorded(Int) {
+  handle { body() } with {
+    Ask.ask(q) -> resume(if q == "p" { "plain" } else { "p = \"q\"\né" })
+    Ask.n(k) -> resume(k * 2)
+    return(x) -> x
+  }
+}
+
+pub fn main() -> Int {
+  match live(fn() { replay.record(fn() { prog() }) }) {
+    Recorded(x, t) -> {
+      io.println(replay.text(t))
+      match replay.parse(replay.text(t)) {
+        TraceParsed(u) -> {
+          let same = if u == t { 1 } else { 0 }
+          match replay.replay(fn() { prog() }, u) {
+            Replayed(y) -> x * 10 + same + y * 100000
+            Diverged(a, b) -> 0 - 1
+            Unconsumed(y, r) -> 0 - 2
+          }
+        }
+        TraceUnreadable(line, why) -> {
+          io.println(why)
+          0 - 3
+        }
+      }
+    }
+  }
+}

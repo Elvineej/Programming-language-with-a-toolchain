@@ -1,0 +1,11 @@
+effect Log { fn log(msg: String) -> String }
+fn both(f, x) { let _ = log("own")  f(x) }
+pub fn main() {
+let r = handle {
+both(fn(n) { log(n) }, "arg")
+} with {
+Log.log(m) -> resume(m <> ".")
+return(x) -> x
+}
+io.println(r)
+}

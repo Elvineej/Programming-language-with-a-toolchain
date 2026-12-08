@@ -1,0 +1,10 @@
+effect Ask {
+  fn ask() -> String
+}
+fn greet() { "hi " <> ask() }
+pub fn main() {
+  io.println(handle greet() with {
+    Ask.ask() -> resume("ada")
+    return(x) -> x
+  })
+}

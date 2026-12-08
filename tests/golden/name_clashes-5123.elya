@@ -1,0 +1,4 @@
+import lib/a
+import lib/b / {Tally}
+type Counted { Counted(Int) }
+pub fn main() -> Int { match Counted(2) { Counted(k) -> k + a.a() } }

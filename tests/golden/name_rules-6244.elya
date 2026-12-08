@@ -1,0 +1,4 @@
+effect multi Flip { fn flip() -> Bool }
+linear type Tok { Tok }
+fn use1(t) { match t { Tok -> "ok" } }
+pub fn main() { let t = Tok  let flip = fn() { True }  let _ = flip()  io.println(use1(t)) }

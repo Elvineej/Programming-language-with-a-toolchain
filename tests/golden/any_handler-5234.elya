@@ -1,0 +1,6 @@
+fn quiet() / {} -> Int {
+handle { io.println("x")  roll(6) } with any {
+op(o) -> resume(op.decode(o, "4"))
+}
+}
+pub fn main() -> Int { quiet() }

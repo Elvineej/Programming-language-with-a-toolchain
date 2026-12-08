@@ -1,0 +1,12 @@
+effect Log { fn log(msg: String) -> String }
+pub fn main() {
+let apply = fn(f, x) { f(x) }
+let a = apply(fn(n) { n + 1 }, 10)
+let r = handle {
+apply(fn(n) { log(n) }, "hi")
+} with {
+Log.log(m) -> resume(m <> "!")
+return(x) -> x
+}
+if a == 11 { io.println(r) } else { io.println("no") }
+}

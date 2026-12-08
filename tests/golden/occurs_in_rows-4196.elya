@@ -1,0 +1,3 @@
+effect E(t) { fn op(x: t) -> Unit }
+fn f() { let h = fn() { op(fn() { f() }) }  h() }
+pub fn main() -> Int { 0 }

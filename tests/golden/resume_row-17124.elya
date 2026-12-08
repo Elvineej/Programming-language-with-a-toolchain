@@ -1,0 +1,4 @@
+effect L { fn lg(x: Int) -> Int }
+effect Z { fn z() -> Int }
+fn g(f) { let k = fn(x) { f(x) }  let a = handle { k(1) + lg(1) } with { L.lg(x) -> resume(100)  return(r) -> r }  let b = handle { k(2) + z() } with { Z.z() -> resume(10)  return(r) -> r }  a + b }
+pub fn main() -> Int { g(fn(x) { x }) }

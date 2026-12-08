@@ -1,0 +1,2 @@
+fn f() / {} -> Unit { time.sleep_ms(1) }
+pub fn main() { io.println("x") }

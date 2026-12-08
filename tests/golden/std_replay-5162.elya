@@ -1,0 +1,9 @@
+import elya/replay
+effect Ask { fn ok(n: Int) -> Bool }
+fn prog() / {Ask} -> Int { if ok(1) { 10 } else { 20 } }
+pub fn main() -> Int {
+let r = handle { replay.record(fn() { prog() }) } with { Ask.ok(n) -> resume(n == 1) }
+match r { Recorded(x, t) -> match replay.replay(fn() { prog() }, t) {
+Replayed(y) -> x + y * 100 + replay.size(t) * 10000
+Diverged(a, b) -> 0  Unconsumed(y, rest) -> 1 } }
+}

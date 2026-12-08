@@ -1,0 +1,10 @@
+effect St(s) { fn put() -> Unit }
+fn m1(p0, p1) / {} {
+  let h = fn(y) {
+    let f = put()
+    m1(7, y)
+  }
+  let k = fn() { h(0) }
+  0
+}
+pub fn main() -> Int { 0 }

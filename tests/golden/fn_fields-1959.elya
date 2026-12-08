@@ -1,0 +1,4 @@
+effect L { fn lg(x: Int) -> Int }
+type B { B(fn(Int) -> Int) }
+fn mk() { B(fn(x) { lg(x) }) }
+pub fn main() -> Int { 0 }

@@ -1,0 +1,8 @@
+type Tree(a) { Leaf, Node(Tree(a), a, Tree(a)) }
+fn max(x, y) { if x < y { y } else { x } }
+fn depth(t) { match t { Leaf -> 0  Node(l, _, r) -> 1 + max(depth(l), depth(r)) } }
+fn show(n) { if n == 3 { "three" } else { "other" } }
+pub fn main() {
+let t = Node(Node(Leaf, 1, Leaf), 2, Node(Node(Leaf, 3, Leaf), 4, Leaf))
+io.println(show(depth(t)))
+}

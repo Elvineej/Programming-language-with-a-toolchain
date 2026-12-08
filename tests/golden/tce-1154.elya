@@ -1,0 +1,4 @@
+fn ev(n) { if n == 0 { True } else { od(n - 1) } }
+fn od(n) { if n == 0 { False } else { ev(n - 1) } }
+pub fn main() { let _ = ev(1000000)
+ io.println("done") }

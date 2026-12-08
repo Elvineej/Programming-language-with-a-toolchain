@@ -1,0 +1,1 @@
+fn fetch(name: String, ms: Int) -> Int { async_sleep(ms)  say(name)  ms }

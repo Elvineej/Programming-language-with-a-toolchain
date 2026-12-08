@@ -1,0 +1,8 @@
+pub fn main() {
+let inc = fn(n) { n + 1 }
+let by = 10
+let bump = fn(n) { n + by }
+let _ = inc(41)
+let r = bump(5)
+if r == 15 { io.println("ok") } else { io.println("no") }
+}

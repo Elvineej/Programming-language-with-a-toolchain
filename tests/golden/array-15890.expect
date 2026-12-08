@@ -1,0 +1,10 @@
+status 1 stdout 0 diagnostics 1199
+[31m[E0439] Error:[0m a borrowed value is given away here
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0marray-15890.elya:2:31[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m2 │[0m [38;5;249m [0m[38;5;249m [0m[38;5;249ml[0m[38;5;249me[0m[38;5;249mt[0m[38;5;249m [0m[38;5;249mf[0m[38;5;249m [0m[38;5;249m=[0m[38;5;249m [0m[38;5;249mf[0m[38;5;249mn[0m[38;5;249m([0m[38;5;249m)[0m[38;5;249m [0m[38;5;249m{[0m[38;5;249m [0m[38;5;249ma[0m[38;5;249mr[0m[38;5;249mr[0m[38;5;249ma[0m[38;5;249my[0m[38;5;249m.[0m[38;5;249ml[0m[38;5;249me[0m[38;5;249mn[0m[38;5;249mg[0m[38;5;249mt[0m[38;5;249mh[0m[38;5;249m([0m[31ma[0m[38;5;249m)[0m[38;5;249m [0m[38;5;249m}[0m
+ [38;5;240m  │[0m                               [31m┬[0m  
+ [38;5;240m  │[0m                               [31m╰[0m[31m─[0m[31m─[0m `a` is a `borrow` parameter
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: `a` is an `Array`, which is `linear`, and the caller still has it: a `borrow` parameter may only be read (given where a parameter borrows), never consumed, returned, stored or captured
+[38;5;246m───╯[0m

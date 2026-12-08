@@ -1,2 +1,4 @@
 * text=auto eol=lf
 graphify-out/graph.json merge=graphify
+# The golden programs' expectations are byte counts: kept byte for byte.
+tests/golden/** -text

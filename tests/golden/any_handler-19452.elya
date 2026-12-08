@@ -1,0 +1,13 @@
+type L { Nil, Cons(Int, L) }
+effect Q { fn big(n: Int) -> L }
+fn build(n: Int, acc: L) -> L { if n == 0 { acc } else { build(n - 1, Cons(n, acc)) } }
+fn len(l: L, a: Int) -> Int { match l { Nil -> a  Cons(x, r) -> len(r, a + 1) } }
+fn rt(body) {
+handle { body() } with any {
+op(o) -> { let v = op.perform(o)  resume(op.decode(o, op.encode(o, v))) }
+}
+}
+pub fn main() {
+let r = handle { rt(fn() { len(big(100000), 0) }) } with { Q.big(n) -> resume(build(n, Nil)) }
+io.println(int.to_string(r))
+}

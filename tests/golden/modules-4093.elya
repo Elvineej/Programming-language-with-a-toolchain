@@ -1,0 +1,2 @@
+import elya/io
+pub fn main() -> Int { io.println("a")  1 }

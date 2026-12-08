@@ -1,0 +1,11 @@
+import elya/io
+fn say(s: String, b: Bool) / {IO} -> Bool {
+  io.println(s)
+  b
+}
+pub fn main() / {IO} {
+  let x = say("a", False) && say("b", True)
+  let y = say("c", True) || say("d", True)
+  let z = say("e", True) && say("f", False)
+  if x || y && !z { io.println("g") } else { io.println("h") }
+}

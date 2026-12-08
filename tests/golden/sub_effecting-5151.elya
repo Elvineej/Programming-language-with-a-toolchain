@@ -1,0 +1,3 @@
+effect L { fn lg(x: Int) -> Int }
+fn pick(c) { if c { fn(x) { x } } else { fn(x) { lg(x) } } }
+pub fn main() -> Int { let f = pick(False)  f(1) }

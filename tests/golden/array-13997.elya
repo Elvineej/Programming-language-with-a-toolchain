@@ -1,0 +1,7 @@
+type Wrap { Wrap(Array(Int)) }
+pub fn main() -> Int {
+  match Wrap(array.push(array.new(), 1)) { Wrap(xs) -> {
+    let before = array.get(xs, 0)
+    before + array.get(array.set(xs, 0, 9), 0)
+  } }
+}

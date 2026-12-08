@@ -1,0 +1,7 @@
+status 0 stdout 119 diagnostics 0
+in memory: yes:hello:-
+read only: read old
+read only: denied notes []
+under: dir/notes;
+gone: stopped at gone [a;b;]
+1

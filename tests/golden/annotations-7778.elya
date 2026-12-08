@@ -1,0 +1,2 @@
+fn f(x: (Int), u: ()) -> (Int) { x + 1 }
+pub fn main() { io.println(if f(1, Unit) == 2 { "2" } else { "wrong" }) }

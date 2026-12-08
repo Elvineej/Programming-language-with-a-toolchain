@@ -1,0 +1,2 @@
+effect State { fn get() -> Int  fn set(v: Int) -> Unit }
+pub fn main() -> Int { 0 }

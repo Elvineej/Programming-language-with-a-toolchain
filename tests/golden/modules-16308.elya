@@ -1,0 +1,2 @@
+import cb
+pub fn main() -> Int { cb.with_log(fn(log) { log("x") }) }

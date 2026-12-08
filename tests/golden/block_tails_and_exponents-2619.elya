@@ -1,0 +1,2 @@
+pub fn main() -> Int { let y = 2
+  y }

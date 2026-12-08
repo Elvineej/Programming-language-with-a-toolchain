@@ -1,0 +1,7 @@
+effect L { fn lg(x: Int) -> Int }
+fn go(n) {
+let f = fn(s) { if s == 0 { 0 } else { go(s - 1) } }
+let r = handle { f(n) + lg(n) } with { L.lg(x) -> resume(x)  return(r) -> r }
+r
+}
+pub fn main() { io.println(if go(2) == 3 { "3" } else { "wrong" }) }

@@ -1,0 +1,5 @@
+import b
+type Wrap { Box(Int) }
+type Ping { Pong }
+fn h(p: Ping) -> Int { match p { Pong -> 10 } }
+pub fn main() -> Int { match Box(2) { Box(n) -> n * 100 + h(Pong) + b.two() } }

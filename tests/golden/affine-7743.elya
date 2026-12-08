@@ -1,0 +1,5 @@
+fn twice(g) { g() + g() }
+pub fn main() -> Int {
+  let f = File(1)
+  twice(fn() { read(f) })
+}

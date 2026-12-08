@@ -1,0 +1,7 @@
+effect World { fn roll(s: Int) -> Int }
+fn quiet() / {} -> Int {
+let r = fn(b) { handle { b() } with any { op(o) -> resume(op.decode(o, "4")) } }
+let x = r(fn() { roll(6) })
+r(fn() { io.println("hidden")  x })
+}
+pub fn main() -> Int { quiet() }

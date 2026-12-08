@@ -1,0 +1,5 @@
+fn dup(f: File) -> Int {
+  let g = f
+  read(g) + read(f)
+}
+pub fn main() -> Int { dup(File(1)) }

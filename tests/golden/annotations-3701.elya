@@ -1,0 +1,2 @@
+fn id(x: a) -> a { x }
+pub fn main() { io.println(if id(True) { if id(3) == 3 { "ok" } else { "no" } } else { "no" }) }

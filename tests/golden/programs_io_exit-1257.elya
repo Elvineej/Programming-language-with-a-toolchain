@@ -1,0 +1,3 @@
+pub fn main() / {IO} {
+  io.exit(0 - 1)
+}

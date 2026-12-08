@@ -1,0 +1,6 @@
+type B { B(fn(Int) -> Int) }
+pub fn main() {
+let f = fn(x) { x + 1 }
+let r = match B(f) { B(g) -> g(41) }
+io.println(if r == 42 { "42" } else { "wrong" })
+}

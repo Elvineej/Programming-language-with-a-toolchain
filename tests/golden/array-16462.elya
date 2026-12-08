@@ -1,0 +1,2 @@
+fn app(f: fn(Array(Int)) -> Int) -> Int { f(one()) }
+fn passed() -> Int { app(tot) }

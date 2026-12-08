@@ -1,0 +1,2 @@
+import elya/string
+pub fn main() -> Int { string.length("ab") }

@@ -1,0 +1,18 @@
+effect State(s) { fn get() -> s  fn set(v: s) -> Unit }
+fn count() {
+let program = handle { let _ = set(7)  get() } with {
+State.get() -> fn(st) { (resume(st))(st) }
+State.set(v) -> fn(st) { (resume(Unit))(v) }
+return(x) -> fn(st) { x }
+}
+program(0)
+}
+fn label() {
+let program = handle { let _ = set("a")  let x = get()  let _ = set(x <> "b")  get() } with {
+State.get() -> fn(st) { (resume(st))(st) }
+State.set(v) -> fn(st) { (resume(Unit))(v) }
+return(x) -> fn(st) { x }
+}
+program("init")
+}
+pub fn main() { if count() == 7 { io.println(label()) } else { io.println("no") } }

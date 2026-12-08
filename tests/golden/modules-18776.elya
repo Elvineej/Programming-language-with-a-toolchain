@@ -1,0 +1,2 @@
+import elya/io / {IO}
+pub fn main() -> Int { 1 }

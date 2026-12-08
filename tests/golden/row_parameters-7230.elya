@@ -1,0 +1,3 @@
+type Box(t) { Box(t) }
+fn f(b: Box({})) -> Int { 0 }
+pub fn main() -> Int { 0 }

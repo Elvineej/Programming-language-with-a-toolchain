@@ -1,0 +1,4 @@
+import net / {Net}
+effect Mine { fn m() -> Int }
+import net as n2 / {Mine}
+pub fn main() -> Int { handle { net.fetch() } with { Net.get(u) -> resume(1) } }

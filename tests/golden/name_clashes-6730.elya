@@ -1,0 +1,4 @@
+import lib/a2
+import lib/y
+fn f(t: T) -> Int { 0 }
+pub fn main() -> Int { f(TY) + y.y(TY) }

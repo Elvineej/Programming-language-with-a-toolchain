@@ -1,0 +1,4 @@
+pub fn main() {
+  let f = fn(x) { x + 1 }
+  f(41)
+}

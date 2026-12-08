@@ -1,0 +1,7 @@
+fn f(k) {
+  let g1 = fn() { k() + 1 }
+  let g2 = fn() { g1() + k() }
+  let k2 = k
+  g2() + k2()
+}
+pub fn main() -> Int { f(fn() { 1 }) }

@@ -1,0 +1,8 @@
+fn h(xs: Array(Int)) -> fn(Int) -> Int {
+  let _ = array.length(array.push(xs, 2))
+  fn(i: Int) { i }
+}
+pub fn main() -> Int {
+  let xs = array.push(array.new(), 1)
+  h(xs)(array.length(xs))
+}

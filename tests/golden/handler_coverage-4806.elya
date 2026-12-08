@@ -1,0 +1,2 @@
+effect K { fn k0() -> Int  fn zeta(a: Int) -> Int  fn alpha(p: Int, q: Int) -> Int }
+pub fn main() -> Int { handle { k0() } with { K.k0() -> resume(1)  return(r) -> r } }

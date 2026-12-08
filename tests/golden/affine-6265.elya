@@ -1,0 +1,5 @@
+fn pick(c: Bool) -> Int {
+  let f = File(1)
+  if c { read(f) } else { 0 }
+}
+pub fn main() -> Int { pick(True) }

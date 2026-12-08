@@ -1,0 +1,1 @@
+pub fn main() -> Int { run(sum_to(10)) }

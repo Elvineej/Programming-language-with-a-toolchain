@@ -1,0 +1,1 @@
+pub fn main() { io.println(int.to_string(io.arg_count()))  io.arg(0) }

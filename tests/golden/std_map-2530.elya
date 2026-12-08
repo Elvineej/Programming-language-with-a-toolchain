@@ -1,0 +1,8 @@
+import elya/map
+fn add(m: Array(MapSlot(Int)), i: Int) -> Array(MapSlot(Int)) {
+  if i == 7 { m } else { add(map.put(m, int.to_string(i), i), i + 1) }
+}
+pub fn main() -> Int {
+  let m: Array(MapSlot(Int)) = add(map.new(), 0)
+  array.length(m) * 100 + map.size(m)
+}

@@ -1,0 +1,8 @@
+effect St { fn get() -> Int }
+pub fn main() -> Int {
+  let f = handle { get() } with {
+    St.get() -> fn(s) { resume(s)(s) }
+    return(x) -> fn(s) { x }
+  }
+  f(0)
+}

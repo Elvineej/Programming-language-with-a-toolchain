@@ -1,0 +1,8 @@
+effect World { fn roll(s: Int) -> Int }
+fn replay(body) { handle { body() } with any { op(o) -> resume(op.decode(o, "4")) } }
+fn quiet() / {} -> Int {
+let r = fn(b) { replay(b) }
+let x = r(fn() { roll(6) })
+r(fn() { io.println("hidden")  x })
+}
+pub fn main() -> Int { quiet() }

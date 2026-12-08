@@ -1,0 +1,8 @@
+effect Ask { fn ask() -> Int }
+fn lp(n: Int) -> Int { if n == 0 { ask() } else { 1 + lp(n - 1) } }
+pub fn main() -> Int {
+  handle { lp(100000) } with {
+    Ask.ask() -> 7
+    return(x) -> x
+  }
+}

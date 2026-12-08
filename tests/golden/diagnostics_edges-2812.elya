@@ -1,0 +1,4 @@
+fn main() -> Int {
+  let s = "héllo wörld"
+  1 + nope
+}

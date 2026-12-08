@@ -1,0 +1,21 @@
+import elya/map
+import lib/dep as d / {Console, State(Int)}
+
+linear type File(a) { File(Int, a), Closed }
+effect multi Choice(t) { fn pick(xs: List(t), n: Int) -> t }
+
+pub fn total(borrow xs: Array(Int), i: Int) / {Choice(Int) | e} -> Int {
+  let f: fn(Int) / {e} -> Int = fn(x: Int) { x + 1 }
+  let s = "a\tb\"c\\"
+  if i >= array.length(xs) && !False { 1.5e3 <. 2.0 } else { -i * (3 - 4) % 5 }
+  match d.f(i) {
+    Some(File(n, _)) -> n
+    "x" -> 0
+    _ -> {
+      handle { pick(Nil, 1) } with multi {
+        Choice.pick(a, b) -> resume(b)
+        return(v) -> v
+      }
+    }
+  }
+}

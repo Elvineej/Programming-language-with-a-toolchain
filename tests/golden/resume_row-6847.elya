@@ -1,0 +1,10 @@
+effect S { fn get() -> Int }
+effect L { fn lg(x: Int) -> Int }
+fn g(c) {
+let f = handle { get() } with { S.get() -> if c { resume(0) } else { fn(s) { (resume(s))(s) } }  return(x) -> fn(s) { x } }
+f(7) + lg(1)
+}
+pub fn main() {
+let r = handle { g(False) } with { L.lg(x) -> resume(x)  return(r) -> r }
+io.println(if r == 8 { "8" } else { "wrong" })
+}

@@ -1,0 +1,6 @@
+effect S { fn get() -> Int  fn tick() -> Unit }
+pub fn main() {
+io.println("a")
+let f = handle { tick()  get() } with { S.tick() -> resume(Unit)  S.get() -> fn(s) { (resume(s))(s) }  return(x) -> fn(s) { x } }
+io.println(if f(7) == 7 { "7" } else { "wrong" })
+}

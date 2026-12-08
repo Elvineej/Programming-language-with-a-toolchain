@@ -1,0 +1,4 @@
+type Never { A }
+type Never { }
+fn absurd(e: Never) -> Int { match e { } }
+pub fn main() -> Int { absurd(A) }

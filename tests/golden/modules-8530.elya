@@ -1,0 +1,3 @@
+import util
+type Opt { None }
+pub fn main() -> Int { util.f() }

@@ -1,0 +1,10 @@
+effect Log { fn log(s: String) -> Unit }
+fn m(n: Int) -> Int {
+  let f: b = fn(x) { x + 1 }
+  let w = fn() {
+    let g = fn(h: b) { h(1) }
+    g(fn(x) { log("a")  x })
+  }
+  w()
+}
+pub fn main() -> Int { m(1) }

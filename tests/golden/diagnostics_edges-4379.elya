@@ -1,0 +1,3 @@
+effect A { fn op() -> Int }
+effect B { fn op() -> Int }
+pub fn main() -> Int { 1 }

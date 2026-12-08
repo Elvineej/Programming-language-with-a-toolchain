@@ -1,0 +1,5 @@
+fn make(n: Int) -> fn(Array(Int)) -> Int { fn(xs: Array(Int)) { n + array.length(xs) } }
+pub fn main() -> Int {
+  let xs = array.push(array.new(), 1)
+  make(array.get(xs, 0))(xs)
+}

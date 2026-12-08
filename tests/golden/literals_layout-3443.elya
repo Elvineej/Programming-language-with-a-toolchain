@@ -1,0 +1,2 @@
+fn f(x: Int) -> Int { match x { -1 -> 10  _ -> 20 } }
+pub fn main() -> Int { f(0 - 1) * 100 + f(1) }

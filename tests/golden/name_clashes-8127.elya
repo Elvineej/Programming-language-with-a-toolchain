@@ -1,0 +1,3 @@
+import elya/console / {Console}
+fn silenced(x: Int) -> Int { x }
+pub fn main() -> Int { silenced(0) }

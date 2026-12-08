@@ -1,0 +1,2 @@
+fn nest(n) { if n == 0 { 0 } else { handle { nest(n - 1) + get() } with { S.get() -> resume(1)  return(r) -> r } } }
+pub fn main() -> Int { nest(1000) }

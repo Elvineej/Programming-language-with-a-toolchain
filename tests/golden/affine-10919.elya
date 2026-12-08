@@ -1,0 +1,5 @@
+fn mk(x) { fn() { x } }
+pub fn main() -> Int {
+  let g = mk(File(1))
+  read(g()) + read(g())
+}

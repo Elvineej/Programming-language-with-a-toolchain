@@ -1,0 +1,3 @@
+effect S { fn get() -> Int }
+fn h(n) { handle { let f = fn() { h(n - 1) }  if n == 0 { 0 } else { f() + get() } } with { S.get() -> resume(2)  return(r) -> r } }
+pub fn main() -> Int { h(50) }

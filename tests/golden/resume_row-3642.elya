@@ -1,0 +1,13 @@
+effect S { fn get() -> Int }
+effect T { fn t() -> Int }
+fn g() -> Int {
+let f = handle { get() + t() } with {
+S.get() -> fn(s) { (resume(s))(s) }
+return(x) -> fn(s) { x + 0 * t() }
+}
+f(5)
+}
+pub fn main() {
+let r = handle { g() } with { T.t() -> resume(10)  return(r) -> r }
+io.println(if r == 15 { "15" } else { "wrong" })
+}

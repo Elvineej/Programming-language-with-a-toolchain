@@ -1,0 +1,12 @@
+effect Log { fn log(msg: String) -> String }
+pub fn main() {
+let g = fn(thunk) { thunk() }
+let a = g(fn() { "pure" })
+let r = handle {
+g(fn() { log("hi") })
+} with {
+Log.log(m) -> resume(m <> "!")
+return(x) -> x
+}
+if a == "pure" { io.println(r) } else { io.println("no") }
+}

@@ -1,0 +1,13 @@
+status 1 stdout 0 diagnostics 1118
+[31m[E0209] Error:[0m constructor `A` is declared more than once
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mfailure-2700.elya:2:10[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m [38;5;249mt[0m[38;5;249my[0m[38;5;249mp[0m[38;5;249me[0m[38;5;249m [0m[38;5;249mT[0m[38;5;249m [0m[38;5;249m{[0m[38;5;249m [0m[31mA[0m[38;5;249m [0m[38;5;249m}[0m
+ [38;5;240m  │[0m          [31m┬[0m  
+ [38;5;240m  │[0m          [31m╰[0m[31m─[0m[31m─[0m first declared here
+ [38;5;246m2 │[0m [38;5;249mt[0m[38;5;249my[0m[38;5;249mp[0m[38;5;249me[0m[38;5;249m [0m[38;5;249mU[0m[38;5;249m [0m[38;5;249m{[0m[38;5;249m [0m[31mA[0m[38;5;249m,[0m[38;5;249m [0m[38;5;249mB[0m[38;5;249m [0m[38;5;249m}[0m
+ [38;5;240m  │[0m          [31m┬[0m  
+ [38;5;240m  │[0m          [31m╰[0m[31m─[0m[31m─[0m a second declaration of this name
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: rename one of them: a constructor name is unique across the program, imported files included
+[38;5;246m───╯[0m

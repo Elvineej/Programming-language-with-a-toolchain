@@ -1,0 +1,13 @@
+effect Log { fn log(msg: String) -> String }
+type List(a) { Nil, Cons(a, List(a)) }
+fn fold(xs, acc, f) { match xs { Nil -> acc  Cons(h, t) -> fold(t, f(acc, h), f) } }
+pub fn main() {
+let xs = Cons("a", Cons("b", Cons("c", Nil)))
+let total = handle {
+fold(xs, "", fn(acc, s) { acc <> log(s) })
+} with {
+Log.log(m) -> resume(m <> ".")
+return(x) -> x
+}
+io.println(total)
+}

@@ -1,0 +1,5 @@
+import elya/map
+pub fn main() -> Int {
+  let m = map.put(map.put(map.new(), "same", 1), "same", 2)
+  map.size(m) * 100 + map.get_or(m, "same", 0)
+}

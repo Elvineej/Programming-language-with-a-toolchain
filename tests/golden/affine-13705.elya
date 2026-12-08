@@ -1,0 +1,6 @@
+fn yes() -> Bool { True }
+fn after(g, x) {
+  let _ = g()
+  x
+}
+pub fn main() -> Int { read(after(yes, File(1))) }

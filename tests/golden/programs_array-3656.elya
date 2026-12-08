@@ -1,0 +1,5 @@
+pub fn main() -> Int {
+  io.println("before")
+  let xs = array.push(array.new(), 1)
+  array.get(xs, 0 - 1)
+}

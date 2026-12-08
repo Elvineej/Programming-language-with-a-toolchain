@@ -1,0 +1,6 @@
+pub fn main() -> Int {
+  let f = File(1)
+  let g = fn() { read(f) }
+  let h = g
+  h()
+}

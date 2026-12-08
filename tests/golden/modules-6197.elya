@@ -1,0 +1,3 @@
+import x/util
+import y/util
+pub fn main() -> Int { 1 }

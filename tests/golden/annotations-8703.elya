@@ -1,0 +1,2 @@
+fn f(x: Int) -> String { x }
+pub fn main() -> Int { 0 }

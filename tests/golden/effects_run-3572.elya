@@ -1,0 +1,12 @@
+effect A {
+  fn a() -> String
+}
+effect B {
+  fn b() -> String
+}
+fn both() { a() <> b() }
+pub fn main() {
+  io.println(handle (handle both() with { A.a() -> resume("[a]") }) with {
+    B.b() -> resume("[b]")
+  })
+}

@@ -1,0 +1,14 @@
+effect Log { fn log(msg: String) -> String }
+type List(a) { Nil, Cons(a, List(a)) }
+fn map(xs, f) { match xs { Nil -> Nil  Cons(h, t) -> Cons(f(h), map(t, f)) } }
+fn concat_all(xs) { match xs { Nil -> ""  Cons(h, t) -> h <> concat_all(t) } }
+pub fn main() {
+let xs = Cons("a", Cons("b", Cons("c", Nil)))
+let ys = handle {
+map(xs, fn(s) { log(s) })
+} with {
+Log.log(m) -> resume(m <> "!")
+return(x) -> x
+}
+io.println(concat_all(ys))
+}

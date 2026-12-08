@@ -1,0 +1,3 @@
+fn add(a, b){ a + b }
+fn twice(n){ add(n, n) }
+pub fn main(){ if twice(21) == 42 { io.println("yes") } else { io.println("no") } }

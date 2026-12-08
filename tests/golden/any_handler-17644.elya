@@ -1,0 +1,8 @@
+effect Mk { fn make() -> fn(Int) -> Int }
+fn f() -> Int {
+let r = fn(b) { handle { b() } with any { op(o) -> resume(op.decode(o, "4")) } }
+let z = r(fn() { 0 })
+let g = r(fn() { make() })
+g(1)
+}
+pub fn main() -> Int { f() }

@@ -1,0 +1,1 @@
+fn coin() / {Flip} -> Bool { flip() }

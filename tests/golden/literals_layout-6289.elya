@@ -1,0 +1,3 @@
+fn id(x: Int) -> Int { x }
+pub fn main() -> Int { id({ let a = 1
+  -a }) }

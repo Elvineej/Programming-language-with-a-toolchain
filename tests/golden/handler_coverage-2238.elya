@@ -1,0 +1,5 @@
+pub fn main() -> Int {
+handle {
+handle { get() + put(5) } with { S.get() -> resume(1)  return(r) -> r }
+} with { S.get() -> resume(100)  S.put(x) -> resume(x)  return(r) -> r }
+}

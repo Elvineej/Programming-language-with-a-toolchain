@@ -1,0 +1,1 @@
+fn grown(borrow a: Array(Int)) -> Int { array.length(array.push(a, 1)) }

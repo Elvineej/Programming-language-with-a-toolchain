@@ -1,0 +1,9 @@
+type T(a, b, c) { T(a, b, c) }
+pub fn main() -> Int {
+  let outer = fn(a) {
+    let inner = fn(b) { let three = fn(c) { T(a, b, c) }  three }
+    inner
+  }
+  let t = outer(1)("x")(True)
+  match t { T(x, _, _) -> x }
+}

@@ -1,0 +1,1 @@
+fn used(borrow a: Array(Int)) -> Int { eat(a) }

@@ -1,0 +1,1 @@
+pub fn main() -> Int { handle { f(fn() { ask() + 1 }) } with { Ask.ask() -> resume(20) } }

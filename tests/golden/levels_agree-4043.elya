@@ -1,0 +1,7 @@
+fn f(p) {
+  let g = fn() { p }
+  let q = g() + 1
+  let h = fn(y) { y + q }
+  h(p)
+}
+pub fn main() -> Int { f(1) }

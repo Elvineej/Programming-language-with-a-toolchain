@@ -1,0 +1,5 @@
+fn f(x: Int) -> Int {
+  let y = if x > 0 { 1 } else { 2 }
+  -y
+}
+pub fn main() -> Int { f(3) }

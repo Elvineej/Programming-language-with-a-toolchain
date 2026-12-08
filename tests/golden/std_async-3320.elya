@@ -1,0 +1,10 @@
+import elya/async
+effect Log { fn say(s: String) -> Unit }
+fn done(e) { match e { AsyncFinished(v) -> v  AsyncDeadlocked(ids) -> "deadlock" } }
+pub fn main() -> Int {
+  handle {
+    let w = done(async.scope(fn() { let x = async_spawn(fn() { say("in a task")  "spawned" })  async_await(x) <> " and awaited" }))
+    say(w)
+    match async.scope(fn() { async_await(async_spawn(fn() { 41 })) + 1 }) { AsyncFinished(v) -> v  AsyncDeadlocked(ids) -> 0 }
+  } with { Log.say(s) -> { io.println(s)  resume(Unit) } }
+}

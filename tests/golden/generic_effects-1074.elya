@@ -1,0 +1,2 @@
+effect State(s) { fn get() -> s  fn set(v: s) -> Unit }
+pub fn main() { io.println("ok") }

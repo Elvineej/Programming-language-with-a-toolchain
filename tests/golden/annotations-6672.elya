@@ -1,0 +1,12 @@
+effect L { fn lg(x: Int) -> Int }
+fn apply_p(k: fn(Int) / {} -> Int, x: Int) -> Int { k(x) }
+fn w() / {L} -> Int {
+let h: fn(Int) -> Int = if True { fn(x) { x } } else { fn(x) { x + 1 } }
+let a = lg(1)
+let b = h(2)
+a + b + apply_p(h, 3)
+}
+pub fn main() {
+let r = handle { w() } with { L.lg(x) -> resume(x)  return(r) -> r }
+io.println(if r == 6 { "6" } else { "wrong" })
+}

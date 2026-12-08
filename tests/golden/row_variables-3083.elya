@@ -1,0 +1,1 @@
+pub fn main() -> Int { quiet(fn() { first(fn() { say("x")  1 }, fn() { ask() })() }) }

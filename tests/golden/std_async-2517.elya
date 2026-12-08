@@ -1,0 +1,11 @@
+import elya/async
+fn fib(n: Int) -> Int {
+  if n < 2 { n } else {
+    let a = async_spawn(fn() { fib(n - 1) })
+    let b = async_spawn(fn() { fib(n - 2) })
+    async_await(a) + async_await(b)
+  }
+}
+pub fn main() -> Int {
+  match async.scope(fn() { fib(10) }) { AsyncFinished(v) -> v  AsyncDeadlocked(ids) -> 0 - 1 }
+}

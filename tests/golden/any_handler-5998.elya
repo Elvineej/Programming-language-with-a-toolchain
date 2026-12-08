@@ -1,0 +1,1 @@
+fn leak(body) { handle { body() } with any { op(o) -> op.perform(o) } }

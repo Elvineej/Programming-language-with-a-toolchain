@@ -1,0 +1,2 @@
+fn h(n) { if n == 0 { get() } else { handle { h(n - 1) } with { S.get() -> resume(n)  return(r) -> r + 1 } } }
+pub fn main() -> Int { h(3) }

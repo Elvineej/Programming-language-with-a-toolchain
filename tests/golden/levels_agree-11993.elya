@@ -1,0 +1,11 @@
+effect Flip { fn flip() -> Bool }
+fn app() {
+  let h = fn() { 0 }
+  handle { h } with {
+    flip() -> {
+      let _ = fn() { resume(True) }
+      fn() { 0 }
+    }
+  }
+}
+pub fn main() -> Int { app()() }

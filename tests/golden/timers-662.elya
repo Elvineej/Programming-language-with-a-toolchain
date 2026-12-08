@@ -1,0 +1,2 @@
+fn elapsed(f) { let a = time.now_ms()  f()  time.now_ms() - a }
+pub fn main() { io.println(if elapsed(fn() { time.sleep_ms(1) }) >= 1 { "ok" } else { "short" }) }

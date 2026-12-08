@@ -1,0 +1,2 @@
+import util
+pub fn main() -> Int { let g = util.twice  g(5) }

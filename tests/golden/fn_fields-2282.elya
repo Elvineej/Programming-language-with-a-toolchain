@@ -1,0 +1,7 @@
+effect L { fn lg(x: Int) -> Int }
+type B { B(fn(Int) / {L} -> Int) }
+fn call(b) { match b { B(g) -> g(5) } }
+pub fn main() {
+let r = handle { call(B(fn(x) { lg(x) + 1 })) + call(B(fn(x) { x })) } with { L.lg(x) -> resume(x * 100)  return(r) -> r }
+io.println(if r == 506 { "506" } else { "wrong" })
+}

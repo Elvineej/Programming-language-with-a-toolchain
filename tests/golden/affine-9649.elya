@@ -1,0 +1,5 @@
+effect Give { fn give() -> Int }
+pub fn main() -> Int {
+  let f = File(1)
+  handle { read(f) } with { Give.give() -> resume(1)  return(x) -> x + read(f) }
+}

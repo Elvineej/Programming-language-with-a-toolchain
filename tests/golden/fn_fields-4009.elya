@@ -1,0 +1,10 @@
+effect Async { fn fork(f: fn() / {Async, Log} -> Unit) -> Unit }
+effect Log { fn say(s: String) -> Unit }
+pub fn main() {
+handle {
+handle { fork(fn() { say("child") }) } with {
+Async.fork(f) -> { handle { f() } with { Async.fork(g) -> resume(Unit)  return(u) -> u }  resume(Unit) }
+return(u) -> u
+}
+} with { Log.say(s) -> { io.println(s)  resume(Unit) }  return(u) -> u }
+}

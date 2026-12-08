@@ -1,0 +1,7 @@
+effect L { fn lg(x: Int) -> Int }
+type List(a) { Nil, Cons(a, List(a)) }
+fn each(xs, f) { match xs { Nil -> 0  Cons(h, t) -> { let k = fn(y) { f(y) }  k(h) + lg(h) + each(t, f) } } }
+pub fn main() {
+let r = handle { each(Cons(1, Cons(2, Nil)), fn(x) { x }) } with { L.lg(x) -> resume(x)  return(r) -> r }
+io.println(if r == 6 { "6" } else { "wrong" })
+}

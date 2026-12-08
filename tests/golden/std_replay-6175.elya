@@ -1,0 +1,2 @@
+import elya/replay / {IO}
+pub fn main() -> Int { match replay.record(fn() { 7 }) { Recorded(x, t) -> x } }

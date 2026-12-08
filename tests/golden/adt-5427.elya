@@ -1,0 +1,8 @@
+type Option(a) { None, Some(a) }
+type List(a) { Nil, Cons(a, List(a)) }
+fn map(xs, f) { match xs { Nil -> Nil  Cons(h, t) -> Cons(f(h), map(t, f)) } }
+pub fn main() {
+let xs = Cons(1, Cons(2, Nil))
+let _ys = map(xs, Some)
+io.println("ok")
+}

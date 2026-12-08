@@ -1,0 +1,2 @@
+effect multi F { fn flip() -> Bool  fn fail() -> Int }
+pub fn main() -> Int { handle { if flip() { 1 } else { 2 } } with multi { F.flip() -> resume(True)  return(r) -> r } }

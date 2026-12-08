@@ -1,0 +1,5 @@
+import elya/replay
+import lib/a
+fn lines(x: Int) -> Int { x }
+fn count(n: Int) -> Int { n }
+pub fn main() -> Int { lines(1) + count(2) + a.a() }

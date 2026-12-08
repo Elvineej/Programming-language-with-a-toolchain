@@ -1,0 +1,3 @@
+import elya/replay
+type Trace { Mine }
+pub fn main() -> Int { 1 }

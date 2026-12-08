@@ -1,0 +1,4 @@
+effect Log { fn log(msg: String) -> String }
+fn apply(f, x) { f(x) }
+pub fn main() { let _ = apply(fn(n) { log(n) }, "hi")
+ io.println("x") }

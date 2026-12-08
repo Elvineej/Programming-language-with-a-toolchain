@@ -1,0 +1,4 @@
+pub fn main() {
+let _f = fn(n) { n + 1 }
+io.println("ok")
+}

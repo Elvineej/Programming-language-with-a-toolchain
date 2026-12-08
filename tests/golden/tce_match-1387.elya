@@ -1,0 +1,6 @@
+type List(a) { Nil, Cons(a, List(a)) }
+fn range(n, acc) { if n == 0 { acc } else { range(n - 1, Cons(n, acc)) } }
+fn sum(acc, xs) { match xs { Nil -> acc  Cons(h, t) -> sum(acc + h, t) } }
+pub fn main() { let xs = range(1000000, Nil)
+ let _ = sum(0, xs)
+ io.println("done") }

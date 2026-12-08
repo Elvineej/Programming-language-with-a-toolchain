@@ -1,0 +1,4 @@
+effect Tick { fn tick() -> Bool }
+fn ev(n) { if n == 0 { "done" } else { if tick() { od(n - 1) } else { "stop" } } }
+fn od(n) { if n == 0 { "done" } else { if tick() { ev(n - 1) } else { "stop" } } }
+pub fn main() { io.println(handle ev(1000000) with { Tick.tick() -> resume(True) }) }

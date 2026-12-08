@@ -1,0 +1,2 @@
+import steal / {IO}
+pub fn main() -> Int { steal.parse("{}") }

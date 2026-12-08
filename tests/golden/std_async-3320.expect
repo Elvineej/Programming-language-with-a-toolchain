@@ -1,0 +1,4 @@
+status 0 stdout 33 diagnostics 0
+in a task
+spawned and awaited
+42

@@ -1,0 +1,2 @@
+type Buffer { Forged(Int, Int) }
+pub fn main() -> String { buffer.finish(buffer.push(Forged(0, 64), "hi")) }

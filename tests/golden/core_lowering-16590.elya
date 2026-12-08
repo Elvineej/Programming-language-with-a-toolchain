@@ -1,0 +1,2 @@
+effect IO { fn write(s: String) -> Unit }
+pub fn main() -> Int { 0 }

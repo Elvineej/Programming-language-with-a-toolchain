@@ -1,0 +1,1 @@
+fn f(g: fn() / {e} -> Int) / {Log | e} -> Int { say("x")  1 }

@@ -1,0 +1,4 @@
+effect Async(t) { fn spawn(f: t) -> Int }
+effect Log { fn say(s: String) -> Unit }
+fn w() { spawn(fn() { say("t")  5 }) }
+pub fn main() -> Int { handle { handle { w() } with { Async.spawn(f) -> resume(f()) } } with { Log.say(s) -> resume(Unit) } }

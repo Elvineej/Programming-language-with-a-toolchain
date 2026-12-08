@@ -1,0 +1,3 @@
+import lib/a
+effect Tally { fn other() -> Int }
+pub fn main() -> Int { a.a() }

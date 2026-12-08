@@ -1,0 +1,5 @@
+effect L { fn lg(x: Int) -> Int }
+fn apply(k: fn(Int) / {} -> Int, x: Int) -> Int { k(x) }
+pub fn main() -> Int {
+handle { apply(fn(x) { lg(x) }, 4) } with { L.lg(x) -> resume(x)  return(r) -> r }
+}

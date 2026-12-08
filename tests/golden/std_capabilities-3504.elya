@@ -1,0 +1,4 @@
+import elya/console / {Console}
+import elya/host / {IO}
+import dep / {Console}
+pub fn main() -> Int { host.console(fn() { dep.go() }) }

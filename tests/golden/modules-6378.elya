@@ -1,0 +1,3 @@
+import x/util
+import y/util as w
+pub fn main() -> Int { util.f() + w.f() * 10 }

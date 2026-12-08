@@ -1,0 +1,3 @@
+effect E { fn a() -> Int }
+effect E { fn b() -> Int }
+pub fn main() -> Int { 0 }

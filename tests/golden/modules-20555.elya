@@ -1,0 +1,2 @@
+import m / {Give, IO}
+pub fn main() -> Int { handle { m.go() } with { Give.give(f) -> resume(f()) } }

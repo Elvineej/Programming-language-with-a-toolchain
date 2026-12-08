@@ -1,0 +1,4 @@
+fn held(borrow a: Array(Int)) -> Int {
+  let f = fn() { array.length(a) }
+  f()
+}

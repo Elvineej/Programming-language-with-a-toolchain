@@ -1,0 +1,15 @@
+effect Q { fn f(x: Float) -> Float  fn u() -> Unit }
+fn rt(body) {
+handle { body() } with any {
+op(o) -> { let v = op.perform(o)  let e = op.encode(o, v)  io.println(e)  resume(op.decode(o, e)) }
+}
+}
+pub fn main() {
+let big = 10000000000000000000000000000000000000000.0
+let inf = big *. big *. big *. big *. big *. big *. big *. big
+let _ = handle { rt(fn() { let a = f(big)  let b = f(0.0 -. inf)  let c = f(1.0)  u() }) } with {
+Q.f(x) -> resume(x)
+Q.u() -> resume(Unit)
+}
+io.println("ok")
+}

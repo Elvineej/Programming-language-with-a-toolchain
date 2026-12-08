@@ -1,0 +1,6 @@
+type C { A, B }
+fn pick(c: C) -> Int {
+  let f = File(1)
+  match c { A -> read(f)  B -> read(f) + 1 }
+}
+pub fn main() -> Int { pick(A) }

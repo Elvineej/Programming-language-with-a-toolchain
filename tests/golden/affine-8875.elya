@@ -1,0 +1,6 @@
+type H { H(File) }
+fn take(h: H) -> Int { match h { H(f) -> read(f) } }
+pub fn main() -> Int {
+  let h = H(File(1))
+  take(h) + take(h)
+}

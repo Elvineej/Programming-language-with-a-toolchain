@@ -1,0 +1,1 @@
+fn read(f: File) -> Int { match f { File(n) -> n } }

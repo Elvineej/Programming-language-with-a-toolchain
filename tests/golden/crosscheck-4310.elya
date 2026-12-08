@@ -1,0 +1,3 @@
+type List(a) { Nil, Cons(a, List(a)) }
+fn sum(acc, xs){ match xs { Nil -> acc  Cons(h, t) -> sum(acc + h, t) } }
+pub fn main(){ if sum(0, Cons(1, Cons(2, Cons(3, Nil)))) == 6 { io.println("six") } else { io.println("no") } }

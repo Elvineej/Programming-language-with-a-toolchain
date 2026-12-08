@@ -1,0 +1,2 @@
+type B { B(fn(Int) / {Nope} -> Int) }
+pub fn main() -> Int { 0 }

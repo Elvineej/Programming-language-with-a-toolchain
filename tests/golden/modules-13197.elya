@@ -1,0 +1,2 @@
+import elya/io as x
+pub fn main() -> Int { 1 }

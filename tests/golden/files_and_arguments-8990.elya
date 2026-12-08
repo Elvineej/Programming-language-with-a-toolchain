@@ -1,0 +1,47 @@
+import elya/files / {Files}
+import elya/console / {Console}
+import elya/host / {IO}
+
+fn job() -> String {
+  let _ = write_file("notes", "hello")
+  let seen = if file_exists("notes") { "yes" } else { "no" }
+  let other = if file_exists("missing") { read_file("missing") } else { "-" }
+  seen <> ":" <> read_file("notes") <> ":" <> other
+}
+
+fn names(m) -> String {
+  match m { FilesEmpty -> ""  FilesEntry(n, _, rest) -> n <> ";" <> names(rest) }
+}
+
+fn value(r) -> String {
+  match r { FilesRun(v, _) -> v  FilesMissing(p, m) -> "stopped at " <> p <> " [" <> names(m) <> "]" }
+}
+
+pub fn main() -> Int {
+  host.console(fn() {
+    console_line("in memory: " <> value(files.in_memory(FilesEmpty, fn() { job() })))
+    let b = match files.in_memory(FilesEntry("notes", "old", FilesEmpty), fn() {
+      files.read_only(fn() { read_file("notes") })
+    }) {
+      FilesRun(r, _) -> match r { FilesReadOnlyOk(v) -> "read " <> v  FilesReadOnlyDenied(p) -> "denied " <> p }
+      FilesMissing(p, _) -> "missing " <> p
+    }
+    console_line("read only: " <> b)
+    let c = match files.in_memory(FilesEmpty, fn() { files.read_only(fn() { job() }) }) {
+      FilesRun(r, m) -> match r {
+        FilesReadOnlyOk(v) -> "wrote " <> v
+        FilesReadOnlyDenied(p) -> "denied " <> p <> " [" <> names(m) <> "]"
+      }
+      FilesMissing(p, _) -> "missing " <> p
+    }
+    console_line("read only: " <> c)
+    let d = match files.in_memory(FilesEmpty, fn() { files.under("dir/", fn() { job() }) }) {
+      FilesRun(_, m) -> names(m)
+      FilesMissing(p, _) -> "missing " <> p
+    }
+    console_line("under: " <> d)
+    let kept = FilesEntry("a", "1", FilesEmpty)
+    console_line("gone: " <> value(files.in_memory(kept, fn() { write_file("b", "2")  read_file("gone") <> "!" })))
+    1
+  })
+}

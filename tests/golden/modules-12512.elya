@@ -1,0 +1,2 @@
+import nope
+pub fn main() -> Int { nope.f() }

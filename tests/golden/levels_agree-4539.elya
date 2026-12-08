@@ -1,0 +1,10 @@
+effect Log { fn log(s: String) -> Unit }
+fn needs_log(h: fn() / {Log | e} -> Int) / {Log | e} -> Int { log("n")  h() }
+fn f(k) / {Log} -> Int {
+  let a = k()
+  let g = fn() { needs_log(k) }
+  g() + a
+}
+pub fn main() -> Int {
+  handle { f(fn() { 3 }) } with { Log.log(s) -> resume(Unit) }
+}

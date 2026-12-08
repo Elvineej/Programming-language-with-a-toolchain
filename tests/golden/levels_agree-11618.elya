@@ -1,0 +1,5 @@
+fn m0(p0: Int) -> Int {
+  let k: fn(Unit) -> a = fn(y) { 0 }
+  0
+}
+pub fn main() -> Int { m0(1) }

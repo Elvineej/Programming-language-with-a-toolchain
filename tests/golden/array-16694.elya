@@ -1,0 +1,2 @@
+fn same(borrow x: a) -> a { x }
+fn at_array() -> Int { eat(same(one())) }

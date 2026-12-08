@@ -1,0 +1,2 @@
+pub fn main(){ let s = "a" <> "b" <> "c"
+ io.println(s) }

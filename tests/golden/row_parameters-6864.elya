@@ -1,0 +1,2 @@
+type T(e) { A(fn() / {e} -> Int), B(e) }
+pub fn main() -> Int { 0 }

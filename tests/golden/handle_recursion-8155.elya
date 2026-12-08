@@ -1,0 +1,8 @@
+effect S { fn get() -> Int }
+effect L { fn lg(x: Int) -> Int }
+fn f(k, n) {
+  let r = handle { let x = get()  x + (if n == 0 { 0 } else { let q = f(k, n - 1)  0 }) } with { S.get() -> fn() { let r2 = resume(1)  r2() }  return(r) -> fn() { r } }
+  let z = k(n)
+  r
+}
+pub fn main() -> Int { let r = handle { f(fn(x) { lg(x) }, 2) } with { L.lg(x) -> resume(x)  return(r) -> r }  r() }

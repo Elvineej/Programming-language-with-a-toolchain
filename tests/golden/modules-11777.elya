@@ -1,0 +1,3 @@
+effect Ask { fn ask() -> Int }
+pub fn ask() -> Int { 41 }
+pub fn use_ask() -> Int { ask() }

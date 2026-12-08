@@ -1,0 +1,2 @@
+import boxed
+pub fn main() -> Int { match boxed.make() { Box(f) -> f() } }

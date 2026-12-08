@@ -1,0 +1,4 @@
+pub fn main() -> Int {
+  let x = { let a = 1  a + 2 }
+  x
+}

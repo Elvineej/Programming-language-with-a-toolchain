@@ -74,6 +74,12 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   `run`'s warnings; 17 mutants (14 caught; the survivors a directory ending
   in `/` and the unreachable fallback line). The review's fixes: `run` shows
   warnings after the program's output, the directory as Rust's `parent`.
+- The golden programs, O1: 570 programs snapshotted from the tests' Rust
+  sources into `tests/golden/` with their expectations; the evaluator, the
+  Rust back end and stage 2 agree on every one. Negative controls caught
+  (stdout, status, diagnostics, the NOT_NATIVE list, main's value line).
+  The review: programs reaching the host (files, `io.run`, `io.os`) left
+  out, two stray files removed, no input given to the evaluator.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

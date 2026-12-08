@@ -1,0 +1,5 @@
+import elya/map
+pub fn main() -> Int {
+  let m = map.put(map.new(), "bad", buffer.new())
+  map.size(m)
+}

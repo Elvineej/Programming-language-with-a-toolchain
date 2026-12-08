@@ -1,0 +1,10 @@
+status 1 stdout 0 diagnostics 770
+[31m[E0604] Error:[0m the import name `io` is already a builtin module
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mmodules-6088.elya:1:1[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m [31mi[0m[31mm[0m[31mp[0m[31mo[0m[31mr[0m[31mt[0m[31m [0m[31mx[0m[31m/[0m[31mi[0m[31mo[0m
+ [38;5;240m  │[0m [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m      [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m a second meaning for this name
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: give it another name: `import x/io as ...`
+[38;5;246m───╯[0m

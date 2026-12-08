@@ -1,0 +1,2 @@
+fn twice(g, x) { g(x) + g(x) }
+pub fn main() -> Int { twice(read, File(1)) }

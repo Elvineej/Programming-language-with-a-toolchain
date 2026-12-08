@@ -1,0 +1,12 @@
+effect Log { fn log(msg: String) -> Unit }
+fn both(f, x) { let _ = log(x)  f(x) }
+pub fn main() {
+let r = handle {
+let _ = both(fn(n) { n }, "hi")
+"ok"
+} with {
+Log.log(m) -> resume(Unit)
+return(x) -> x
+}
+io.println(r)
+}

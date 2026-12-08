@@ -1,0 +1,2 @@
+pub fn main() -> Int { let s: String = 1
+ 0 }

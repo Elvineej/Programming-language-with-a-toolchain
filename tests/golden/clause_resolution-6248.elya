@@ -1,0 +1,10 @@
+effect A { fn a() -> Int }
+effect B { fn b() -> Int }
+fn both() { a() + b() }
+pub fn main() -> Int {
+  handle { both() } with {
+    a() -> resume(1)
+    b() -> resume(2)
+    return(x) -> x
+  }
+}

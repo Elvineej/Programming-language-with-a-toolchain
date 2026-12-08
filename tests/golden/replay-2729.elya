@@ -1,0 +1,12 @@
+pub fn main() -> Int {
+  match live(fn() { record(fn() { game(5, 6, 0) }) }, 7) {
+    Rec(score, log) -> match replay(fn() { game_changed(5, 0) }, log) {
+      Replayed(x) -> 0 - 1
+      Unconsumed(x, l) -> 0 - 3
+      Diverged(w, l) -> match w {
+        WantRoll(sides) -> sides * 100 + length(log) - length(l)
+        WantNow -> 0 - 2
+      }
+    }
+  }
+}

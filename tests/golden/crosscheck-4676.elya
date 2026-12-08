@@ -1,0 +1,7 @@
+type List(a) { Nil, Cons(a, List(a)) }
+fn map(xs, f){ match xs { Nil -> Nil  Cons(h, t) -> Cons(f(h), map(t, f)) } }
+fn sum(acc, xs){ match xs { Nil -> acc  Cons(h, t) -> sum(acc + h, t) } }
+pub fn main(){
+let ys = map(Cons(1, Cons(2, Cons(3, Nil))), fn(n){ n + 100 })
+if sum(0, ys) == 306 { io.println("ho") } else { io.println("no") }
+}

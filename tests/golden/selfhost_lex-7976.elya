@@ -1,0 +1,18 @@
+
+fn record_length(s: String, i: Int, n: Int) -> Int {
+  let c = string.byte_at(s, i)
+  if c == 58 { n } else { record_length(s, i + 1, n * 10 + c - 48) }
+}
+fn record_start(s: String, i: Int) -> Int {
+  if string.byte_at(s, i) == 58 { i + 1 } else { record_start(s, i + 1) }
+}
+fn records(s: String, i: Int, count: Int) {
+  if i == string.length(s) { Unit } else {
+    let n = record_length(s, i, 0)
+    let start = record_start(s, i)
+    io.println("case " <> int.to_string(count))
+    io.println(lex_dump(string.slice(s, start, start + n)))
+    records(s, start + n, count + 1)
+  }
+}
+pub fn main() { records(io.read_file(io.arg(0)), 0, 0) }

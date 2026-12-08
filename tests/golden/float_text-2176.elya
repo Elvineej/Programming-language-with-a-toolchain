@@ -1,0 +1,2 @@
+fn f(x: Float) / {} -> String { float.to_string(x) }
+pub fn main() { io.println(f(2.5)) }

@@ -1,0 +1,2 @@
+fn pick(c, x, y){ if c { x } else { y } }
+pub fn main(){ io.println(pick(1 < 2, "L", "R")) }

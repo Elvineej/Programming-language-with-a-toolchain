@@ -1,0 +1,2 @@
+fn label(n: Int) / {} -> String { "#" <> int.to_string(n) }
+pub fn main() { io.println(label(7)) }

@@ -1,0 +1,9 @@
+effect Log { fn log(s: String) -> Unit }
+fn run(k) / {Log} -> Int {
+  let twice = fn(m) { log(m)  log(m)  k() }
+  let again = twice
+  again("a") + twice("b")
+}
+pub fn main() -> Int {
+  handle { run(fn() { 3 }) } with { Log.log(s) -> resume(Unit) }
+}

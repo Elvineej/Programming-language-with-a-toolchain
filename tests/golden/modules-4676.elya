@@ -1,0 +1,2 @@
+import c
+pub fn main() -> Int { c.f() }

@@ -1,0 +1,4 @@
+fn g(a: Int, b: Int) -> Int { a * 10 + b }
+pub fn main() -> Int { g(4
+  - 1,
+  2) }

@@ -1,0 +1,1 @@
+pub fn main() -> Int { run(add_one()) }

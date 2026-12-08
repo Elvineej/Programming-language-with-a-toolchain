@@ -1,0 +1,2 @@
+import c
+pub fn two() -> Int { match MkBox(2) { MkBox(n) -> n } }

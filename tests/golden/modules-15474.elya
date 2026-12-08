@@ -1,0 +1,2 @@
+import quiet
+pub fn main() -> Int { quiet.sandboxed() }

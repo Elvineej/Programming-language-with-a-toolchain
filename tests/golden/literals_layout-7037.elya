@@ -1,0 +1,8 @@
+effect Q { fn take(n: Int) -> Int }
+pub fn main() {
+handle { let _ = take(-9223372036854775808)
+ Unit } with any {
+op(o) -> { io.println(op.show(o))
+ resume(op.decode(o, "0")) }
+}
+}

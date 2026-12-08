@@ -1,0 +1,3 @@
+fn id(x) { x }
+pub fn main() { let _ = id(1)
+ io.println(id("hi")) }

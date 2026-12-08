@@ -1,0 +1,3 @@
+fn double(x) { x + x }
+pub fn main() { let _ = double(21)
+ io.println("ok") }

@@ -1,0 +1,2 @@
+import mk
+pub fn main() -> Int { let f = mk.later()  f() }

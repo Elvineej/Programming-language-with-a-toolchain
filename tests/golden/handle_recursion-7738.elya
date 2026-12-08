@@ -1,0 +1,10 @@
+effect L { fn lg(x: Int) -> Int }
+fn f(k, n) {
+  let g = fn() { let h = f(k, n - 1)  0 }
+  let z = k(n)
+  g
+}
+pub fn main() -> Int {
+  let g = handle { f(fn(x) { lg(x) }, 3) } with { L.lg(x) -> resume(x)  return(r) -> r }
+  g()
+}

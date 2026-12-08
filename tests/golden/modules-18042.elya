@@ -1,0 +1,2 @@
+import net / {Net}
+pub fn go() -> Int { handle { net.fetch() } with { Net.get(u) -> resume(1) } }

@@ -1,0 +1,5 @@
+effect S { fn get() -> Int }
+effect T { fn tick() -> Int  fn tock() -> Int }
+pub fn main() -> Int {
+handle { get() + tick() } with { S.get() -> resume(1)  T.tick() -> resume(2)  return(r) -> r }
+}

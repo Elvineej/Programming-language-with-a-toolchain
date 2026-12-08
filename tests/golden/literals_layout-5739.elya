@@ -1,0 +1,7 @@
+fn g(a: Int, b: Int) -> Int { a - b }
+fn f(x: Int) -> Int {
+  let y = g(x,
+    1)
+  y
+}
+pub fn main() -> Int { f(3) }

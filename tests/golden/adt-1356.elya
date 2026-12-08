@@ -1,0 +1,9 @@
+type Option(a) { None, Some(a) }
+type List(a) { Nil, Cons(a, List(a)) }
+fn length(xs) { match xs { Nil -> 0  Cons(_, t) -> 1 + length(t) } }
+fn unwrap_or(o, d) { match o { None -> d  Some(x) -> x } }
+pub fn main() {
+let xs = Cons(10, Cons(20, Nil))
+let _ = length(xs)
+io.println(unwrap_or(Some("hi"), "default"))
+}

@@ -1,0 +1,8 @@
+type List(a) { Nil, Cons(a, List(a)) }
+effect L { fn lg(x: Int) -> Int }
+fn len(xs: List(a)) -> Int { match xs { Nil -> 0  Cons(_, t) -> 1 + len(t) } }
+fn logged(xs: List(Int)) / {L} -> Int { lg(len(xs)) }
+pub fn main() {
+let n: Int = handle { logged(Cons(1, Cons(2, Nil))) } with { L.lg(x) -> resume(x + 1)  return(r) -> r }
+io.println(if n == 3 { "3" } else { "wrong" })
+}

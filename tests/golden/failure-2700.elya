@@ -1,0 +1,3 @@
+type T { A }
+type U { A, B }
+pub fn main() -> Int { 0 }

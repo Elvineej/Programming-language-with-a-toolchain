@@ -1,0 +1,2 @@
+import m
+pub fn main() -> Int { m.sandbox(fn() { let f = ask()  f() }) }

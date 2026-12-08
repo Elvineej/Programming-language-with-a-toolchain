@@ -1,0 +1,9 @@
+effect A { fn ping() -> Int }
+effect B { fn ping() -> Int }
+fn one() { ping() }
+pub fn main() -> Int {
+  handle { one() } with {
+    A.ping() -> resume(1)
+    return(x) -> x
+  }
+}

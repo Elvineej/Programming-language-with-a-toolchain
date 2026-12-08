@@ -1,0 +1,13 @@
+effect L { fn lg(x: Int) -> Int }
+fn f(n, k) {
+let rl = fn(h) { let z = if True { h } else { k }  h() }
+if n == 0 { k } else {
+let g = f(n - 1, k)
+let r = g()
+fn() { r }
+}
+}
+pub fn main() -> Int {
+let h = f(1, fn() { lg(1) })
+7
+}

@@ -1,0 +1,2 @@
+fn f(c: Counted) -> Int { 0 }
+pub fn main() -> Int { f(Mine(1)) + a.a() }

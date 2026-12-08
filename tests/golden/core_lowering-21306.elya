@@ -1,0 +1,10 @@
+effect Log { fn log(msg: String) -> String }
+pub fn main() {
+  let r = handle {
+    log("hi")
+  } with {
+    Log.log(m) -> resume(m)
+    return(x) -> x
+  }
+  io.println(r)
+}

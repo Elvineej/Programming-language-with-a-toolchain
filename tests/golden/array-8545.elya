@@ -1,0 +1,4 @@
+fn leaf(borrow a: Array(Int), i: Int) -> Int { array.get(a, i) }
+fn middle(borrow b: Array(Int), i: Int) -> Int { leaf(b, i) }
+fn probe3(borrow c: Array(Int)) -> Int { middle(c, pause()) }
+fn attempt(borrow a: Array(Int)) -> Outcome { handle { Done(probe3(a)) } with { Pause.pause() -> Later(fn() { resume(0) }) } }

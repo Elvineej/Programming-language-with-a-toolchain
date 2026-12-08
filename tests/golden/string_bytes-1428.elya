@@ -1,0 +1,8 @@
+pub fn main() -> Int {
+  let s = "héllo"
+  io.println(string.slice(s, 0, 1))
+  io.println(string.slice(s, 1, 3))
+  io.println("[" <> string.slice(s, 6, 6) <> "]")
+  io.println(string.slice(s, 0, string.length(s)))
+  string.length(string.slice(s, 3, 6))
+}

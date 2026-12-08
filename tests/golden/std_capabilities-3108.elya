@@ -1,0 +1,3 @@
+import elya/console / {Console}
+import elya/host
+pub fn main() -> Int { host.console(fn() { console_line("hi")  1 }) }

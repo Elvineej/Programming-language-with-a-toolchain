@@ -1,0 +1,3 @@
+effect L { fn lg(x: Int) -> Int }
+fn apply1(k) { k(1) }
+pub fn main() -> Int { apply1(fn(x) { lg(x) }) }

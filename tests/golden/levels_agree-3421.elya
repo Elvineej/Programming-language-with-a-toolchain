@@ -1,0 +1,5 @@
+pub fn main() -> Int {
+  let id = fn(x) { x }
+  let s = id("a")
+  id(1) + string.length(s)
+}

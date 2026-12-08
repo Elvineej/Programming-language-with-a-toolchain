@@ -1,0 +1,5 @@
+type Packed { Packed(Array(Int), Int) }
+pub fn main() -> Int {
+  let xs = array.push(array.new(), 1)
+  match Packed(xs, array.length(xs)) { Packed(a, n) -> n + array.length(a) }
+}

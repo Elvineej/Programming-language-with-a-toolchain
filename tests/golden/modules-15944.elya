@@ -1,0 +1,2 @@
+import sand
+pub fn main() -> Int { sand.sandbox(fn() { get("a") + get("b") }) }

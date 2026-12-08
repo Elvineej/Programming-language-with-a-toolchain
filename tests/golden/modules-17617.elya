@@ -1,0 +1,2 @@
+import steal
+pub fn go() -> Int { steal.parse("x") + 1 }

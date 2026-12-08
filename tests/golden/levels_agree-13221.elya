@@ -1,0 +1,10 @@
+effect Ask { fn ask() -> Int }
+fn m(n: Int) -> Int {
+  let f: b = fn(x) { x + 1 }
+  let w = fn() {
+    let g = fn(h: b) { h(1) }
+    handle { g(fn(y) { ask() + y }) } with { Ask.ask() -> resume(2) }
+  }
+  w() + f(1)
+}
+pub fn main() -> Int { m(1) }

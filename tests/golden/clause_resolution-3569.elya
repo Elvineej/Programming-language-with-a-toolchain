@@ -1,0 +1,1 @@
+effect Ask { fn ask() -> Int  fn ask() -> Bool }

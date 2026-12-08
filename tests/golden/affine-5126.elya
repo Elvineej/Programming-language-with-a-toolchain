@@ -1,0 +1,2 @@
+fn dup(f: File) -> Int { read(f) + read(f) }
+pub fn main() -> Int { dup(File(1)) }

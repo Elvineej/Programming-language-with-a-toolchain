@@ -1,0 +1,2 @@
+fn f() / {} -> Int { time.now_ms() }
+pub fn main() { io.println("x") }

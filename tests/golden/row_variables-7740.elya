@@ -1,0 +1,1 @@
+pub fn main() -> Int { quiet(fn() { handle { f(fn() { ask() }) } with { Ask.ask() -> resume(5) } }) }

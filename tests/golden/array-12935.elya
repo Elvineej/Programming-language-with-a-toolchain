@@ -1,0 +1,7 @@
+fn peek(borrow a: Array(Int), i: Int) -> Int { array.get(a, i) }
+pub fn main() -> Int {
+  let xs = array.push(array.new(), 1)
+  let peek = fn(a: Array(Int), i: Int) { array.get(array.set(a, i, 9), i) }
+  let _ = peek(xs, 0)
+  array.get(xs, 0)
+}

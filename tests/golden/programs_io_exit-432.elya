@@ -1,0 +1,5 @@
+pub fn main() / {IO} {
+  io.println("before")
+  io.exit(3)
+  io.println("after")
+}

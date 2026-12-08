@@ -1,0 +1,4 @@
+type T { A }
+fn f(t) { match t { A -> g(t) } }
+fn g(t) { 5 }
+pub fn main() { io.println(f(A)) }

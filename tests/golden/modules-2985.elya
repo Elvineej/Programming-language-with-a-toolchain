@@ -1,0 +1,2 @@
+import util as u
+pub fn main() -> Int { u.twice(21) }

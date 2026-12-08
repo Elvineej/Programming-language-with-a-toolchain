@@ -1,0 +1,1 @@
+fn user() -> Int { let ping = { let p = ping()  fn() { p + 10 } }  ping() }

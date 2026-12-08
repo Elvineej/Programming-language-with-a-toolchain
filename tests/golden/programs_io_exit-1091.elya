@@ -1,0 +1,4 @@
+pub fn main() / {IO} {
+  io.println("x")
+  io.exit(256)
+}

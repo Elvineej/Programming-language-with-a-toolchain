@@ -1,0 +1,2 @@
+fn h() / {Mine} -> Int { tally(1) }
+pub fn main() -> Int { handle { h() } with { Mine.tally(n) -> resume(n) } + a.a() }

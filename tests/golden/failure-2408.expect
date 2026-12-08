@@ -1,0 +1,13 @@
+status 1 stdout 0 diagnostics 1458
+[31m[E0209] Error:[0m type `Never` is declared more than once
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mfailure-2408.elya:2:1[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m [31mt[0m[31my[0m[31mp[0m[31me[0m[31m [0m[31mN[0m[31me[0m[31mv[0m[31me[0m[31mr[0m[31m [0m[31m{[0m[31m [0m[31mA[0m[31m [0m[31m}[0m
+ [38;5;240m  │[0m [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m         [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m first declared here
+ [38;5;246m2 │[0m [31mt[0m[31my[0m[31mp[0m[31me[0m[31m [0m[31mN[0m[31me[0m[31mv[0m[31me[0m[31mr[0m[31m [0m[31m{[0m[31m [0m[31m}[0m
+ [38;5;240m  │[0m [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m        [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m a second declaration of this name
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: rename one of them: a type name is unique across the program, imported files included
+[38;5;246m───╯[0m

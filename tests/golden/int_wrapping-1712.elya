@@ -1,0 +1,2 @@
+fn h(x: Int) / {} -> Int { int.xor(int.wrapping_mul(x, 3), 5) }
+pub fn main() -> Int { h(2) }

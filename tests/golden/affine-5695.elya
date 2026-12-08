@@ -1,0 +1,2 @@
+fn once(f: File) -> Int { read(f) }
+pub fn main() -> Int { once(File(1)) }

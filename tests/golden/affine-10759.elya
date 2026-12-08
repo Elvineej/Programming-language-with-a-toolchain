@@ -1,0 +1,8 @@
+fn dupper() { fn(x) {
+  let _ = x
+  x
+} }
+pub fn main() -> Int {
+  let d = dupper()
+  read(d(File(1)))
+}

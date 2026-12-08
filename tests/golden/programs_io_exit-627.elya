@@ -1,0 +1,6 @@
+fn f(n: Int) / {IO} -> Int { if n == 0 { io.exit(0)
+ 0 } else { 1 + f(n - 1) } }
+pub fn main() / {IO} -> Int {
+  io.println("x")
+  f(5)
+}

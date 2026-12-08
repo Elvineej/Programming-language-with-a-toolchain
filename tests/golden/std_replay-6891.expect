@@ -1,0 +1,7 @@
+status 0 stdout 95 diagnostics 0
+elya trace 1
+Ask.ask("x = y") = "p = \"q\"\né"
+Ask.ask("p") = "plain"
+Ask.n(3) = 6
+
+105610561

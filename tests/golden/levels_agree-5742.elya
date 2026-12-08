@@ -1,0 +1,7 @@
+effect Ask { fn ask() -> Int }
+fn f() / {Ask} -> Int { ask() + ask() }
+pub fn main() -> Int {
+  handle { f() } with {
+    Ask.ask() -> { let again = fn(x) { resume(x) }  again(20) }
+  }
+}

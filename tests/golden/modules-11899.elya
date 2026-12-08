@@ -1,0 +1,2 @@
+import util
+pub fn main() -> Int { handle { util.use_ask() } with { Ask.ask() -> resume(1000) } }

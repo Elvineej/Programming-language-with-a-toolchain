@@ -1,0 +1,2 @@
+fn first(s: String) / {} -> Int { string.byte_at(string.slice(s, 0, 1), 0) }
+pub fn main() -> Int { first("Z") }

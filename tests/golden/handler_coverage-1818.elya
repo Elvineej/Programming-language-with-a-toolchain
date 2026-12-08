@@ -1,0 +1,4 @@
+fn f() -> Int {
+handle { get() + put(5) } with { S.get() -> resume(1)  return(r) -> r * 10 }
+}
+pub fn main() -> Int { f() }

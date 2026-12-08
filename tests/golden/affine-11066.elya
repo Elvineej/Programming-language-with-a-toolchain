@@ -1,0 +1,6 @@
+fn pair(x) {
+  let _ = x
+  x
+}
+fn pass(y) { pair(y) }
+pub fn main() -> Int { read(pass(File(1))) }

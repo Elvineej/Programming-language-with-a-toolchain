@@ -1,0 +1,2 @@
+effect L { fn log(m: Int) -> Unit }
+fn user() { let f = log  f(1) }

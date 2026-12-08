@@ -1,0 +1,3 @@
+effect Async(t) { fn spawn(f: t) -> Int }
+fn w(k) { spawn(fn() { k() }) }
+pub fn main() -> Int { 0 }

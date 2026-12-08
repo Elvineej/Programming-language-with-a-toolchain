@@ -1,0 +1,2 @@
+effect E { fn ap(f: fn(Int) -> Int) -> Int }
+pub fn main() -> Int { 0 }

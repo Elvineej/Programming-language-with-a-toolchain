@@ -1,0 +1,7 @@
+effect Gen {
+  fn yield_() -> Bool
+}
+fn run(n) { if n == 0 { "end" } else { if yield_() { run(n - 1) } else { "stop" } } }
+pub fn main() {
+  io.println(handle run(3) with { Gen.yield_() -> resume(True) })
+}

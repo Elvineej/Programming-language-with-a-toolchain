@@ -1,0 +1,11 @@
+import elya/console / {Console}
+import elya/clock / {WallClock}
+import elya/host / {IO}
+import dep / {Console, WallClock}
+pub fn main() -> Int {
+  host.console(fn() {
+    console.prefixed("[dep] ", fn() {
+      clock.fixed(1000, fn() { dep.report(1) + dep.report(2) })
+    })
+  })
+}

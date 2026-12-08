@@ -1,0 +1,6 @@
+type Box(a) { Box(a) }
+pub fn main() -> Int {
+  let f = File(1)
+  let b = Box(fn() { read(f) })
+  match b { Box(g) -> g() + g() }
+}

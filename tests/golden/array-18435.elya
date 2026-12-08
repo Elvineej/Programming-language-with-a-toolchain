@@ -1,0 +1,2 @@
+type Array(a) { Forged(Int, Int, Int, a) }
+pub fn main() -> Int { array.get(Forged(0, 9, 9, 1), 5) }

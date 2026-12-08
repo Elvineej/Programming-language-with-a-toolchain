@@ -1,0 +1,8 @@
+type Wrap { Wrap(Array(Int)) }
+pub fn main() -> Int {
+  match Wrap(array.push(array.new(), 1)) { Wrap(xs) -> {
+    let next = array.set(xs, 0, 9)
+    let _ = array.length(next)
+    array.get(xs, 0)
+  } }
+}

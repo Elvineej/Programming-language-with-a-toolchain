@@ -1,0 +1,8 @@
+fn first_zero(borrow xs: Array(Int), i: Int) -> Int {
+  if i < array.length(xs) && array.get(xs, i) != 0 { first_zero(xs, i + 1) } else { i }
+}
+pub fn main() -> Int {
+  let xs = array.push(array.push(array.push(array.new(), 1), 2), 3)
+  let n = first_zero(xs, 0)
+  n * 10 + array.length(xs)
+}

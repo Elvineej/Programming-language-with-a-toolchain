@@ -1,0 +1,4 @@
+import elya/files / {Files}
+import elya/host / {IO}
+import dep / {Files}
+pub fn main() { match files.in_memory(FilesEmpty, fn() { dep.go() }) { FilesRun(v, _) -> v  FilesMissing(p, _) -> p } }

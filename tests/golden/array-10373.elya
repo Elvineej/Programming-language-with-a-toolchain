@@ -1,0 +1,14 @@
+effect multi Flip { fn flip() -> Int }
+effect Stop { fn stop() -> Int }
+pub fn main() -> Int {
+  let xs = array.push(array.new(), 1)
+  handle {
+    handle {
+      let _ = array.get(xs, flip())
+      stop()
+    } with { Stop.stop() -> 0 }
+  } with multi { Flip.flip() -> {
+    let _ = resume(0)
+    resume(0)
+  } }
+}

@@ -1,0 +1,2 @@
+fn add3(x) { x + 3 }
+pub fn main() { add3(4) }

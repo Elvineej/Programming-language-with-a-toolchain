@@ -1,0 +1,3 @@
+import lib/b / {Tally}
+fn tally(n: Int) -> Int { n }
+pub fn main() -> Int { b.tallied(fn() { b.ticks() }) }

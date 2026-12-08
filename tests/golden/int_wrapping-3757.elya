@@ -1,0 +1,3 @@
+fn neg(x: Int) -> Int { -x }
+fn not(b: Bool) -> Bool { !b }
+pub fn main() -> Int { if not(False) { neg(3) } else { 0 } }

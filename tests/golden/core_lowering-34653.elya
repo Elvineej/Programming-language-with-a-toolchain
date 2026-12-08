@@ -1,0 +1,3 @@
+effect W { fn roll(s: Int) -> Int }
+fn replay(body) { handle { body() } with any { op(o) -> resume(op.decode(o, "4")) } }
+pub fn main() -> Int { replay(fn() { roll(6) }) }

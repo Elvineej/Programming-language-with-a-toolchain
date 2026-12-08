@@ -1,0 +1,7 @@
+type P(a, b) { P(a, b) }
+fn keep(x: a) -> a {
+  let g = fn() { x }
+  let both = fn(y) { P(g(), y) }
+  match both(1) { P(z, _) -> z }
+}
+pub fn main() -> Int { keep(7) }

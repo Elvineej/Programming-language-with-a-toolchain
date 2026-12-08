@@ -1,0 +1,5 @@
+effect Put { fn put(xs: Array(Int), n: Int) -> Int }
+pub fn main() -> Int {
+  let xs = array.push(array.new(), 1)
+  handle { put(xs, array.length(xs)) } with { Put.put(a, n) -> resume(n + array.get(array.set(a, 0, 9), 0)) }
+}

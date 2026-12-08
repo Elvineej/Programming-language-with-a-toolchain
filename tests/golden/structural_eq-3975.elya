@@ -1,0 +1,2 @@
+fn f(x) { let r = x == x  x(1) }
+pub fn main() -> Int { f(fn(y) { y }) }

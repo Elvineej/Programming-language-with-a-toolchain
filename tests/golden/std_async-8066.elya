@@ -1,0 +1,1 @@
+pub fn both(f, g) { let a = async_spawn(f)  let b = async_spawn(g)  async_await(a) + async_await(b) }

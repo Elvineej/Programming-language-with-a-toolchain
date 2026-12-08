@@ -1,0 +1,10 @@
+effect S { fn get() -> Int }
+effect T { fn t() -> Int }
+type Task { Done(Int), Paused(fn() -> Task) }
+fn f(n) -> Task {
+  if n > 0 { handle { let _ = get()  f(n - 1) } with { S.get() -> Paused(fn() { resume(1) })  return(r) -> r } } else { let _ = t()  Done(0) }
+}
+pub fn main() -> Int {
+  let tk = handle { f(1) } with { T.t() -> resume(0)  return(r) -> r }
+  match tk { Paused(k) -> match k() { Done(x) -> x  Paused(k2) -> 7 }  Done(x) -> x }
+}

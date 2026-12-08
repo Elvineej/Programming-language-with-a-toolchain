@@ -1,0 +1,6 @@
+effect L { fn lg(x: Int) -> Int }
+fn w(k) { let f = fn(s) { k(s) }  f(1) + lg(1) }
+pub fn main() {
+let r = handle { w(fn(x) { x }) } with { L.lg(x) -> resume(x)  return(r) -> r }
+io.println(if r == 2 { "2" } else { "wrong" })
+}

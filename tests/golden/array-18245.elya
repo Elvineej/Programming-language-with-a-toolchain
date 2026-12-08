@@ -1,0 +1,2 @@
+type Holder { Holder(Array(Int)) }
+pub fn main() -> Bool { Holder(array.new()) == Holder(array.new()) }

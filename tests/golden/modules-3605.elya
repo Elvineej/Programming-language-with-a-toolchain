@@ -1,0 +1,4 @@
+import a/b
+import util
+import lib
+pub fn main() -> Int { b.three() * 100 + lib.quad(util.twice(1)) }

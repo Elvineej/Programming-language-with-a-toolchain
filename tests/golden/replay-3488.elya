@@ -1,0 +1,9 @@
+pub fn main() -> Int {
+  match live(fn() { record(fn() { game(5, 6, 0) }) }, 7) {
+    Rec(score, log) -> match replay(fn() { game(4, 6, 0) }, log) {
+      Replayed(x) -> 0 - 1
+      Diverged(w, l) -> 0 - 2
+      Unconsumed(x, l) -> length(l)
+    }
+  }
+}

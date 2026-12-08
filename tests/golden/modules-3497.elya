@@ -1,0 +1,2 @@
+import util
+pub fn quad(x: Int) -> Int { util.twice(util.twice(x)) }

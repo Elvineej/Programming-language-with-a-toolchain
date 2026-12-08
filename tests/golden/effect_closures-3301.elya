@@ -1,0 +1,11 @@
+effect Log { fn log(msg: String) -> String }
+fn call_it(f) {
+handle { f("inner") } with {
+Log.log(m) -> resume(m <> "-A")
+return(x) -> x
+}
+}
+pub fn main() {
+let g = fn(n) { log(n) }
+io.println(call_it(g))
+}

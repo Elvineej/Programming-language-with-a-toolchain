@@ -1,0 +1,9 @@
+effect Log {
+  fn log(msg: String) -> Unit
+}
+pub fn main() {
+  io.println(handle "hi" with {
+    Log.log(m) -> resume(Unit)
+    return(x) -> x
+  })
+}

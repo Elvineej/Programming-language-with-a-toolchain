@@ -1,0 +1,2 @@
+effect Flip { fn flip() -> Bool }
+fn prog() { handle flip() with { Flip.flip() -> resume(1) } }

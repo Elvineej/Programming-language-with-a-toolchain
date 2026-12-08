@@ -1,0 +1,4 @@
+linear type Tok { Tok }
+fn use1(t) { match t { Tok -> "ok" } }
+pub fn main() { let t = Tok
+ io.println(use1(t)) }

@@ -1,0 +1,7 @@
+import util / {Log}
+fn get(o: Opt(Int)) -> Int { match o { Yes(n) -> n  No -> 0 } }
+pub fn main() -> Int {
+handle {
+handle { get(util.find(7)) } with any { op(o) -> { io.println(op.show(o))  resume(op.perform(o)) } }
+} with { Log.say(line) -> { io.println(line)  resume(Unit) } }
+}

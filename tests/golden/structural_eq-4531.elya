@@ -1,0 +1,9 @@
+type F { F(Float) }
+pub fn main() -> Int {
+  let n = 0.0 /. 0.0
+  let x = F(n)
+  let a = if n == n { 1 } else { 0 }
+  let b = if x == x { 10 } else { 0 }
+  let c = if F(1.0) == F(1.0) { 100 } else { 0 }
+  a + b + c
+}

@@ -1,0 +1,2 @@
+type Holder { Holder(Buffer) }
+pub fn main() -> Bool { Holder(buffer.new()) == Holder(buffer.new()) }

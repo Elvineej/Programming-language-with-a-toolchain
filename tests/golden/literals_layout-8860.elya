@@ -1,0 +1,6 @@
+effect E { fn get(x: Int) -> Int }
+pub fn main() -> Int {
+  let x = (handle get(1)
+    + 1 with { E.get(x) -> resume(x * 10) })
+  x
+}

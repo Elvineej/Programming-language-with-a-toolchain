@@ -1,0 +1,13 @@
+effect World { fn roll(s: Int) -> Int }
+effect Tick { fn tick() -> Int }
+fn rec(body, k) {
+let run = handle { body() } with any {
+op(o) -> { let _ = k()  let v = op.decode(o, "1")  fn(u: Int) { resume(v)(u) } }
+return(x) -> fn(u: Int) { x }
+}
+run
+}
+pub fn main() -> Int {
+let g = handle { rec(fn() { tick() + tick() }, fn() { roll(1) }) } with { World.roll(s) -> resume(s) }
+g(0)
+}

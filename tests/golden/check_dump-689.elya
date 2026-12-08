@@ -1,0 +1,10 @@
+type Option(a) { None, Some(a) }
+effect Ask { fn ask() -> Int }
+fn id(x: a) -> a { x }
+fn twice(f: fn(Int) -> Int, x: Int) -> Int { f(f(x)) }
+fn get(o: Option(Int)) -> Int { match o { Some(n) -> n  None -> ask() } }
+pub fn main() -> Int {
+  let g = fn(n: Int) { n + 1 }
+  let xs = array.push(array.new(), id(3))
+  handle { twice(g, get(Some(array.get(xs, 0)))) } with { Ask.ask() -> resume(0) }
+}

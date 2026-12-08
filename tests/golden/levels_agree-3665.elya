@@ -1,0 +1,8 @@
+type L(a) { Nil, Cons(a, L(a)) }
+fn nil() { Nil }
+pub fn main() -> Int {
+  let r = nil()
+  let g = fn() { r }
+  let h = fn(x) { Cons(x, g()) }
+  match h(1) { Nil -> 0  Cons(y, _) -> y }
+}

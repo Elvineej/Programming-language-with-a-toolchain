@@ -1,0 +1,13 @@
+effect St(s) { fn put(v: s) -> Unit }
+effect Log { fn log(s: String) -> Unit }
+fn same(a, b) { a }
+fn m1(p0, p1) {
+  let h = fn(y) {
+    put(fn() { y })
+    if p0 > 0 { m1(p0 - 1, y) } else { 0 }
+  }
+  let k = fn() { h(p1) }
+  let r = handle { h(2) } with { St.put(v) -> { let w = same(v, fn() { log("x")  1 })  resume(Unit) } }
+  r + k()
+}
+pub fn main() -> Int { handle { handle { m1(1, 2) } with { St.put(v) -> resume(Unit) } } with { Log.log(s) -> resume(Unit) } }

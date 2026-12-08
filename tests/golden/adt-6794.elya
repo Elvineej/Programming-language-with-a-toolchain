@@ -1,0 +1,4 @@
+fn classify(n) { match n { 0 -> "zero"  _ -> "other" } }
+fn name(b) { match b { True -> "t"  False -> "f" } }
+pub fn main() { io.println(classify(0))
+ io.println(name(False)) }

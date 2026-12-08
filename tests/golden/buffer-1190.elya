@@ -1,0 +1,5 @@
+pub fn main() -> String {
+  let b = buffer.push(buffer.new(), "a")
+  let c = buffer.push(b, "b")
+  buffer.finish(b) <> buffer.finish(c)
+}

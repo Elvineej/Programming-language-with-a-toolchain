@@ -1,0 +1,7 @@
+effect L { fn lg(x: Int) -> Int }
+fn idk(n, k) { if n == 0 { k } else { let _ = f(n - 1, k)  k } }
+fn f(n, k) {
+let g = idk(n, k)
+g()
+}
+pub fn main() -> Int { f(1, fn() { lg(1) }) }

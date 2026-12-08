@@ -1,0 +1,13 @@
+effect L { fn lg(x: Int) -> Int }
+fn apply_p(k: fn(Int) / {} -> Int, x: Int) -> Int { k(x) }
+fn mk() -> fn(Int) -> Int { fn(x) { x + 1 } }
+fn w() / {L} -> Int {
+let g = mk()
+let a = lg(1)
+let b = g(2)
+a + b + apply_p(g, 3)
+}
+pub fn main() {
+let r = handle { w() } with { L.lg(x) -> resume(x)  return(r) -> r }
+io.println(if r == 8 { "8" } else { "wrong" })
+}

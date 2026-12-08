@@ -1,0 +1,4 @@
+fn named() -> Int {
+  let g = tot
+  g(one())
+}

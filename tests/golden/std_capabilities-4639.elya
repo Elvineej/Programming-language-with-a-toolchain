@@ -1,0 +1,3 @@
+import elya/console
+import elya/host / {IO}
+pub fn main() -> Int { host.console(fn() { console.silenced(fn() { 1 }) }) }

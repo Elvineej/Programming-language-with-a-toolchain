@@ -1,0 +1,6 @@
+effect Flip { fn flip() -> Bool }
+fn run(f) { f() }
+pub fn main() {
+let _ = handle run(fn() { let x = flip()  let _ = io.println("tick")  x }) with { Flip.flip() -> resume(True) }
+io.println("done")
+}

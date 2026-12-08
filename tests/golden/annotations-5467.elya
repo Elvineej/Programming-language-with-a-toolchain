@@ -1,0 +1,7 @@
+fn t(x: Int) -> Int {
+let k: a = 1
+let id: fn(a) -> a = fn(y) { y }
+let s = id("s")
+id(x)
+}
+pub fn main() -> Int { t(4) }

@@ -1,0 +1,4 @@
+pub fn main() -> Int {
+  let s = "héllo"
+  string.length(s) * 1000000 + string.byte_at(s, 1) * 1000 + string.byte_at(s, 2)
+}

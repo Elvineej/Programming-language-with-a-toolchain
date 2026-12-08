@@ -1,0 +1,8 @@
+effect S { fn get() -> Int }
+effect T { fn t() -> Int }
+pub fn main() {
+let f = handle {
+handle { get() + t() } with { S.get() -> fn(s) { handle { (resume(s))(s) } with { T.t() -> resume(7) } }  return(x) -> fn(s) { x } }
+} with { T.t() -> resume(10)  return(r) -> r }
+io.println(if f(5) == 12 { "12" } else { "wrong" })
+}

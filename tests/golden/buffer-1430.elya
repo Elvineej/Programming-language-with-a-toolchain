@@ -1,0 +1,5 @@
+pub fn main() -> String {
+  let b = buffer.new()
+  let f = fn(s: String) { buffer.finish(buffer.push(b, s)) }
+  f("x") <> f("y")
+}

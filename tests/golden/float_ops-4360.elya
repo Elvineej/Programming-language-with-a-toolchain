@@ -1,0 +1,4 @@
+type L { Nil, Cons(Int, L) }
+fn sum(xs: L) -> Int { match xs { Nil -> 0  Cons(x, r) -> x + sum(r) } }
+fn len(xs: L) -> Int { match xs { Nil -> 0  Cons(_, r) -> 1 + len(r) } }
+pub fn main() { let xs = Cons(1, Cons(2, Cons(4, Nil)))  io.println(float.to_string(float.of_int(sum(xs)) /. float.of_int(len(xs)))) }

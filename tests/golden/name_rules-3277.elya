@@ -1,0 +1,9 @@
+effect Ask { fn ask() -> Int }
+fn one() { ask() }
+pub fn main() -> Int {
+  handle { one() } with {
+    ask() -> resume(2)
+    Ask.ask() -> resume(5)
+    return(x) -> x
+  }
+}

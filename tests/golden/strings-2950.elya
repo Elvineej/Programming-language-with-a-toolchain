@@ -1,0 +1,2 @@
+fn apply(g, x) { g(x) }
+pub fn main() { io.println(apply(fn(n) { int.to_string(n) }, 5)) }

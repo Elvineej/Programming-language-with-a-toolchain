@@ -1,0 +1,4 @@
+pub fn main() -> Int {
+  let xs = array.push(array.new(), 1)
+  array.length(array.push(xs, 2)) + array.length(array.push(xs, 3))
+}

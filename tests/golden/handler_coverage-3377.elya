@@ -1,0 +1,1 @@
+pub fn main() -> Int { handle { 1 } with { return(r) -> r + 1 } }

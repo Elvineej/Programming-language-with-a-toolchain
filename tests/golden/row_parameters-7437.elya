@@ -1,0 +1,3 @@
+effect State(s) { fn get() -> s }
+type T { T(fn() / {State} -> Int) }
+pub fn main() -> Int { 0 }

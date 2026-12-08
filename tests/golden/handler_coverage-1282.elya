@@ -1,0 +1,3 @@
+pub fn main() -> Int {
+handle { get() } with { S.get() -> resume(1)  return(r) -> r }
+}

@@ -1,0 +1,7 @@
+effect S { fn get() -> Int }
+effect L { fn lg() -> Int }
+pub fn main() {
+let f = handle { get() } with { S.get() -> if True { resume(0) } else { fn(s) { (resume(s))(s) } }  return(x) -> fn(s) { x } }
+let n = lg()
+io.println("x")
+}

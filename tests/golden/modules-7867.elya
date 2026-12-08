@@ -1,0 +1,1 @@
+fn f() -> Int { match Box(2) { Box(n) -> n } }

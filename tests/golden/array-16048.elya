@@ -1,0 +1,2 @@
+type Box { Box(Array(Int)) }
+fn boxed(borrow a: Array(Int)) -> Box { Box(a) }

@@ -1,0 +1,1 @@
+fn quiet(body) { handle { body() } with { Log.say(s) -> { io.println(s)  resume(Unit) } } }

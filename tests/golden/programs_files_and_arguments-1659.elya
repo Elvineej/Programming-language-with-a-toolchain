@@ -1,0 +1,10 @@
+fn show(i: Int, n: Int) -> Int {
+  if i < n { io.println(int.to_string(i) <> ": " <> io.arg(i))  show(i + 1, n) } else { n }
+}
+pub fn main() -> Int {
+  let n = show(0, io.arg_count())
+  let input = io.read_stdin()
+  io.println("input: " <> input)
+  io.println("again: [" <> io.read_stdin() <> "]")
+  n
+}

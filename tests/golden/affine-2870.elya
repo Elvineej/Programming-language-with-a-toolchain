@@ -1,0 +1,10 @@
+effect Ask { fn ask() -> Bool }
+linear type Tok { Tok }
+fn use1(t) { match t { Tok -> "ok" } }
+pub fn main() {
+let t = Tok
+io.println(handle {
+let _ = ask()
+use1(t)
+} with { Ask.ask() -> resume(True) })
+}

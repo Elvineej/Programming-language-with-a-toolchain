@@ -1,0 +1,11 @@
+pub fn main() {
+  io.println(float.to_string(1.0e19))
+  io.println(float.to_string(2.5E-3))
+  io.println(float.to_string(-1.5e+2))
+  io.println(float.to_string(1_0.0e1_0))
+  io.println(float.to_string(0.0e-999))
+  let tiny = 5.0e-324
+  io.println(if tiny >. 0.0 { "positive" } else { "zero" })
+  io.println(float.to_string(tiny /. 2.0))
+  io.println(float.to_string(1.7976931348623157e308))
+}

@@ -967,7 +967,16 @@ in Elya prints its diagnostics rendered (`--dump` keeps the dump form),
 byte for byte with `elya check` on the corpus's 454 rejected programs
 (stage 2, natively, in the switch test). The renderer is done; what is left
 before Rust can retire is the evaluator's role as the tests' oracle (spec
-2026-11-28-elya-retiring-rust T1 (3)). E0426's set is written
+2026-11-28-elya-retiring-rust T1 (3)). **The golden programs, O1 built**
+(spec 2026-12-08-elya-the-golden-programs): `tests/golden/` holds 570
+programs from the tests' Rust sources, each with the `.expect` of what
+`elya run` gives (status, stdout, rendered diagnostics); tests/golden.rs
+checks them against the evaluator, crates/codegen/tests/native_golden.rs
+against the Rust back end, the switch test against stage 2. From now on a
+test of the language's behaviour adds a golden program (O3). Next: O3,
+moving the Rust tests' programs over file by file (the programs inside
+`crates/codegen/tests/native_*.rs` first: the corpus does not read them),
+then O4, `scripts/golden.sh`, the runner without Rust. E0426's set is written
 `{IO}` in Elya, as `OBSERVABLE_EFFECTS` is today. Decided 2026-12-06 by the maintainer:
 `elya run` is build and execute (the driver in Elya does it; the evaluator
 stays only as the tests' oracle). The driver's platform flags and exit status

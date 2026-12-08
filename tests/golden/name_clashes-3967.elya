@@ -1,0 +1,3 @@
+import elya/console / {Console}
+effect Console { fn speak() -> Unit }
+pub fn main() -> Int { 0 }

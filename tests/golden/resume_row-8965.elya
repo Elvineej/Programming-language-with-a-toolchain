@@ -1,0 +1,9 @@
+effect multi Flip { fn flip() -> Bool }
+fn count() {
+io.println("before")
+handle { if flip() { 1 } else { 2 } } with multi { Flip.flip() -> resume(True) + resume(False) }
+}
+pub fn main() {
+let n = count()
+io.println(if n == 3 { "3" } else { "wrong" })
+}

@@ -1,0 +1,10 @@
+import elya/async
+fn sum(l) { match l { AsyncNil -> 0  AsyncCons(x, rest) -> x + sum(rest) } }
+pub fn main() -> Int {
+  let ended = async.scope(fn() {
+    let a = async_spawn(fn() { async_await(2) })
+    let b = async_spawn(fn() { async_await(1) })
+    async_await(a) + async_await(b)
+  })
+  match ended { AsyncFinished(v) -> 0 - 1  AsyncDeadlocked(ids) -> sum(ids) * 100 }
+}

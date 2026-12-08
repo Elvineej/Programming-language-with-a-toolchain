@@ -1,0 +1,4 @@
+effect Async(t) { fn spawn(f: t) -> Int }
+fn sched(body) { handle { body() } with { Async.spawn(f) -> resume(sched(f)) } }
+fn w() { spawn(fn() { spawn(fn() { 1 }) + 5 }) }
+pub fn main() -> Int { sched(fn() { w() }) }
