@@ -1,0 +1,5 @@
+pub fn main() -> Int {
+  let x = handle { w(False) } with { S.get() -> resume(1)  return(v) -> v }
+  let y = handle { w(False) + 40 } with { S.get() -> resume(1)  return(v) -> v * 2 }
+  x + y
+}

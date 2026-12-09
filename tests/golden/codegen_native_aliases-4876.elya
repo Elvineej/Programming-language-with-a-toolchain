@@ -1,0 +1,8 @@
+effect S { fn get() -> Int }
+type B { B(Int) }
+pub fn main() -> Int {
+  let mk = fn(n) { fn(g) { g() + n } }
+  let mk2 = mk
+  let k = match B(1) { B(mk) -> mk2(mk) }
+  handle { k(fn() { get() }) } with { S.get() -> resume(7)  return(r) -> r }
+}

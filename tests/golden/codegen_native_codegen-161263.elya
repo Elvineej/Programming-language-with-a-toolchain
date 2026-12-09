@@ -1,0 +1,6 @@
+effect T { fn t() -> Int }
+fn h(f: fn(Int) / {T} -> Int) -> Int { f(1) + f(2) * 10 }
+pub fn main() -> Int {
+  let p = fn(x) { x + 4 }
+  handle { h(p) + h(fn(x) { t() * x }) * 100 } with { T.t() -> resume(3)  return(r) -> r }
+}

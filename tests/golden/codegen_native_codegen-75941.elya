@@ -1,0 +1,9 @@
+type L { Nil, Cons(Int, L) }
+effect S { fn get() -> Int }
+fn w(b) { if b { get() } else { 2 } }
+fn head(l) { match l { Nil -> 0  Cons(h, _) -> h } }
+fn garbage(n) { if n == 0 { Cons(7777, Nil) } else { let j = Cons(n, Cons(n, Nil))  garbage(n - 1) } }
+fn pr(s, n, l) { let z = io.println(s)  n + head(l) }
+pub fn main() -> Int {
+  handle { pr("hello", w(False), garbage(12000)) } with { S.get() -> resume(1)  return(r) -> r }
+}

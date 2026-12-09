@@ -1,0 +1,3 @@
+effect L { fn lg(x: Int) -> Int }
+fn five(a, b, c, d, e) { lg(a) + b * 2 + c * 3 + d * 4 + e * 5 }
+pub fn main() -> Int { handle { five(1, 2, 3, 4, 5) } with { L.lg(x) -> resume(x * 100)  return(r) -> r } }

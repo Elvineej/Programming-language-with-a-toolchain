@@ -76,29 +76,98 @@ fn file_name(case: &str) -> Option<String> {
     Some(format!("{}-{byte}.elya", stem.replace('/', "_")))
 }
 
+/// The programs in `crates/codegen/tests/*.rs` (O3: the corpus reads only
+/// `tests/`): each string literal that parses cleanly into declarations and
+/// has a `main`, as (where it was found, text).
+fn codegen_programs(root: &Path) -> Vec<(String, String)> {
+    let mut paths: Vec<_> = std::fs::read_dir(root.join("crates/codegen/tests"))
+        .expect("crates/codegen/tests")
+        .map(|e| e.expect("an entry").path())
+        .filter(|p| p.extension().is_some_and(|x| x == "rs"))
+        .collect();
+    paths.sort();
+    let mut out = Vec::new();
+    for path in paths {
+        let rust = std::fs::read_to_string(&path).expect("a Rust test");
+        let file = path.file_name().unwrap().to_string_lossy().into_owned();
+        for (offset, text) in parse_support::rust_strings(&rust) {
+            if !text.contains("pub fn main") {
+                continue;
+            }
+            let (module, diags) = elya::parse::parse_module(&elya::Session::new(), &text);
+            if diags.is_empty() && !module.decls.is_empty() {
+                out.push((format!("tests/codegen/{file}:byte{offset}"), text));
+            }
+        }
+    }
+    out
+}
+
+/// Whether the literal found at `case` (`<path>:byte<n>`) is the template of
+/// a `format!`: its placeholders are filled by Rust, so it is not a program.
+fn in_format(root: &Path, case: &str) -> bool {
+    let Some((path, byte)) = case.split_once(":byte") else {
+        return false;
+    };
+    let path = path.replace('\\', "/");
+    let path = match path.strip_prefix("tests/codegen/") {
+        Some(file) => root.join("crates/codegen/tests").join(file),
+        None => root.join(&path),
+    };
+    let (Ok(source), Ok(at)) = (std::fs::read(&path), byte.parse::<usize>()) else {
+        return false;
+    };
+    let mut before = &source[..at.min(source.len())];
+    while let [rest @ .., b'"' | b'#'] = before {
+        before = rest;
+    }
+    if let [rest @ .., b'r'] = before {
+        before = rest;
+    }
+    while let [rest @ .., b' ' | b'\n' | b'\r' | b'\t'] = before {
+        before = rest;
+    }
+    before.ends_with(b"format!(")
+}
+
 fn snapshot(root: &Path) {
     let corpus = parse_support::corpus(root);
     let dir = golden::dir(root);
     std::fs::create_dir_all(&dir).expect("tests/golden");
-    for case in &corpus.cases {
-        let Some(name) = file_name(&case.name) else {
+    // Programs already in the set, by text: a program is taken once.
+    let mut seen: std::collections::BTreeSet<String> = std::fs::read_dir(&dir)
+        .expect("tests/golden")
+        .map(|e| e.expect("an entry").path())
+        .filter(|p| p.extension().is_some_and(|x| x == "elya"))
+        .map(|p| std::fs::read_to_string(p).expect("a program"))
+        .collect();
+    let from_codegen = codegen_programs(root);
+    let cases = corpus
+        .cases
+        .iter()
+        .map(|c| (c.name.clone(), c.text.clone()))
+        .chain(from_codegen);
+    for (case_name, text) in cases {
+        let Some(name) = file_name(&case_name) else {
             continue;
         };
-        if golden::NOT_DETERMINISTIC.contains(&name.as_str()) {
+        if golden::NOT_DETERMINISTIC.contains(&name.as_str()) || in_format(root, &case_name) {
             continue;
         }
-        let (_, diags, _) = elya::front_end_with(&name, &case.text, &mut |_| None);
+        let (_, diags, _) = elya::front_end_with(&name, &text, &mut |_| None);
         let rejected = diags
             .iter()
             .any(|d| d.severity == elya::diag::Severity::Error);
-        if rejected || (case.text.contains("pub fn main") && !golden::host_bound(&case.text)) {
+        if rejected || (text.contains("pub fn main") && !golden::host_bound(&text)) {
             let path = dir.join(&name);
             assert!(
-                !path.exists()
-                    || std::fs::read_to_string(&path).ok().as_deref() == Some(&case.text),
+                !path.exists() || std::fs::read_to_string(&path).ok().as_deref() == Some(&text),
                 "two programs named {name}"
             );
-            std::fs::write(path, &case.text).expect("write a program");
+            if !seen.insert(text.clone()) {
+                continue;
+            }
+            std::fs::write(path, &text).expect("write a program");
         }
     }
 }
@@ -122,6 +191,16 @@ fn the_golden_programs_agree_with_the_evaluator() {
         .filter(|n| n.ends_with(".elya"))
         .collect();
     names.sort();
+    // Each listed program is one of the set, the Rust back end's list and the
+    // back end in Elya's apart, and a listed program is one the front end
+    // accepts (O2, O3).
+    let (not_native, not_selfhosted) = (golden::not_native(root), golden::not_selfhosted(root));
+    for n in not_native.iter().chain(&not_selfhosted) {
+        assert!(names.contains(n), "{n} is listed but not a golden program");
+    }
+    for n in &not_selfhosted {
+        assert!(!not_native.contains(n), "{n} is in both lists");
+    }
     // An expectation without its program is a program lost.
     for e in std::fs::read_dir(&dir).expect("tests/golden") {
         let n = e
@@ -156,6 +235,10 @@ fn the_golden_programs_agree_with_the_evaluator() {
         let accepted =
             !(want.status == 1 && want.stdout.is_empty() && !want.diagnostics.is_empty());
         assert!(
+            accepted || !(not_native.contains(name) || not_selfhosted.contains(name)),
+            "{name} is listed, but the front end rejects it"
+        );
+        assert!(
             !(accepted && golden::host_bound(&text)),
             "{name} reaches the host: not a golden program"
         );
@@ -169,8 +252,13 @@ fn the_golden_programs_agree_with_the_evaluator() {
         "{} golden programs: {ran} run, {rejected} rejected",
         names.len()
     );
-    // Measured 2026-12-08 (O1): 570; the set only grows (O3).
-    assert!(names.len() >= 570, "the golden programs ({})", names.len());
+    // Measured 2026-12-08: 570 (O1), 1,017 with the codegen tests' programs
+    // (O3); the set only grows.
+    assert!(
+        names.len() >= 1_017,
+        "the golden programs ({})",
+        names.len()
+    );
 }
 
 #[test]

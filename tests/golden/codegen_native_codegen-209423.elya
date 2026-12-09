@@ -1,0 +1,2 @@
+fn id(x) { x }
+pub fn main() -> Int { if id(True) { id(40) + 2 } else { 0 } }

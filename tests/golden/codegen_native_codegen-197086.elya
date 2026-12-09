@@ -1,0 +1,6 @@
+effect Ix { fn ix() -> Int }
+fn ex(n) {
+ let v = n * 100 + ix()
+ v / 7 * 10 + v % 7
+ }
+pub fn main() -> Int { handle { ex(5) + ex(0 - 5) } with { Ix.ix() -> resume(3) } }

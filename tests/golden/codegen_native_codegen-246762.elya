@@ -1,0 +1,4 @@
+effect L { fn lg(x: Int) -> Int }
+fn pick(n) { let _ = lg(1)  fn(x) { x + n } }
+fn arg(v) { let _ = lg(2)  v }
+pub fn main() -> Int { handle { (pick(1))(arg(2)) } with { L.lg(v) -> resume(0) * 10 + v  return(r) -> r } }

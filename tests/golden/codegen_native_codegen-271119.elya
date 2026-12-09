@@ -1,0 +1,5 @@
+type Option(a) { None, Some(a) }
+type List(a) { Nil, Cons(a, List(a)) }
+fn map(xs, f) { match xs { Nil -> Nil  Cons(h, t) -> Cons(f(h), map(t, f)) } }
+fn sum(xs) { match xs { Nil -> 0  Cons(Some(h), t) -> h + sum(t)  Cons(None, t) -> sum(t) } }
+pub fn main() -> Int { sum(map(Cons(1, Cons(2, Nil)), Some)) }

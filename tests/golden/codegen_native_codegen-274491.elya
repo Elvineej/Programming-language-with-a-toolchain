@@ -1,0 +1,3 @@
+type P { P(Int, Int) }
+fn ap2(f, x, y) { f(x, y) }
+pub fn main() -> Int { let mk = P  match ap2(mk, 3, 4) { P(a, b) -> a * 10 + b } }

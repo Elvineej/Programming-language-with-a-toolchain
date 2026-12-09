@@ -1,0 +1,6 @@
+type L { Nil, Cons(Int, L) }
+effect Ask { fn ask() -> Int }
+fn build(n, acc) { if n == 0 { acc } else { build(n - 1, Cons(n, acc)) } }
+fn lenacc(l, a) { match l { Nil -> a  Cons(_, t) -> lenacc(t, a + 1) } }
+fn user() -> Int { let l = build(20000, Nil)  let f = fn(x) { x + ask() + lenacc(l, 0) }  f(1) + lenacc(build(30000, Nil), 0) + f(2) }
+pub fn main() -> Int { handle { user() } with { Ask.ask() -> resume(7)  return(r) -> r } }

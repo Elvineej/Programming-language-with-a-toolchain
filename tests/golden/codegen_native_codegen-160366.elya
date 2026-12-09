@@ -1,0 +1,9 @@
+effect T { fn t() -> Int }
+fn pick(c) {
+  let f = fn(x) { x + 1 }
+  let g = if c { f } else { fn(x) { t() + x } }
+  g(10)
+}
+pub fn main() -> Int {
+  handle { pick(True) + pick(False) } with { T.t() -> resume(2)  return(r) -> r }
+}

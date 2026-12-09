@@ -1,0 +1,8 @@
+status 0 stdout 110 diagnostics 0
+Q.mix
+Q.mix(-12, "a\"b\\c\nd", Box(1, -1))
+Q.bag
+Q.bag(Has(True, Has(False, Empty)), Unit)
+Q.none
+Q.none()
+21

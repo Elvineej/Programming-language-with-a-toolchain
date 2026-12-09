@@ -1,0 +1,2 @@
+fn twice(f, x) { f(f(x)) }
+pub fn main() -> Int { twice(fn(n) { n * 3 + 1 }, 5) }

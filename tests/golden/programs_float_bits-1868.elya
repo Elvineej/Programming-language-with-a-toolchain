@@ -1,1 +1,0 @@
-pub fn main() -> Float {{ float.parse("{text}") }}

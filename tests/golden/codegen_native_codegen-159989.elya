@@ -1,0 +1,5 @@
+effect L { fn lg(x: Int) -> Int }
+fn go(f: fn(Int) -> Int, n: Int) -> Int { if n == 0 { 0 } else { go(f, n - 1) + f(n) } }
+pub fn main() -> Int {
+  handle { go(fn(x) { lg(x) }, 2000) } with { L.lg(x) -> resume(x)  return(r) -> r }
+}

@@ -1,0 +1,2 @@
+fn go(n, s) { if n == 0 { s } else { go(n - 1, s <> int.to_string(n)) } }
+pub fn main() { go(12, "n:") }

@@ -1,0 +1,7 @@
+effect Yield { fn yld() -> Unit }
+type Task { Done(Int), Paused(fn() -> Task) }
+fn count(n: Int, acc: Int) -> Int { if n == 0 { acc } else { let _ = yld()  count(n - 1, acc + n) } }
+fn spawn(n: Int) -> Task { handle { count(n, 0) } with { Yield.yld() -> Paused(fn() { resume(Unit) })  return(x) -> Done(x) } }
+fn finish(t: Task) -> Int { match t { Done(x) -> x  Paused(k) -> finish(k()) } }
+fn run2(a: Task, b: Task) -> Int { match a { Done(x) -> x * 1000 + finish(b)  Paused(k) -> run2(b, k()) } }
+pub fn main() -> Int { run2(spawn(3), spawn(5)) }

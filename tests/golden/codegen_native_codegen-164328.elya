@@ -1,0 +1,7 @@
+effect S { fn get() -> Int }
+type Opt { None, Some(Int) }
+pub fn main() -> Int {
+  let x = Some(5)
+  let x = fn(g) { g() + match x { Some(n) -> n  _ -> 1000 } }
+  handle { x(fn() { get() }) } with { S.get() -> resume(7)  return(r) -> r }
+}

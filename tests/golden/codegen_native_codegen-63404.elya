@@ -1,0 +1,5 @@
+pub fn main() -> Int {
+  handle { w(False) + 1 } with {
+    S.get() -> resume(1)
+  }
+}

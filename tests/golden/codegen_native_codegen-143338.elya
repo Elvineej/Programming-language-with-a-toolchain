@@ -1,0 +1,8 @@
+effect S { fn get() -> Int }
+effect P { fn put(x: Int) -> Int }
+pub fn main() -> Int {
+  let v = handle {
+    handle { get() + put(5) } with { S.get() -> resume(1)  return(r) -> r * 10 }
+  } with { P.put(x) -> x + 1000  return(r) -> r * 2 }
+  v + 1
+}

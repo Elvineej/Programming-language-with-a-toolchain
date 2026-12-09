@@ -1,0 +1,1 @@
+pub fn main() -> Int { b(C(1, N) != C(1, C(2, N))) * 10 + b(C(1, N) != C(1, N)) }

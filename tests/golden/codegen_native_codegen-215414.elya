@@ -1,0 +1,5 @@
+type List(a) { Nil, Cons(a, List(a)) }
+effect Gen(a) { fn yield(x: a) -> Int }
+fn each(l) { match l { Nil -> 0  Cons(h, t) -> yield(h) + each(t) } }
+fn count(l) { handle { each(l) } with { Gen.yield(x) -> resume(1)  return(r) -> r } }
+pub fn main() -> Int { count(Cons(1, Cons(2, Nil))) * 10 + count(Cons(True, Nil)) }

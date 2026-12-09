@@ -83,6 +83,11 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
 - O4: `scripts/golden.sh`, the golden runner without Rust; the switch
   test runs it with stage 2 on Unix (568 agree); the list of programs the
   back ends cannot build is a file both runners read.
+- O3, first slice: the codegen tests' programs join the golden set (1,017);
+  the back end in Elya was wrong on 8. mono.elya's alias rule now sees an
+  open row anywhere in the type and aliases of top-level functions (6 and 2
+  fixed); 2 listed in NOT_SELFHOSTED. The runner runs 4 at once with a
+  60-second limit. Mutants 5: 3 killed, 2 equivalent.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

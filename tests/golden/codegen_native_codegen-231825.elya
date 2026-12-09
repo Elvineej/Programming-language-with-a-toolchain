@@ -1,0 +1,3 @@
+type Pair(a, b) { Pair(a, b) }
+fn cls(p) { match p { Pair("x", n) -> n  Pair(_, n) -> n * 2 } }
+pub fn main() -> Int { cls(Pair("x", 1)) + cls(Pair("y" <> "", 10)) }

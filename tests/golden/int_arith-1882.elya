@@ -1,1 +1,0 @@
-pub fn main() {{ if {expr} == {expected} {{ io.println("yes") }} else {{ io.println("no") }} }}

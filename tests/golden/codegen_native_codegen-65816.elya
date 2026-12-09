@@ -1,0 +1,18 @@
+type L { Nil, Cons(Int, L) }
+effect S { fn get() -> Int }
+fn w(b) { if b { get() } else { 2 } }
+fn head(l) { match l { Nil -> 0  Cons(h, _) -> h } }
+fn deep(n, b) {
+  if n == 0 { w(b) } else {
+    let junk = Cons(1, Cons(2, Cons(3, Cons(4, Nil))))
+    let c = Cons(n, Nil)
+    let r = deep(n - 1, b)
+    r + head(c)
+  }
+}
+pub fn main() -> Int {
+  handle { deep(4000, False) } with {
+    S.get() -> resume(1)
+    return(r) -> r
+  }
+}

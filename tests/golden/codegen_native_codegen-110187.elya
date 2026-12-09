@@ -1,0 +1,13 @@
+effect E { fn ping() -> Int }
+fn user() -> Int {
+  let ping = fn() { 5 }
+  ping()
+}
+pub fn main() -> Int {
+  let v = handle { user() } with {
+    E.ping() -> resume(1)
+    return(x) -> x
+  }
+  let z = if v == 1 { io.println("PERFORMED the op") } else { io.println("CALLED the local") }
+  0
+}

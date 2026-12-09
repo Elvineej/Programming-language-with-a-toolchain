@@ -1,0 +1,1 @@
+pub fn main() -> Int { b(Unit == Unit) * 100 + b(N == N) * 10 + b(N == C(1, N)) }

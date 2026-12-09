@@ -1,0 +1,7 @@
+effect T { fn t() -> Int }
+fn mk() { fn(x) { x + 1 } }
+fn h(c) {
+  let g = handle { mk() } with { T.t() -> resume(0)  return(x) -> if c { x } else { fn(s) { t() + s } } }
+  g(1)
+}
+pub fn main() -> Int { handle { h(True) + 100 } with { T.t() -> resume(10)  return(r) -> r } }

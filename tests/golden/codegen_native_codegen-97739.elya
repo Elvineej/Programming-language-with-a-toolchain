@@ -1,0 +1,4 @@
+type B { T, F }
+fn flag(n) { if n == 0 { T } else { F } }
+fn lp(n, acc) { match flag(n) { T -> acc  F -> lp(n - 1, acc + 1) } }
+pub fn main() -> Int { lp(1000000, 0) }

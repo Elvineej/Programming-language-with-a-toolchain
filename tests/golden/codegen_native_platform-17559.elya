@@ -1,0 +1,5 @@
+type P { P(Int, Int) }
+type L { Nil, Cons(P, L) }
+fn build(n, acc) { if n == 0 { acc } else { build(n - 1, Cons(P(n, n), acc)) } }
+fn count(xs, p, acc) { match xs { Nil -> acc  Cons(h, t) -> count(t, p, if h == p { acc + 1 } else { acc }) } }
+pub fn main() { count(build(40000, Nil), P(7, 7), 0) }

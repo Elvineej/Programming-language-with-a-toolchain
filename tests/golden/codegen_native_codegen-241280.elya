@@ -1,0 +1,7 @@
+pub fn main() -> Int {
+  let a = time.now_ms()
+  time.sleep_ms(20)
+  let b = time.now_ms()
+  time.sleep_ms(0 - 5)
+  if a >= 0 && b - a >= 20 && time.now_ms() >= b { 1 } else { 0 }
+}

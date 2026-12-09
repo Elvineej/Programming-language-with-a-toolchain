@@ -1,0 +1,3 @@
+type W { Wrap(Int) }
+fn ap(f, x) { f(x) }
+pub fn main() -> Int { match ap(Wrap, 5) { Wrap(h) -> h } }

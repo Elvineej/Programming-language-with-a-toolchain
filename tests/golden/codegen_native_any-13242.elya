@@ -1,0 +1,3 @@
+effect K { fn k(f: fn(Int) -> Int) -> Int }
+fn rec(body) { handle { body() } with any { op(o) -> { io.println(op.name(o))  io.println(op.show(o))  resume(op.perform(o)) } } }
+pub fn main() -> Int { handle { rec(fn() { k(fn(x) { x + 1 }) }) } with { K.k(f) -> resume(f(1)) } }

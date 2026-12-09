@@ -1,0 +1,6 @@
+type W { Wrap(Int) }
+pub fn main() -> Int {
+  let w = Wrap
+  let mk = fn(n) { w(n * 2) }
+  match mk(21) { Wrap(h) -> h }
+}

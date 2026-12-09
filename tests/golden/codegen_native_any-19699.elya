@@ -1,0 +1,15 @@
+type Box(a) { B(a) }
+effect W { fn word() -> String  fn other(n: Int) -> String  fn num() -> Int  fn yes() -> Bool }
+fn wrap(x) { B(x) }
+fn twice(x) { unwrap(wrap(unwrap(wrap(x)))) }
+fn unwrap(b) { match b { B(x) -> x } }
+fn rec(body) { handle { body() } with any { op(o) -> {
+let b = wrap(op.perform(o))
+match b { B(x) -> { io.println(op.encode(o, twice(x)))  resume(twice(x)) } }
+} } }
+pub fn main() -> Int {
+let s = handle { rec(fn() { let w = word() <> other(2)  if yes() { num() + 1 } else { 0 } }) } with {
+W.word() -> resume("w")  W.other(n) -> resume("o")  W.num() -> resume(41)  W.yes() -> resume(True)
+}
+s
+}

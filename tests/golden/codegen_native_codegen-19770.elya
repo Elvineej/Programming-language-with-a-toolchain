@@ -1,0 +1,1 @@
+pub fn main() { if True == False { 1 } else { 2 } }

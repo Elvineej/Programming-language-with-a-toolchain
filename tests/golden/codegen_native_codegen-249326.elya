@@ -1,0 +1,5 @@
+effect E { fn ask(n: Int) -> Int }
+type Box { B(fn(Int) / {E} -> Int) }
+fn inc(x) { x + 1 }
+fn open(b) { match b { B(f) -> f(ask(1)) } }
+pub fn main() -> Int { handle { open(B(inc)) } with { E.ask(n) -> resume(n * 10)  return(r) -> r } }

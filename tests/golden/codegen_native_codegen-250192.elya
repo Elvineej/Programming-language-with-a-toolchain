@@ -1,0 +1,2 @@
+fn six(a, b, c, d, e, f) { a + b * 2 + c * 3 + d * 4 + e * 5 + f * 6 }
+pub fn main() -> Int { six(1, 2, 3, 4, 5, 6) }

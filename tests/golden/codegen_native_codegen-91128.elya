@@ -1,0 +1,5 @@
+effect Ask { fn ask() -> Int }
+type T { A, B }
+fn choose() -> T { if ask() == 7 { B } else { A } }
+fn user() -> Int { match choose() { A -> 1  B -> ask() } }
+pub fn main() -> Int { handle { user() } with { Ask.ask() -> resume(7)  return(x) -> x } }

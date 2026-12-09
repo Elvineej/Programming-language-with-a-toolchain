@@ -1,0 +1,7 @@
+effect S { fn get() -> Int }
+fn inc(x) { x + 1000 }
+pub fn main() -> Int {
+  let a = inc(1)
+  let inc = fn(z) { z * 2 }
+  a + handle { get() } with { S.get() -> resume(inc(3)) }
+}

@@ -1,0 +1,5 @@
+type List(a) { Nil, Cons(a, List(a)) }
+fn foldr(f, z, l) { match l { Nil -> z  Cons(h, t) -> f(h, foldr(f, z, t)) } }
+fn range(a, b) { if a >= b { Nil } else { Cons(a, range(a + 1, b)) } }
+fn sum(l) { match l { Nil -> 0  Cons(h, t) -> h + sum(t) } }
+pub fn main() -> Int { sum(foldr(Cons, Nil, range(0, 100))) }

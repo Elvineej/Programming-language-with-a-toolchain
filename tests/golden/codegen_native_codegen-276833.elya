@@ -1,0 +1,7 @@
+effect S { fn get() -> Int }
+fn twice(g) { g() + g() }
+pub fn main() -> Int {
+  let t = twice
+  let t2 = t
+  handle { t2(fn() { get() }) } with { S.get() -> resume(7)  return(r) -> r }
+}

@@ -1,0 +1,6 @@
+type List(a) { Nil, Cons(a, List(a)) }
+fn run_all(fs, x) { match fs { Nil -> 0  Cons(f, rest) -> f(x) + run_all(rest, x) } }
+pub fn main() -> Int {
+  let p: fn(Int) / {IO} -> Int = fn(x) { x + 1 }
+  run_all(Cons(p, Cons(fn(x) { x * 10 }, Nil)), 5)
+}

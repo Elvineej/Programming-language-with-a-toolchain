@@ -1,0 +1,5 @@
+type Bx { B(fn(Int) -> Int) }
+effect K { fn k(f: Bx) -> Int }
+fn same(o, p) { o == p }
+fn rec(body) { handle { body() } with any { op(o) -> { io.println("before")  io.println(if same(o, o) { "same" } else { "diff" })  resume(op.perform(o)) } } }
+pub fn main() -> Int { handle { rec(fn() { k(B(fn(x) { x })) }) } with { K.k(f) -> resume(match f { B(g) -> g(1) }) } }

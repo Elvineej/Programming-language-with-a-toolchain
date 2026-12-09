@@ -1,0 +1,8 @@
+effect L { fn lg(x: Int) -> Int }
+fn ev(f: fn(Int) -> Int, n: Int) -> Int { if n == 0 { 0 } else { f(n) + od(f, n - 1) } }
+fn od(f: fn(Int) -> Int, n: Int) -> Int { if n == 0 { 0 } else { ev(f, n - 1) - f(n) } }
+pub fn main() -> Int {
+  let a = ev(fn(x) { x }, 10)
+  let b = handle { ev(fn(x) { lg(x) }, 10) } with { L.lg(x) -> resume(x * 3)  return(r) -> r }
+  a * 1000 + b
+}

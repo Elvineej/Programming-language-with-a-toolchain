@@ -1,0 +1,5 @@
+type L { Nil, Cons(Int, L) }
+fn head(xs) { match xs { Nil -> 0  Cons(h, t) -> h } }
+fn churn(n, acc) { if n == 0 { acc } else { churn(n - 1, acc + head(Cons(n, Nil))) } }
+fn d(n, xs) { if n == 0 { churn(30000, 0) } else { d(n - 1, Cons(n, Nil)) + head(xs) } }
+pub fn main() { d(5000, Cons(0, Nil)) }

@@ -1,0 +1,12 @@
+status 0 stdout 66 diagnostics 0
+Q.f(nan)
+differs
+inf
+Q.f(-0.0)
+same
+inf
+Q.g(inf)
+same
+-0.5
+-0.5
+0

@@ -1,0 +1,4 @@
+import wrap
+fn g(x: Int) -> Int { x + 1 }
+fn ap(f: fn(Int) -> Int, x: Int) -> Int { f(x) }
+pub fn main() -> Int { ap(g, 1) + wrap.g(2) }

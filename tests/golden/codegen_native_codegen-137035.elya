@@ -1,0 +1,13 @@
+effect S { fn get() -> Int }
+fn inner() -> Int {
+  handle { get() + 1 } with {
+    S.get() -> resume(get() * 10)
+    return(r) -> r
+  }
+}
+pub fn main() -> Int {
+  handle { inner() } with {
+    S.get() -> resume(5)
+    return(r) -> r
+  }
+}

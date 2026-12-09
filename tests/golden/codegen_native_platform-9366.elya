@@ -1,0 +1,2 @@
+type Shape { Circle(Int), Rect(Int, Int) }
+pub fn main() { Rect(3, 4) }

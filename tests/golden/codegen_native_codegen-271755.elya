@@ -1,0 +1,3 @@
+type Pair(a, b) { P(a, b) }
+fn ap2(f, x, y) { f(x, y) }
+pub fn main() -> Int { match ap2(P, 3, True) { P(x, b) -> if b { x } else { 0 } } }

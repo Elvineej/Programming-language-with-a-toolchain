@@ -1,0 +1,2 @@
+type T { A, B }
+pub fn main() -> Int { let t = B  match t { A -> 1  _ -> 5  B -> 9 } }

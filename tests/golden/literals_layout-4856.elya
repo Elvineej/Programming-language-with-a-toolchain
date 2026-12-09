@@ -1,6 +1,0 @@
-fn f(x: Int) -> Int {{
-  let y = x
-    {line}
-  y
-}}
-pub fn main() -> Int {{ f(3) }}

@@ -1,0 +1,8 @@
+fn apply(k: fn() -> Int) -> Int { k() }
+pub fn main() -> Int {
+  let s = "abc" <> "def"
+  let f = fn() { string.length(s) }
+  let t = "1" <> "2"
+  let u = t <> "3"
+  apply(f) * 10 + string.length(u)
+}

@@ -1,0 +1,7 @@
+fn hash(key: String, i: Int, h: Int) -> Int {
+  if i == string.length(key) { h } else {
+    let byte = string.byte_at(key, i)
+    hash(key, i + 1, int.wrapping_mul(int.xor(h, byte), 1099511628211))
+  }
+}
+pub fn main() -> Int { hash("hello", 0, 7) }

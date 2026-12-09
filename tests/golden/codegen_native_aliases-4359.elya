@@ -1,0 +1,7 @@
+effect S { fn get() -> Int }
+pub fn main() -> Int {
+  let mk = fn(n) { fn(g) { g() + n } }
+  let mk2 = mk
+  let k = { let mk = 0  mk2(1 + mk) }
+  handle { k(fn() { get() }) } with { S.get() -> resume(7)  return(r) -> r }
+}

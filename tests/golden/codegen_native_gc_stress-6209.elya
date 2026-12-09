@@ -1,0 +1,2 @@
+fn grow(n, s) { if n == 0 { string.length(s) } else { let t = s <> "x"  let u = t <> int.to_string(n)  grow(n - 1, u) } }
+pub fn main() -> Int { grow(200, "") }

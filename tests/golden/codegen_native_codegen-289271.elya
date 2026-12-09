@@ -1,0 +1,11 @@
+effect S { fn get() -> Int }
+type W { Wrap(Int) }
+type List(a) { Nil, Cons(a, List(a)) }
+fn inc(x) { x + 1 }
+fn unw(w) { match w { Wrap(v) -> v } }
+fn sum(l) { match l { Nil -> 0  Cons(h, t) -> (h + sum(t)) % 1000 } }
+fn map(l, f) { match l { Nil -> Nil  Cons(h, t) -> Cons(f(h), map(t, f)) } }
+pub fn main() -> Int {
+  let a = inc(1)
+  a + handle { let inc = fn(z) { Wrap(z + 7) }  sum(map(map(Cons(3, Nil), inc), unw)) + get() } with { S.get() -> resume(3) }
+}

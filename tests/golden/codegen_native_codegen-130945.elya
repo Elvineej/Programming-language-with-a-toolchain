@@ -1,0 +1,2 @@
+fn f() { Unit }
+pub fn main() -> Int { let u = f()  7 }

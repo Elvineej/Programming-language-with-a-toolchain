@@ -1,0 +1,13 @@
+type L { Nil, Cons(Int, L) }
+fn churn(n, acc) { if n == 0 { acc } else { let g = Cons(n, Cons(n, Cons(n, Nil)))  churn(n - 1, acc + 1) } }
+fn head(l) { match l { Nil -> 0  Cons(h, _) -> h } }
+effect St { fn get() -> Int }
+fn prog(n) { if n == 0 { 0 } else { let c = Cons(n, Nil)  get() + prog(n - 1) + head(c) } }
+pub fn main() -> Int {
+  let f = handle { prog(50) } with {
+    St.get() -> fn(s) { (resume(s))(s + 1) }
+    return(x) -> fn(s) { x }
+  }
+  let z = churn(30000, 0)
+  f(1) + z - 30000
+}

@@ -1,0 +1,3 @@
+fn line(n: Int) -> Int { io.println("0123456789012345678901234567890123456789 " <> int.to_string(n))  n }
+fn go(n: Int, acc: Int) -> Int { if n == 0 { acc } else { go(n - 1, acc + line(n)) } }
+pub fn main() -> Int { go(3000, 0) }

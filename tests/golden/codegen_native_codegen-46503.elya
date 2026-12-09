@@ -1,0 +1,2 @@
+fn wrap(k) { fn(x) { x + k } }
+pub fn main() { let f = wrap(10)  f(32) }

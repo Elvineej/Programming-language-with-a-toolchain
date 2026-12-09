@@ -1,0 +1,9 @@
+effect Ask { fn ask() -> Int }
+type O { None, Some(Int) }
+type W { W(O) }
+fn f(w) { match w {
+  W(Some(0)) -> ask()
+  W(Some(n)) -> n + ask()
+  W(None) -> ask() * 2
+} }
+pub fn main() -> Int { handle { f(W(Some(0))) * 10000 + f(W(Some(5))) * 100 + f(W(None)) } with { Ask.ask() -> resume(7) } }

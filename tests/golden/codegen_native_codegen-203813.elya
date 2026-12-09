@@ -1,0 +1,21 @@
+type E { Num(Int), Add(E, E), Mul(E, E), Neg(E) }
+fn simp(e) { match e {
+  Add(Num(0), x) -> x
+  Add(x, Num(0)) -> x
+  Mul(Num(1), x) -> x
+  Mul(x, Num(1)) -> x
+  Mul(Num(0), _) -> Num(0)
+  Mul(_, Num(0)) -> Num(0)
+  Neg(Neg(x)) -> x
+  Neg(Num(n)) -> Num(0 - n)
+  Add(Num(a), Num(b)) -> Num(a + b)
+  Mul(Num(a), Num(b)) -> Num(a * b)
+  other -> other
+} }
+fn ev(e) { match simp(e) {
+  Num(n) -> n
+  Add(a, b) -> ev(a) + ev(b)
+  Mul(a, b) -> ev(a) * ev(b)
+  Neg(a) -> 0 - ev(a)
+} }
+pub fn main() -> Int { ev(Add(Mul(Num(1), Neg(Neg(Num(5)))), Add(Num(0), Mul(Num(3), Num(4))))) }

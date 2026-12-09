@@ -1,0 +1,2 @@
+fn is_pos(n) { n > 0 }
+pub fn main() { if is_pos(3) { 1 } else { 0 } }

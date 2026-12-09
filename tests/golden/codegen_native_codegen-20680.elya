@@ -1,0 +1,2 @@
+fn add5(a, b, c, d, e) { a + b + c + d + e }
+pub fn main() { add5(1, 2, 3, 4, 5) }

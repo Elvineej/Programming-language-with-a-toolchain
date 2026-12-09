@@ -1,0 +1,3 @@
+fn inc(x) { x + 1 }
+fn apply(f, x) { f(x) }
+pub fn main() -> Int { let inc = fn(x) { x + 100 }  apply(inc, 1) }

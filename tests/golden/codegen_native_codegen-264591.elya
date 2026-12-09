@@ -1,0 +1,1 @@
+pub fn main() -> Int { let s = "ab" <> "c"  b(S(s, C(1, N)) == S("abc", C(1, N))) * 100 + b(S("abd", N) == S("abc", N)) * 10 + b(T(True) == S("x", N)) }

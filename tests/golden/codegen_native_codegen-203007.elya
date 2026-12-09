@@ -1,0 +1,8 @@
+type L { Nil, Cons(Int, L) }
+fn build(n, acc) { if n == 0 { acc } else { build(n - 1, Cons(n, acc)) } }
+fn pairs(l, acc) { match l {
+  Cons(a, Cons(b, rest)) -> pairs(rest, acc + a * b)
+  Cons(a, Nil) -> acc + a
+  Nil -> acc
+} }
+pub fn main() -> Int { pairs(build(100001, Nil), 0) % 1000000007 }

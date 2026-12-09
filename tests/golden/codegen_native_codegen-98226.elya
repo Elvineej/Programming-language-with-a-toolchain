@@ -1,0 +1,4 @@
+type L { Nil, Cons(Int, L) }
+fn build(n, acc) { if n == 0 { acc } else { build(n - 1, Cons(n, acc)) } }
+fn len(l, a) { match l { Nil -> a  Cons(_, t) -> len(t, a + 1) } }
+pub fn main() -> Int { len(build(1000000, Nil), 0) }

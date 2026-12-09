@@ -1,0 +1,3 @@
+effect Ask { fn a() -> Int  fn b() -> Int }
+fn body() -> Int { a() + b() }
+pub fn main() -> Int { handle { body() } with { Ask.a() -> resume(10)  Ask.b() -> resume(20)  return(r) -> r } }

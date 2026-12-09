@@ -1,0 +1,9 @@
+fn at(s: String, i: Int) -> Int { if i < string.length(s) { string.byte_at(s, i) } else { 0 - 1 } }
+fn is_digit(c: Int) -> Bool { c >= 48 && c <= 57 }
+fn count(s: String, i: Int, n: Int) -> Int {
+  if i == string.length(s) { n } else {
+    let d = if is_digit(at(s, i)) { 1 } else { 0 }
+    count(s, i + 1, n + d)
+  }
+}
+pub fn main() -> Int { count("a1b22", 0, 0) }

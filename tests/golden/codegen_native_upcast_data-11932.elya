@@ -1,0 +1,4 @@
+effect E { fn e() -> Int }
+fn mk(k: fn() -> Int) -> fn(fn() -> Int) -> fn() -> Int { fn(j) { k } }
+fn use(g: fn(fn() / {E} -> Int) -> fn(fn() -> Int) / {E} -> fn() / {E} -> Int) / {E} -> Int { g(fn() { e() + 15 })(fn() { 3 })() }
+pub fn main() -> Int { handle { use(mk) } with { E.e() -> resume(1) } }

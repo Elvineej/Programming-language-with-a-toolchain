@@ -1,0 +1,5 @@
+effect E { fn e() -> Int }
+type B { B(fn() -> fn() / {E} -> Int) }
+fn mk() -> fn() -> Int { fn() { 5 } }
+fn open(b) { match b { B(f) -> { let r = f()  r() + e() } } }
+pub fn main() -> Int { handle { open(B(mk)) } with { E.e() -> resume(10) } }

@@ -1,0 +1,4 @@
+effect L { fn lg(x: Int) -> Int }
+type P { P(fn(Int) -> Int) }
+fn h(c, b) { match b { P(g) -> { let k = if c { g } else { fn(x) { lg(x) } }  k(3) } } }
+pub fn main() -> Int { handle { h(True, P(fn(x) { x + 1 })) + h(False, P(fn(x) { x })) } with { L.lg(x) -> resume(x * 100)  return(r) -> r } }

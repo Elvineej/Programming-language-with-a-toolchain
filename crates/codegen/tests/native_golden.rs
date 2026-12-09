@@ -103,9 +103,9 @@ fn the_golden_programs_built_natively_agree() {
     let failures = failures.lock().unwrap();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     println!("{total} golden programs built natively agree");
-    // Measured 2026-12-08 (O1): 220, two of them NOT_NATIVE.
+    // Measured 2026-12-08: 220 (O1), 649 (O3), four of them NOT_NATIVE.
     assert!(
-        total >= 220,
+        total >= 649,
         "the golden programs the front end accepts ({total})"
     );
     let _ = std::fs::remove_dir_all(&dir);

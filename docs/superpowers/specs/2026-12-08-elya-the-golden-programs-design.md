@@ -129,3 +129,46 @@ is built after O1, once the files exist.
     since its runner may have no `sh`.
   - Negative controls: a wrong status and a wrong byte of diagnostics are
     each reported, and the runner fails.
+- O3's first slice (2026-12-08): the snapshot also takes the programs in
+  `crates/codegen/tests/*.rs`, each string literal that parses into
+  declarations with a `main`, once by text; a literal that is a
+  `format!`'s template is not a program (its placeholders are Rust's) and is
+  left out, in either source. The set grows to 1,017 programs.
+  - Two more programs are left out as not deterministic: an elapsed time
+    printed, and a recursion without end (where it stops is the machine's).
+  - Two more are `NOT_NATIVE`; the Rust back end refuses them too.
+  - Each runner now has a limit: 60 seconds a program in the script, which
+    runs 4 at once.
+- What it found: the back end in Elya got 8 of the new programs wrong where
+  Rust's does not. `tests/golden/NOT_SELFHOSTED` lists those still wrong.
+  Each must still differ under stage 2, so the list only shrinks.
+  - Fixed: mono.elya's alias rule. `let f2 = f` is eta-expanded, so it is
+    cloned per use, when its function type has an open row anywhere: its
+    own row, its labels' arguments, its parameters, or its result, including
+    inside a constructor's arguments there. This is Rust's `has_open_row`.
+    It now applies to an alias of a top-level function too, which Rust
+    wraps at the binding (rule 2), the same eta-expansion. Not covered
+    yet: an alias of an operation, or of data holding effectful functions,
+    which only a function type is eta-expanded for (Rust renames both). Before, only the
+    function's own row counted and only locals, so `let mk2 = mk`, with `mk`
+    returning an effect-polymorphic function, ran its effectful callback as
+    pure. Six programs spun for ever, and two aliases of the top-level
+    `twice` did too.
+  - Listed: an `if` joining a pure function with an effectful one (an
+    upcast at a join; the back end in Elya gives 4 for 304), and
+    polymorphic recursion (`Nest(List(a))`, refused as too many type
+    instances).
+  - Mutants of the fix, 5: killed 3. These include the constructor case,
+    caught by the hand-written golden program `alias_returning_data.elya`.
+    Two are equivalent today: labels have no arguments yet (F4b), and a
+    parameter whose row is open can only leave the function through its
+    result, which the result's check covers.
+- The review (2026-12-08):
+  - 26 `format!` templates were left out of the snapshot.
+  - The runner keeps the shell's word on a killed program out of its report,
+    and counts only its workers' own lines. Every program must answer, or
+    the run fails. It uses `gtimeout` where there is no `timeout`, and warns
+    when there is neither.
+  - On Windows the Rust loop stops a program after 60 seconds too.
+  - Each listed name must be a golden program the front end accepts, and
+    no name is in both lists.

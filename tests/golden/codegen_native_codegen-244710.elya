@@ -1,0 +1,5 @@
+effect St(s) { fn get() -> s  fn put(v: s) -> Int }
+fn getter() { get() }
+fn putter(v) { put(v) }
+fn dup3() { let v = getter()  putter(v) }
+pub fn main() -> Int { handle { dup3() } with { St.get() -> resume("x")  St.put(v) -> resume(0)  return(r) -> r } }

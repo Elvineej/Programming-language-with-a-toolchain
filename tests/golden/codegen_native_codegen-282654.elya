@@ -1,0 +1,6 @@
+effect Ask { fn ask(f: fn(Int) -> Int) -> Int }
+fn inc(x) { x + 1000 }
+pub fn main() -> Int {
+  let a = inc(1)
+  handle { ask(fn(z) { z * 2 }) } with { Ask.ask(inc) -> { let g = inc  let f = fn(q) { g(q) }  resume(a + f(3)) } }
+}

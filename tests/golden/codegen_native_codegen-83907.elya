@@ -1,0 +1,8 @@
+effect State { fn get() -> Int }
+fn loop_body(n) { if n == 0 { 0 } else { get() + loop_body(n - 1) } }
+pub fn main() -> Int {
+  handle { loop_body(3) } with {
+    State.get() -> resume(2)
+    return(x) -> x
+  }
+}

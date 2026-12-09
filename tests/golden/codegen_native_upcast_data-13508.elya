@@ -1,0 +1,5 @@
+effect E { fn e() -> Int }
+type Option(a) { None, Some(a) }
+fn mko(k: fn() -> Int) -> fn() -> Option(fn() -> Int) { fn() { Some(k) } }
+fn use(g: fn(fn() / {E} -> Int) -> fn() / {E} -> Option(fn() / {E} -> Int)) / {E} -> Int { match g(fn() { 15 })() { Some(k) -> k() + e()  None -> 0 } }
+pub fn main() -> Int { handle { use(mko) } with { E.e() -> resume(1) } }

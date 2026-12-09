@@ -1,0 +1,7 @@
+effect multi Flip { fn flip() -> Bool }
+fn choose() {
+  let a = if flip() { 1 } else { 0 }
+  let b = if flip() { 2 } else { 0 }
+  a * 10 + b
+}
+pub fn main() -> Int { handle choose() with multi { Flip.flip() -> resume(True) * 1000 + resume(False) } }

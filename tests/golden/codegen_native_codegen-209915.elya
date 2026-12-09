@@ -1,0 +1,4 @@
+type List(a) { Nil, Cons(a, List(a)) }
+fn len(l) { match l { Nil -> 0  Cons(_, t) -> 1 + len(t) } }
+fn sum(l) { match l { Nil -> 0  Cons(h, t) -> h + sum(t) } }
+pub fn main() -> Int { sum(Cons(1, Cons(2, Cons(3, Nil)))) * 100 + len(Cons(True, Nil)) }

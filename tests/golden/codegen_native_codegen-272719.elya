@@ -1,0 +1,4 @@
+type W { Wrap(Int) }
+effect L { fn lg(x: Int) -> Int }
+fn ap(f, x) { f(lg(x)) }
+pub fn main() -> Int { handle { match ap(Wrap, 4) { Wrap(h) -> h } } with { L.lg(v) -> resume(v + 1)  return(r) -> r * 10 } }

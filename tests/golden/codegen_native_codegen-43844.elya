@@ -1,0 +1,4 @@
+type L { End, Link(L) }
+type Box { B(Int) }
+fn churn(n) { if n == 0 { 0 } else { let _ = Link(End)  churn(n - 1) } }
+pub fn main() { let a = B(12345)  let _ = churn(100000)  match a { B(x) -> x } }

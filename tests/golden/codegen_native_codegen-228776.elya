@@ -1,0 +1,6 @@
+fn greet(n) { "hi " <> n }
+pub fn main() -> Int {
+  let s = greet("ada")
+  io.println(s <> "!")
+  if s == "hi ada" { 1 } else { 0 }
+}

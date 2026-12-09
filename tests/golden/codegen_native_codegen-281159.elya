@@ -1,0 +1,7 @@
+type W { Wrap(Int) }
+fn unw(w) { match w { Wrap(v) -> v } }
+fn inc(x) { x + 1000 }
+pub fn main() -> Int {
+  let a = inc(1)
+  match Wrap(5) { Wrap(inc) -> { let g = inc  let f = fn(q) { g + q }  a + f(3) } }
+}

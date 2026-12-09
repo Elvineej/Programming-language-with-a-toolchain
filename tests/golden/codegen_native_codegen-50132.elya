@@ -1,0 +1,6 @@
+fn churn(n) { if n == 0 { 0 } else { let _ = mk(n)  churn(n - 1) } }
+fn mk(k) { fn(z) { z + k } }
+fn wrap(k) { let inner = fn(x) { x + k }
+let outer = fn(y) { inner(y) }
+outer }
+pub fn main() { let f = wrap(10)  let _ = churn(100000)  f(32) }

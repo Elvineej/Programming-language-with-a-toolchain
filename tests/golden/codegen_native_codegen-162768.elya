@@ -1,0 +1,7 @@
+effect L { fn lg(x: Int) -> Int }
+fn wrap(f: fn(Int) -> Int) { fn(x: Int) { f(x) + 1 } }
+pub fn main() -> Int {
+  let a = wrap(fn(x) { x * 2 })
+  let b = handle { let w = wrap(fn(x) { lg(x) })  w(3) + w(4) } with { L.lg(x) -> resume(x * 10)  return(r) -> r }
+  a(5) * 1000 + b
+}

@@ -1,0 +1,7 @@
+effect Hold(s) { fn peek() -> s }
+effect W { fn roll(s: Int) -> Int  fn now() -> Int }
+fn spy(body) { handle { body() } with any { op(b) -> { io.println("spy " <> op.name(b) <> " " <> op.show(b))  resume(op.perform(b)) } } }
+fn rec(body) { handle { body() } with any { op(o) -> {
+let v = handle { spy(fn() { peek() }) } with { Hold.peek() -> resume(op.perform(o)) }
+resume(v) } } }
+pub fn main() -> Int { handle { rec(fn() { roll(6) + now() }) } with { W.roll(s) -> resume(s)  W.now() -> resume(7) } }

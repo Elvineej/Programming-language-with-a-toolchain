@@ -1,0 +1,5 @@
+effect N { fn name() -> String }
+fn cls() { match name() { "a" -> 1  "bb" -> 2  _ -> 3 } }
+pub fn main() -> Int {
+  handle { cls() * 100 + cls() * 10 + cls() } with { N.name() -> resume("bb")  return(r) -> r }
+}

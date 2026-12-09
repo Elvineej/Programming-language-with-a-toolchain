@@ -279,15 +279,27 @@ pub fn mono(m: CModule) -> CModule {
 // uses the aliased one at its own type.
 fn eta_alias(locals: List(String), e: CExpr) -> CExpr {
   match e {
-    CExpr(a, b, t, KVar(m)) -> if names_have(locals, m) && (has_var(t) || open_fn(t)) {
+    CExpr(a, b, t, KVar(m)) -> if (names_have(locals, m) && has_var(t)) || open_fn(t) {
       match t { TFn(ps, _, ret) -> CExpr(a, b, t, KLambda(eta_params(ps, 0), CExpr(a, b, ret, KApp(e, eta_args(a, b, ps, 0)))))  _ -> e }
     } else { e }
     _ -> e
   }
 }
-// A function type whose row is open: effect-polymorphic, which rows.elya
-// specializes per use as it does a local lambda (E6: an alias of one).
-fn open_fn(t: Ty) -> Bool { match t { TFn(_, Row(_, ROpen(_)), _) -> True  _ -> False } }
+// A type with an open row anywhere in it: effect-polymorphic, which rows.elya
+// specializes per use as it does a local lambda (E6: an alias of one). Rust's
+// `has_open_row` (anf.rs): a function's own row, its labels' arguments, its
+// parameters, its result (`let mk2 = mk` where `mk` returns a function whose
+// row is open), and a constructor's arguments.
+fn open_fn(t: Ty) -> Bool {
+  match t {
+    TFn(ps, Row(labs, tail), r) -> !closed_tail(tail) || labs_open(labs) || any_open(ps) || open_fn(r)
+    TCon(_, args) -> any_open(args)
+    _ -> False
+  }
+}
+fn closed_tail(t: Tail) -> Bool { match t { RClosed -> True  _ -> False } }
+fn any_open(ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> open_fn(t) || any_open(rest) } }
+fn labs_open(ls: List(Lab)) -> Bool { match ls { Nil -> False  Cons(Lab(_, args, _, _), rest) -> any_open(args) || labs_open(rest) } }
 fn eta_params(ps: List(Ty), i: Int) -> List(CParam) { match ps { Nil -> Nil  Cons(p, rest) -> Cons(CParam("$eta." <> int.to_string(i), p), eta_params(rest, i + 1)) } }
 fn eta_args(a: Int, b: Int, ps: List(Ty), i: Int) -> List(CExpr) { match ps { Nil -> Nil  Cons(p, rest) -> Cons(CExpr(a, b, p, KVar("$eta." <> int.to_string(i))), eta_args(a, b, rest, i + 1)) } }
 fn is_lambda(e: CExpr) -> Bool {

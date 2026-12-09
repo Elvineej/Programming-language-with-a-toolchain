@@ -1,0 +1,11 @@
+type L { Nil, Cons(Int, L) }
+fn build(n) { if n == 0 { Nil } else { Cons(n, build(n - 1)) } }
+fn sum(xs) { match xs { Nil -> 0  Cons(h, t) -> h + sum(t) } }
+pub fn main() -> Int {
+  let xs = build(50)
+  let s0 = "a" <> "z"
+  let s1 = s0 <> int.to_string(sum(xs))
+  let s2 = s1 <> "c"
+  let ys = build(20)
+  sum(xs) * 1000 + sum(ys) * 10 + string.length(s2)
+}

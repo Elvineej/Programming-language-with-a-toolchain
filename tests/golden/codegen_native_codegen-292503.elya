@@ -1,0 +1,4 @@
+effect E { fn e() -> Int }
+fn mk(n) -> fn(Int) -> Int { fn(x) { x + n } }
+fn ap(f: fn(Int) -> fn(Int) / {E} -> Int) -> Int { let r = f(1)  r(2) + e() }
+pub fn main() -> Int { handle { ap(mk) } with { E.e() -> resume(10) } }

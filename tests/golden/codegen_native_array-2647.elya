@@ -1,0 +1,17 @@
+fn fill(xs: Array(String), i: Int, n: Int) -> Array(String) {
+  if i == n { xs } else { fill(array.push(xs, "s" <> int.to_string(i)), i + 1, n) }
+}
+fn churn(i: Int, acc: Int) -> Int {
+  if i == 0 { acc } else { churn(i - 1, acc + string.length("junk" <> int.to_string(i))) }
+}
+fn joined(borrow xs: Array(String), i: Int, acc: Int) -> Int {
+  if i == array.length(xs) { acc } else { joined(xs, i + 1, acc + string.length(array.get(xs, i) <> "!")) }
+}
+pub fn main() -> Int {
+  let xs = fill(array.new(), 0, 300)
+  let a = churn(500, 0)
+  let xs = array.set(xs, 0, "replaced" <> int.to_string(a))
+  let b = churn(500, 0)
+  io.println(array.get(xs, 0) <> " " <> array.get(xs, 299))
+  joined(xs, 0, 0) + b
+}

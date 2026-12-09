@@ -1,0 +1,2 @@
+import util
+pub fn main() -> Int { util.g(1) }

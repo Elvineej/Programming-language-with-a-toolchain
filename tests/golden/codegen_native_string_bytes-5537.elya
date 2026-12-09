@@ -1,0 +1,4 @@
+fn grow(s: String, n: Int) -> String { if n == 0 { s } else { grow(s <> int.to_string(n % 10), n - 1) } }
+fn head(s: String, i: Int, acc: Int) -> Int { if i == 8 || i == string.length(s) { acc } else { head(s, i + 1, acc * 3 + string.byte_at(s, i)) } }
+fn walk(s: String, i: Int, acc: Int) -> Int { if i == string.length(s) { acc } else { walk(s, i + 1, (acc + head(string.slice(s, i, string.length(s)), 0, 0)) % 1000003) } }
+pub fn main() -> Int { walk(grow("", 3000), 0, 0) }

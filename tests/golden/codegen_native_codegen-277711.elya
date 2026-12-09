@@ -1,0 +1,6 @@
+pub fn main() -> Int {
+  let ap = fn(g) { g() + 1 }
+  let ap2 = ap
+  let r = { let ap = 5  ap2(fn() { ap }) }
+  r
+}

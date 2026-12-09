@@ -1,0 +1,6 @@
+effect S { fn get() -> Int }
+pub fn main() -> Int {
+  let x = fn(y) { y * 3 }
+  let x = fn(g) { g() + x(4) }
+  handle { x(fn() { get() }) + x(fn() { 1 }) * 100 } with { S.get() -> resume(7)  return(r) -> r }
+}

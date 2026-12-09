@@ -1,0 +1,3 @@
+type List(a) { Nil, Cons(a, List(a)) }
+fn seven(l) { 7 }
+pub fn main() -> Int { seven(Nil) + seven(Cons(Nil, Nil)) }

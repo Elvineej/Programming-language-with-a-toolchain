@@ -1,0 +1,3 @@
+type T { A, B, C(T) }
+fn f(n) { match n { A -> 0  B -> 1  C(m) -> match m { A -> 10  B -> 11  C(_) -> 12 } } }
+pub fn main() { f(C(C(B))) }

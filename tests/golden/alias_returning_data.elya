@@ -1,0 +1,7 @@
+effect S { fn get() -> Int }
+type Box(a) { Box(a) }
+fn mk(n) { Box(fn(g) { g() + n }) }
+pub fn main() -> Int {
+  let m2 = mk
+  match m2(1) { Box(f) -> handle { f(fn() { get() }) } with { S.get() -> resume(7)  return(r) -> r } }
+}

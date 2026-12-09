@@ -1,0 +1,2 @@
+type Opt { None, Some(Int) }
+pub fn main() { match Some(42) { None -> 0  Some(x) -> x } }

@@ -1,0 +1,11 @@
+effect S { fn get() -> Int }
+effect T { fn t() -> Int }
+fn go(n, acc) {
+  if n == 0 { acc + t() } else {
+    let x = handle { get() + t() } with { S.get() -> resume(1)  return(r) -> r }
+    go(n - 1, acc + x)
+  }
+}
+pub fn main() -> Int {
+  handle { go(1000000, 0) } with { T.t() -> resume(2)  return(r) -> r }
+}

@@ -1,0 +1,2 @@
+type T { A, B, C(Int) }
+pub fn main() { match C(7) { A -> 1  B -> 2  C(x) -> x } }

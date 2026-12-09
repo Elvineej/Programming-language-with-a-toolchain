@@ -1,0 +1,2 @@
+type Box { Mk(Unit) }
+pub fn main() { let u = io.println("x")  let b = Mk(u)  let c = match b { Mk(v) -> Mk(v) }  match c { Mk(w) -> 5 } }

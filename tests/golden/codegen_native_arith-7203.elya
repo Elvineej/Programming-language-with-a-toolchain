@@ -1,0 +1,3 @@
+effect W { fn roll(s: Int) -> Int }
+fn g() / {W} -> Int { int.wrapping_mul(roll(6), int.shl(roll(1), roll(2))) }
+pub fn main() -> Int { handle { g() } with { W.roll(s) -> resume(s + 1) } }

@@ -1,0 +1,5 @@
+type L { Nil, Cons(Int, L) }
+fn head_or(d, xs) { match xs { Nil -> d  Cons(h, t) -> h } }
+fn wrap(xs) { fn(d) { head_or(d, xs) } }
+fn churn(n) { if n == 0 { 0 } else { let _ = Cons(1, Nil)  churn(n - 1) } }
+pub fn main() { let f = wrap(Cons(7, Nil))  let _ = churn(100000)  f(0) }

@@ -1,0 +1,8 @@
+import elya/async
+pub fn main() -> Int {
+  match async.scope(fn() {
+    let s = match async.scope(fn() { 4 }) { AsyncFinished(v) -> v  AsyncDeadlocked(ids) -> 0 - 1 }
+    async_yield()
+    s
+  }) { AsyncFinished(v) -> v  AsyncDeadlocked(ids) -> 0 - 2 }
+}

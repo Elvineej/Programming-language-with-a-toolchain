@@ -1,0 +1,2 @@
+fn deep(n: Int, a: Int, b: Int) -> Int { if n == 0 { a - b } else { 1 + deep(n - 1, b, a + 1) } }
+pub fn main() -> Int { io.println("before")  deep(1000000, 1, 2) }

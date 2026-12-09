@@ -1,0 +1,5 @@
+effect E { fn e() -> Int }
+fn mk() -> fn() -> Int { fn() { 5 } }
+fn call2(f, g) { let r = f()  r() + g() }
+fn wrap_it(g) { call2(mk, g) }
+pub fn main() -> Int { wrap_it(fn() { 10 }) * 100 + handle { wrap_it(fn() { e() }) } with { E.e() -> resume(10) } }

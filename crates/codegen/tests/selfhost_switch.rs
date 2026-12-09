@@ -79,6 +79,33 @@ fn stage_build(root: &Path, compiler: &Path, source: &Path, out: &Path) -> (bool
     (out.exists(), text)
 }
 
+/// A golden program's run, stopped after 60 seconds as scripts/golden.sh
+/// stops it: its stdout, and its status (`None` when stopped or killed).
+fn limited(mut child: std::process::Child) -> (String, Option<i32>) {
+    let mut out = child.stdout.take().expect("its stdout");
+    let reader = std::thread::spawn(move || {
+        let mut s = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut out, &mut s);
+        s
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let code = loop {
+        if let Some(status) = child.try_wait().expect("wait for a golden program") {
+            break status.code();
+        }
+        if std::time::Instant::now() > deadline {
+            // The program stage 2 started may outlive it and keep its stdout
+            // open: the reader is left behind, not waited for.
+            let _ = child.kill();
+            let _ = child.wait();
+            return (String::new(), None);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    let said = reader.join().expect("its stdout");
+    (String::from_utf8_lossy(&said).into_owned(), code)
+}
+
 /// What `elya check` prints for `text` at `path`: its diagnostics rendered,
 /// its modules read beside it as the CLI reads them.
 fn rendered(path: &Path, text: &str) -> String {
@@ -293,11 +320,12 @@ fn switch() {
             .filter(|(name, _, _)| !not_native.contains(name))
             .collect();
         let total = work.len();
+        let known = std::sync::Arc::new(golden::not_selfhosted(&root));
         let work = std::sync::Arc::new(std::sync::Mutex::new(work));
         let failures = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let workers: Vec<_> = (0..4)
             .map(|_| {
-                let (work, failures) = (work.clone(), failures.clone());
+                let (work, failures, known) = (work.clone(), failures.clone(), known.clone());
                 let (gold, stage2, root) = (gold.clone(), stage2.clone(), root.clone());
                 std::thread::spawn(move || loop {
                     let Some((name, text, want)) = work.lock().unwrap().pop() else {
@@ -315,15 +343,24 @@ fn switch() {
                             "--std",
                             &slashed(&root.join("src/std")),
                         ])
-                        .output()
+                        .stdout(std::process::Stdio::piped())
+                        .stderr(std::process::Stdio::null())
+                        .spawn()
                         .expect("run stage 2");
-                    let said = String::from_utf8_lossy(&o.stdout);
+                    let (said, code) = limited(o);
                     let wanted = format!("{}{}", want.stdout, want.diagnostics);
-                    if said != wanted || o.status.code() != Some(want.status) {
+                    let agrees = said == wanted && code == Some(want.status);
+                    if known.contains(&name) {
+                        if agrees {
+                            failures
+                                .lock()
+                                .unwrap()
+                                .push(format!("{name}: agrees: take it off NOT_SELFHOSTED"));
+                        }
+                    } else if !agrees {
                         failures.lock().unwrap().push(format!(
                             "{name}: status {:?} (want {}), said {said:?} (want {wanted:?})",
-                            o.status.code(),
-                            want.status
+                            code, want.status
                         ));
                     }
                 })
@@ -335,8 +372,8 @@ fn switch() {
         let failures = failures.lock().unwrap();
         assert!(failures.is_empty(), "{}", failures.join("\n"));
         println!("stage 2 runs {total} golden programs as they expect");
-        // Measured 2026-12-08 (O1): 568.
-        assert!(total >= 568, "the golden programs ({total})");
+        // Measured 2026-12-08: 568 (O1), 1,013 (O3).
+        assert!(total >= 1_013, "the golden programs ({total})");
     } else {
         let o = Command::new("sh")
             .current_dir(&root)
@@ -363,8 +400,8 @@ fn switch() {
             .and_then(|n| n.parse().ok())
             .expect("the runner's count");
         println!("stage 2 runs {agree} golden programs as they expect");
-        // Measured 2026-12-08 (O1): 568.
-        assert!(agree >= 568, "the golden programs ({agree})");
+        // Measured 2026-12-08: 568 (O1), 1,011 (O3; two in NOT_SELFHOSTED).
+        assert!(agree >= 1_011, "the golden programs ({agree})");
     }
     // Each stage builds the examples as the Rust compiler does, or refuses one
     // by name.

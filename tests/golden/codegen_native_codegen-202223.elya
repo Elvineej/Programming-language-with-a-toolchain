@@ -1,0 +1,7 @@
+type P { P(Int, Q) }
+type Q { Q(Int) }
+fn f(p, x) { match p {
+  P(x, Q(1)) -> x
+  P(_, Q(_)) -> x
+} }
+pub fn main() -> Int { f(P(5, Q(1)), 9) * 100 + f(P(5, Q(2)), 9) }

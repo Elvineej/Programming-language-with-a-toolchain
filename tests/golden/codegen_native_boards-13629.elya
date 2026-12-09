@@ -1,0 +1,29 @@
+type L { Nil, Cons(Int, L) }
+fn len(xs: L, acc: Int) -> Int { match xs { Nil -> acc  Cons(_, t) -> len(t, acc + 1) } }
+fn not(f: Bool) -> Bool { if f { False } else { True } }
+fn s3(n: Int, x: Int, y: Int) -> Int { if n == 0 { x * 3 + y } else { s3(n - 1, y, x + 1) } }
+fn p3(p: L, n: Int, x: Int) -> Int { if n == 0 { len(p, x) } else { p3(Cons(n, p), n - 1, x + 2) } }
+fn ppp(p: L, q: L, r: L, n: Int) -> Int { if n == 0 { len(p, 0) * 100 + len(q, 0) * 10 + len(r, 0) } else { ppp(q, r, Cons(n, p), n - 1) } }
+fn p5(p: L, q: L, r: L, s: L, t: L) -> Int { match t { Nil -> len(p, 0) + 2 * len(q, 0) + 3 * len(r, 0) + 4 * len(s, 0)  Cons(_, u) -> p5(q, r, s, Cons(1, p), u) } }
+fn wwpw(x: Int, y: Int, p: L, z: Int) -> Int { if z == 0 { x - y + len(p, 0) } else { wwpw(y, x + z, Cons(z, p), z - 1) } }
+fn w5(a: Int, b: Int, c: Int, d: Int, e: Int) -> Int { if e == 0 { a + 2 * b + 3 * c + 4 * d } else { w5(b, c, d, a + e, e - 1) } }
+fn wwb(x: Int, y: Int, f: Bool) -> Int { if x == 0 { if f { y } else { 0 - y } } else { wwb(x - 1, y + x, not(f)) } }
+fn pwp(p: L, x: Int, q: L) -> Int { if x == 0 { len(p, 0) - 2 * len(q, 0) } else { pwp(q, x - 1, Cons(x, p)) } }
+fn wwwb(x: Int, y: Int, z: Int, f: Bool) -> Int { if z == 0 { if f { x } else { y } } else { wwwb(y, x + z, z - 1, not(f)) } }
+fn ring1(n: Int, x: Int, y: Int) -> Int { if n == 0 { x * 7 + y } else { ring2(Cons(x, Nil), n, y, Nil, x) } }
+fn ring2(p: L, n: Int, x: Int, q: L, y: Int) -> Int { ring3(n, x + len(p, 0), y, len(q, 0), 1) }
+fn ring3(n: Int, b: Int, c: Int, d: Int, e: Int) -> Int { ring4(Cons(b, Nil), n, c + d + e) }
+fn ring4(p: L, n: Int, x: Int) -> Int { ring5(n - 1, x + len(p, 0), n == 3) }
+fn ring5(n: Int, x: Int, f: Bool) -> Int { ring1(n, x - 1, if f { 1 } else { 2 }) }
+fn deep(n: Int, a: Int, b: Int) -> Int { if n == 0 { a - b } else { 1 + deep(n - 1, b, a + 1) } }
+fn deep5(n: Int, a: Int, p: L, b: Int, c: Int) -> Int { if n == 0 { a + b + c + len(p, 0) } else { deep5(n - 1, b, Cons(c, p), c, a) + 1 } }
+fn callk(k: fn(Int, Int, Int, Int) -> Int, n: Int) -> Int { if n == 0 { k(1, 2, 3, 4) } else { k(n, n + 1, n + 2, n + 3) + callk(k, n - 1) } }
+fn show(x: Int) -> Int { io.println(int.to_string(x))  x }
+pub fn main() -> Int {
+let k = 5
+let a = show(s3(1000, 1, 2)) + show(p3(Nil, 100, 0)) + show(ppp(Nil, Nil, Nil, 100))
+let b = show(p5(Nil, Nil, Nil, Nil, Cons(1, Cons(2, Cons(3, Cons(4, Cons(5, Cons(6, Cons(7, Nil))))))))) + show(wwpw(1, 2, Nil, 100))
+let c = show(w5(1, 2, 3, 4, 100)) + show(wwb(100, 0, True)) + show(pwp(Nil, 101, Nil)) + show(wwwb(1, 2, 101, False))
+let d = show(ring1(1000, 1, 2)) + show(deep(3000, 1, 2)) + show(deep5(3000, 1, Nil, 2, 3))
+a + b + c + d + show(callk(fn(a, b, c, d) { a * 1000 + b * 100 + c * 10 + d - k }, 100))
+}

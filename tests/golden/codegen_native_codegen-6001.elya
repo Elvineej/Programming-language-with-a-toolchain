@@ -1,0 +1,1 @@
+pub fn main() { io.println("hello") io.println("world") 7 }

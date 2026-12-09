@@ -1,0 +1,4 @@
+effect L { fn lg(x: Int) -> Int }
+type B { B(fn(Int) / {L} -> Int) }
+fn call(b) { match b { B(g) -> g(5) } }
+pub fn main() -> Int { let p = fn(x) { x + 7 }  handle { call(B(p)) } with { L.lg(x) -> resume(x * 100)  return(r) -> r } }

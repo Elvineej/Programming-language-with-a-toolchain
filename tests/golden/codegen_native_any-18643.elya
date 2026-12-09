@@ -1,0 +1,5 @@
+type Opt(a) { No, Yes(a) }
+type Nest(a) { Z(a), S(Nest(Opt(a))) }
+effect E { fn e() -> Nest(Int) }
+fn replay(body) { handle { body() } with any { op(o) -> resume(op.decode(o, "S(Z(Yes(1)))")) } }
+pub fn main() -> Int { match replay(fn() { e() }) { Z(n) -> 1  S(m) -> 2 } }

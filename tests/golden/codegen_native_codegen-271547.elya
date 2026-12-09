@@ -1,0 +1,2 @@
+type Option(a) { None, Some(a) }
+pub fn main() -> Int { let f = Some  match f(3) { Some(x) -> x  None -> 0 } }

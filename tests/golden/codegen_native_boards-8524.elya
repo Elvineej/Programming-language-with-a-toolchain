@@ -1,0 +1,5 @@
+type Tree { Leaf, Branch(Tree, Tree) }
+fn build(depth: Int) -> Tree { if depth == 0 { Leaf } else { Branch(build(depth - 1), build(depth - 1)) } }
+fn count(t: Tree) -> Int { match t { Leaf -> 1  Branch(a, b) -> 1 + count(a) + count(b) } }
+fn rounds(n: Int, acc: Int) -> Int { if n == 0 { acc } else { let t = build(9)  rounds(n - 1, acc + count(t)) } }
+pub fn main() -> Int { rounds(3, 0) }

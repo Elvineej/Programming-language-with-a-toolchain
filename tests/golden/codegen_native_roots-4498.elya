@@ -1,0 +1,3 @@
+fn label(i: Int) -> String { "#" <> int.to_string(i) }
+fn go(s: String, i: Int) -> Int { string.length(label(i)) + string.length(s) }
+pub fn main() -> Int { go("ab", 3) }

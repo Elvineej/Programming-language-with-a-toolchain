@@ -1,0 +1,7 @@
+type List(a) { Nil, Cons(a, List(a)) }
+effect W { fn roll(s: Int) -> Int }
+fn rec(body) { handle { body() } with any { op(o) -> {
+io.println(if Cons(o, Nil) == Nil { "x" } else { "y" })
+io.println(if Cons(o, Nil) == Cons(o, Nil) { "x" } else { "y" })
+resume(op.perform(o)) } } }
+pub fn main() -> Int { handle { rec(fn() { roll(6) }) } with { W.roll(s) -> resume(s) } }

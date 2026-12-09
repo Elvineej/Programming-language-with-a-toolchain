@@ -1,0 +1,4 @@
+type List(a) { Nil, Cons(a, List(a)) }
+type Bag { Bag(List(fn(Int) -> Int)) }
+fn first(b) { match b { Bag(l) -> match l { Nil -> 0  Cons(f, _) -> f(10) } } }
+pub fn main() -> Int { first(Bag(Cons(fn(x) { x * 3 }, Nil))) }

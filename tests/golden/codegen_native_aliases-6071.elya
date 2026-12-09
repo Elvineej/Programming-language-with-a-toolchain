@@ -1,0 +1,8 @@
+effect S { fn get() -> Int }
+fn y(n: Int) -> Int { n * 1000 }
+pub fn main() -> Int {
+  let y = fn(n) { fn(g) { g() + n } }
+  let x = y
+  let k = (fn(v) { let y = v  x(y) })(1000)
+  handle { k(fn() { get() }) } with { S.get() -> resume(7) }
+}

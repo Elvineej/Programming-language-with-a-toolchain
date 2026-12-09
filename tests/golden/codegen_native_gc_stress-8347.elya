@@ -1,0 +1,12 @@
+effect Ask { fn ask() -> Int }
+fn f() {
+  let r = {
+    let dead = "d" <> "e"
+    let n = string.length(dead)
+    let t = "x" <> "y"
+    let k = ask()
+    t <> int.to_string(n + k)
+  }
+  string.length(r)
+}
+pub fn main() -> Int { handle { f() } with { Ask.ask() -> resume(1) } }

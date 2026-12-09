@@ -1,0 +1,9 @@
+pub fn main() -> Int {
+  let s = "a" <> "b"
+  let s = s <> "c"
+  let dead = "d" <> "e"
+  let t = { let s = "x" <> "y"  let dead = s <> "q"  dead <> "z" }
+  let u = { let dead = t <> "!"  dead <> s }
+  io.println(u)
+  string.length(s) * 100 + string.length(u)
+}

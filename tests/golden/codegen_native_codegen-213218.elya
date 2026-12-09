@@ -1,0 +1,6 @@
+effect L { fn lg(x: Int) -> Int }
+type Box(a) { Box(fn(a) / {L} -> a, a) }
+fn open(b) { match b { Box(f, v) -> f(f(v)) } }
+pub fn main() -> Int {
+  handle { open(Box(fn(n) { lg(n) + 1 }, 4)) } with { L.lg(v) -> resume(v * 3)  return(r) -> r }
+}

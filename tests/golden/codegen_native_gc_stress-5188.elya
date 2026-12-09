@@ -1,0 +1,8 @@
+effect multi Flip { fn flip() -> Bool }
+fn choose() {
+  let s = "p" <> "q"
+  let a = if flip() { s <> "1" } else { s <> "22" }
+  let b = a <> "r"
+  string.length(b) * 10 + string.length(s)
+}
+pub fn main() -> Int { handle choose() with multi { Flip.flip() -> resume(True) * 1000 + resume(False) } }

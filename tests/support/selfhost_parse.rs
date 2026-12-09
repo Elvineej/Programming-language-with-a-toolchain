@@ -109,6 +109,12 @@ impl Corpus {
 fn sources(dir: &Path, extension: &str, recurse: bool, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).expect("source directory") {
         let path = entry.expect("source directory entry").path();
+        // The golden programs are copies of the tests' own programs, already
+        // here as literals, with lists that say which ones each back end is
+        // known to get wrong (spec 2026-12-08-elya-the-golden-programs).
+        if path.ends_with("tests/golden") {
+            continue;
+        }
         if recurse && path.is_dir() {
             sources(&path, extension, true, out);
         } else if path.extension().is_some_and(|ext| ext == extension) {

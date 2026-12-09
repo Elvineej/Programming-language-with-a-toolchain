@@ -1,0 +1,5 @@
+type List(a) { Nil, Cons(a, List(a)) }
+effect St(s) { fn get() -> s  fn put(v: s) -> Int }
+fn len(l) { match l { Nil -> 0  Cons(_, t) -> 1 + len(t) } }
+fn twice_get(d) { handle { len(get()) + len(get()) } with { St.get() -> resume(d)  St.put(v) -> resume(0)  return(r) -> r } }
+pub fn main() -> Int { twice_get(Cons(1, Cons(2, Nil))) * 10 + twice_get(Cons(True, Nil)) }

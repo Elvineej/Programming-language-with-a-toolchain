@@ -1,0 +1,10 @@
+status 1 stdout 0 diagnostics 755
+[31m[E0600] Error:[0m no module `wrap`
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mcodegen_selfhost_backend-23532.elya:1:1[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m [31mi[0m[31mm[0m[31mp[0m[31mo[0m[31mr[0m[31mt[0m[31m [0m[31mw[0m[31mr[0m[31ma[0m[31mp[0m
+ [38;5;240m  │[0m [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m      [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m no such file
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: a module `wrap` is the file `wrap.elya` next to the program
+[38;5;246m───╯[0m

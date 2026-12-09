@@ -1,0 +1,5 @@
+type L { Nil, Cons(Int, L) }
+effect Ask { fn ask() -> Int }
+fn build(n, acc) { if n == 0 { acc } else { build(n - 1, Cons(n, acc)) } }
+fn sum(l) { match l { Nil -> 0  Cons(h, t) -> { let g = Cons(h, Cons(h, Cons(h, Nil)))  h + ask() + sum(t) } } }
+pub fn main() -> Int { handle { sum(build(4000, Nil)) } with { Ask.ask() -> resume(7)  return(r) -> r } }

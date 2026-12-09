@@ -1,0 +1,5 @@
+effect L { fn lg(x: Int) -> Int }
+fn apply(f: fn(Int) -> Int) -> Int { f(3) * 2 }
+pub fn main() -> Int {
+  handle { let k = fn(y) { apply(fn(x) { lg(x) + y }) }  k(1) + k(2) } with { L.lg(x) -> resume(x * 10)  return(r) -> r }
+}

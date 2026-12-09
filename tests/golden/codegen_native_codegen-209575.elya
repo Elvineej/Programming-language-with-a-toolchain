@@ -1,0 +1,6 @@
+fn compose(f, g) { fn(x) { g(f(x)) } }
+pub fn main() -> Int {
+  let h = compose(fn(n) { n + 1 }, fn(n) { n * 10 })
+  let b = compose(fn(n) { n > 3 }, fn(c) { if c { 7 } else { 9 } })
+  h(4) + b(5)
+}

@@ -1,0 +1,7 @@
+effect K { fn k(f: fn(Int) -> Int) -> Int  fn n() -> Int }
+fn rec(body) { handle { body() } with any { op(o) -> { io.println(if o != o { "diff" } else { "same" })  resume(op.perform(o)) } } }
+pub fn main() -> Int {
+let a = handle { rec(fn() { n() }) } with { K.k(f) -> resume(f(1))  K.n() -> resume(5) }
+let b = handle { rec(fn() { k(fn(x) { x + a }) }) } with { K.k(f) -> resume(f(1))  K.n() -> resume(5) }
+a + b
+}

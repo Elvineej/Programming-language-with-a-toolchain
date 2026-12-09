@@ -1,0 +1,9 @@
+effect S { fn get() -> Int }
+pub fn main() -> Int {
+  let ap = fn(g) { g() + 1 }
+  let ap2 = ap
+  let ap3 = ap2
+  let a = ap3(fn() { 5 })
+  let b = handle { ap3(fn() { get() }) } with { S.get() -> resume(7)  return(r) -> r }
+  a * 100 + b
+}

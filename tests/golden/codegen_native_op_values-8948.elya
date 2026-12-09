@@ -1,0 +1,11 @@
+effect W { fn roll(s: Int) -> Int  fn put(n: Int, w: String) -> Unit }
+fn pick(o, p) { if op.name(o) == "W.roll" { o } else { p } }
+fn same(o, p) { o == p }
+fn differ(o, p) { o != p }
+fn rec(body) { handle { body() } with any { op(o) -> {
+let q = pick(o, o)
+io.println(if same(o, q) { "same" } else { "diff" })
+io.println(if differ(q, o) { "diff" } else { "same" })
+resume(op.perform(q))
+} } }
+pub fn main() -> Int { handle { rec(fn() { put(1, "x")  roll(6) }) } with { W.roll(s) -> resume(s)  W.put(n, w) -> resume(Unit) } }

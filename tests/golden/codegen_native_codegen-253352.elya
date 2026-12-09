@@ -1,0 +1,7 @@
+fn mk(k: Int) -> fn(Int) -> fn(Int, Int, Int, Int) -> Int {
+  fn(m) { fn(a, b, c, d) { a + b + c + d + k * m } }
+}
+pub fn main() -> Int {
+  let g = mk(10)(2)
+  g(1, 2, 3, 4)
+}

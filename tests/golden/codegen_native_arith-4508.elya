@@ -1,0 +1,2 @@
+fn not(b: Bool) -> Bool { !b }
+pub fn main() -> Int { let a = if not(True) { 1 } else { 2 }  let b = if !!(1 < 2) { 10 } else { 20 }  a + b }

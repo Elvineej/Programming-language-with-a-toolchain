@@ -1,0 +1,2 @@
+type B { B(fn(Int) -> Int) }
+pub fn main() -> Int { let f = fn(x) { x + 1 }  match B(f) { B(g) -> g(41) } }

@@ -1,0 +1,6 @@
+type List(a) { Nil, Cons(a, List(a)) }
+fn join(l, sep) { match l { Nil -> ""  Cons(h, Nil) -> h  Cons(h, t) -> h <> sep <> join(t, sep) } }
+pub fn main() -> Int {
+  io.println(join(Cons("a", Cons("b", Cons("c", Nil))), ", "))
+  0
+}

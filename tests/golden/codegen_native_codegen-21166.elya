@@ -1,0 +1,6 @@
+fn f(x) {
+  let x = x * 2
+  x + 20
+}
+fn g(x) { x + f(x) }
+pub fn main() { g(10) }

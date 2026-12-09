@@ -1,0 +1,6 @@
+pub fn main() -> Int {
+  handle { w(False) } with {
+    S.get() -> resume(1)
+    return(r) -> r * 10
+  }
+}

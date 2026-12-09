@@ -1,0 +1,11 @@
+effect S { fn get() -> Int }
+effect T { fn t() -> Int }
+fn h() -> Int {
+  handle { get() + get() } with {
+    S.get() -> t() + resume(1)
+    return(r) -> r * 100
+  }
+}
+pub fn main() -> Int {
+  handle { h() } with { T.t() -> resume(3)  return(r) -> r }
+}

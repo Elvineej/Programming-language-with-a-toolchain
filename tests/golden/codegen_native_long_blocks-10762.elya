@@ -1,0 +1,4 @@
+pub fn main() -> Int {
+  io.println(float.to_string(floats()))
+  (in_lambda() + in_arm(Yes(3)) + in_if(True) + in_handle() + in_function() + in_alias() + generic_local() + in_row() + in_any() + in_return() + in_effectful_lambda() + quad()(1, 2, 3, 4)) % 1000003
+}

@@ -1,0 +1,3 @@
+effect Ask { fn ask(x: L) -> Bool }
+fn go(n) / {Ask} { if ask(build(n, N)) { 1 } else { 0 } }
+pub fn main() -> Int { handle { go(3) + go(2) * 10 } with { Ask.ask(l) -> resume(l == C(1, C(2, C(3, N))))  return(v) -> v } }

@@ -1,0 +1,4 @@
+type Box { Mk(String) }
+type Waste { Two(Int, Int) }
+fn churn(n) { if n == 0 { 0 } else { let _ = Two(0, 0)  churn(n - 1) } }
+pub fn main() { let b = Mk("hello")  let _ = churn(100000)  let _ = match b { Mk(s) -> io.println(s) }  0 }

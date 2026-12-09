@@ -1,0 +1,3 @@
+fn id(x) { x }
+fn apply(f, x) { f(x) }
+pub fn main() -> Int { if apply(id, True) { apply(id, 7) } else { 0 } }

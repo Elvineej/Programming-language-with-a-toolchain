@@ -3,3 +3,5 @@
 # only shrinks.
 any_handler-18276.elya
 levels_agree-10553.elya
+codegen_native_any-18643.elya
+codegen_native_std_async-5639.elya

@@ -1,0 +1,5 @@
+effect L { fn lg(x: Int) -> Int }
+fn logd(x) { lg(x) + 1 }
+fn inc(x) { x + 1 }
+fn twice(f, x) { f(f(x)) }
+pub fn main() -> Int { handle { twice(logd, 5) + twice(inc, 0) } with { L.lg(v) -> resume(v * 2)  return(r) -> r } }

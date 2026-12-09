@@ -1,0 +1,2 @@
+type W { Wrap(Int) }
+pub fn main() -> Int { let f = Wrap  match f(5) { Wrap(h) -> h } }

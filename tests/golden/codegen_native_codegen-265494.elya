@@ -1,0 +1,1 @@
+pub fn main() -> Int { let x = build(200000, N)  let y = build(200000, N)  let z = build(200000, C(7, N))  b(x == y) * 10 + b(x == z) }

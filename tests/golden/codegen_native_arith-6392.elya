@@ -1,0 +1,9 @@
+type L { Nil, Cons(Int, L) }
+fn fnv(xs: L, h: Int) -> Int { match xs { Nil -> h  Cons(x, r) -> fnv(r, int.wrapping_mul(int.xor(h, x), 1099511628211)) } }
+fn xs(s: Int) -> Int { let a = int.xor(s, int.shl(s, 13))  let b = int.xor(a, int.ushr(a, 7))  int.xor(b, int.shl(b, 17)) }
+fn run(n: Int, s: Int, acc: Int) -> Int { if n == 0 { int.xor(s, acc) } else { run(n - 1, xs(s), int.wrapping_add(acc, s)) } }
+pub fn main() -> Int {
+let h = fnv(Cons(104, Cons(105, Cons(33, Nil))), int.wrapping_sub(0, 3750763034362895579))
+io.println(int.to_string(h))
+int.xor(h, run(100000, 88172645463325252, 0))
+}

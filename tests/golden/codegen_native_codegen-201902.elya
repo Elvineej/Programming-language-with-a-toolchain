@@ -1,0 +1,7 @@
+type O { None, Some(Int) }
+fn f(o) { match o {
+  Some(0) -> 10
+  Some(n) -> n
+  None -> 0 - 1
+} }
+pub fn main() -> Int { f(Some(0)) * 10000 + f(Some(42)) * 10 + f(None) }

@@ -1,0 +1,6 @@
+effect W { fn roll(s: Int) -> Int  fn ok() -> Bool }
+fn game() / {W} -> Int { let a = -roll(6)  if !ok() { a } else { a * 2 } }
+pub fn main() -> Int {
+let f = fn(x: Int) { -x }
+f(handle { game() } with { W.roll(s) -> resume(s + 1)  W.ok() -> resume(False) })
+}

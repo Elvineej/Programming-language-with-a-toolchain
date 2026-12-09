@@ -1,0 +1,5 @@
+effect N { fn name() -> String }
+fn hello() { "hello, " <> name() }
+pub fn main() -> Int {
+  handle { io.println(hello())  0 } with { N.name() -> resume("ada")  return(r) -> r }
+}

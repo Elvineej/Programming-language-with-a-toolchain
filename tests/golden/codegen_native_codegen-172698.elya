@@ -1,0 +1,14 @@
+effect Yield { fn yld() -> Unit }
+effect Log { fn emit(d: Int) -> Unit }
+type Task { Done(Int), Paused(fn() / {Log} -> Task) }
+fn work(id: Int, n: Int) -> Int { if n == 0 { id } else { let _ = emit(id)  let _ = yld()  work(id, n - 1) } }
+fn spawn(id: Int, n: Int) -> Task { handle { work(id, n) } with { Yield.yld() -> Paused(fn() { resume(Unit) })  return(x) -> Done(x) } }
+fn finish(t: Task) -> Int { match t { Done(x) -> x  Paused(k) -> finish(k()) } }
+fn run2(a: Task, b: Task) -> Int { match a { Done(x) -> x + finish(b)  Paused(k) -> run2(b, k()) } }
+pub fn main() -> Int {
+  let f = handle { run2(spawn(1, 3), spawn(2, 2)) } with {
+    Log.emit(d) -> fn(acc) { (resume(Unit))(acc * 10 + d) }
+    return(x) -> fn(acc) { acc * 10 + x }
+  }
+  f(0)
+}

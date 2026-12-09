@@ -1,0 +1,13 @@
+type L { Nil, Cons(Int, L) }
+         effect S { fn get() -> Int }
+         effect T { fn t() -> Int }
+         fn build(n, acc) { if n == 0 { acc } else { build(n - 1, Cons(n, acc)) } }
+         fn lenacc(l, a) { match l { Nil -> a  Cons(_, t) -> lenacc(t, a + 1) } }
+         fn user() -> Int {
+           let l = build(20000, Nil)
+           handle { get() + lenacc(l, 0) } with {
+             S.get() -> { let m = build(10000, Nil)  let x = t()  let junk = lenacc(build(30000, Nil), 0)  resume(x + lenacc(m, 0) + lenacc(l, 0)) + junk }
+             return(r) -> r + lenacc(l, 0) + t()
+           }
+         }
+         pub fn main() -> Int { handle { user() } with { T.t() -> resume(7)  return(r) -> r } }

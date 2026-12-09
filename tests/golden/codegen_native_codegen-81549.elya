@@ -1,0 +1,6 @@
+fn f(x: Int) -> Int {
+  let s = x
+  let r = { let s = Cons(42, Nil)  let z = churn(30000, 0)  head(s) + z }
+  r + s
+}
+pub fn main() -> Int { f(1) }

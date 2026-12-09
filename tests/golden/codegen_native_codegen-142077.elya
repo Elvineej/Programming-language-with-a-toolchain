@@ -1,0 +1,10 @@
+effect A { fn a() -> Int }
+effect B { fn b() -> Int }
+effect C { fn c() -> Int }
+pub fn main() -> Int {
+  handle {
+    handle {
+      handle { a() + b() * 10 + c() * 100 } with { C.c() -> resume(3)  return(r) -> r }
+    } with { B.b() -> resume(2)  return(r) -> r }
+  } with { A.a() -> resume(1)  return(r) -> r }
+}

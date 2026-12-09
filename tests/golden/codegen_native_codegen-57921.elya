@@ -1,0 +1,1 @@
+pub fn main() { let u = io.println("x")  let f = fn(z) { let _ = z + 1  u }  let _ = f(1)  7 }

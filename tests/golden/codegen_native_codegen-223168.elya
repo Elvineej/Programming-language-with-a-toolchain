@@ -1,0 +1,4 @@
+effect Async { fn spawn(f: fn() / {Async} -> Int) -> Int  fn await(id: Int) -> Int }
+fn fib(n: Int) / {Async} -> Int { if n < 2 { n } else { let a = spawn(fn() { fib(n - 1) })  let b = spawn(fn() { fib(n - 2) })  await(a) + await(b) } }
+fn eager(f: fn() / {Async} -> Int) -> Int { handle { f() } with { Async.spawn(g) -> resume(eager(g))  Async.await(v) -> resume(v)  return(r) -> r } }
+pub fn main() -> Int { eager(fn() { fib(15) }) }

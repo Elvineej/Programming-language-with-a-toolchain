@@ -1,2 +1,0 @@
-import elya/math
-pub fn main() -> Int {{ {expr} }}

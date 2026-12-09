@@ -1,0 +1,2 @@
+fn ignore(g) { 7 }
+pub fn main() -> Int { ignore(fn(x) { x }) + ignore(fn(x) { 1 }) }

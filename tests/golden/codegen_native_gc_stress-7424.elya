@@ -1,0 +1,16 @@
+effect Ask { fn ask(n: Int) -> Int }
+fn f() / {Ask} -> Int {
+  let b0 = "0123456789abcdef"
+  let b1 = b0 <> b0
+  let b2 = b1 <> b1
+  let b3 = b2 <> b2
+  let b4 = b3 <> b3
+  let n = string.length(b4)
+  let t = "x" <> "y"
+  let x = ask(n)
+  let c = b3 <> b3
+  let e = b3 <> b3
+  let d = c <> e <> t
+  x * 1000 + string.length(d)
+}
+pub fn main() -> Int { handle { f() } with { Ask.ask(n) -> resume(n + 1) } }

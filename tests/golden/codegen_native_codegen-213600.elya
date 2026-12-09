@@ -1,0 +1,4 @@
+type List(a) { Nil, Cons(a, List(a)) }
+type Nest(a) { NNil, NCons(a, Nest(List(a))) }
+fn depth(n) { match n { NNil -> 0  NCons(_, _) -> 1 } }
+pub fn main() -> Int { depth(NCons(1, NCons(Cons(2, Nil), NNil))) }

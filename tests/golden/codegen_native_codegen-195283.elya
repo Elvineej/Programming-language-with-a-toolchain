@@ -1,0 +1,2 @@
+fn work(s) { handle { churn(300000, 0) } with { E.e() -> resume(0)  return(r) -> r + s } }
+pub fn main() -> Int { work(7) }

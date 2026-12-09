@@ -1,0 +1,2 @@
+fn k(n, s, acc, f) { acc + f(s) }
+pub fn main() -> Int { k(3, 1, 0, fn(p) { p + 1 }) }

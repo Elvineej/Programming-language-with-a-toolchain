@@ -1,0 +1,3 @@
+type Nat { Zero, Succ(Nat) }
+fn len(n) { match n { Zero -> 0  Succ(m) -> 1 + len(m) } }
+pub fn main() { len(Succ(Succ(Succ(Zero)))) }

@@ -1,0 +1,3 @@
+effect S { fn get() -> Int }
+fn mk(n) { fn(g) { g() + n } }
+pub fn main() -> Int { handle { let mk = mk  let mk = fn(z) { z * 2 + 1 }  0 + (fn(g, z) { g(z) + 1 })(mk, 3) } with { S.get() -> resume(3) } }

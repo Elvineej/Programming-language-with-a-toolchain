@@ -1,0 +1,3 @@
+fn g(s: String, b: Bool) -> Int { if b { string.length(s) } else { 0 } }
+fn h(s: String, i: Int) -> Int { 1 + g(s, i < string.length(s) && i > 0) }
+pub fn main() -> Int { h("abc", 1) }

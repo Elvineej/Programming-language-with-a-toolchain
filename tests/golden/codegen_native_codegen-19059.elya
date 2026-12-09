@@ -1,0 +1,16 @@
+pub fn main() {
+  let a = if 1 < 1 { 1 } else { 0 }
+  let b = if 1 < 2 { 1 } else { 0 }
+  let c = if 1 <= 1 { 1 } else { 0 }
+  let d = if 2 <= 1 { 1 } else { 0 }
+  let e = if 1 > 1 { 1 } else { 0 }
+  let f = if 2 > 1 { 1 } else { 0 }
+  let g = if 1 >= 1 { 1 } else { 0 }
+  let h = if 1 >= 2 { 1 } else { 0 }
+  let i = if 1 == 1 { 1 } else { 0 }
+  let j = if 1 == 2 { 1 } else { 0 }
+  let k = if 1 != 2 { 1 } else { 0 }
+  let m = if 1 != 1 { 1 } else { 0 }
+  let n = if (0 - 1) < 1 { 1 } else { 0 }
+  a + b + c + d + e + f + g + h + i + j + k + m + n
+}

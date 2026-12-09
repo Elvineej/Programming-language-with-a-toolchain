@@ -1,0 +1,8 @@
+fn twice(g) { g() + g() }
+pub fn main() -> Int {
+  let a = twice(fn() { 1 })
+  let twice = fn(g) { g() * 100 }
+  let t = twice
+  let h = fn() { t(fn() { 2 }) }
+  a + h()
+}

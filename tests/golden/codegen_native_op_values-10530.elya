@@ -1,0 +1,23 @@
+type Log { End, Ent(String, String, Log) }
+type Shape { Dot, Box(Int, Int) }
+effect Dice { fn roll(s: Int) -> Int }
+effect Shop { fn price(item: String) -> Int  fn shape() -> Shape }
+fn question(o) { op.show(o) }
+fn answer(o, a) { op.decode(o, a) }
+fn matches(o, q) { q == question(o) }
+fn replay(body, log) {
+let run = handle { body() } with any {
+op(o) -> fn(l) {
+match l {
+Ent(q, a, rest) -> if matches(o, q) { resume(answer(o, a))(rest) } else { 0 - 1 }
+End -> 0 - 2
+}
+}
+return(x) -> fn(l) { x }
+}
+run(log)
+}
+pub fn main() -> Int {
+let log = Ent("Dice.roll(6)", "4", Ent("Shop.price(\"tea\")", "30", Ent("Shop.shape()", "Box(2, 5)", End)))
+replay(fn() { let d = roll(6)  let p = price("tea")  match shape() { Box(a, b) -> d + p + a * b  Dot -> 0 } }, log)
+}

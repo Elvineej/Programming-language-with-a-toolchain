@@ -1,0 +1,11 @@
+effect S { fn get() -> Int }
+effect K { fn kk(x: Int) -> Int }
+pub fn main() -> Int {
+  handle { kk(5) } with {
+    K.kk(x) -> {
+      let x = fn(g) { g() + x }
+      resume(handle { x(fn() { get() }) } with { S.get() -> resume(70)  return(r) -> r })
+    }
+    return(r) -> r
+  }
+}

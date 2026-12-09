@@ -1,0 +1,9 @@
+effect World { fn roll(s: Int) -> Int }
+effect Ask { fn ask() -> Int }
+fn f() -> Int {
+let r = fn(b) { handle { b() } with any { op(o) -> resume(op.perform(o)) } }
+let x = handle { r(fn() { roll(6) }) } with { World.roll(s) -> resume(4) }
+let y = handle { r(fn() { ask() }) } with { Ask.ask() -> resume(5) }
+x + y
+}
+pub fn main() -> Int { io.println(int.to_string(f()))  f() }

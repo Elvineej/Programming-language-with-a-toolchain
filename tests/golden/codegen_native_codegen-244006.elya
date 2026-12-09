@@ -1,0 +1,8 @@
+type List(a) { Nil, Cons(a, List(a)) }
+effect St(s) { fn get() -> s  fn put(v: s) -> Int }
+fn build(i, acc) { if i == 0 { acc } else { build(i - 1, Cons(i, acc)) } }
+fn count(l, k) { match l { Nil -> k  Cons(_, t) -> count(t, k + 1) } }
+fn len(l) { count(l, 0) }
+fn sum(l, s) { match l { Nil -> s  Cons(h, t) -> sum(t, s + h) } }
+fn dup() { let v = get()  let n = len(build(200000, Nil))  put(v) + n }
+pub fn main() -> Int { handle { dup() } with { St.get() -> resume(build(1000, Nil))  St.put(v) -> resume(sum(v, 0))  return(r) -> r } }

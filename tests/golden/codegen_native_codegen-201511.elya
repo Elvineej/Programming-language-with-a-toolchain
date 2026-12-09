@@ -1,0 +1,10 @@
+fn g(n) { match n {
+  0 -> 100
+  1 -> 200
+  k -> k * 3
+} }
+fn h(b) { match b {
+  True -> 1
+  False -> 2
+} }
+pub fn main() -> Int { g(0) + g(1) + g(5) + h(True) * 1000 + h(False) * 10000 }

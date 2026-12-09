@@ -1,0 +1,7 @@
+effect Ask { fn ask() -> Int }
+type L { Nil, Cons(Int, L) }
+fn build(n, acc) { if n == 0 { acc } else { build(n - 1, Cons(n, acc)) } }
+fn len(l, a) { match l { Nil -> a  Cons(_, t) -> len(t, a + 1) } }
+fn user() -> Int { let l = build(10000, Nil)  let f = fn(x) { let a = ask()  let junk = len(build(30000, Nil), 0)  let m = build(5000, Nil)  let b = ask()  x + a + b + len(l, 0) + len(m, 0) + junk }  f(1) + len(build(40000, Nil), 0) + f(2) }
+fn prog() -> Int { handle { user() } with { Ask.ask() -> resume(7)  return(x) -> x } }
+pub fn main() -> Int { prog() }

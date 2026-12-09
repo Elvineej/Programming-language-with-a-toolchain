@@ -1,0 +1,6 @@
+type B { B(fn(Int) -> Int) }
+fn inc(x) { x + 1000 }
+pub fn main() -> Int {
+  let a = inc(1)
+  match B(fn(z) { z * 2 }) { B(inc) -> { let f = fn(q) { inc(q) }  a + f(3) } }
+}

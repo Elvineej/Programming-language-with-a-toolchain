@@ -1,0 +1,9 @@
+effect L { fn lg(x: Int) -> Int }
+effect M { fn mm(x: Int) -> Int }
+fn apply(f: fn(Int) -> Int) -> Int { f(2) + 1 }
+pub fn main() -> Int {
+  let a = handle { apply(fn(x) { lg(x) }) } with { L.lg(x) -> resume(x * 5)  return(r) -> r }
+  let b = handle { apply(fn(x) { mm(x) }) } with { M.mm(x) -> resume(x * 7)  return(r) -> r }
+  let c = handle { handle { apply(fn(x) { mm(x) + lg(x) }) } with { M.mm(x) -> resume(x * 7)  return(r) -> r } } with { L.lg(x) -> resume(x * 100)  return(r) -> r }
+  a * 10000 + b * 100 + c
+}

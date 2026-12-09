@@ -1,0 +1,10 @@
+effect E { fn e() -> Int }
+fn mk(n: Int) -> fn() -> Int { fn() { n } }
+fn pick(c: Bool) -> Int {
+  let m = mk
+  let g = if c { m(5) } else { fn() { e() } }
+  g() + 1
+}
+pub fn main() -> Int {
+  handle { pick(True) * 100 + pick(False) } with { E.e() -> resume(10) }
+}

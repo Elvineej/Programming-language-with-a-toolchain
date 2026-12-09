@@ -1,0 +1,9 @@
+effect S { fn get() -> Int }
+fn run(c) {
+  let mk = fn(n) { fn(g: fn() / {} -> Int) { g() + n } }
+  let k = if c { mk(1) } else { fn(g: fn() / {} -> Int) { get() + g() } }
+  k(fn() { 5 })
+}
+pub fn main() -> Int {
+  handle { run(True) + run(False) * 100 } with { S.get() -> resume(7)  return(r) -> r }
+}

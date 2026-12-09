@@ -1,0 +1,6 @@
+fn inc(x) { x + 1000 }
+pub fn main() -> Int {
+  let inc = fn(z) { z * 2 }
+  let f = fn(q) { inc(q) }
+  f(3)
+}

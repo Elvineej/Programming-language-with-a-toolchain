@@ -1,0 +1,8 @@
+type List(a) { Nil, Cons(a, List(a)) }
+fn map(f, l) { match l { Nil -> Nil  Cons(h, t) -> Cons(f(h), map(f, t)) } }
+fn foldl(f, acc, l) { match l { Nil -> acc  Cons(h, t) -> foldl(f, f(acc, h), t) } }
+fn range(a, b) { if a >= b { Nil } else { Cons(a, range(a + 1, b)) } }
+pub fn main() -> Int {
+  let xs = map(fn(n) { Cons(n, Nil) }, range(0, 2000))
+  foldl(fn(acc, l) { match l { Nil -> acc  Cons(h, _) -> acc + h } }, 0, xs)
+}

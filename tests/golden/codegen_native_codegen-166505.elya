@@ -1,0 +1,6 @@
+effect S { fn get() -> Int }
+fn h(app) {
+  let app = fn(g) { g() + app }
+  handle { app(fn() { get() }) } with { S.get() -> resume(7)  return(r) -> r }
+}
+pub fn main() -> Int { h(3) }

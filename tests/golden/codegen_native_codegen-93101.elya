@@ -1,0 +1,5 @@
+effect Ask { fn ask() -> Int }
+type T { A, B }
+type W { W(Int) }
+fn user() -> Int { let x = 100  let r = match W(1) { W(x) -> x + ask() }  r + x }
+pub fn main() -> Int { handle { user() } with { Ask.ask() -> resume(7)  return(x) -> x } }

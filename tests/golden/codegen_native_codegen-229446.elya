@@ -1,0 +1,7 @@
+pub fn main() -> Int {
+  io.println(int.to_string(0))
+  io.println(int.to_string(0 - 42))
+  io.println("n=" <> int.to_string(12345))
+  io.println(int.to_string(0 - 9223372036854775807 - 1))
+  0
+}

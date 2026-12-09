@@ -1,0 +1,9 @@
+type L { Nil, Cons(Int, L) }
+effect S { fn get() -> Int }
+fn w(b) { if b { get() } else { 2 } }
+fn mkl(n, b) { let x = w(b)  Cons(n + x, Nil) }
+fn garbage(n) { if n == 0 { Cons(7777, Nil) } else { let j = Cons(n, Cons(n, Nil))  garbage(n - 1) } }
+fn head(l) { match l { Nil -> 0  Cons(h, _) -> h } }
+fn pair(a, z) { head(a) + head(z) - 7777 }
+fn lp(i, acc, b) { if i == 0 { acc } else { lp(i - 1, acc + pair(mkl(i, b), garbage(100)), b) } }
+pub fn main() -> Int { handle { lp(2000, 0, False) } with { S.get() -> resume(1)  return(r) -> r } }

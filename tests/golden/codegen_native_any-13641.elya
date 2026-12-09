@@ -1,0 +1,4 @@
+type Box { B(fn(Int) -> Int) }
+effect K { fn mk() -> Box }
+fn rec(body) { handle { body() } with any { op(o) -> { let v = op.perform(o)  io.println(op.encode(o, v))  resume(v) } } }
+pub fn main() -> Int { handle { rec(fn() { match mk() { B(f) -> f(2) } }) } with { K.mk() -> resume(B(fn(x) { x * 10 })) } }

@@ -1,0 +1,6 @@
+effect S { fn get() -> Int }
+fn scale(n: Int) -> Int { n * 1000 }
+pub fn main() -> Int {
+  let scale = fn(g) { g() + scale(2) }
+  handle { scale(fn() { get() }) } with { S.get() -> resume(7)  return(r) -> r }
+}

@@ -1,0 +1,5 @@
+type S { Box(Int, Int), Dot }
+effect Q { fn mix(a: Int, c: S) -> Int }
+fn rec(body) { handle { body() } with any { op(o) -> { let v = op.decode(o, int.to_string(string.length(op.show(o))))  resume(v) } } }
+fn go(n, acc) { if n == 0 { acc } else { go(n - 1, acc + mix(n, Box(n, 1))) } }
+pub fn main() { rec(fn() { go(3000, 0) }) }

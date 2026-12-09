@@ -1,0 +1,7 @@
+effect S { fn get() -> Int }
+fn ap(g, x) { g(x) }
+fn mk(n) { fn(g) { g() + n } }
+pub fn main() -> Int {
+  let a = mk(1)(fn() { 1 })
+  a + handle { let mk = fn(z) { z * 2 + 1 }  let x = mk  if True { 0 } else { ap(x, 2) } } with { S.get() -> resume(3) }
+}

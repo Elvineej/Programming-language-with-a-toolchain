@@ -1,0 +1,9 @@
+type O { None, Some(Int) }
+pub fn main() -> Int {
+  let f = fn(o) { match o {
+    Some(1) -> 10
+    Some(m) -> m
+    None -> 0
+  } }
+  f(Some(1)) + f(Some(5)) * 100
+}

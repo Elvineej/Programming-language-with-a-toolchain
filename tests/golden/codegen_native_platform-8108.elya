@@ -1,0 +1,5 @@
+type List { Nil, Cons(Int, List) }
+fn build(n, acc) { if n == 0 { acc } else { build(n - 1, Cons(n, acc)) } }
+fn sum(xs, acc) { match xs { Cons(h, t) -> sum(t, acc + h) Nil -> acc } }
+fn rounds(n, acc) { if n == 0 { acc } else { rounds(n - 1, acc + sum(build(1000, Nil), 0)) } }
+pub fn main() { io.println(int.to_string(rounds(300, 0))) rounds(300, 0) }

@@ -1,0 +1,4 @@
+effect S { fn get() -> Int }
+effect L { fn lg(x: Int) -> Int }
+fn h(f, n) { if n == 0 { 0 } else { handle { h(f, n - 1) + f() + get() } with { S.get() -> resume(1)  return(r) -> r } } }
+pub fn main() -> Int { handle { h(fn() { lg(2) }, 10) } with { L.lg(x) -> resume(x * 2)  return(r) -> r } }

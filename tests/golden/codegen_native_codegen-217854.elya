@@ -1,0 +1,3 @@
+type Box(a) { B(a) }
+fn call(b) { match b { B(f) -> f() } }
+pub fn main() -> Int { let g: fn() / {IO} -> Int = fn() { 42 }  call(B(g)) }

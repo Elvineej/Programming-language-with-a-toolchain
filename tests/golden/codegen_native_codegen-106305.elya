@@ -1,0 +1,5 @@
+effect Ask { fn ask() -> Int }
+fn inner(base) { handle { base + 1 } with { return(x) -> fn(y) { x + y + ask() } } }
+fn user() -> Int { let g = inner(100)  g(1000) + 1 }
+fn prog() -> Int { handle { user() } with { Ask.ask() -> resume(7)  return(x) -> x } }
+pub fn main() -> Int { prog() }

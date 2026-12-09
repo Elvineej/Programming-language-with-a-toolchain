@@ -1,0 +1,4 @@
+effect multi Flip { fn flip() -> Bool }
+fn sum(n) { if n == 0 { if flip() { 1 } else { 2 } } else { n + sum(n - 1) } }
+fn go(i, acc) { if i == 0 { acc } else { go(i - 1, acc + handle sum(300) with multi { Flip.flip() -> resume(True) + resume(False) }) } }
+pub fn main() -> Int { go(40, 0) }

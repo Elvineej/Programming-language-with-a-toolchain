@@ -1,0 +1,6 @@
+effect S { fn get() -> Int }
+pub fn main() -> Int {
+  let x = handle { get() } with { S.get() -> resume(1)  return(v) -> v }
+  let y = handle { get() + 40 } with { S.get() -> resume(2)  return(v) -> v }
+  x + y
+}

@@ -1,0 +1,2 @@
+fn dbl(x) { x * 2 }
+pub fn main() { dbl(dbl(3)) + dbl(1) }

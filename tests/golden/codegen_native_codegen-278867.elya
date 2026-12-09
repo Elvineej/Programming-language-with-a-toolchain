@@ -1,0 +1,7 @@
+effect E { fn e() -> Int }
+fn mk() -> fn() -> Int { fn() { 5 } }
+pub fn main() -> Int {
+  let m = mk
+  let q: fn() -> fn() / {E} -> Int = m
+  handle { let r = q()  r() + e() } with { E.e() -> resume(10) }
+}

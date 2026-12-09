@@ -1,0 +1,4 @@
+status 0 stdout 55 diagnostics 0
+spy Hold.peek Hold.peek()
+spy Hold.peek Hold.peek()
+13

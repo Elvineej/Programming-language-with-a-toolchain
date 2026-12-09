@@ -1,0 +1,3 @@
+type L { Nil, Cons(Int, L) }
+fn build(n, acc) { if n == 0 { acc } else { build(n - 1, Cons(1, acc)) } }
+pub fn main() -> Int { let keep = build(1000000, Nil)  match keep { Nil -> 0  Cons(h, t) -> h } }

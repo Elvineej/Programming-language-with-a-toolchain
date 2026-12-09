@@ -1,0 +1,7 @@
+effect T { fn t() -> Int }
+fn h(c) {
+  let f = fn(a, b) { fn(x) { x + a + b } }
+  let k = if c { f(1, 2) } else { fn(x) { t() + x } }
+  k(10) + k(20)
+}
+pub fn main() -> Int { handle { h(True) + h(False) * 1000 } with { T.t() -> resume(5)  return(r) -> r } }

@@ -1,0 +1,10 @@
+status 0 stdout 188 diagnostics 0
+the first line must be `elya trace 1`
+expected `question = answer`
+a string is not closed
+elya trace 1
+Ask.ask("x = y") = "p = \"q\"\né"
+Ask.ask("p") = "plain"
+Ask.n(3) = 6
+
+122105610561

@@ -1,0 +1,8 @@
+effect L { fn lg(x: Int) -> Int }
+fn apply(f: fn(Int) -> Int) -> Int { f(1) }
+fn apply2(f: fn(Int) -> Int) -> Int { apply(f) + apply(f) * 10 }
+pub fn main() -> Int {
+  let a = apply2(fn(x) { x + 1 })
+  let b = handle { apply2(fn(x) { lg(x) + 2 }) } with { L.lg(x) -> resume(x * 5)  return(r) -> r }
+  a * 1000 + b
+}

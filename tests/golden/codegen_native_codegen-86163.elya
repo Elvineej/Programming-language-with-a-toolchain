@@ -1,0 +1,9 @@
+effect St { fn get() -> Int }
+fn prog(n) { if n == 0 { 0 } else { get() + prog(n - 1) } }
+pub fn main() -> Int {
+  let f = handle { prog(10) } with {
+    St.get() -> fn(s) { (resume(s))(s + 1) }
+    return(x) -> fn(s) { x }
+  }
+  f(1)
+}

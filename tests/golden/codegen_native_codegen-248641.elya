@@ -1,0 +1,4 @@
+effect E { fn ask(n: Int) -> Int }
+fn inc(x) { x + 1 }
+fn apply(f, x) { f(x) }
+pub fn main() -> Int { handle { ask(3) + apply(inc, 0) } with { E.ask(n) -> resume(n * 10)  return(r) -> r } }

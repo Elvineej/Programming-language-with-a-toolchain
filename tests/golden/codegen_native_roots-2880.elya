@@ -1,0 +1,4 @@
+fn sum(borrow xs: Array(Int), i: Int, acc: Int) -> Int {
+  if i == array.length(xs) { acc } else { sum(xs, i + 1, acc + array.get(xs, i)) }
+}
+pub fn main() -> Int { sum(array.push(array.new(), 3), 0, 0) }

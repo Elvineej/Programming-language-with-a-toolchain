@@ -1,0 +1,2 @@
+fn cls(s) { match s { "a" -> 1  "bb" -> 2  _ -> 3 } }
+pub fn main() -> Int { cls("a") + 10 * cls("bb") + 100 * cls("a" <> "b") + 1000 * cls("") }

@@ -973,9 +973,12 @@ programs from the tests' Rust sources, each with the `.expect` of what
 `elya run` gives (status, stdout, rendered diagnostics); tests/golden.rs
 checks them against the evaluator, crates/codegen/tests/native_golden.rs
 against the Rust back end, the switch test against stage 2. From now on a
-test of the language's behaviour adds a golden program (O3). Next: O3,
-moving the Rust tests' programs over file by file (the programs inside
-`crates/codegen/tests/native_*.rs` first: the corpus does not read them).
+test of the language's behaviour adds a golden program (O3). O3's first slice
+built: the programs of `crates/codegen/tests/*.rs` joined the set (1,017),
+which found the back end in Elya wrong on 8: mono.elya's alias rule is
+fixed (6 and 2), two stay in `tests/golden/NOT_SELFHOSTED` (an upcast at an
+`if`'s join, polymorphic recursion). Next: those two, then the Rust tests'
+remaining programs (built by `format!`, which no snapshot sees).
 **O4 built**: `scripts/golden.sh`, the runner without Rust, which the
 switch test runs with stage 2 on Unix (568 agree). E0426's set is written
 `{IO}` in Elya, as `OBSERVABLE_EFFECTS` is today. Decided 2026-12-06 by the maintainer:

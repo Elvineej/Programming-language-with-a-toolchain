@@ -1,0 +1,2 @@
+effect Ap { fn ap(f: fn(Int) -> Int, x: Int) -> Int }
+pub fn main() -> Int { handle { ap(fn(x) { x * 2 }, 20) + 2 } with { Ap.ap(f, x) -> resume(f(x))  return(r) -> r } }

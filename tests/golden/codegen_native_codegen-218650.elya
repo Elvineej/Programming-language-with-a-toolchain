@@ -1,0 +1,9 @@
+effect S { fn get() -> Int }
+type List(a) { Nil, Cons(a, List(a)) }
+fn run_all(fs) { match fs { Nil -> 0  Cons(f, rest) -> f() + run_all(rest) } }
+pub fn main() -> Int {
+  let p: fn() / {IO} -> Int = fn() { 1 }
+  let a = run_all(Cons(p, Cons(fn() { 2 }, Nil)))
+  let b = handle { run_all(Cons(fn() { get() }, Nil)) } with { S.get() -> resume(100)  return(r) -> r }
+  a + b
+}

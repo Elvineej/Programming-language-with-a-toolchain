@@ -1,0 +1,2 @@
+fn down(n) { if n == 0 { 0 } else { down(n - 1) } }
+pub fn main() { down(1000000) }

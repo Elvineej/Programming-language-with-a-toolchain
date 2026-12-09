@@ -1,0 +1,4 @@
+type Box { B(fn(Int) -> Int) }
+fn inc(x) { x + 1 }
+fn open(b) { match b { B(f) -> f(41) } }
+pub fn main() -> Int { open(B(inc)) }

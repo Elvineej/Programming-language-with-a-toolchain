@@ -1,0 +1,2 @@
+fn zero() { 0 }
+pub fn main() { io.println("before") 1 / zero() }

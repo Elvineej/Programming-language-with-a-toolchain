@@ -1,0 +1,2 @@
+fn pair(a, b) { fn(k) { k(a, b) } }
+pub fn main() -> Int { let p = pair(3, True)  p(fn(a, b) { if b { a } else { 0 } }) }

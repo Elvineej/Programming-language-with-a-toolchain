@@ -1,0 +1,11 @@
+type Box { Box(Float) }
+type Two { Two(Int, Float) }
+type L { Nil, Cons(Float, L) }
+fn b(c: Bool) -> Int { if c { 1 } else { 0 } }
+pub fn main() -> Int {
+let nan = 0.0 /. 0.0
+b(1.5 == 1.5) + b(nan == nan) * 10 + b(nan != nan) * 100 + b(-0.0 == 0.0) * 1000 +
+b(Box(nan) == Box(nan)) * 10000 + b(Box(-0.0) == Box(0.0)) * 100000 +
+b(Two(1, 2.0) == Two(1, 2.0)) * 1000000 + b(Two(1, 2.0) != Two(1, 2.5)) * 10000000 +
+b(Cons(1.0, Cons(nan, Nil)) == Cons(1.0, Cons(nan, Nil))) * 100000000
+}

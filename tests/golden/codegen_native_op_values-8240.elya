@@ -1,0 +1,5 @@
+effect W { fn roll(s: Int) -> Int  fn now() -> Int }
+fn describe(o) { op.show(o) }
+fn twice(o) { describe(o) <> "/" <> describe(o) }
+fn rec(body) { handle { body() } with any { op(o) -> { io.println(twice(o))  resume(op.perform(o)) } } }
+pub fn main() -> Int { handle { rec(fn() { roll(6) + now() }) } with { W.roll(s) -> resume(s)  W.now() -> resume(7) } }

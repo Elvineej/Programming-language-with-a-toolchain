@@ -1,0 +1,12 @@
+type L { Nil, Cons(Int, L) }
+fn f(l) { match l {
+  Cons(0, Cons(1, Cons(2, Nil))) -> 1
+  Cons(1, Cons(2, Cons(3, Nil))) -> 2
+  Cons(2, Cons(3, Cons(4, Nil))) -> 3
+  Cons(3, Cons(4, Cons(5, Nil))) -> 4
+  Cons(4, Cons(5, Cons(6, Nil))) -> 5
+  Cons(5, Cons(6, Cons(7, Nil))) -> 6
+  _ -> 0
+} }
+fn mk(i) { Cons(i, Cons(i + 1, Cons(i + 2, Nil))) }
+pub fn main() -> Int { f(mk(0)) * 1 + f(mk(1)) * 10 + f(mk(2)) * 100 + f(mk(3)) * 1000 + f(mk(4)) * 10000 + f(mk(5)) * 100000 + f(mk(6)) * 1000000 }

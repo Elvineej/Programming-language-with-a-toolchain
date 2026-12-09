@@ -1,0 +1,9 @@
+type L { Nil, Cons(Int, L) }
+fn f(xs) {
+  let tag = "t" <> "u"
+  match xs {
+    Nil -> string.length(tag)
+    Cons(h, t) -> { let s = int.to_string(h) <> tag  let r = s <> "!"  string.length(r) }
+  }
+}
+pub fn main() -> Int { f(Cons(12345, Nil)) * 10 + f(Nil) }

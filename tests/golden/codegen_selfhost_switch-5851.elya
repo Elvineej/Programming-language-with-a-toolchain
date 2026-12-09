@@ -1,0 +1,2 @@
+fn g(x: Int) -> Int { x }
+pub fn main() -> Bool { g == g }

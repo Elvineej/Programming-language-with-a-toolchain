@@ -1,0 +1,44 @@
+effect Async {
+  fn fork(f: fn() / {Async, Log} -> Unit) -> Unit
+  fn yld() -> Unit
+}
+effect Log { fn emit(d: Int) -> Unit }
+
+type Task { Done, Paused(fn() / {Log} -> Task), Forked(fn() / {Async, Log} -> Unit, fn() / {Log} -> Task) }
+type Queue { Empty, Push(Task, Queue) }
+
+fn task(body: fn() / {Async, Log} -> Unit) -> Task {
+  handle { body() } with {
+    Async.yld() -> Paused(fn() { resume(Unit) })
+    Async.fork(f) -> Forked(f, fn() { resume(Unit) })
+    return(u) -> Done
+  }
+}
+
+fn append(q: Queue, t: Task) -> Queue { match q { Empty -> Push(t, Empty)  Push(h, r) -> Push(h, append(r, t)) } }
+
+fn run(q: Queue) -> Int {
+  match q {
+    Empty -> 0
+    Push(t, rest) -> match t {
+      Done -> 1 + run(rest)
+      Paused(k) -> run(append(rest, k()))
+      Forked(child, parent) -> run(append(append(rest, parent()), task(child)))
+    }
+  }
+}
+
+fn each(f: fn(Int) -> Unit, n: Int) -> Unit { if n == 0 { Unit } else { let _ = f(n)  each(f, n - 1) } }
+
+fn worker(id: Int) -> Unit { each(fn(i) { let _ = emit(id)  yld() }, 3) }
+
+pub fn main() -> Int {
+  let pure_sum = each(fn(i) { Unit }, 5)
+  let f = handle {
+    run(Push(task(fn() { let _ = fork(fn() { worker(2) })  worker(1) }), Empty))
+  } with {
+    Log.emit(d) -> fn(acc) { (resume(Unit))(acc * 10 + d) }
+    return(x) -> fn(acc) { acc * 10 + x }
+  }
+  f(0)
+}

@@ -1,0 +1,2 @@
+effect L { fn lg(x: Int) -> Int }
+pub fn main() -> Int { handle { let f = fn(a, b, c, d) { lg(a) + b + c + d }  f(1, 2, 3, 4) } with { L.lg(x) -> resume(x * 100)  return(r) -> r } }

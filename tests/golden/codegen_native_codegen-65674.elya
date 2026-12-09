@@ -1,0 +1,2 @@
+fn apply(f) { f(1) + 1 }
+pub fn main() -> Int { apply(fn(x) { x * 10 }) }

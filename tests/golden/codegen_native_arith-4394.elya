@@ -1,0 +1,2 @@
+fn neg(x: Int) -> Int { -x }
+pub fn main() -> Int { neg(5) + neg(0 - 7) * 10 + -(-3) * 100 }

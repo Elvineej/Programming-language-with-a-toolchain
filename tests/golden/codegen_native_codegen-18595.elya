@@ -1,0 +1,6 @@
+pub fn main() {
+  let x = 7
+  let a = if x > 0 { if x > 5 { 100 } else { 50 } } else { 0 }
+  let b = if x < 0 { 0 } else { if x > 5 { 7 } else { 3 } }
+  a + b
+}

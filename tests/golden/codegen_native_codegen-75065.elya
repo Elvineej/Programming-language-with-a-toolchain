@@ -1,0 +1,11 @@
+type L { Nil, Cons(Int, L) }
+fn churn(n, acc) { if n == 0 { acc } else { let g = Cons(n, Cons(n, Cons(n, Nil)))  churn(n - 1, acc + 1) } }
+fn head(l) { match l { Nil -> 0  Cons(h, _) -> h } }
+effect S { fn get() -> Int }
+fn w(b) { if b { get() } else { 2 } }
+fn u(x) {
+  let s = Cons(42, Nil)
+  let r = { let s = Cons(7, Nil)  let z0 = churn(30000, 0)  let q = w(False)  let z = churn(30000, 0) + z0 - 30000  head(s) + z + q }
+  r + head(s) + x
+}
+pub fn main() -> Int { handle { u(1) } with { S.get() -> resume(3)  return(r) -> r } }

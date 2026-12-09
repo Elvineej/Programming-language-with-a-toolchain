@@ -1,0 +1,15 @@
+effect Q { fn f(x: Float) -> Float  fn g(x: Float) -> Float }
+fn prog() / {Q} -> Float { let a = f(0.0 /. 0.0)  let b = f(-0.0)  g(a +. b) }
+pub fn main() -> Int {
+let r = handle { prog() } with any {
+op(o) -> {
+io.println(op.show(o))
+io.println(if o == o { "same" } else { "differs" })
+let v = if op.name(o) == "Q.f" { op.decode(o, "inf") } else { op.decode(o, " -.5 ") }
+io.println(op.encode(o, v))
+resume(v)
+}
+}
+io.println(float.to_string(r))
+0
+}

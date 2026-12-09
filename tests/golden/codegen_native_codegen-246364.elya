@@ -1,0 +1,3 @@
+fn compose(f, g) { fn(x) { g(f(x)) } }
+fn mk() { fn(y) { y * 2 } }
+pub fn main() -> Int { (compose(fn(a) { a + 1 }, fn(b) { b * 10 }))(4) + (mk())(1) }

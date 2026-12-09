@@ -1,0 +1,7 @@
+effect L { fn lg(x: Int) -> Int }
+fn apply(f) { f(1) + 1 }
+pub fn main() -> Int {
+  let a = apply(fn(x) { x * 7 })
+  let b = handle { apply(fn(x) { lg(x) }) } with { L.lg(x) -> resume(x + 40)  return(r) -> r }
+  a * 100 + b
+}

@@ -1,0 +1,6 @@
+effect E { fn e() -> Int }
+pub fn main() -> Int {
+  let p: fn(Int) -> Int = fn(x) { x + 1 }
+  let f: fn(Int) / {E} -> Int = p
+  handle { f(1) + e() } with { E.e() -> resume(10) }
+}

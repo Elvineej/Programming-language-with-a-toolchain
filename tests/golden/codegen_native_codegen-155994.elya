@@ -1,0 +1,7 @@
+effect L { fn lg(x: Int) -> Int }
+fn mapl(f, n) { if n == 0 { 0 } else { f(n) + mapl(f, n - 1) } }
+pub fn main() -> Int {
+  let pure = mapl(fn(x) { x }, 10)
+  let eff = handle { mapl(fn(x) { lg(x) }, 10) } with { L.lg(x) -> resume(x * 2)  return(r) -> r }
+  pure * 1000 + eff
+}

@@ -1,4 +1,0 @@
-fn drive(n, k) {{ if n == 0 {{ 0 }} else {{ k(n) }} }}
-fn mk() {{ fn(m) {{ drive(m - 1, mk()) }} }}
-pub fn main() {{ let _ = drive({n}, mk())
- io.println("done") }}

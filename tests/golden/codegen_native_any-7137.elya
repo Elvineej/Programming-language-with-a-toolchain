@@ -1,0 +1,15 @@
+type Shape { Dot, Box(Int, Int) }
+type Bag(a) { Empty, Has(a, Bag(a)) }
+effect Q {
+fn mix(a: Int, b: String, c: Shape) -> Int
+fn bag(b: Bag(Bool), u: Unit) -> Int
+fn none() -> Int
+}
+fn replay(body) { handle { body() } with any {
+op(o) -> { io.println(op.name(o))  io.println(op.show(o))  resume(op.decode(o, "7")) }
+} }
+pub fn main() -> Int {
+replay(fn() {
+mix(0 - 12, "a\"b\\c\nd", Box(1, 0 - 1)) + bag(Has(True, Has(False, Empty)), Unit) + none()
+})
+}

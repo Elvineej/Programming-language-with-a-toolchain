@@ -1,0 +1,4 @@
+pub fn main() -> Int {
+  io.println("ab" <> "cd")
+  0
+}

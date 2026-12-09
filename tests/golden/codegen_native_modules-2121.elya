@@ -1,0 +1,2 @@
+import util as u
+pub fn main() -> Int { let g = u.twice  u.twice(20) + g(1) }

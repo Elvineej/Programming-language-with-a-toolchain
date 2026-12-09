@@ -1,0 +1,3 @@
+type List(a) { Nil, Cons(a, List(a)) }
+fn len(l) { match l { Nil -> 0  Cons(_, t) -> 1 + len(t) } }
+pub fn main() -> Int { let n = Nil  len(Cons(1, n)) * 10 + len(Cons(True, Cons(False, n))) }

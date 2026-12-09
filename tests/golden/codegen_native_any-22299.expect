@@ -1,0 +1,4 @@
+status 0 stdout 23 diagnostics 0
+W.roll(6)
+W.roll(2)
+80

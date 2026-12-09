@@ -1,0 +1,16 @@
+type Shape { Dot, Box(Int, Int) }
+effect W { fn roll(s: Int) -> Int  fn put(s: Shape, w: String) -> Unit  fn none() -> Bool }
+fn f(body) { handle { body() } with any {
+op(o) -> {
+io.println(if o == o { "same" } else { "different" })
+io.println(if o != o { "different" } else { "same" })
+resume(op.perform(o))
+}
+} }
+pub fn main() -> Int {
+handle { f(fn() { let _ = put(Box(1, 2), "x")  let b = none()  roll(6) + (if b { 1 } else { 0 }) }) } with {
+W.roll(s) -> resume(s * 2)
+W.put(s, w) -> resume(Unit)
+W.none() -> resume(True)
+}
+}

@@ -1,0 +1,8 @@
+pub fn main() -> Int {
+  let keep = "kept" <> int.to_string(7)
+  let a = "x" <> "y"
+  let b = a <> "z"
+  let c = b <> "w"
+  io.println(keep)
+  string.length(c) * 100 + string.length(keep)
+}

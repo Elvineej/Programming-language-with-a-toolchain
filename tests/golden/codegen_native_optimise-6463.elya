@@ -1,0 +1,10 @@
+effect State { fn get() -> Int  fn put(x: Int) -> Int }
+fn tick(n: Int) -> Int { if n == 0 { get() } else { let x = get()  let _ = put(x + 1)  tick(n - 1) } }
+pub fn main() -> Int {
+  let state = handle { tick(2000) } with {
+    State.get() -> fn(s) { (resume(s))(s) }
+    State.put(v) -> fn(s) { (resume(0))(v) }
+    return(x) -> fn(s) { x }
+  }
+  state(0)
+}

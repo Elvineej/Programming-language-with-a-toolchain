@@ -1,0 +1,4 @@
+effect Ask { fn ask() -> Int }
+fn user(a, b) -> Int { let c = 3  let f = fn(x) { let d = x * 2  let g = fn(y) { y + d + c + ask() + a }  g(1) + ask() + b + g(2) }  f(10) + c }
+fn prog() -> Int { handle { user(100, 1000) } with { Ask.ask() -> resume(7)  return(x) -> x } }
+pub fn main() -> Int { prog() }

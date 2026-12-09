@@ -1,0 +1,5 @@
+pub fn main() -> Int {
+  let s = Cons(42, Nil)
+  let r = match Cons(7, Cons(8, Nil)) { Nil -> 0  Cons(h, s) -> head(s) + churn(30000, 0) }
+  r + head(s)
+}

@@ -1,0 +1,7 @@
+pub fn main() {
+  let a = if 1 < 2 && 3 > 4 { 1 } else { 0 }
+  let b = if 1 < 2 && 3 < 4 { 1 } else { 0 }
+  let c = if 1 > 2 || 3 > 4 { 1 } else { 0 }
+  let d = if 1 > 2 || 3 < 4 { 1 } else { 0 }
+  a + b + c + d
+}

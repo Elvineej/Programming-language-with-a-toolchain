@@ -1,0 +1,7 @@
+fn u(a, b) { a * 100 + b }
+pub fn main() -> Int {
+  handle { u(w(False), w(False) + 1) } with {
+    S.get() -> resume(1)
+    return(r) -> r
+  }
+}

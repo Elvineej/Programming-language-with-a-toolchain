@@ -1,0 +1,7 @@
+pub fn main() -> Int {
+  let m = 3
+  handle { w(False) } with {
+    S.get() -> resume(1)
+    return(r) -> r * m
+  }
+}

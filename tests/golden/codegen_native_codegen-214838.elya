@@ -1,0 +1,5 @@
+pub fn main() -> Int {
+  let id = fn(x) { x }
+  let ap = fn(f, y) { f(y) }
+  ap(id, 5) + (if ap(id, True) { 10 } else { 0 })
+}

@@ -1,0 +1,4 @@
+pub fn main() -> Int {
+  let id = fn(x) { x }
+  if id(True) { id(41) + 1 } else { 0 }
+}

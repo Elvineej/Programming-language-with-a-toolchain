@@ -1,0 +1,9 @@
+effect S { fn get() -> Int }
+effect T { fn tick() -> Int }
+fn twice(g) { g() + g() }
+pub fn main() -> Int {
+  let t = twice
+  let a = handle { t(fn() { get() }) } with { S.get() -> resume(7)  return(r) -> r }
+  let b = handle { t(fn() { tick() }) } with { T.tick() -> resume(100)  return(r) -> r }
+  a + b + t(fn() { 1 })
+}

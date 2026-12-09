@@ -1,0 +1,6 @@
+type T { A, B }
+fn f(t: T) -> Int { match t { A -> 1 } }
+pub fn main() -> Int { let a = array.new()
+ let b = array.push(a, 1)
+ let c = array.push(a, 2)
+ array.length(b) + array.length(c) + f(B) }

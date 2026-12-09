@@ -1,0 +1,2 @@
+type L { Nil, Cons(Int, L) }
+pub fn main() { match Cons(1, Cons(2, Nil)) { Nil -> 0  Cons(h, t) -> h } }

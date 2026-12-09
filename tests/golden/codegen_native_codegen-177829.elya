@@ -1,0 +1,11 @@
+effect multi Flip { fn flip() -> Bool }
+effect Ask { fn ask() -> Int }
+fn inner() {
+  handle {
+    let x = ask()
+    let b = flip()
+    let y = ask()
+    if b { x + y } else { x * y }
+  } with { Ask.ask() -> resume(5) * 2 }
+}
+pub fn main() -> Int { handle inner() with multi { Flip.flip() -> resume(True) * 1000 + resume(False) } }

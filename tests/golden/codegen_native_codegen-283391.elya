@@ -1,0 +1,26 @@
+effect S { fn get() -> Int }
+effect multi C { fn ch() -> Bool }
+type W { Wrap(Int) }
+type P2 { P2(Int, Int) }
+type Q4 { Q4(Int, Int, Int, Int) }
+type Q5 { Q5(Int, Int, Int, Int, Int) }
+type Option(a) { None, Some(a) }
+type List(a) { Nil, Cons(a, List(a)) }
+type Pair(a, b) { Pr(a, b) }
+fn inc(x) { x + 1 }
+fn dbl(x: Int) -> Int { x * 2 }
+fn ap(g, x) { g(x) }
+fn twice(g) { g() + g() }
+fn mk(n) { fn(g) { g() + n } }
+fn unw(w) { match w { Wrap(v) -> v } }
+fn unp(p) { match p { P2(a, b) -> a * 3 + b } }
+fn unq(q) { match q { Q4(a, b, c, d) -> a + b * 2 + c * 3 + d * 4 } }
+fn unq5(q) { match q { Q5(a, b, c, d, e) -> a + b + c + d + e * 5 } }
+fn uns(o) { match o { None -> 0  Some(v) -> v } }
+fn sum(l) { match l { Nil -> 0  Cons(h, t) -> (h + sum(t)) % 1000 } }
+fn map(l, f) { match l { Nil -> Nil  Cons(h, t) -> Cons(f(h), map(t, f)) } }
+fn ap4(f, a, b, c, d) { f(a, b, c, d) }
+pub fn main() -> Int {
+  let base0 = inc(1) + dbl(1) + twice(fn() { 1 }) + mk(1)(fn() { 1 }) + ap(inc, 1) + unw(Wrap(1))
+  base0 + handle { handle { uns(Some({ let g = { let mk = fn(z) { z * 2 + 1 }  let x = mk  if if unp(P2(1, 7)) > 4 { 0 + ((7) * 3 + (4)) % 1000 } else { ap(x, 2) } > 4 { 0 + (fn(g) { g() * 3 })(fn() { { let ap = 1  ap } }) } else { { let y = inc  let k = y  0 + ((1) * 3 + (6)) % 1000 } } }  { let ap = ap(inc, mk(inc(g))(fn() { if ch() { 8 } else { g } }))  if if { let h = 9  ap } > 4 { { let x = Q4  ap } } else { mk(g)(fn() { 1 }) } > 4 { inc(if ap > 4 { 7 } else { 1 }) } else { g } } })) } with { S.get() -> resume(3) } } with multi { C.ch() -> (resume(True) + resume(False)) % 1000 }
+}

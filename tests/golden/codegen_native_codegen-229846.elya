@@ -1,0 +1,4 @@
+pub fn main() -> Int {
+  io.println("" <> "x" <> "")
+  if "" <> "" == "" { 1 } else { 0 }
+}

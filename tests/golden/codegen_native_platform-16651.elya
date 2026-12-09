@@ -1,0 +1,4 @@
+type L { Nil, Cons(Int, L) }
+fn build(n, acc) { if n == 0 { acc } else { build(n - 1, Cons(n, acc)) } }
+fn go(n, a, b, acc) { if n == 0 { acc } else { if a == b { go(n - 1, a, b, acc + 1) } else { go(n - 1, a, b, acc) } } }
+pub fn main() { go(2000, build(300, Nil), build(300, Nil), 0) }

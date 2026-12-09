@@ -1,0 +1,10 @@
+effect E { fn get() -> Int  fn op3(a: Int, b: Int, c: Int) -> Int }
+fn g(a, b, c, d) { op3(a, b, c) + d }
+fn f(a, b, c, d) { let x = get()  g(a + x, b, c, d) }
+pub fn main() -> Int {
+  handle { f(1, 2, 3, 4) } with {
+    E.get() -> resume(10)
+    E.op3(a, b, c) -> resume(a + b + c)
+    return(x) -> x
+  }
+}

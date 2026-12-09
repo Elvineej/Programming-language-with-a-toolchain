@@ -1,0 +1,3 @@
+effect E { fn e() -> Float }
+fn r() / {E} -> Int { float.truncate(e()) }
+pub fn main() -> Int { handle { r() } with { E.e() -> resume(0.0 /. 0.0) } }

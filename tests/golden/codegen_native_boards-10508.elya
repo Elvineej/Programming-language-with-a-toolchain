@@ -1,0 +1,5 @@
+type Fs { Nil, Cons(fn(Int) -> Int, Fs) }
+fn build(k: Int, acc: Fs) -> Fs { if k == 100 { acc } else { build(k + 1, Cons(fn(x) { x + k }, acc)) } }
+fn apply(fs: Fs, x: Int) -> Int { match fs { Nil -> x  Cons(f, t) -> apply(t, f(x)) } }
+fn many(fs: Fs, i: Int, acc: Int) -> Int { if i == 100 { acc } else { many(fs, i + 1, acc + apply(fs, i)) } }
+pub fn main() -> Int { many(build(0, Nil), 0, 0) }

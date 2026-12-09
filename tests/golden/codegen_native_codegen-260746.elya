@@ -1,0 +1,7 @@
+fn alloc(x) { x + 1 }
+fn println(x) { x * 2 }
+fn start(x) { x - 3 }
+fn entry(x) { x + 10 }
+fn gc_push(x) { x }
+fn current_handler(x) { x }
+pub fn main() -> Int { entry(start(println(alloc(gc_push(current_handler(20)))))) }

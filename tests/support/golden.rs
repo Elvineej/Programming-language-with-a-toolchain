@@ -79,8 +79,18 @@ pub fn programs(root: &Path) -> Vec<(String, String, Expect)> {
 /// alone (O2): `tests/golden/NOT_NATIVE`, which scripts/golden.sh reads too,
 /// a list that only shrinks.
 pub fn not_native(root: &Path) -> Vec<String> {
-    std::fs::read_to_string(dir(root).join("NOT_NATIVE"))
-        .expect("tests/golden/NOT_NATIVE")
+    listed(root, "NOT_NATIVE")
+}
+
+/// The programs the back end in Elya still gets wrong where Rust's does not
+/// (O3): `tests/golden/NOT_SELFHOSTED`. Each must still differ under stage 2.
+pub fn not_selfhosted(root: &Path) -> Vec<String> {
+    listed(root, "NOT_SELFHOSTED")
+}
+
+fn listed(root: &Path, file: &str) -> Vec<String> {
+    std::fs::read_to_string(dir(root).join(file))
+        .expect("a list in tests/golden")
         .lines()
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .map(str::to_string)
@@ -88,9 +98,15 @@ pub fn not_native(root: &Path) -> Vec<String> {
 }
 
 /// Programs whose output is not theirs alone to decide (an elapsed time
-/// printed): left out of the snapshot. So is every program the front end
+/// printed, a recursion without end): left out of the snapshot. So is every program the front end
 /// accepts that reaches the host (`host_bound`).
-pub const NOT_DETERMINISTIC: &[&str] = &["trace-525.elya"];
+pub const NOT_DETERMINISTIC: &[&str] = &[
+    "trace-525.elya",
+    "codegen_native_trace-3146.elya",
+    // Recursion without end: where it stops is the machine's (the stack,
+    // the memory), not the program's.
+    "codegen_native_codegen-258278.elya",
+];
 
 /// A program reading or writing files, running another program or asking the
 /// platform: its outcome is the host's (a file left by another program, the
