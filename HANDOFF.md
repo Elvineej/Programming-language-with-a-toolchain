@@ -977,8 +977,10 @@ test of the language's behaviour adds a golden program (O3). O3's first slice
 built: the programs of `crates/codegen/tests/*.rs` joined the set (1,017),
 which found the back end in Elya wrong on 8: mono.elya's alias rule is
 fixed (6 and 2), two stay in `tests/golden/NOT_SELFHOSTED` (an upcast at an
-`if`'s join, polymorphic recursion). Next: those two, then the Rust tests'
-remaining programs (built by `format!`, which no snapshot sees).
+`if`'s join, polymorphic recursion). The upcast at a join is
+fixed since (rows.elya tracks a ground type's field binders). Next:
+polymorphic recursion, then the Rust tests' remaining programs (built by
+`format!`, which no snapshot sees).
 **O4 built**: `scripts/golden.sh`, the runner without Rust, which the
 switch test runs with stage 2 on Unix (568 agree). E0426's set is written
 `{IO}` in Elya, as `OBSERVABLE_EFFECTS` is today. Decided 2026-12-06 by the maintainer:

@@ -1,0 +1,5 @@
+effect L { fn lg(x: Int) -> Int }
+type Opt(a) { None, Some(a) }
+fn h(c, o) { match o { Some(g) -> { let k = if c { g } else { fn(x) { lg(x) } }
+ k(3) }  None -> 0 } }
+pub fn main() -> Int { handle { h(True, Some(fn(x) { x + 1 })) + h(False, Some(fn(x) { x })) } with { L.lg(x) -> resume(x * 100)  return(r) -> r } }

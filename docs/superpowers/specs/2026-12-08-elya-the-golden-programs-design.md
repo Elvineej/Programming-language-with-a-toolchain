@@ -172,3 +172,24 @@ is built after O1, once the files exist.
   - On Windows the Rust loop stops a program after 60 seconds too.
   - Each listed name must be a golden program the front end accepts, and
     no name is in both lists.
+- `NOT_SELFHOSTED` shrinks (2026-12-09): the upcast at an `if`'s join is
+  fixed in rows.elya.
+  - The adapter left every binder of a declared field holding a function
+    untyped. Core in Elya drops a row parameter's row from a declaration's
+    fields, so for a parametric type the field's convention is not known.
+  - A ground type cannot write a row variable: a declaration's row names
+    only the variables it declares (`E0432`). So a ground type's fields are
+    exact as declared, and their binders are now tracked, as Rust's
+    `pat_binder_types` tracks them. `let k = if c { g } else { effectful }`,
+    with `g` a pure function from a constructor's field, is coerced; it gave
+    4 for 304.
+  - A parametric type's function fields stay untyped.
+  - Mutants, 2, both killed:
+    - typing a parametric type's fields breaks `examples/08_timers.elya` and
+      `std_async-3320` (status 139);
+    - the old rule brings back 4 for 304.
+  - Examples' output is unchanged, and the runner agrees on 1,012.
+  - The review: a function reached through a type argument
+    (`Opt(fn(Int) -> Int)`, `Some(g)`) stays untracked, which is
+    conservative, and it already gives 304. The golden program
+    `upcast_of_a_generic_field.elya` keeps it so.

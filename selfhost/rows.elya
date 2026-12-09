@@ -496,7 +496,7 @@ type ZFields { ZFieldsOf(List(Ty)), ZNoFields }
 fn fields_at(ts: List(CType), gs: List(CGeneric), scrut: Ty, c: String) -> ZFields {
   match scrut {
     TCon(n, Nil) -> ground_fields(ts, n, c)
-    TCon(n, args) -> match generic_of(gs, n) { ZIsGen(cs) -> ZFieldsOf(ctor_fields(cs, c, args))  ZNoGen -> ZNoFields }
+    TCon(n, args) -> match generic_of(gs, n) { ZIsGen(cs) -> ZFieldsOf(fns_untyped(ctor_fields(cs, c, args)))  ZNoGen -> ZNoFields }
     _ -> ZNoFields
   }
 }
@@ -520,17 +520,28 @@ fn sub_binds(ts: List(CType), gs: List(CGeneric), ps: List(CPat), fs: List(Ty), 
   match ps {
     Nil -> bs
     Cons(p, rest) -> match fs {
-      // A declared field holding a function gives its binders no type: core
-      // in Elya keeps a declaration's field types for their layout only, a
-      // row parameter's row dropped (`{e}` becomes `{}`), so the adapter
-      // would see a convention the value does not have (the gate caught
-      // examples/06_structured.elya rebuilding a list of effectful steps as
-      // pure ones). Rust's `generic_fields` substitutes the rows.
-      Cons(f, fr) -> sub_binds(ts, gs, rest, fr, if has_fn(f) { untyped(Cons(p, Nil), bs) } else { pat_binds(ts, gs, p, f, bs) })
+      // A parametric type's field holding a function (its arguments in) gives
+      // its binders no type (`fns_untyped`): core in Elya keeps a declaration's field types
+      // for their layout only, a row parameter's row dropped (`{e}` becomes
+      // `{}`), so the adapter would see a convention the value does not have
+      // (the gate caught examples/06_structured.elya rebuilding a list of
+      // effectful steps as pure ones). Rust's `generic_fields` substitutes
+      // the rows.
+      Cons(f, fr) -> sub_binds(ts, gs, rest, fr, if is_untyped(f) { untyped(Cons(p, Nil), bs) } else { pat_binds(ts, gs, p, f, bs) })
       Nil -> sub_binds(ts, gs, rest, Nil, untyped(Cons(p, Nil), bs))
     }
   }
 }
+// A field whose type Core does not know exactly: `TNone`, for a parametric
+// type's fields holding a function once its arguments are in (conservative:
+// one that holds a function only through an argument is exact, but a use of
+// it already has the instance's convention; see `sub_binds`). A ground
+// type's declaration has a closed row tail (E0432 refuses a row variable it
+// does not declare), so its fields' types are exact as declared and a binder
+// of one is tracked, as Rust's `pat_binder_types` tracks it (an upcast of
+// one at an `if`'s join was 4 for 304).
+fn is_untyped(t: Ty) -> Bool { match t { TNone -> True  _ -> False } }
+fn fns_untyped(fs: List(Ty)) -> List(Ty) { match fs { Nil -> Nil  Cons(f, rest) -> Cons(if has_fn(f) { TNone } else { f }, fns_untyped(rest)) } }
 fn has_fn(t: Ty) -> Bool { match t { TFn(_, _, _) -> True  TCon(_, args) -> any_fn(args)  _ -> False } }
 fn any_fn(ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> has_fn(t) || any_fn(rest) } }
 fn untyped(ps: List(CPat), bs: ZBinds) -> ZBinds { untyped_names(pats_names(ps, Nil), bs) }

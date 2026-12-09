@@ -88,6 +88,9 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   open row anywhere in the type and aliases of top-level functions (6 and 2
   fixed); 2 listed in NOT_SELFHOSTED. The runner runs 4 at once with a
   60-second limit. Mutants 5: 3 killed, 2 equivalent.
+- rows.elya: a ground type's field binders are tracked (a ground type
+  cannot write a row variable), fixing the upcast at an `if`'s join (4 for
+  304); NOT_SELFHOSTED down to one. Mutants 2, killed.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 
