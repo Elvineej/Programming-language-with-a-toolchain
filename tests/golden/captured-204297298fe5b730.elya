@@ -1,0 +1,5 @@
+effect Async(e) { fn spawn(f: fn() / {Async | e} -> Int) -> Int }
+fn grab(body: fn() / {Async(e) | e} -> Int) / {Async(e) | e} -> Int {
+  handle { body() } with { Async.spawn(f) -> f() + 100 }
+}
+pub fn main() -> Int { handle { grab(fn() { spawn(fn() { 6 }) }) } with { Async.spawn(f) -> resume(0) } }

@@ -1,0 +1,7 @@
+effect World { fn roll(sides: Int) -> Int }
+fn leak(body, seed) {
+  handle { body() } with any {
+    op(o) -> { let v = op.perform(o)  if 1 == 1 { resume(seed) } else { resume(v) } }
+  }
+}
+pub fn main() { io.println("x") }

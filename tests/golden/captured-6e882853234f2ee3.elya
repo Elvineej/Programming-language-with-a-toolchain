@@ -1,0 +1,10 @@
+type Never { }
+effect Fail { fn fail(reason: String) -> Never }
+fn raise(r) { match fail(r) { } }
+fn div(a, b) { if b == 0 { raise("division by zero") } else { a / b } }
+fn ok(b) { if b { True } else { raise("no") } }
+pub fn main() -> Int {
+  let x = handle { div(10, 2) + div(1, 0) } with { Fail.fail(r) -> 0 - 1  return(v) -> v }
+  let y = handle { if ok(True) { 7 } else { 8 } } with { Fail.fail(r) -> 0  return(v) -> v }
+  x * 10 + y
+}

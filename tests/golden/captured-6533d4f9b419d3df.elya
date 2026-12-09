@@ -1,0 +1,1 @@
+pub fn main() -> String { int.shl(1, 2) }

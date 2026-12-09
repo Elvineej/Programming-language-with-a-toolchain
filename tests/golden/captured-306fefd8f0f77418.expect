@@ -1,0 +1,8 @@
+status 0 stdout 222 diagnostics 0
+Ask.num Ask.num(41) = 42
+Ask.yes Ask.yes() = True
+Ask.word Ask.word("he said \"hi\"\n\\ \t\r") = "okhe said \"hi\"\n\\ \t\r"
+Ask.tick Ask.tick() = Unit
+Ask.shape Ask.shape(3) = Box(3, -4)
+Ask.shape Ask.shape(0) = Dot
+1038

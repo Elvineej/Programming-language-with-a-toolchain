@@ -1,0 +1,7 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+pub fn main() {
+  let _ = 1 + "a"
+  io.println("x")
+}
+//~ ERROR[E0400] type mismatch

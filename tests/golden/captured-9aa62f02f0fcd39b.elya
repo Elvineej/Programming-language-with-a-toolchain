@@ -1,0 +1,20 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+type List(a) {
+  Nil,
+  Cons(a, List(a))
+}
+
+fn sum(xs: List(Int), acc: Int) -> Int {
+  match xs {
+    Nil -> acc
+    Cons(h, t) -> sum(t, acc + h)
+  }
+}
+
+pub fn main() {
+  let xs = Cons(10, Cons(20, Cons(12, Nil)))
+  io.println(int.to_string(sum(xs, 0)))
+  io.println(int.to_string(sum(Nil, 0)))
+}

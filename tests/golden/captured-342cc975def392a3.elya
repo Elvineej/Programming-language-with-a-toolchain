@@ -1,0 +1,15 @@
+type L { N, C(Int, L) }
+type B { B(fn(Int) -> Int) }
+type Box(a) { Box(a) }
+type S { S(String, L) }
+fn same(a, b) { a == b }
+fn same2(a, b) { same(a, b) }
+fn inc(x) { x + 1 }
+pub fn main() -> Int {
+  let a = if same(1, 1) { 1 } else { 0 }
+  let b = if same2(C(1, N), C(1, C(2, N))) { 0 } else { 10 }
+  let c = if same("x", "x") { 100 } else { 0 }
+  let d = if same(Box(S("s", N)), Box(S("s", N))) { 1000 } else { 0 }
+  let e = if Unit == Unit { 10000 } else { 0 }
+  a + b + c + d + e
+}

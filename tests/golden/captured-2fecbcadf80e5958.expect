@@ -1,0 +1,12 @@
+status 1 stdout 0 diagnostics 1627
+[31m[E0437] Error:[0m an operation taking an affine value cannot be handled by `with any`
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mcaptured-2fecbcadf80e5958.elya:4:18[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m4 │[0m [31m╭[0m[31m─[0m[31m▶[0m[31m [0m[38;5;249mf[0m[38;5;249mn[0m[38;5;249m [0m[38;5;249ma[0m[38;5;249mg[0m[38;5;249ma[0m[38;5;249mi[0m[38;5;249mn[0m[38;5;249m([0m[38;5;249mb[0m[38;5;249mo[0m[38;5;249md[0m[38;5;249my[0m[38;5;249m)[0m[38;5;249m [0m[38;5;249m{[0m[38;5;249m [0m[31mh[0m[31ma[0m[31mn[0m[31md[0m[31ml[0m[31me[0m[31m [0m[31m{[0m[31m [0m[31mb[0m[31mo[0m[31md[0m[31my[0m[31m([0m[31m)[0m[31m [0m[31m}[0m[31m [0m[31mw[0m[31mi[0m[31mt[0m[31mh[0m[31m [0m[31ma[0m[31mn[0m[31my[0m[31m [0m[31m{[0m[31m [0m[31mo[0m[31mp[0m[31m([0m[31mo[0m[31m)[0m[31m [0m[31m-[0m[31m>[0m[31m [0m[31m{[0m
+ [38;5;240m  ┆[0m [31m┆[0m   
+ [38;5;246m7 │[0m [31m├[0m[31m─[0m[31m▶[0m[31m [0m[31m}[0m[31m [0m[31m}[0m[38;5;249m [0m[38;5;249m}[0m
+ [38;5;240m  │[0m [31m│[0m           
+ [38;5;240m  │[0m [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m `Put.put` is handled here generically
+ [38;5;240m  │[0m     
+ [38;5;240m  │[0m     [38;5;115mHelp[0m: `op.perform` performs an operation again, with its arguments: `Put.put` takes a `File`, which is `linear` (used at most once); handle it by name instead
+[38;5;246m───╯[0m

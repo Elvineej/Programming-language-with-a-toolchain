@@ -1,0 +1,9 @@
+effect E { fn e() -> Int }
+type Option(a) { None, Some(a) }
+fn mk() -> Option(fn() -> Int) { Some(fn() { 15 }) }
+fn mk2() -> fn() -> Option(fn() -> Int) { mk }
+fn use(g: fn() -> fn() / {E} -> Option(fn() / {E} -> Int)) / {E} -> Int {
+  let h = g()
+  match h() { Some(k) -> k() + e()  None -> 0 }
+}
+pub fn main() -> Int { handle { use(mk2) } with { E.e() -> resume(1) } }

@@ -1,0 +1,5 @@
+type L { Nil, Cons(Int, L) }
+type O { Yes(Int) }
+effect E { fn e() -> L }
+fn replay(body) { handle { body() } with any { op(o) -> resume(op.decode(o, "Cons(1, Nil)")) } }
+pub fn main() -> Int { match replay(fn() { e() }) { Nil -> 0  Cons(x, r) -> x } }

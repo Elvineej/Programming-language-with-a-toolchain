@@ -1,0 +1,8 @@
+effect S { fn get() -> Int }
+fn w(b) { if b { get() } else { 2 } }
+pub fn main() -> Int {
+  handle { if w(False) == 2 { 10 } else { 20 } } with {
+    S.get() -> resume(1)
+    return(r) -> r + 1
+  }
+}

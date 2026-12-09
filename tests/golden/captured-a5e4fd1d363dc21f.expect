@@ -1,0 +1,6 @@
+status 0 stdout 129 diagnostics 0
+test: 5 quick sixes score 60
+recorded a live run
+replay: same score
+replay of the changed game: diverged at an 8-sided roll
+2106

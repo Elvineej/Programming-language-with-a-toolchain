@@ -1,0 +1,44 @@
+pub fn main() -> Int {
+  let a0 = fn() { 1 }
+  let a1 = fn() { a0 }
+  let a2 = fn() { a1 }
+  let a3 = fn() { a2 }
+  let a4 = fn() { a3 }
+  let a5 = fn() { a4 }
+  let a6 = fn() { a5 }
+  let a7 = fn() { a6 }
+  let a8 = fn() { a7 }
+  let a9 = fn() { a8 }
+  let a10 = fn() { a9 }
+  let a11 = fn() { a10 }
+  let a12 = fn() { a11 }
+  let a13 = fn() { a12 }
+  let a14 = fn() { a13 }
+  let a15 = fn() { a14 }
+  let a16 = fn() { a15 }
+  let a17 = fn() { a16 }
+  let a18 = fn() { a17 }
+  let a19 = fn() { a18 }
+  let a20 = fn() { a19 }
+  let a21 = fn() { a20 }
+  let a22 = fn() { a21 }
+  let a23 = fn() { a22 }
+  let a24 = fn() { a23 }
+  let a25 = fn() { a24 }
+  let a26 = fn() { a25 }
+  let a27 = fn() { a26 }
+  let a28 = fn() { a27 }
+  let a29 = fn() { a28 }
+  let a30 = fn() { a29 }
+  let a31 = fn() { a30 }
+  let a32 = fn() { a31 }
+  let a33 = fn() { a32 }
+  let a34 = fn() { a33 }
+  let a35 = fn() { a34 }
+  let a36 = fn() { a35 }
+  let a37 = fn() { a36 }
+  let a38 = fn() { a37 }
+  let a39 = fn() { a38 }
+  let a40 = fn() { a39 }
+  0
+}

@@ -1,0 +1,8 @@
+linear type File { File(Int) }
+fn read(f: File) -> Int { match f { File(n) -> n } }
+fn pick(c: Bool) -> Int {
+  let f = File(1)
+  let g = fn() { read(f) }
+  if c { g() } else { g() + 1 }
+}
+pub fn main() -> Int { pick(True) }

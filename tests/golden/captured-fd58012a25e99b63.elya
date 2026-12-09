@@ -1,0 +1,4 @@
+effect S { fn get() -> Int }
+fn w(b) { if b { get() } else { 2 } }
+fn apply(f) { f(1) + 1 }
+pub fn main() -> Int { apply(fn(x) { x * 10 }) }

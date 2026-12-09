@@ -1,0 +1,5 @@
+type List(a) { Nil, Cons(a, List(a)) }
+fn range(n, acc) { if n == 0 { acc } else { range(n - 1, Cons(n, acc)) } }
+fn fold(xs, f) { match xs { Nil -> 0  Cons(h, t) -> f(h) + fold(t, f) } }
+pub fn main() { let _ = fold(range(50, Nil), fn(x) { x })
+ io.println("done") }

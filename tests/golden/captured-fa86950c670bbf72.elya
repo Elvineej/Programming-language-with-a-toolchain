@@ -1,0 +1,10 @@
+fn one() -> Array(Int) { array.push(array.new(), 1) }
+fn eat(xs: Array(Int)) -> Int { array.length(xs) }
+fn tot(borrow a: Array(Int)) -> Int { array.length(a) }
+
+pub fn main() -> Int {
+  let xs = one()
+  let g = fn(a: Array(Int)) { tot(a) }
+  let n = g(xs)
+  n + array.length(xs)
+}

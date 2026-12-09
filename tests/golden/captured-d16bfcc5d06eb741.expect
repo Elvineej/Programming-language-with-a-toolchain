@@ -1,0 +1,6 @@
+status 0 stdout 35 diagnostics 0
+wait until 10
+b
+wait until 30
+a
+40

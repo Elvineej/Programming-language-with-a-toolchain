@@ -1,0 +1,17 @@
+effect Log { fn say(s: String) -> Unit }
+fn quiet(body) { handle { body() } with { Log.say(s) -> { io.println(s)  resume(Unit) } } }
+type Task(e) { Task(fn() / {e} -> Int) }
+type Holder { H(Task({Log}), Task({})) }
+effect Async(e) { fn spawn(f: fn() / {Async | e} -> Int) -> Int }
+type Job { J(fn() / {Async({Log}), Log} -> Int) }
+fn run(t: Task(e)) / {e} -> Int { match t { Task(f) -> f() } }
+fn sched(body: fn() / {Async(e) | e} -> Int) / {e} -> Int {
+  handle { body() } with { Async.spawn(f) -> resume(sched(f)) }
+}
+pub fn main() -> Int {
+  let h = H(Task(fn() { say("h")  1 }), Task(fn() { 2 }))
+  let j = J(fn() { spawn(fn() { say("child")  3 }) })
+  let a = match h { H(x, y) -> quiet(fn() { run(x) }) + run(y) }
+  let b = match j { J(f) -> quiet(fn() { sched(f) }) }
+  a + b
+}

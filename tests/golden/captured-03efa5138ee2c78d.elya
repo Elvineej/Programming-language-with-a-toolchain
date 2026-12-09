@@ -1,0 +1,41 @@
+fn show(x: Float) { io.println(float.to_string(x)) }
+effect E { fn e() -> Float }
+fn lt(x: Float, y: Float) / {E} -> Bool { e() <. x && -.y >=. e() }
+pub fn main() -> Int {
+  io.println(if 1.5 <. 2.0 { "T" } else { "F" })
+  io.println(if 1.5 <=. 2.0 { "T" } else { "F" })
+  io.println(if 1.5 >. 2.0 { "T" } else { "F" })
+  io.println(if 1.5 >=. 2.0 { "T" } else { "F" })
+  io.println(if 2.0 <. 2.0 { "T" } else { "F" })
+  io.println(if 2.0 <=. 2.0 { "T" } else { "F" })
+  io.println(if 2.0 >. 2.0 { "T" } else { "F" })
+  io.println(if 2.0 >=. 2.0 { "T" } else { "F" })
+  io.println(if -0.0 <. 0.0 { "T" } else { "F" })
+  io.println(if -0.0 <=. 0.0 { "T" } else { "F" })
+  io.println(if -0.0 >. 0.0 { "T" } else { "F" })
+  io.println(if -0.0 >=. 0.0 { "T" } else { "F" })
+  io.println(if (0.0 /. 0.0) <. 1.0 { "T" } else { "F" })
+  io.println(if (0.0 /. 0.0) <=. 1.0 { "T" } else { "F" })
+  io.println(if (0.0 /. 0.0) >. 1.0 { "T" } else { "F" })
+  io.println(if (0.0 /. 0.0) >=. 1.0 { "T" } else { "F" })
+  io.println(if 1.0 <. (0.0 /. 0.0) { "T" } else { "F" })
+  io.println(if 1.0 <=. (0.0 /. 0.0) { "T" } else { "F" })
+  io.println(if 1.0 >. (0.0 /. 0.0) { "T" } else { "F" })
+  io.println(if 1.0 >=. (0.0 /. 0.0) { "T" } else { "F" })
+  io.println(if (1.0 /. 0.0) <. 1.0 { "T" } else { "F" })
+  io.println(if (1.0 /. 0.0) <=. 1.0 { "T" } else { "F" })
+  io.println(if (1.0 /. 0.0) >. 1.0 { "T" } else { "F" })
+  io.println(if (1.0 /. 0.0) >=. 1.0 { "T" } else { "F" })
+  show(-.0.0)
+  show(-.(-.0.0))
+  show(-.-0.0)
+  show(-.(-.-0.0))
+  show(-.1.5)
+  show(-.(-.1.5))
+  show(-.(1.0 /. 0.0))
+  show(-.(-.(1.0 /. 0.0)))
+  show(-.(0.0 /. 0.0))
+  show(-.(-.(0.0 /. 0.0)))
+  let c = handle { lt(1.0, -2.0) } with { E.e() -> resume(0.5) }
+  if c { 1 } else { 0 }
+}

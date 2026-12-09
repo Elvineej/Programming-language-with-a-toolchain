@@ -1,0 +1,4 @@
+effect multi Flip { fn flip() -> Bool }
+fn count(n, acc) { if n == 0 { acc } else { if flip() { count(n - 1, acc + 1) } else { count(n - 1, acc) } } }
+fn go(i, acc) { if i == 0 { acc } else { go(i - 1, acc + handle count(6, 0) with multi { Flip.flip() -> resume(True) + resume(False) }) } }
+pub fn main() -> Int { go(5000, 0) }

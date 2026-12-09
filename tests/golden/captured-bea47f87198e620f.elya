@@ -1,0 +1,7 @@
+linear type File { File(Int) }
+fn read(f: File) -> Int { match f { File(n) -> n } }
+effect multi Flip { fn flip() -> Bool }
+pub fn main() -> Int {
+  let f = File(1)
+  handle { read(f) + if flip() { 1 } else { 2 } } with multi { Flip.flip() -> resume(True) + resume(False) }
+}

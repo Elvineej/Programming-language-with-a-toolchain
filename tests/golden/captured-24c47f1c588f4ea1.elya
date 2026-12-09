@@ -1,0 +1,7 @@
+type L { Nil, Cons(Int, L) }
+fn len(l: L) -> Int { match l {
+ Nil -> 0
+ Cons(_, t) -> 1 + len(t)
+ } }
+fn deep(n: Int) -> L { if n == 0 { Nil } else { Cons(n, deep(n - 1)) } }
+pub fn main() -> Int { len(deep(1000)) }

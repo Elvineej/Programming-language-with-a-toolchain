@@ -1,0 +1,18 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+type List(a) {
+  Nil,
+  Cons(a, List(a))
+}
+
+fn classify(xs: List(Int)) -> Int {
+  match xs {
+    Nil -> 0
+    Cons(_, Nil) -> 1
+  }
+}
+
+pub fn main() {
+  io.println(int.to_string(classify(Cons(10, Nil))))
+}

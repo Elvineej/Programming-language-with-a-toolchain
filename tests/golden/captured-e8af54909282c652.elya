@@ -1,0 +1,2 @@
+fn id(x: Int) -> Int { x }
+pub fn main() -> Int { io.println("start")  id(int.wrapping_mul(1099511628211, 1099511628211)) }

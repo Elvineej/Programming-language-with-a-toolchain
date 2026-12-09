@@ -1,0 +1,14 @@
+import elya/async
+fn digits(l) { match l { AsyncNil -> 0  AsyncCons(x, rest) -> x + 10 * digits(rest) } }
+pub fn main() -> Int {
+  let ended = async.scope(fn() {
+    let a = async_spawn(fn() { async_await(6) })
+    let b = async_spawn(fn() { async_await(1) })
+    let c = async_spawn(fn() { async_await(2) })
+    let d = async_spawn(fn() { async_await(3) })
+    let e = async_spawn(fn() { async_await(4) })
+    let f = async_spawn(fn() { async_await(5) })
+    async_await(a)
+  })
+  match ended { AsyncFinished(v) -> 0 - 1  AsyncDeadlocked(ids) -> digits(ids) }
+}

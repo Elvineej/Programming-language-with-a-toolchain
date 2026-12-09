@@ -1,0 +1,14 @@
+import elya/async
+effect Log { fn say(s: String) -> Unit }
+fn fetch(name: String, ms: Int) -> Int { async_sleep(ms)  say(name)  ms }
+fn quiet(body) { handle { body() } with { Log.say(s) -> { io.println(s)  resume(Unit) } } }
+pub fn main() -> Int {
+  quiet(fn() {
+    let ended = async.schedule(fn() {
+      let a = async_spawn(fn() { fetch("a", 30) })
+      let b = async_spawn(fn() { fetch("b", 10) })
+      async_await(a) + async_await(b)
+    }, fn(t: Int) { t }, fn(t: Int, d: Int) { say("wait until " <> int.to_string(d))  d })
+    match ended { AsyncFinished(v) -> v  AsyncDeadlocked(ids) -> 0 - 1 }
+  })
+}

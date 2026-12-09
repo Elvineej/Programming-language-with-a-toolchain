@@ -1,0 +1,2 @@
+fn id(x: Int) -> Int { x }
+pub fn main() -> Int { io.println("start")  id(int.ushr(0 - 16, 60) + int.ushr(0 - 1, 63) * 100 + int.shr(0 - 1, 63) * 1000) }

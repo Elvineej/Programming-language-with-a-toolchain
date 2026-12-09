@@ -1,8 +1,0 @@
-pub fn main() {
-let a = time.now_ms()
-time.sleep_ms(20)
-let b = time.now_ms()
-time.sleep_ms(0 - 5)
-let c = time.now_ms()
-io.println(if a >= 0 && b - a >= 20 && c >= b { "ok" } else { "wrong" })
-}

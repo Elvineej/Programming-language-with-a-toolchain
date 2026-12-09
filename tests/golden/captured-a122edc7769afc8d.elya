@@ -1,0 +1,33 @@
+fn f(k) {
+  let g1 = fn() { k() + 1 }
+  let g2 = fn() { k() + 2 }
+  let g3 = fn() { k() + 3 }
+  let g4 = fn() { k() + 4 }
+  let g5 = fn() { k() + 5 }
+  let g6 = fn() { k() + 6 }
+  let g7 = fn() { k() + 7 }
+  let g8 = fn() { k() + 8 }
+  let g9 = fn() { k() + 9 }
+  let g10 = fn() { k() + 10 }
+  let g11 = fn() { k() + 11 }
+  let g12 = fn() { k() + 12 }
+  let g13 = fn() { k() + 13 }
+  let g14 = fn() { k() + 14 }
+  let g15 = fn() { k() + 15 }
+  let g16 = fn() { k() + 16 }
+  let g17 = fn() { k() + 17 }
+  let g18 = fn() { k() + 18 }
+  let g19 = fn() { k() + 19 }
+  let g20 = fn() { k() + 20 }
+  let g21 = fn() { k() + 21 }
+  let g22 = fn() { k() + 22 }
+  let g23 = fn() { k() + 23 }
+  let g24 = fn() { k() + 24 }
+  let g25 = fn() { k() + 25 }
+  let g26 = fn() { k() + 26 }
+  let g27 = fn() { k() + 27 }
+  let g28 = fn() { k() + 28 }
+  let g29 = fn() { k() + 29 }
+  g29()
+}
+pub fn main() -> Int { f(fn() { 1 }) }

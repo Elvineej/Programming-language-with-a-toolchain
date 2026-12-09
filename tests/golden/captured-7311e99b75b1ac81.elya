@@ -1,0 +1,10 @@
+linear type File { File(Int) }
+fn read(f: File) -> Int { match f { File(n) -> n } }
+fn dupper() { fn(x) {
+  let _ = x
+  x
+} }
+pub fn main() -> Int {
+  let d = dupper()
+  read(d(File(1)))
+}

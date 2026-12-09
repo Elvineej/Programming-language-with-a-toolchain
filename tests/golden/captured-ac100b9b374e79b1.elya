@@ -1,0 +1,5 @@
+effect E { fn e() -> Int }
+fn run() -> Int {
+  handle { e() } with { E.e( -> resume(1) }
+}
+pub fn main() -> Int { run() + missing }

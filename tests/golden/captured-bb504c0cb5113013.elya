@@ -1,0 +1,11 @@
+effect Y { fn yld() -> Unit }
+effect L { fn lg() -> Int }
+effect Z { fn z() -> Int }
+fn task(body) { handle { body() } with { Y.yld() -> fn() { let a = z()  let r = resume(Unit)  r() + a }  return(x) -> fn() { x } } }
+pub fn main() {
+  let v = handle { handle {
+    let k = task(fn() { let _ = yld()  lg() })
+    k()
+  } with { Z.z() -> resume(1)  return(r) -> r } } with { L.lg() -> resume(1)  return(r) -> r }
+  io.println(if v == 2 { "2" } else { "wrong" })
+}

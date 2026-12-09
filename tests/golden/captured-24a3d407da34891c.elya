@@ -1,0 +1,9 @@
+effect E { fn e() -> Int }
+type Option(a) { None, Some(a) }
+type L(a) { Nil, Cons(a, L(a)) }
+fn sum(xs: L(fn() / {E} -> Int), acc: Int) / {E} -> Int { match xs { Nil -> acc + e()  Cons(k, r) -> sum(r, acc + k()) } }
+fn rep(n: Int, x: a, acc: L(a)) -> L(a) { if n == 0 { acc } else { rep(n - 1, x, Cons(x, acc)) } }
+pub fn main() -> Int {
+  let mk = fn() { rep(300000, fn() { 2 }, Nil) }
+  handle { sum(mk(), 0) } with { E.e() -> resume(1) }
+}

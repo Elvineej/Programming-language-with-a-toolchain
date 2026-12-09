@@ -1,0 +1,35 @@
+type List(a) { Nil, Cons(a, List(a)) }
+type Opt(a) { No, Yes(a) }
+type Pair(a, b) { P(a, b) }
+type Tree { Leaf, Node(Tree, Int, Tree) }
+effect R {
+fn words() -> List(Opt(String))
+fn pair(n: Int) -> Pair(Bool, Unit)
+fn tree() -> Tree
+fn count() -> Opt(Int)
+}
+fn rt(body) {
+handle { body() } with any {
+op(o) -> {
+let v = op.perform(o)
+let e = op.encode(o, v)
+io.println(op.show(o) <> " -> " <> e)
+resume(op.decode(o, e))
+}
+}
+}
+fn len(xs) { match xs { Nil -> 0  Cons(x, r) -> 1 + len(r) } }
+fn sum(t) { match t { Leaf -> 0  Node(l, n, r) -> sum(l) + n + sum(r) } }
+pub fn main() -> Int {
+handle { rt(fn() {
+let ws = words()
+let p = match pair(1) { P(b, u) -> if b { 10 } else { 20 } }
+let t = sum(tree())
+len(ws) * 1000 + p + t
+}) } with {
+R.words() -> resume(Cons(Yes("a, \"b\""), Cons(No, Cons(Yes(""), Nil))))
+R.pair(n) -> resume(P(n == 1, Unit))
+R.tree() -> resume(Node(Node(Leaf, 0 - 3, Leaf), 5, Node(Leaf, 100, Leaf)))
+R.count() -> resume(No)
+}
+}

@@ -1,0 +1,3 @@
+effect S { fn get() -> Int  fn put(x: Int) -> Int }
+effect State(s) { fn sget() -> s  fn sset(v: s) -> Unit }
+pub fn main() -> Int { handle { sget() } with { sget() -> resume(1)  sset(v) -> resume(Unit)  return(r) -> r } }

@@ -1,0 +1,8 @@
+type L { N, C(Int, L) }
+type B { B(fn(Int) -> Int) }
+type Box(a) { Box(a) }
+type S { S(String, L) }
+fn same(a, b) { a == b }
+fn same2(a, b) { same(a, b) }
+fn inc(x) { x + 1 }
+pub fn main() -> Int { let eq = fn(a, b) { a == b }  if eq(1, 1) { if eq(inc, inc) { 1 } else { 0 } } else { 0 } }

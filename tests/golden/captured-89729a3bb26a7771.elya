@@ -1,0 +1,4 @@
+effect S { fn get() -> Int }
+effect T { fn t() -> Int }
+fn h(n) { handle { if n == 0 { t() } else { h(n - 1) + get() } } with { S.get() -> resume(1)  return(r) -> r } }
+pub fn main() -> Int { h(5) }

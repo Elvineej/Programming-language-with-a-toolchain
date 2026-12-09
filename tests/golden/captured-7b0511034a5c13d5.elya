@@ -1,0 +1,16 @@
+type Outcome { Done(Int), Later(fn() -> Outcome) }
+effect Pause { fn pause() -> Int }
+fn one() -> Array(Int) { array.push(array.new(), 1) }
+fn eat(xs: Array(Int)) -> Int { array.length(xs) }
+fn tot(borrow a: Array(Int)) -> Int { array.length(a) }
+
+pub fn main() -> Int {
+  let xs = one()
+  let pending = handle {
+    let ys = array.push(array.new(), 1)
+    let a = array.get(ys, pause())
+    let u = array.set(ys, 0, 9)
+    Done(a + array.get(u, 0) + eat(xs))
+  } with { Pause.pause() -> Later(fn() { resume(0) }) }
+  match pending { Done(n) -> n  Later(k) -> match k() { Done(n) -> n  Later(_) -> 0 } }
+}

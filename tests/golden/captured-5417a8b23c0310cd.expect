@@ -1,0 +1,7 @@
+status 0 stdout 54 diagnostics 0
+sold: 4
+stock tea
+sell tea 3
+stock cake
+sell cake 1
+0

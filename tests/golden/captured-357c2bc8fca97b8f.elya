@@ -1,0 +1,2 @@
+import elya/math
+pub fn main() -> Int { math.lcm((0 - 9223372036854775807 - 1), 1) }

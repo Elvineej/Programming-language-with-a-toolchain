@@ -1,0 +1,2 @@
+type Option(a) { None, Some(a) }
+pub fn main() -> Int { match 1 { } }

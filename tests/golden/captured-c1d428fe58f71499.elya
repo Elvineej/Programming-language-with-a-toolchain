@@ -1,0 +1,2 @@
+fn f(x: Unit(Int)) -> Int { 1 }
+pub fn main() -> Int { 0 }

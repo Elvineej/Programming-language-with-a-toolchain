@@ -1,0 +1,12 @@
+type Outcome { Done(Int), Later(fn() -> Outcome) }
+effect Pause { fn pause() -> Int }
+fn one() -> Array(Int) { array.push(array.new(), 1) }
+fn eat(xs: Array(Int)) -> Int { array.length(xs) }
+fn tot(borrow a: Array(Int)) -> Int { array.length(a) }
+effect Stop { fn stop() -> Int }
+pub fn main() -> Int {
+  let xs = one()
+  let n = handle { array.get(xs, stop()) } with { Stop.stop() -> 40 }
+  let ys = array.set(xs, 0, 99)
+  n + array.get(ys, 0)
+}

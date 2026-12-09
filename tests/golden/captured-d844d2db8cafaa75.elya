@@ -1,0 +1,3 @@
+effect State(s) { fn get() -> s }
+fn f() / {State(Int)} -> Int { get() }
+pub fn main() -> Int { handle { f() } with { State.get() -> resume(3) } }

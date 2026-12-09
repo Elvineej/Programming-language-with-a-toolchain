@@ -1,0 +1,8 @@
+effect Tick { fn tick() -> Int }
+fn spin(n) { if n == 0 { 0 } else { let _ = tick()  spin(n - 1) } }
+pub fn main() -> Int {
+  handle { spin(200000) } with {
+    Tick.tick() -> resume(1)
+    return(x) -> x
+  }
+}

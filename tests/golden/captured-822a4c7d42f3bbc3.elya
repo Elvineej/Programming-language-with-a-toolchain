@@ -1,0 +1,8 @@
+fn one() -> Array(Int) { array.push(array.new(), 1) }
+fn eat(xs: Array(Int)) -> Int { array.length(xs) }
+fn tot(borrow a: Array(Int)) -> Int { array.length(a) }
+fn walk(borrow a: Array(Int), b: Array(Int), i: Int) -> Int { array.length(b) + i }
+pub fn main() -> Int {
+  let xs = one()
+  walk(xs, xs, 1)
+}

@@ -1,0 +1,26 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+effect multi Choice {
+  fn choose() -> Int
+}
+
+fn square_choice() / {Choice} -> Int {
+  let n = choose()
+  n * n
+}
+
+pub fn main() {
+  let result = handle {
+    square_choice()
+  } with multi {
+    Choice.choose() -> {
+      let a = resume(2)
+      let b = resume(3)
+      let c = resume(4)
+      a + b + c
+    }
+    return(x) -> x
+  }
+  io.println(int.to_string(result))
+}

@@ -1,0 +1,10 @@
+linear type File { File(Int) }
+fn read(f: File) -> Int { match f { File(n) -> n } }
+fn mk() {
+  let f = File(1)
+  fn() { read(f) }
+}
+pub fn main() -> Int {
+  let g = mk()
+  g()
+}

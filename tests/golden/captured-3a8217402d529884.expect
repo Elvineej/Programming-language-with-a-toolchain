@@ -1,0 +1,11 @@
+status 0 stdout 60 diagnostics 0
+b
+c
+a
+wait until 10
+b
+wait until 20
+c
+wait until 30
+a
+60060

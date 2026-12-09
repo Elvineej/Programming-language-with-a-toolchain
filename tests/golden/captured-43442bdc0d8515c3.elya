@@ -1,0 +1,9 @@
+effect World { fn roll(sides: Int) -> Int }
+fn leak(body) {
+  let run = handle { body() } with any {
+    op(o) -> fn(prev) { let v = op.perform(o)  resume(prev)(v) }
+    return(x) -> fn(prev) { x }
+  }
+  run
+}
+pub fn main() { io.println("x") }

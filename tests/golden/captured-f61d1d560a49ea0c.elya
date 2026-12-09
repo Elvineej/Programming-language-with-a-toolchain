@@ -1,0 +1,6 @@
+pub fn main() {
+let x = 4.0
+  let y = x
+  -.y
+  io.println(float.to_string(-.y))
+}

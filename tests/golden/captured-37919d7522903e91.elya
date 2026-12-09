@@ -1,0 +1,12 @@
+type Outcome { Done(Int), Later(fn() -> Outcome) }
+effect Pause { fn pause() -> Int }
+fn one() -> Array(Int) { array.push(array.new(), 1) }
+fn eat(xs: Array(Int)) -> Int { array.length(xs) }
+fn tot(borrow a: Array(Int)) -> Int { array.length(a) }
+effect Read { fn read() -> Int }
+pub fn main() -> Int {
+  let xs = one()
+  let f = handle { array.get(xs, read()) } with { Read.read() -> resume(0)  return(n) -> fn() { n } }
+  let ys = array.set(xs, 0, 99)
+  f() + array.get(ys, 0)
+}

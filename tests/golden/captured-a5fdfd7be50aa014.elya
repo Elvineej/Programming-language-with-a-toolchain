@@ -1,0 +1,13 @@
+effect S { fn get() -> Int }
+fn w(b) { if b { get() } else { 2 } }
+fn u(x) {
+  let a = x * 3
+  a + w(False) + x
+}
+pub fn main() -> Int {
+  let y = 7
+  handle { y + u(5) } with {
+    S.get() -> resume(1)
+    return(r) -> r * 10
+  }
+}

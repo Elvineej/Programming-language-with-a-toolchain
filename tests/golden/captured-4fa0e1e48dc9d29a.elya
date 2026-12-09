@@ -1,0 +1,2 @@
+fn f(x: Int) -> Int { x - 9223372036854775808 }
+pub fn main() -> Int { f(1) }

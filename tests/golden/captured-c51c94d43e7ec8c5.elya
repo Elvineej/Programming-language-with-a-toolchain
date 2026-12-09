@@ -1,0 +1,2 @@
+fn neg(x: Int) -> Int { -x }
+pub fn main() -> Int { io.println("before")  neg((0 - 9223372036854775807 - 1)) }

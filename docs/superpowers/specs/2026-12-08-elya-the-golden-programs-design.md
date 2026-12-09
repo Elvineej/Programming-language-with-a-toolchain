@@ -218,3 +218,32 @@ is built after O1, once the files exist.
     - `instance_of_a_nested_pattern.elya`
   - Each of the three parts, taken out, fails its program. The examples'
     output is unchanged, and the runner agrees on all 1,016.
+- O3's second slice (2026-12-09): the programs the tests build at run time.
+  - With the `golden-capture` feature, off in every other build, the front
+    end writes each program it reads to `ELYA_GOLDEN_CAPTURE`, named by its
+    text's hash. The tests outside the self-hosting ones ran with it on and
+    gave 1,695 programs.
+  - Each was screened outside: run twice by the evaluator, within 10
+    seconds and the same both times. 4 were dropped for running too long.
+  - The snapshot (`ELYA_GOLDEN_CAPTURED`) takes the rest: under 20 KB, new
+    by text, not needing a module its test supplied (E0600), with the same
+    rules as before. The set grows to 1,817 programs: 1,189 run and 628 are
+    rejected.
+  - The clock is the host's now (`host_bound`): every program reading
+    `time.now_ms` is left out. Two of them printed an elapsed time that
+    differed between runners, and the evaluator's clock is not the native
+    runtime's.
+  - Four programs the back end in Elya takes minutes to build are left out
+    (`TOO_SLOW`), so the runner's time limit decides nothing. Each is a block
+    of hundreds of `let`s, and its IR grows with their square: 23 MB for
+    600 lines.
+  - The Rust back end refuses 4 more (`NOT_NATIVE`, now 8).
+  - The back end in Elya refuses 23 by name, all the stage's known limits
+    (`NOT_SELFHOSTED`):
+    - a frame of more than 60 saved values;
+    - a constructor of more than 62 fields;
+    - a closure of more than 61 captures;
+    - `main` of a type it does not print yet;
+    - a string with a character `plain` does not accept;
+    - the builtin `$generic`.
+  - On everything else the runner agrees: 1,786 programs, in 11 minutes.

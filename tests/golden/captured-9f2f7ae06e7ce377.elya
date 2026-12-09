@@ -1,0 +1,11 @@
+fn show(x: Float) { io.println(float.to_string(x)) }
+pub fn main() -> Int {
+  show(1.0e19)
+  show(2.5E-3)
+  show(-1.5e+2)
+  show(5.0e-324)
+  show(5.0e-324 /. 2.0)
+  show(1.7976931348623157e308)
+  show(1.0e308 *. 10.0)
+  0
+}

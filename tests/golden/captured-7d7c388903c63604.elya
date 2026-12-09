@@ -1,0 +1,12 @@
+effect W { fn o0() -> Int  fn o1() -> Int  fn o2() -> Int  fn o3() -> Int  fn o4() -> Int  fn o5() -> Int  fn o6() -> Int  fn o7() -> Int  fn o8() -> Int  fn o9() -> Int  fn o10() -> Int  fn o11() -> Int  fn o12() -> Int  fn o13() -> Int  fn o14() -> Int  fn o15() -> Int  fn o16() -> Int  fn o17() -> Int  fn o18() -> Int  fn o19() -> Int  fn o20() -> Int  fn o21() -> Int  fn o22() -> Int  fn o23() -> Int  fn o24() -> Int  fn o25() -> Int  fn o26() -> Int  fn o27() -> Int  fn o28() -> Int  fn o29() -> Int }
+fn h0(x) { h1(x) }
+fn h1(x) { h2(x) }
+fn h2(x) { h3(x) }
+fn h3(x) { h4(x) }
+fn h4(x) { h5(x) }
+fn h5(x) { h6(x) }
+fn h6(x) { h7(x) }
+fn h7(x) { h8(x) }
+fn h8(x) { x }
+fn rec(body) { handle { body() } with any { op(o) -> resume(h0(op.perform(o))) } }
+pub fn main() -> Int { handle { rec(fn() { o0() + o1() + o2() + o3() + o4() + o5() + o6() + o7() + o8() + o9() + o10() + o11() + o12() + o13() + o14() + o15() + o16() + o17() + o18() + o19() + o20() + o21() + o22() + o23() + o24() + o25() + o26() + o27() + o28() + o29() }) } with { W.o0() -> resume(0)  W.o1() -> resume(1)  W.o2() -> resume(2)  W.o3() -> resume(3)  W.o4() -> resume(4)  W.o5() -> resume(5)  W.o6() -> resume(6)  W.o7() -> resume(7)  W.o8() -> resume(8)  W.o9() -> resume(9)  W.o10() -> resume(10)  W.o11() -> resume(11)  W.o12() -> resume(12)  W.o13() -> resume(13)  W.o14() -> resume(14)  W.o15() -> resume(15)  W.o16() -> resume(16)  W.o17() -> resume(17)  W.o18() -> resume(18)  W.o19() -> resume(19)  W.o20() -> resume(20)  W.o21() -> resume(21)  W.o22() -> resume(22)  W.o23() -> resume(23)  W.o24() -> resume(24)  W.o25() -> resume(25)  W.o26() -> resume(26)  W.o27() -> resume(27)  W.o28() -> resume(28)  W.o29() -> resume(29) } }

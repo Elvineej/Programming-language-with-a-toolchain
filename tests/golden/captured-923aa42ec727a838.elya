@@ -1,0 +1,11 @@
+import elya/files / {Files}
+import elya/host
+fn job(p: String) -> String {
+  let _ = write_file(p, "on disk")
+  if file_exists(p) { read_file(p) } else { "missing" }
+}
+pub fn main() -> Int {
+  io.println(host.files(fn() { job("/tmp/elya-files-28903-host/h.txt") }))
+  io.println(host.files(fn() { files.under("/tmp/elya-files-28903-host/", fn() { job("u.txt") }) }))
+  string.length(io.read_file("/tmp/elya-files-28903-host/u.txt"))
+}

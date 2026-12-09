@@ -1,0 +1,3 @@
+effect multi Flip { fn flip() -> Bool }
+fn nest(n) { if n == 0 { 0 } else { let b = flip()  if b { 1 + nest(n - 1) } else { nest(n - 1) } } }
+pub fn main() -> Int { handle nest(8000) with multi { Flip.flip() -> 0 + resume(True) } }

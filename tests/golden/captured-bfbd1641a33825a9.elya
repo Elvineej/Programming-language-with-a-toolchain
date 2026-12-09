@@ -1,0 +1,11 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+type List(a) {
+  Nil,
+  Cons(a, List(a))
+}
+fn f() {
+  let _ = Cons(1)
+  0
+}
+//~ ERROR[E0433] curried

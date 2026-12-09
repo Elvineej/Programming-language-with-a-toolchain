@@ -1,0 +1,20 @@
+effect World { fn roll(sides: Int) -> Int }
+effect Ask { fn ask(q: String, n: Int) -> Opt(String) }
+effect Log { fn say(line: String) -> Unit }
+type Opt(a) { No, Yes(a) }
+fn program() / {World, Ask} -> Int {
+let r = roll(6)
+match ask("name \"q\"", 0 - 3) { No -> r  Yes(s) -> r * 10 }
+}
+fn traced(body) {
+handle { body() } with any {
+op(o) -> {
+let v = op.perform(o)
+let _ = say(op.name(o) <> " | " <> op.show(o) <> " = " <> op.encode(o, v))
+resume(v)
+}
+}
+}
+type Other { Yes2(Int) }
+fn replay(body) { handle { body() } with any { op(o) -> resume(op.decode(o, if op.name(o) == "World.roll" { "1" } else { "Yes(4)" })) } }
+pub fn main() { io.println(int.to_string(replay(fn() { program() }))) }

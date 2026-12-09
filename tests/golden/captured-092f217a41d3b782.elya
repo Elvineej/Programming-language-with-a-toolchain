@@ -1,0 +1,28 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+effect State {
+  fn get() -> Int
+  fn set(value: Int) -> Unit
+}
+
+fn increment() / {State} -> Unit {
+  set(get() + 1)
+}
+
+fn program() / {State} -> Int {
+  let _ = increment()
+  let _ = increment()
+  get()
+}
+
+pub fn main() {
+  let run = handle {
+    program()
+  } with {
+    State.get() -> fn(s: Int) { resume(s)(s) }
+    State.set(value) -> fn(s: Int) { resume(Unit)(value) }
+    return(x) -> fn(s: Int) { x }
+  }
+  io.println(int.to_string(run(40)))
+}

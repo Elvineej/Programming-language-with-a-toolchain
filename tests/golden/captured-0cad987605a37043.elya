@@ -1,0 +1,2 @@
+fn id(x: Int) -> Int { x }
+pub fn main() -> Int { io.println("start")  id(int.shl(1, 64)) }

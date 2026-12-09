@@ -1,0 +1,18 @@
+import elya/async
+effect Log { fn say(s: String) -> Unit }
+fn quiet(body) { handle { body() } with { Log.say(s) -> { io.println(s)  resume(Unit) } } }
+fn fetch(name: String, ms: Int) -> Int { async_sleep(ms)  say(name)  ms }
+fn fib(n: Int) -> Int {
+  if n < 2 { n } else {
+    let a = async_spawn(fn() { fib(n - 1) })
+    let b = async_spawn(fn() { fib(n - 2) })
+    async_await(a) + async_await(b)
+  }
+}
+pub fn main() -> Int {
+  quiet(fn() {
+    let w = match async.scope(fn() { let x = async_spawn(fn() { say("in a task")  "spawned" })  async_await(x) }) { AsyncFinished(v) -> v  AsyncDeadlocked(ids) -> "deadlock" }
+    say(w)
+    match async.scope(fn() { fib(10) }) { AsyncFinished(v) -> v  AsyncDeadlocked(ids) -> 0 - 1 }
+  })
+}

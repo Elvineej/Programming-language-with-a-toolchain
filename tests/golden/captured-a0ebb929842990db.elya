@@ -1,0 +1,2 @@
+fn f(a: Int, b: Int) -> Int { int.and(a, b) }
+pub fn main() -> Int { f(1, 2) }

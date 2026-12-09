@@ -1,0 +1,7 @@
+type Opt { No, Yes(Int) }
+effect K { fn k(f: fn(Int) -> Opt) -> Int  fn mk() -> fn(Int) -> Opt }
+fn rec(body) { handle { body() } with any { op(o) -> { io.println(op.name(o))  io.println(op.show(o))  resume(op.perform(o)) } } }
+fn enc(body) { handle { body() } with any { op(o) -> { let v = op.perform(o)  io.println(op.encode(o, v))  resume(v) } } }
+fn opt(o) { match o { No -> 0  Yes(n) -> n } }
+fn host(body) { handle { body() } with { K.k(f) -> resume(opt(f(3)))  K.mk() -> resume(Yes) } }
+pub fn main() -> Int { host(fn() { enc(fn() { opt(mk()(4)) }) }) }

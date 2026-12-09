@@ -1,0 +1,12 @@
+linear type File { File(Int) }
+fn read(f: File) -> Int { match f { File(n) -> n } }
+type List(a) { Nil, Cons(a, List(a)) }
+fn each(xs, k) { match xs { Nil -> 0  Cons(h, t) -> k(h) + each(t, k) } }
+effect multi Flip { fn flip() -> Bool }
+fn pick(f: File) / {Flip} -> Int {
+  let n = read(f)
+  if flip() { n } else { 0 }
+}
+pub fn main() -> Int {
+  handle { each(Cons(File(1), Cons(File(2), Nil)), pick) } with multi { Flip.flip() -> resume(True) + resume(False) }
+}

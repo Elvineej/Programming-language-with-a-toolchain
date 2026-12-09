@@ -1,0 +1,8 @@
+type L { N, C(Int, L) }
+type P { P(Int, Int) }
+type Box(a) { Box(a) }
+type S { S(String, L), T(Bool) }
+fn same(a, b) { a == b }
+fn build(n, acc) { if n == 0 { acc } else { build(n - 1, C(n, acc)) } }
+fn b(x) { if x { 1 } else { 0 } }
+pub fn main() -> Int { let s = "ab" <> "c"  b(S(s, C(1, N)) == S("abc", C(1, N))) * 100 + b(S("abd", N) == S("abc", N)) * 10 + b(T(True) == S("x", N)) }

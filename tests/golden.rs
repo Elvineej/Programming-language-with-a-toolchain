@@ -170,6 +170,41 @@ fn snapshot(root: &Path) {
             std::fs::write(path, &text).expect("write a program");
         }
     }
+    // The programs the tests build at run time (O3), captured by the
+    // `golden-capture` feature and screened outside (each run twice by the
+    // evaluator, within 10 seconds and the same both times): the directory
+    // `ELYA_GOLDEN_CAPTURED` names, each named by its text's hash.
+    let Some(captured) = std::env::var_os("ELYA_GOLDEN_CAPTURED") else {
+        return;
+    };
+    let mut files: Vec<_> = std::fs::read_dir(&captured)
+        .expect("the captured programs")
+        .map(|e| e.expect("an entry").path())
+        .filter(|p| p.extension().is_some_and(|x| x == "elya"))
+        .collect();
+    files.sort();
+    for path in files {
+        let text = std::fs::read_to_string(&path).expect("a captured program");
+        let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
+        let name = format!("captured-{stem}.elya");
+        if text.len() > 20_000 || seen.contains(&text) || golden::TOO_SLOW.contains(&name.as_str())
+        {
+            continue;
+        }
+        let (_, diags, _) = elya::front_end_with(&name, &text, &mut |_| None);
+        let rejected = diags
+            .iter()
+            .any(|d| d.severity == elya::diag::Severity::Error);
+        // A module its test supplied is not here: such a program is not
+        // the test's.
+        if diags.iter().any(|d| d.code == "E0600") {
+            continue;
+        }
+        if rejected || (text.contains("pub fn main") && !golden::host_bound(&text)) {
+            seen.insert(text.clone());
+            std::fs::write(dir.join(&name), &text).expect("write a program");
+        }
+    }
 }
 
 #[test]
@@ -252,10 +287,10 @@ fn the_golden_programs_agree_with_the_evaluator() {
         "{} golden programs: {ran} run, {rejected} rejected",
         names.len()
     );
-    // Measured 2026-12-08: 570 (O1), 1,017 with the codegen tests' programs
-    // (O3); the set only grows.
+    // Measured: 570 (O1), 1,017 with the codegen tests' programs, 1,817 with
+    // the programs they build at run time (O3); the set only grows.
     assert!(
-        names.len() >= 1_017,
+        names.len() >= 1_817,
         "the golden programs ({})",
         names.len()
     );

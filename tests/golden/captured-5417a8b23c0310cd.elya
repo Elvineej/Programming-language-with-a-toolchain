@@ -1,0 +1,71 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+effect Store {
+  fn stock(item: String) -> Int
+  fn sell(item: String, quantity: Int) -> Unit
+}
+
+type Entries {
+  End,
+  Entry(String, Entries)
+}
+
+type Logged {
+  Logged(Int, Entries)
+}
+
+fn buy(item: String, quantity: Int) / {Store} -> Int {
+  let available = stock(item)
+  let sold = if quantity < available { quantity } else { available }
+  let _ = sell(item, sold)
+  sold
+}
+
+fn record(body: fn() / {Store} -> Int) / {Store} -> Logged {
+  handle {
+    body()
+  } with {
+    Store.stock(item) -> {
+      let n = stock(item)
+      match resume(n) {
+        Logged(x, rest) -> Logged(x, Entry("stock " <> item, rest))
+      }
+    }
+    Store.sell(item, quantity) -> {
+      let _ = sell(item, quantity)
+      match resume(Unit) {
+        Logged(x, rest) ->
+          Logged(x, Entry("sell " <> item <> " " <> int.to_string(quantity), rest))
+      }
+    }
+    return(x) -> Logged(x, End)
+  }
+}
+
+fn print_log(entries: Entries) / {IO} -> Unit {
+  match entries {
+    End -> Unit
+    Entry(line, rest) -> {
+      io.println(line)
+      print_log(rest)
+    }
+  }
+}
+
+pub fn main() {
+  let logged = handle {
+    record(fn() { buy("tea", 3) + buy("cake", 2) })
+  } with {
+    Store.stock(item) -> resume(if item == "tea" { 10 } else { 1 })
+    Store.sell(item, quantity) -> resume(Unit)
+    return(x) -> x
+  }
+
+  match logged {
+    Logged(x, entries) -> {
+      io.println("sold: " <> int.to_string(x))
+      print_log(entries)
+    }
+  }
+}

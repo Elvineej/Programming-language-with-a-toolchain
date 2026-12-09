@@ -1,0 +1,13 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+pub fn main() {
+  let b = buffer.new()
+  let b = buffer.push(b, "hello")
+  let n = buffer.length(b)
+  let b = buffer.push(b, " world")
+  let text = buffer.finish(b)
+
+  io.println(int.to_string(n))
+  io.println(text)
+}

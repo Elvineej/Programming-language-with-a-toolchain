@@ -1,0 +1,2 @@
+fn id(x: Int) -> Int { x }
+pub fn main() -> Int { io.println("start")  id(int.and(12, 10) * 100 + int.or(12, 10)) }

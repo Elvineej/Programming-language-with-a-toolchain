@@ -1,0 +1,14 @@
+status 0 stdout 415 diagnostics 0
+outer: Ask.num(41) = 42
+inner: Ask.num(41) = 42
+outer: Ask.yes() = True
+inner: Ask.yes() = True
+outer: Ask.word("he said \"hi\"\n\\ \t\r") = "okhe said \"hi\"\n\\ \t\r"
+inner: Ask.word("he said \"hi\"\n\\ \t\r") = "okhe said \"hi\"\n\\ \t\r"
+outer: Ask.tick() = Unit
+inner: Ask.tick() = Unit
+outer: Ask.shape(3) = Box(3, -4)
+inner: Ask.shape(3) = Box(3, -4)
+outer: Ask.shape(0) = Dot
+inner: Ask.shape(0) = Dot
+1038

@@ -1,0 +1,4 @@
+effect E(t) { fn op(x: t) -> Unit }
+fn g(k) { op(k)  k() }
+fn self_op() { op(1)  2 }
+pub fn main() -> Int { handle { g(self_op) } with { E.op(x) -> resume(Unit) } }

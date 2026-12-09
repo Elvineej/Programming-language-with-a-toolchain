@@ -1,0 +1,14 @@
+effect World { fn roll(sides: Int) -> Int }
+fn record(body) {
+handle { body() } with any {
+op(o) -> { let v = op.perform(o)  resume(v) }
+return(x) -> x
+}
+}
+fn replay(body) {
+handle { body() } with any {
+op(o) -> resume(op.decode(o, "4"))
+return(x) -> x
+}
+}
+pub fn main() -> Int { record(fn() { roll(6) }) }

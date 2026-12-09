@@ -1,0 +1,14 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+effect Log {
+  fn log(message: String) -> Unit
+}
+
+fn greet() / {Log} -> Unit {
+  log("hello")
+}
+
+pub fn main() {
+  greet()
+}

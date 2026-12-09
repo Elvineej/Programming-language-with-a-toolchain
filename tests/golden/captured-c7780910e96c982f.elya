@@ -1,0 +1,3 @@
+effect Async(e) { fn spawn(f: fn() / {Async | e} -> Int) -> Int }
+fn bad(t: fn() / {Async(e) | e} -> Int) / {e} -> Int { t() }
+pub fn main() -> Int { 0 }

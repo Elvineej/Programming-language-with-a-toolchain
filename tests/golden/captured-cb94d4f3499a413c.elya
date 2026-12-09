@@ -1,0 +1,2 @@
+import elya/console / {e}
+pub fn main() -> Int { 0 }

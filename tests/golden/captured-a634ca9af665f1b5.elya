@@ -1,0 +1,11 @@
+effect Async(e) { fn spawn(f: fn() / {Async | e} -> Int) -> Int }
+effect Log { fn say(s: String) -> Unit }
+fn quiet(body) { handle { body() } with { Log.say(s) -> resume(Unit) } }
+type Job { J(fn() / {Async({Log}), Log} -> Int) }
+fn sched(body: fn() / {Async(e) | e} -> Int) / {e} -> Int {
+  handle { body() } with { Async.spawn(f) -> resume(sched(f)) }
+}
+pub fn main() -> Int {
+  let j = J(fn() { spawn(fn() { say("child")  3 }) })
+  match j { J(f) -> quiet(fn() { sched(f) }) }
+}

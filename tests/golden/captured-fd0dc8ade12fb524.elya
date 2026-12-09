@@ -1,0 +1,2 @@
+fn f(x: Int(String, Bool)) -> Int { 1 }
+pub fn main() -> Int { 0 }

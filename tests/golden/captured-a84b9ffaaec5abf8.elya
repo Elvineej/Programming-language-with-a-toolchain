@@ -1,0 +1,1 @@
+pub fn main() -> Int { io.println("before")  float.truncate(-1.0 /. 0.0) }

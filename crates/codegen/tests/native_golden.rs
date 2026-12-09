@@ -55,11 +55,11 @@ fn the_golden_programs_built_natively_agree() {
     std::fs::create_dir_all(&dir).expect("a directory");
     let work: Vec<_> = golden::programs(&root)
         .into_iter()
-        .filter(|(name, text, _)| {
-            let (_, diags, _) = elya::front_end_with(name, text, &mut |_| None);
-            !diags
-                .iter()
-                .any(|d| d.severity == elya::diag::Severity::Error)
+        // The ones the front end accepts, by their expectations (checked
+        // against the evaluator by tests/golden.rs), so no deep program is
+        // read on this thread's stack.
+        .filter(|(_, _, want)| {
+            !(want.status == 1 && want.stdout.is_empty() && !want.diagnostics.is_empty())
         })
         .collect();
     let total = work.len();
@@ -103,9 +103,9 @@ fn the_golden_programs_built_natively_agree() {
     let failures = failures.lock().unwrap();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     println!("{total} golden programs built natively agree");
-    // Measured 2026-12-08: 220 (O1), 649 (O3), four of them NOT_NATIVE.
+    // Measured: 220 (O1), 649 and 1,189 (O3), eight of them NOT_NATIVE.
     assert!(
-        total >= 649,
+        total >= 1_189,
         "the golden programs the front end accepts ({total})"
     );
     let _ = std::fs::remove_dir_all(&dir);

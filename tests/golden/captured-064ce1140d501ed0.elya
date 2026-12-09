@@ -1,0 +1,10 @@
+effect E { fn e() -> Int }
+type Option(a) { None, Some(a) }
+type Box(a) { Box(Option(a), Option(a)) }
+fn run(b: Box(fn() / {E} -> Int)) / {E} -> Int {
+  match b { Box(Some(k), None) -> k() * e()  Box(_, _) -> 0 }
+}
+pub fn main() -> Int {
+  let mk = fn() { io.println("made")  Box(Some(fn() { 7 }), None) }
+  handle { run(mk()) } with { E.e() -> resume(6) }
+}

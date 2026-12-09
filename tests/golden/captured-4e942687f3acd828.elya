@@ -1,0 +1,3 @@
+effect E { fn e() -> Unit }
+fn replay(body) { handle { body() } with any { op(o) -> resume(op.decode(o, "Unit")) } }
+pub fn main() -> Int { let _ = replay(fn() { e() })  5 }

@@ -1,0 +1,10 @@
+linear type File { File(Int) }
+fn read(f: File) -> Int { match f { File(n) -> n } }
+effect Put { fn put(f: File) -> Int }
+fn again(body) { handle { body() } with any { op(o) -> {
+  let _ = op.perform(o)
+  resume(op.perform(o))
+} } }
+pub fn main() -> Int {
+  handle { again(fn() { put(File(1)) }) } with { Put.put(f) -> resume(read(f)) }
+}

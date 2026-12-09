@@ -1,0 +1,8 @@
+fn one() -> Array(Int) { array.push(array.new(), 1) }
+fn eat(xs: Array(Int)) -> Int { array.length(xs) }
+fn tot(borrow a: Array(Int)) -> Int { array.length(a) }
+
+pub fn main() -> Int {
+  let xs = one()
+  array.get(xs, eat(xs))
+}

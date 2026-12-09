@@ -1,0 +1,10 @@
+effect Log { fn say(s: String) -> Unit }
+fn quiet(body) { handle { body() } with { Log.say(s) -> { io.println(s)  resume(Unit) } } }
+type Task(e) { Task(fn() / {e} -> Int) }
+type Queue(e) { Empty, Push(Task(e), Queue(e)) }
+fn run(t: Task(e)) / {e} -> Int { match t { Task(f) -> f() } }
+fn all(q: Queue(e)) / {e} -> Int { match q { Empty -> 0  Push(t, rest) -> run(t) + all(rest) } }
+pub fn main() -> Int {
+  let logged = quiet(fn() { all(Push(Task(fn() { say("x")  2 }), Push(Task(fn() { 3 }), Empty))) })
+  logged + all(Push(Task(fn() { 30 }), Empty)) + run(Task(fn() { 7 }))
+}

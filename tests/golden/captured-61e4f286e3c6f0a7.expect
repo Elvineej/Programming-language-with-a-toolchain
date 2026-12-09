@@ -1,0 +1,10 @@
+status 1 stdout 0 diagnostics 853
+[31m[E0428] Error:[0m affine value `h` used more than once
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mcaptured-61e4f286e3c6f0a7.elya:7:18[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m7 │[0m [38;5;249m [0m[38;5;249m [0m[38;5;249mt[0m[38;5;249ma[0m[38;5;249mk[0m[38;5;249me[0m[38;5;249m([0m[38;5;249mh[0m[38;5;249m)[0m[38;5;249m [0m[38;5;249m+[0m[38;5;249m [0m[38;5;249mt[0m[38;5;249ma[0m[38;5;249mk[0m[38;5;249me[0m[38;5;249m([0m[31mh[0m[38;5;249m)[0m
+ [38;5;240m  │[0m                  [31m┬[0m  
+ [38;5;240m  │[0m                  [31m╰[0m[31m─[0m[31m─[0m second use here
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: `h` is a `File`, which is `linear`: an affine value may be used at most once; consume it in one place
+[38;5;246m───╯[0m

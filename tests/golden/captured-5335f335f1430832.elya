@@ -1,0 +1,6 @@
+type List(a) { Nil, Cons(a, List(a)) }
+fn label(i) { int.to_string(i) <> ("-" <> int.to_string(i * 2)) }
+fn build(i, acc) { if i == 0 { acc } else { build(i - 1, Cons(Pair(i, label(i)), acc)) } }
+type Pair(a, b) { Pair(a, b) }
+fn check(l, n) { match l { Nil -> n  Cons(Pair(i, s), t) -> check(t, if s == label(i) { n + 1 } else { n }) } }
+pub fn main() -> Int { check(build(20000, Nil), 0) }

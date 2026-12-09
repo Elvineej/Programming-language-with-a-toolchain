@@ -1,0 +1,7 @@
+fn a() -> Int {
+  let p = 1 +
+  let q = 2
+  p + q + zz
+}
+fn b() -> Int { a() * 2 + yy }
+pub fn main() -> Int { b() }

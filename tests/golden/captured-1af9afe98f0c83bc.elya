@@ -1,0 +1,8 @@
+type L { N, C(Int, L) }
+type P { P(Int, Int) }
+type Box(a) { Box(a) }
+type S { S(String, L), T(Bool) }
+fn same(a, b) { a == b }
+fn build(n, acc) { if n == 0 { acc } else { build(n - 1, C(n, acc)) } }
+fn b(x) { if x { 1 } else { 0 } }
+pub fn main() -> Int { b(P(1, 2) == P(1, 2)) * 10 + b(P(1, 2) == P(2, 1)) }

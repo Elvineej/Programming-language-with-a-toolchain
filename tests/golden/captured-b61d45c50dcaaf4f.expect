@@ -1,0 +1,10 @@
+status 1 stdout 0 diagnostics 1704
+[31m[E0434] Error:[0m an effect handled by `with any` must be data
+    [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mcaptured-b61d45c50dcaaf4f.elya:16:24[38;5;246m][0m
+    [38;5;246m│[0m
+ [38;5;246m16 │[0m [38;5;249mp[0m[38;5;249mu[0m[38;5;249mb[0m[38;5;249m [0m[38;5;249mf[0m[38;5;249mn[0m[38;5;249m [0m[38;5;249mm[0m[38;5;249ma[0m[38;5;249mi[0m[38;5;249mn[0m[38;5;249m([0m[38;5;249m)[0m[38;5;249m [0m[38;5;249m-[0m[38;5;249m>[0m[38;5;249m [0m[38;5;249mI[0m[38;5;249mn[0m[38;5;249mt[0m[38;5;249m [0m[38;5;249m{[0m[38;5;249m [0m[31mw[0m[31mr[0m[31ma[0m[31mp[0m[31m([0m[31mf[0m[31mn[0m[31m([0m[31m)[0m[31m [0m[31m{[0m[31m [0m[31mm[0m[31ma[0m[31mk[0m[31me[0m[31m([0m[31m)[0m[31m [0m[31m}[0m[31m)[0m[38;5;249m([0m[38;5;249m1[0m[38;5;249m)[0m[38;5;249m [0m[38;5;249m}[0m
+ [38;5;240m   │[0m                        [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m   │[0m                                  [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m `Mk.make` is handled here generically
+ [38;5;240m   │[0m 
+ [38;5;240m   │[0m [38;5;115mHelp[0m: a `with any` handler shows, encodes and decodes every operation it handles, so their argument and answer types must be data (no functions); `Mk.make` has a function type
+[38;5;246m────╯[0m

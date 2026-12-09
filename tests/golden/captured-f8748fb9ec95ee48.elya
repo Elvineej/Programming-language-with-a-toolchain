@@ -1,0 +1,11 @@
+linear type File { File(Int) }
+fn read(f: File) -> Int { match f { File(n) -> n } }
+effect multi Flip { fn flip() -> Bool }
+fn coin() / {Flip} -> Bool { flip() }
+pub fn main() -> Int {
+  let f = File(1)
+  handle {
+    let _ = coin()
+    read(f)
+  } with multi { Flip.flip() -> resume(True) + resume(False) }
+}

@@ -1,0 +1,5 @@
+type List(a) { Nil, Cons(a, List(a)) }
+type Option(a) { None, Some(a) }
+fn build(i, acc) { if i == 0 { acc } else { build(i - 1, Cons(Some(i), acc)) } }
+fn total(l, s) { match l { Nil -> s  Cons(o, t) -> match o { None -> total(t, s)  Some(v) -> total(t, s + v) } } }
+pub fn main() -> Int { total(build(100000, Nil), 0) }

@@ -1,0 +1,8 @@
+effect multi Flip { fn flip() -> Bool }
+fn lp(n: Int) -> Int { if n == 0 { if flip() { 1 } else { 2 } } else { 1 + lp(n - 1) } }
+pub fn main() -> Int {
+  handle { lp(2000) } with multi {
+    Flip.flip() -> resume(True) * 100000 + resume(False)
+    return(x) -> x
+  }
+}

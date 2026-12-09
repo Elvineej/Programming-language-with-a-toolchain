@@ -1,0 +1,3 @@
+effect L { fn lg(x: Int) -> Int }
+fn go(n) { let f = fn(s) { s + (if n == 0 { 0 } else { go(n - 1) }) }  f(1) + lg(n) }
+pub fn main() -> Int { go(3) }

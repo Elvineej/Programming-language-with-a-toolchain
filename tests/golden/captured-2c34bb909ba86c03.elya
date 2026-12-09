@@ -1,0 +1,16 @@
+type Outcome { Done(Int), Later(fn() -> Outcome) }
+effect Pause { fn pause() -> Int }
+fn one() -> Array(Int) { array.push(array.new(), 1) }
+fn eat(xs: Array(Int)) -> Int { array.length(xs) }
+fn tot(borrow a: Array(Int)) -> Int { array.length(a) }
+fn leaf(borrow a: Array(Int), i: Int) -> Int { array.get(a, i) }
+fn middle(borrow b: Array(Int), i: Int) -> Int { leaf(b, i) }
+fn probe3(borrow c: Array(Int)) -> Int { middle(c, pause()) }
+fn attempt(borrow a: Array(Int)) -> Outcome { handle { Done(probe3(a)) } with { Pause.pause() -> Later(fn() { resume(0) }) } }
+pub fn main() -> Int {
+  let xs = one()
+  let pending = attempt(xs)
+  let u = array.set(xs, 0, 99)
+  let _ = array.length(u)
+  match pending { Done(n) -> n  Later(k) -> match k() { Done(n) -> n  Later(_) -> 0 } }
+}

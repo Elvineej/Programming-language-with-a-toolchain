@@ -1,0 +1,5 @@
+effect Log { fn say(s: String) -> Unit }
+fn quiet(body) { handle { body() } with { Log.say(s) -> resume(Unit) } }
+type Task(e) { Task(fn() / {e} -> Int) }
+fn run(t: Task(e)) / {e} -> Int { match t { Task(f) -> f() } }
+pub fn main() -> Int { quiet(fn() { let t: Task({Log}) = Task(fn() { say("x")  2 })  run(t) }) }

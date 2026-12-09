@@ -1,0 +1,30 @@
+type Shape { Dot, Box(Int, Int) }
+effect W {
+fn roll(s: Int) -> Int
+fn now() -> Int
+fn word(w: String) -> String
+fn mix(a: Int, b: String, c: Shape) -> Int
+fn yes() -> Bool
+}
+fn live(body) {
+handle { body() } with {
+W.roll(s) -> resume(s + 1)
+W.now() -> resume(7)
+W.word(w) -> resume(w <> "b")
+W.mix(a, b, c) -> resume(a * 10)
+W.yes() -> resume(True)
+}
+}
+fn prog() / {W} -> Int {
+let w = word("a")
+let m = mix(4, "q\"z", Box(1, 2))
+if yes() { roll(6) + now() + m } else { 0 }
+}
+type Bx(a) { B(a, Int) }
+fn keep(o) { fn() { o } }
+fn boxed(o) { B(o, 3) }
+fn rec(body) { handle { body() } with any { op(o) -> {
+let g = keep(o)
+match boxed(g()) { B(p, n) -> { io.println(op.show(p) <> " " <> int.to_string(n))  resume(op.perform(p)) } }
+} } }
+pub fn main() -> Int { live(fn() { rec(fn() { prog() }) }) }

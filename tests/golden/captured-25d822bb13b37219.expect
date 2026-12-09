@@ -1,0 +1,8 @@
+status 1 stdout 0 diagnostics 475
+[31m[E0401] Error:[0m infinite type
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mcaptured-25d822bb13b37219.elya:4:3[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m4 │[0m [38;5;249m [0m[38;5;249m [0m[31mx[0m[31m([0m[31mx[0m[31m)[0m
+ [38;5;240m  │[0m   [31m─[0m[31m─[0m[31m┬[0m[31m─[0m  
+ [38;5;240m  │[0m     [31m╰[0m[31m─[0m[31m─[0m[31m─[0m a type would have to contain itself
+[38;5;246m───╯[0m

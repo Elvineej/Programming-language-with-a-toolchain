@@ -1,0 +1,6 @@
+fn f(a: Int) -> Int {
+  let = a + 1
+  a * 2
+}
+fn g(n: Int) -> Int { let h = fn(x) { x + f(n) }  h(1) }
+pub fn main() -> Int { g(1) + oops }

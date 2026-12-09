@@ -1,0 +1,2 @@
+import elya/math
+pub fn main() -> Int { math.mod_floor(1, 0) }

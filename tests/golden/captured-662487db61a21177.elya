@@ -1,0 +1,26 @@
+type List(a) { Nil, Cons(a, List(a)) }
+type Opt(a) { No, Yes(a) }
+type Pair(a, b) { P(a, b) }
+type Tree { Leaf, Node(Tree, Int, Tree) }
+effect R {
+fn words() -> List(Opt(String))
+fn pair(n: Int) -> Pair(Bool, Unit)
+fn tree() -> Tree
+fn count() -> Opt(Int)
+}
+fn rt(body) {
+handle { body() } with any {
+op(o) -> {
+let v = op.perform(o)
+let e = op.encode(o, v)
+io.println(op.show(o) <> " -> " <> e)
+resume(op.decode(o, e))
+}
+}
+}
+fn len(xs) { match xs { Nil -> 0  Cons(x, r) -> 1 + len(r) } }
+fn sum(t) { match t { Leaf -> 0  Node(l, n, r) -> sum(l) + n + sum(r) } }
+fn replay(body) { handle { body() } with any {
+op(o) -> { let v = op.decode(o, " Yes( -42 ) ")  io.println(op.encode(o, v))  resume(v) }
+} }
+pub fn main() -> Int { let _ = replay(fn() { count() })  1 }

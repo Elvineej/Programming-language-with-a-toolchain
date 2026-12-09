@@ -1,0 +1,5 @@
+effect S { fn get() -> Int }
+effect T { fn t() -> Int }
+fn nest(n) { if n == 0 { 0 } else { wrap(n) } }
+fn wrap(n) { handle { nest(n - 1) + get() } with { S.get() -> resume(2)  return(r) -> r } }
+pub fn main() -> Int { nest(500) }

@@ -1,0 +1,9 @@
+linear type File { File(Int) }
+fn read(f: File) -> Int { match f { File(n) -> n } }
+effect multi Flip { fn flip() -> Bool }
+fn eat(xs: Array(Int)) -> Bool { array.length(xs) > 0 }
+fn h(borrow xs: Array(Int), flag: Bool) -> Bool { flag && eat(xs) }
+pub fn main() -> Int {
+  let xs = array.new()
+  if h(xs, True) { 1 } else { 0 }
+}

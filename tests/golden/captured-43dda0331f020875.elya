@@ -1,0 +1,10 @@
+effect State { fn get() -> String  fn set(v: String) -> Unit }
+fn loop(n) { if n == 0 { get() } else { let _ = set("x")  loop(n - 1) } }
+pub fn main() {
+let program = handle { loop(100000) } with {
+State.get() -> fn(s) { (resume(s))(s) }
+State.set(v) -> fn(s) { (resume(Unit))(v) }
+return(x) -> fn(s) { x }
+}
+io.println(program("init"))
+}

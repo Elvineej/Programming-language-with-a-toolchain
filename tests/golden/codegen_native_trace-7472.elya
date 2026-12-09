@@ -1,1 +1,0 @@
-pub fn main() -> Int { let t = time.now_ms()  let z = t - t  io.println("x")  10 / z }

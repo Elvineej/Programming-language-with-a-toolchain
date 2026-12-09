@@ -1,0 +1,3 @@
+type Task(e) { Task(fn() / {e} -> Int) }
+fn f(t: Task(Int)) -> Int { 0 }
+pub fn main() -> Int { 0 }

@@ -1,0 +1,8 @@
+effect E { fn ping() -> Int }
+fn user() -> Int { let f = ping  f() }
+pub fn main() -> Int {
+  handle { user() } with {
+    E.ping() -> resume(1)
+    return(x) -> x
+  }
+}

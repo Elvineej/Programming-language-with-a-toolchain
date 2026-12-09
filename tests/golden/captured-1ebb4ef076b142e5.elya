@@ -1,0 +1,6 @@
+type B { B(Int, Int, Int, Int, Int) }
+effect E { fn e() -> Int }
+effect S { fn get() -> Int }
+fn churn(n, acc) { if n == 0 { acc } else { match B(n, n, n, n, n) { B(a, _, _, _, _) -> churn(n - 1, acc + a % 2) } } }
+fn work(s) { handle { let x = get()  churn(300000, x) } with { E.e() -> resume(0)  return(r) -> r + s } }
+pub fn main() -> Int { handle work(7) with { S.get() -> resume(1) } }

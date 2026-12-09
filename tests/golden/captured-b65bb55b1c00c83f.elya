@@ -1,0 +1,18 @@
+pub fn main() / {IO} {
+  io.println(int.to_string(float.to_bits(float.parse("0"))))
+  io.println(int.to_string(float.to_bits(float.parse("-0.0"))))
+  io.println(int.to_string(float.to_bits(float.parse("1.5"))))
+  io.println(int.to_string(float.to_bits(float.parse("0.1"))))
+  io.println(int.to_string(float.to_bits(float.parse("1_000.125e-2"))))
+  io.println(int.to_string(float.to_bits(float.parse("2.5e-310"))))
+  io.println(int.to_string(float.to_bits(float.parse("4.9e-324"))))
+  io.println(int.to_string(float.to_bits(float.parse("2.4703282292062327e-324"))))
+  io.println(int.to_string(float.to_bits(float.parse("1.7976931348623157e308"))))
+  io.println(int.to_string(float.to_bits(float.parse("1.7976931348623159e308"))))
+  io.println(int.to_string(float.to_bits(float.parse("1e400"))))
+  io.println(int.to_string(float.to_bits(float.parse("123456789012345678901234567890"))))
+  io.println(int.to_string(float.to_bits(float.parse("9007199254740993"))))
+  io.println(int.to_string(float.to_bits(float.parse("1E+5"))))
+  io.println(float.to_string(float.of_bits(9221120237041090561)))
+  io.println(int.to_string(float.to_bits(float.of_bits(-1))))
+}

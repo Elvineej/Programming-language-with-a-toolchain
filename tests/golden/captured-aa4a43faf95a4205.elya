@@ -1,0 +1,4 @@
+linear type File { File(Int) }
+fn read(f: File) -> Int { match f { File(n) -> n } }
+fn dup(f: File) -> Int { read(f) + read(f) }
+pub fn main() -> Int { dup(File(1)) }

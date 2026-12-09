@@ -1,0 +1,1 @@
+pub fn main() -> Int { io.println("before")  string.byte_at("abc", 7) }

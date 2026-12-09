@@ -1,0 +1,13 @@
+fn show(x: Float) { io.println(float.to_string(x)) }
+type P { P(Float, Int, Float) }
+effect Ask { fn ask(x: Float) -> Float }
+fn scale(k: Float) -> fn(Float) -> Float { fn(x: Float) { x *. k } }
+fn twice() / {Ask} -> Float { let a = ask(1.5)  let b = ask(a)  a +. b }
+pub fn main() -> Int {
+let p = P(0.5, 7, -2.0)
+match p { P(x, n, y) -> show(x +. y) }
+let f = scale(3.0)
+show(f(0.25))
+show(handle { twice() } with { Ask.ask(x) -> resume(x *. 2.0) })
+0
+}

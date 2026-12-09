@@ -1,0 +1,10 @@
+status 1 stdout 0 diagnostics 778
+[31m[E0420] Error:[0m effect `Log` is never handled
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mcaptured-8426109d04a9a848.elya:7:3[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m7 │[0m [38;5;249m [0m[38;5;249m [0m[31ml[0m[31mo[0m[31mg[0m[31m([0m[31m"[0m[31mh[0m[31mi[0m[31m"[0m[31m)[0m
+ [38;5;240m  │[0m   [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m       [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m `Log` is performed here
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: `main` may perform only {IO}; handle it with `handle … with { Log.op(..) -> … }`
+[38;5;246m───╯[0m

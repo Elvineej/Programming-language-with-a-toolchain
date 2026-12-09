@@ -1,0 +1,4 @@
+effect St(s) { fn get() -> s }
+type Box(a) { Box(a) }
+fn f() / {St(Box(Int))} -> Int { match get() { Box(n) -> 9 } }
+pub fn main() -> Int { handle { f() } with { St.get() -> resume(Box(4)) } }

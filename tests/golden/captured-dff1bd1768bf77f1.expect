@@ -1,0 +1,5 @@
+status 0 stdout 93 diagnostics 0
+World.roll | World.roll(6) = 4
+Ask.ask | Ask.ask("name \"q\"", -3) = Yes("name \"q\"!")
+40
+0

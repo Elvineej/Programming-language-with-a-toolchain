@@ -1,0 +1,8 @@
+linear type File { File(Int) }
+fn read(f: File) -> Int { match f { File(n) -> n } }
+type Box(a) { Box(a) }
+fn get(b: Box(Int)) -> Int { match b { Box(n) -> n } }
+pub fn main() -> Int {
+  let b = Box(1)
+  get(b) + get(b)
+}

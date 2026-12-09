@@ -1,0 +1,25 @@
+effect World { fn roll(sides: Int) -> Int }
+effect Ask { fn ask(q: String, n: Int) -> Opt(String) }
+effect Log { fn say(line: String) -> Unit }
+type Opt(a) { No, Yes(a) }
+fn program() / {World, Ask} -> Int {
+let r = roll(6)
+match ask("name \"q\"", 0 - 3) { No -> r  Yes(s) -> r * 10 }
+}
+fn traced(body) {
+handle { body() } with any {
+op(o) -> {
+let v = op.perform(o)
+let _ = say(op.name(o) <> " | " <> op.show(o) <> " = " <> op.encode(o, v))
+resume(v)
+}
+}
+}
+pub fn main() {
+handle {
+let x = handle {
+handle { traced(fn() { program() }) } with { World.roll(s) -> resume(4) }
+} with { Ask.ask(q, n) -> resume(Yes(q <> "!")) }
+say(int.to_string(x))
+} with { Log.say(line) -> { io.println(line)  resume(Unit) } }
+}

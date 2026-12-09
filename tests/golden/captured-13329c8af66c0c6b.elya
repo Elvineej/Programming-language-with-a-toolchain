@@ -1,0 +1,4 @@
+effect S { fn get() -> Int  fn put(x: Int) -> Int }
+pub fn main() -> Int {
+handle { get() } with { S.get() -> resume(1)  S.put() -> resume(0)  return(r) -> r }
+}

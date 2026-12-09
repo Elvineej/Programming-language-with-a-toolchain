@@ -1,0 +1,5 @@
+linear type File { File(Int) }
+fn read(f: File) -> Int { match f { File(n) -> n } }
+type List(a) { Nil, Cons(a, List(a)) }
+fn each(xs, k) { match xs { Nil -> 0  Cons(h, t) -> k(h) + each(t, k) } }
+pub fn main() -> Int { each(Cons(File(1), Cons(File(2), Nil)), read) }

@@ -1,0 +1,11 @@
+effect Async(e) { fn spawn(f: fn() / {Async | e} -> Int) -> Int }
+effect St(s) { fn get() -> s }
+fn take(body: fn() / {Async(e) | e} -> Int) / {e} -> Int {
+  handle { body() } with { Async.spawn(f) -> resume(0) }
+}
+fn lam() {
+  let s = get()
+  let n = spawn(fn() { get() + 1 })
+  if s == "a" { 1 } else { 2 }
+}
+pub fn main() -> Int { handle { take(lam) } with { St.get() -> resume(5) } }

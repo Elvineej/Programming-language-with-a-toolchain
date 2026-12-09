@@ -1,0 +1,21 @@
+effect Get(t) { fn get(n: Int) -> t }
+fn f() -> String {
+  let r = handle {
+    let x = get(1)
+    let y = get(2)
+    x
+  } with {
+    Get.get(n) -> {
+      let g = fn(y) { resume(y) }
+      let h = fn(q) { resume(fn(z) { z }) }
+      if n == 1 {
+        let s = h(0)("s")
+        fn(z) { z }
+      } else {
+        fn(k) { k + 1 }
+      }
+    }
+  }
+  "done"
+}
+pub fn main() / {IO} { io.println(f()) }

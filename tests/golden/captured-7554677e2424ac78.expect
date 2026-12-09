@@ -1,0 +1,7 @@
+status 0 stdout 79 diagnostics 0
+W.word("a") 3
+W.mix(4, "q\"z", Box(1, 2)) 3
+W.yes() 3
+W.roll(6) 3
+W.now() 3
+54

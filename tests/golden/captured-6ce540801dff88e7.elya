@@ -1,0 +1,23 @@
+effect World { fn roll(sides: Int) -> Int }
+fn record(body) {
+handle { body() } with any {
+op(o) -> { let v = op.perform(o)  resume(v) }
+return(x) -> x
+}
+}
+fn replay(body) {
+handle { body() } with any {
+op(o) -> resume(op.decode(o, "4"))
+return(x) -> x
+}
+}
+effect Spawn { fn spawn(f: fn() -> Int) -> Int }
+pub fn main() -> Int {
+handle {
+handle {
+let a = spawn(fn() { 1 })
+io.println("x")
+a + replay(fn() { let _ = spawn(fn() { 2 })  roll(6) })
+} with { Spawn.spawn(f) -> resume(f()) }
+} with { World.roll(s) -> resume(4) }
+}

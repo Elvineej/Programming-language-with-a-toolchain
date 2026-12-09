@@ -1,0 +1,9 @@
+fn one() -> Array(Int) { array.push(array.new(), 1) }
+fn eat(xs: Array(Int)) -> Int { array.length(xs) }
+fn tot(borrow a: Array(Int)) -> Int { array.length(a) }
+fn inc(borrow n: Int) -> Int { n + n }
+fn app(f: fn(Int) -> Int) -> Int { f(1) }
+pub fn main() -> Int {
+  let xs = one()
+  app(inc) + inc(eat(xs))
+}

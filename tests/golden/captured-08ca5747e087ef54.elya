@@ -1,0 +1,33 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+effect Ask {
+  fn ask() -> Int
+}
+
+fn add_one(n: Int) / {} -> Int {
+  n + 1
+}
+
+fn run(f: fn() / {e} -> Int) / {e} -> Int {
+  add_one(f())
+}
+
+fn read_and_report() / {Ask, IO} -> Int {
+  let n = ask()
+  io.println("answer: " <> int.to_string(n))
+  n
+}
+
+pub fn main() / {IO} -> Unit {
+  let pure = run(fn() { 5 })
+  io.println(int.to_string(pure))
+
+  let result = handle {
+    run(fn() { read_and_report() })
+  } with {
+    Ask.ask() -> resume(41)
+    return(x) -> x
+  }
+  io.println(int.to_string(result))
+}

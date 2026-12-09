@@ -1,0 +1,20 @@
+effect Ask { fn ask() -> Int }
+effect T1 { fn t1() -> Int }
+effect T2 { fn t2() -> Int }
+fn lp(n: Int) -> Int { if n == 0 { 0 } else { ask() + lp(n - 1) } }
+pub fn main() -> Int {
+  handle {
+    handle {
+      handle { lp(2000) } with {
+        T2.t2() -> resume(2)
+        return(x) -> x
+      }
+    } with {
+      T1.t1() -> resume(1)
+      return(x) -> x
+    }
+  } with {
+    Ask.ask() -> resume(1)
+    return(x) -> x
+  }
+}

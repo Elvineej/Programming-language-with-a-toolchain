@@ -1,0 +1,2 @@
+effect S { fn get() -> Int  fn put(x: Int) -> Int }
+pub fn main() -> Int { handle { 1 } with { return(r) -> r + 1 } }

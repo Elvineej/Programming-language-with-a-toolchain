@@ -1,0 +1,9 @@
+effect Y { fn yld() -> Unit  fn get() -> Int }
+effect L { fn lg() -> Int }
+effect Z { fn z() -> Int }
+type T { D(Int), K(fn() -> T) }
+fn sp() -> T { handle { let _ = yld()  get() } with { Y.yld() -> K(fn() { handle { 0 } with { Z.z() -> resume(0)  return(r) -> resume(Unit) } })  Y.get() -> resume(lg())  return(x) -> D(x) } }
+pub fn main() -> Int {
+  let t = handle { sp() } with { L.lg() -> resume(4)  return(r) -> r }
+  match t { D(x) -> x  K(k) -> match k() { D(x) -> x  K(j) -> 0 } }
+}

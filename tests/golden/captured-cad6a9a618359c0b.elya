@@ -1,0 +1,4 @@
+import elya/host / {IO}
+effect Async { fn spawn(f: fn() -> Unit) -> Unit }
+type AsyncPair { P }
+pub fn main() -> Int { host.console(fn() { 7 }) }

@@ -1,0 +1,5 @@
+type Option(a) { None, Some(a) }
+type List(a) { Nil, Cons(a, List(a)) }
+type B { Box(Float) }
+type F { Holds(fn(Int) -> Int) }
+pub fn main() { io.println("out")  Some(3) }

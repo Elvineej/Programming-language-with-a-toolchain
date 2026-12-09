@@ -1,0 +1,4 @@
+fn build(b: Buffer, n: Int) -> Buffer {
+  if n == 0 { b } else { build(buffer.push(b, "0123456789"), n - 1) }
+}
+pub fn main() -> Int { string.length(buffer.finish(build(buffer.new(), 25000))) }

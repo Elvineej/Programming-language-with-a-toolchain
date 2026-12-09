@@ -1,0 +1,2 @@
+import elya/math
+pub fn main() -> Int { math.isqrt(0 - 1) }

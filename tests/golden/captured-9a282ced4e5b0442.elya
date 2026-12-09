@@ -1,0 +1,6 @@
+linear type File { File(Int) }
+fn read(f: File) -> Int { match f { File(n) -> n } }
+effect Put { fn put(f: File) -> Int }
+pub fn main() -> Int {
+  handle { put(File(1)) } with { Put.put(f) -> resume(read(f)) }
+}

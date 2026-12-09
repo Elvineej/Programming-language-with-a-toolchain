@@ -1,0 +1,7 @@
+linear type File { File(Int) }
+fn read(f: File) -> Int { match f { File(n) -> n } }
+fn twice(g) { g() + g() }
+pub fn main() -> Int {
+  let f = File(1)
+  twice(fn() { read(f) })
+}

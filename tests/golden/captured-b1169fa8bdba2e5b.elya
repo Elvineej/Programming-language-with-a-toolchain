@@ -1,0 +1,10 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+effect Ask {
+  fn ask() -> String
+}
+fn greet() { "hi " <> ask() }
+pub fn main() {
+  io.println(handle greet() with multi { Ask.ask() -> resume("ada") })
+}
+//~ ERROR[E0427] one-shot

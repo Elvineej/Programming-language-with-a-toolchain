@@ -1,0 +1,41 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+effect Emit {
+  fn emit(value: Int) -> Unit
+}
+
+type Step {
+  Finished,
+  Yielded(Int, fn() -> Step)
+}
+
+fn numbers() / {Emit} -> Unit {
+  let _ = emit(10)
+  let _ = emit(20)
+  emit(30)
+}
+
+fn generate(body: fn() / {Emit} -> Unit) / {} -> Step {
+  handle {
+    body()
+  } with {
+    Emit.emit(value) -> Yielded(value, fn() { resume(Unit) })
+    return(x) -> Finished
+  }
+}
+
+fn drain(step: Step) / {IO} -> Unit {
+  match step {
+    Finished -> io.println("done")
+    Yielded(value, next) -> {
+      io.println(int.to_string(value))
+      drain(next())
+    }
+  }
+}
+
+pub fn main() {
+  let first = generate(fn() { numbers() })
+  drain(first)
+}

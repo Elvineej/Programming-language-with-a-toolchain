@@ -1,0 +1,7 @@
+fn fill(xs: Array(Int), i: Int, n: Int) -> Array(Int) {
+  if i == n { xs } else { fill(array.push(xs, i), i + 1, n) }
+}
+fn sum(borrow xs: Array(Int), i: Int, acc: Int) -> Int {
+  if i == array.length(xs) { acc } else { sum(xs, i + 1, acc + array.get(xs, i)) }
+}
+pub fn main() -> Int { sum(fill(array.new(), 0, 80000), 0, 0) }

@@ -1,0 +1,4 @@
+linear type File { File(Int) }
+fn read(f: File) -> Int { match f { File(n) -> n } }
+fn app(g, x) { g(x) }
+pub fn main() -> Int { app(read, File(1)) }

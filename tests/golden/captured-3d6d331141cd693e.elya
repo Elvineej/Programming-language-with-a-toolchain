@@ -1,0 +1,3 @@
+pub fn main() {
+let x = 1.5  io.println(float.to_string(-.x))
+}

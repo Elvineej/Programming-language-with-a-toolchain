@@ -1,0 +1,2 @@
+pub fn main() -> Int { g() }
+pub fn g(

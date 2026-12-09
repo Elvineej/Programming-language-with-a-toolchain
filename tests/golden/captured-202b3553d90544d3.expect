@@ -1,0 +1,10 @@
+status 1 stdout 0 diagnostics 1159
+[31m[E0439] Error:[0m `tot` borrows its argument: it must be called by its name
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mcaptured-202b3553d90544d3.elya:5:26[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m5 │[0m [38;5;249mf[0m[38;5;249mn[0m[38;5;249m [0m[38;5;249mp[0m[38;5;249ma[0m[38;5;249ms[0m[38;5;249ms[0m[38;5;249me[0m[38;5;249md[0m[38;5;249m([0m[38;5;249m)[0m[38;5;249m [0m[38;5;249m-[0m[38;5;249m>[0m[38;5;249m [0m[38;5;249mI[0m[38;5;249mn[0m[38;5;249mt[0m[38;5;249m [0m[38;5;249m{[0m[38;5;249m [0m[38;5;249ma[0m[38;5;249mp[0m[38;5;249mp[0m[38;5;249m([0m[31mt[0m[31mo[0m[31mt[0m[38;5;249m)[0m[38;5;249m [0m[38;5;249m}[0m
+ [38;5;240m  │[0m                          [31m─[0m[31m┬[0m[31m─[0m  
+ [38;5;240m  │[0m                           [31m╰[0m[31m─[0m[31m─[0m[31m─[0m used as a value here
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: a function value does not say which arguments it borrows, so its caller would give the argument away; call it directly, or wrap the call in a lambda
+[38;5;246m───╯[0m

@@ -1,0 +1,8 @@
+import elya/replay
+fn show(t: Trace) -> String { match t { TraceEnd -> ""  TraceEntry(q, a, r) -> "[" <> q <> "|" <> a <> "]" <> show(r) } }
+pub fn main() -> Int {
+  match replay.parse("elya trace 1\n\nA.a(\"x = 1) = 2\n") {
+    TraceParsed(t) -> { io.println(show(t))  0 }
+    TraceUnreadable(n, why) -> { io.println(why)  n }
+  }
+}

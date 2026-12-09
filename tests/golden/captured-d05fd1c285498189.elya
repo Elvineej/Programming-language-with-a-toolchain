@@ -1,0 +1,2 @@
+pub fn main() -> Int { let a = 2E-5
+  1 }

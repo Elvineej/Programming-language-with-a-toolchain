@@ -1,0 +1,9 @@
+fn one() -> Array(Int) { array.push(array.new(), 1) }
+fn eat(xs: Array(Int)) -> Int { array.length(xs) }
+fn tot(borrow a: Array(Int)) -> Int { array.length(a) }
+fn first(borrow ys: Array(a)) -> a { array.get(ys, 0) }
+fn same(borrow x: a) -> a { x }
+pub fn main() -> Int {
+  let xs = one()
+  first(xs) + same(3) + eat(xs)
+}

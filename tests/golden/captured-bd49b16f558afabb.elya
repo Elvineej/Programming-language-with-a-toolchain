@@ -1,0 +1,7 @@
+fn add(a: Int, b: Int) -> Int {
+  let x = (a + b
+  let y = x * 2
+  y + 1
+}
+fn twice(n: Int) -> Int { add(n, n) }
+pub fn main() -> Int { twice(3) + undefined_name }

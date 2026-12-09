@@ -23,6 +23,11 @@ license.workspace = true
 name = "elya"
 path = "src/lib.rs"
 
+[features]
+# Writes every program the front end reads to $ELYA_GOLDEN_CAPTURE (spec
+# 2026-12-08-elya-the-golden-programs O3); off in every build but that one.
+golden-capture = []
+
 [dependencies]
 logos = "0.14"
 ariadne = "0.4"

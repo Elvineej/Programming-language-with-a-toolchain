@@ -1,0 +1,7 @@
+effect S { fn get() -> Int }
+effect T { fn t() -> Int }
+fn inner() { handle { get() + get() } with { S.get() -> { let y = t()  fn(s) { (resume(s + y))(s) } }  return(x) -> fn(s) { x } } }
+pub fn main() {
+  let v = handle { let f = inner()  f(5) } with { T.t() -> resume(10)  return(r) -> r }
+  io.println(if v == 30 { "30" } else { "wrong" })
+}

@@ -1,0 +1,7 @@
+fn eat(xs: Array(Int)) -> Bool { array.length(xs) > 0 }
+fn f(flag: Bool) -> Int {
+  let xs = array.push(array.new(), 1)
+  let b = flag || eat(xs)
+  if b { array.length(xs) } else { array.length(xs) }
+}
+pub fn main() -> Int { f(True) }

@@ -1,0 +1,12 @@
+status 0 stdout 157 diagnostics 0
+scope: start
+  ping
+  body: done, the children run on
+    pong
+  ping
+    pong
+  ping
+scope: joined
+fib(10) by spawned tasks
+pfib(10) by nested scopes
+25555

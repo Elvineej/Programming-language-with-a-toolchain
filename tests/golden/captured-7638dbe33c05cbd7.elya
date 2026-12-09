@@ -1,0 +1,1 @@
+pub fn main() -> Int { if 1 == 1 { let z = 3 } else { 0 } }

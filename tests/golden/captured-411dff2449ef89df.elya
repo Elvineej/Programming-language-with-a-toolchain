@@ -1,0 +1,1 @@
+pub fn main() -> Int { io.println("before")  string.length(string.slice("été", 1, 2)) }

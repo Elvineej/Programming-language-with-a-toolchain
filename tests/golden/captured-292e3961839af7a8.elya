@@ -1,0 +1,2 @@
+pub fn main() { io.println("first
+second") 5 }

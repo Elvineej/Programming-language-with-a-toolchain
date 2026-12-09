@@ -1,0 +1,5 @@
+effect Async(e) { fn spawn(f: fn() / {Async | e} -> Int) -> Int }
+effect Log { fn say(s: String) -> Unit }
+fn quiet(body) { handle { body() } with { Log.say(s) -> resume(Unit) } }
+fn take(body: fn() / {Async(e) | e} -> Int) -> Int { 7 }
+pub fn main() -> Int { let k: fn() / {Async({Log}), Log} -> Int = fn() { 0 }  take(k) }

@@ -1,0 +1,13 @@
+type Outcome { Done(Int), Later(fn() -> Outcome) }
+effect Pause { fn pause() -> Int }
+fn one() -> Array(Int) { array.push(array.new(), 1) }
+fn eat(xs: Array(Int)) -> Int { array.length(xs) }
+fn tot(borrow a: Array(Int)) -> Int { array.length(a) }
+effect Fail { fn fail() -> Int }
+fn check(borrow a: Array(Int)) -> Int { if array.length(a) == 1 { fail() } else { array.get(a, 0) } }
+pub fn main() -> Int {
+  let xs = one()
+  let r = handle { check(xs) } with { Fail.fail() -> 0 - 1 }
+  let u = array.set(xs, 0, 9)
+  r + array.get(u, 0)
+}

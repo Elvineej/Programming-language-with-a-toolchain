@@ -1,0 +1,11 @@
+import elya/map
+fn insert_all(m: Array(MapSlot(Int)), i: Int, n: Int) -> Array(MapSlot(Int)) {
+  if i == n { m } else { insert_all(map.put(m, int.to_string(i), i), i + 1, n) }
+}
+fn check_all(borrow m: Array(MapSlot(Int)), i: Int, n: Int, total: Int) -> Int {
+  if i == n { total } else { match map.get(m, int.to_string(i)) { MapFound(v) -> if v == i { check_all(m, i + 1, n, total + v) } else { 0 - 1 }  MapMissing -> 0 - 1 } }
+}
+pub fn main() -> Int {
+  let m: Array(MapSlot(Int)) = insert_all(map.new(), 0, 20000)
+  if map.size(m) == 20000 { check_all(m, 0, 20000, 0) } else { 0 - 1 }
+}

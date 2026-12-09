@@ -1,0 +1,5 @@
+effect multi Flip { fn flip() -> Bool }
+effect S { fn get() -> Int }
+fn nest(n) { if n == 0 { 0 } else { let b = flip()  if b { get() + nest(n - 1) } else { nest(n - 1) } } }
+fn run(n) { handle nest(n) with multi { Flip.flip() -> 0 + resume(True) } }
+pub fn main() -> Int { handle run(4000) with { S.get() -> resume(1) } }

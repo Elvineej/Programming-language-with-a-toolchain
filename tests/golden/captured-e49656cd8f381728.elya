@@ -1,0 +1,15 @@
+type Box { Box(fn(Int) -> Int) }
+effect Ask { fn ask() -> Box }
+fn record(body) {
+handle { body() } with any {
+op(o) -> { let v = op.perform(o)  resume(v) }
+return(x) -> x
+}
+}
+fn replay(body) {
+handle { body() } with any {
+op(o) -> resume(op.decode(o, "4"))
+return(x) -> x
+}
+}
+pub fn main() -> Int { match replay(fn() { ask() }) { Box(g) -> g(1) } }

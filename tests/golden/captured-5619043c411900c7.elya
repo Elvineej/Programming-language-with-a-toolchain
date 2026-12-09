@@ -1,0 +1,8 @@
+type L { Nil, Cons(Int, L) }
+fn churn(n, acc) { if n == 0 { acc } else { let g = Cons(n, Cons(n, Cons(n, Nil)))  churn(n - 1, acc + 1) } }
+fn head(l) { match l { Nil -> 0  Cons(h, _) -> h } }
+pub fn main() -> Int {
+  let s = Cons(42, Nil)
+  let r = { let s = Cons(7, Nil)  let z = churn(30000, 0)  head(s) + z }
+  r + head(s)
+}

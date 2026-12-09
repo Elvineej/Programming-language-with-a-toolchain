@@ -1,0 +1,6 @@
+effect Q { fn f() -> Float }
+pub fn main() -> Int {
+let r = handle { f() } with any { op(o) -> resume(op.decode(o, "1.")) }
+io.println(float.to_string(r))
+0
+}

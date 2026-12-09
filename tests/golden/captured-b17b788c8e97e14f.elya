@@ -1,0 +1,6 @@
+fn f(x: Int) -> Int {
+  let y = x
+    * 2
+  y
+}
+pub fn main() -> Int { f(3) }

@@ -1,0 +1,8 @@
+status 1 stdout 0 diagnostics 652
+[31m[E0210] Error:[0m `resume` used outside a handler
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mcaptured-ceaf971f0759ed00.elya:4:3[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m4 │[0m [38;5;249m [0m[38;5;249m [0m[31mr[0m[31me[0m[31ms[0m[31mu[0m[31mm[0m[31me[0m[31m([0m[31m1[0m[31m)[0m
+ [38;5;240m  │[0m   [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m       [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m `resume` is only valid inside a handler clause
+[38;5;246m───╯[0m

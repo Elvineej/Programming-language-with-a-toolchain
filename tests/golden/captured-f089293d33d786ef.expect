@@ -1,0 +1,5 @@
+status 0 stdout 136 diagnostics 0
+6 queens: 4 solutions, all collected
+8 queens: 92 solutions, counted
+8 queens: the first solution, found without the others
+13215863724

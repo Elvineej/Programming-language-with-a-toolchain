@@ -1,7 +1,0 @@
-effect W { fn wait(ms: Int) -> Unit }
-fn pause() { wait(15)  wait(10) }
-pub fn main() -> Int {
-  let a = time.now_ms()
-  handle { pause() } with { W.wait(ms) -> { time.sleep_ms(ms)  resume(Unit) } }
-  if time.now_ms() - a >= 25 { 1 } else { 0 }
-}

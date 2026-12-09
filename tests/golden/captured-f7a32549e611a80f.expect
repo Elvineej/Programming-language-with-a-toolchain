@@ -1,0 +1,5 @@
+status 0 stdout 162 diagnostics 0
+R.words() -> Cons(Yes("a, \"b\""), Cons(No, Cons(Yes(""), Nil)))
+R.pair(1) -> P(True, Unit)
+R.tree() -> Node(Node(Leaf, -3, Leaf), 5, Node(Leaf, 100, Leaf))
+3112

@@ -81,11 +81,30 @@ pub fn merged_text(sources: &SourceMap) -> String {
 /// diagnostics and the program's sources. The root and the modules it imports are
 /// read by `read` (spec 2026-10-23-elya-modules-part-1 D7). Exhaustiveness runs
 /// only on an error-free program; warnings never block a later pass.
+/// With the `golden-capture` feature and `ELYA_GOLDEN_CAPTURE` naming a
+/// directory, every program the front end reads is written there, named by
+/// its text's hash: how the tests' programs built at run time (by `format!`)
+/// reach the golden snapshot (spec 2026-12-08-elya-the-golden-programs O3).
+/// Not built otherwise.
+#[cfg(feature = "golden-capture")]
+fn golden_capture(text: &str) {
+    use std::hash::{Hash, Hasher};
+    let Some(dir) = std::env::var_os("ELYA_GOLDEN_CAPTURE") else {
+        return;
+    };
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut h);
+    let path = std::path::Path::new(&dir).join(format!("{:016x}.elya", h.finish()));
+    let _ = std::fs::write(path, text);
+}
+
 pub fn front_end_with(
     name: &str,
     text: &str,
     read: &mut modules::Reader,
 ) -> (ast::Module, Vec<Diagnostic>, SourceMap) {
+    #[cfg(feature = "golden-capture")]
+    golden_capture(text);
     let session = Session::new();
     let (program, mut diags) = resolved(&session, name, text, read);
     let module = program.module;

@@ -1,0 +1,5 @@
+type Opt { None, Some(Int) }
+fn get(o: Opt) -> Int {
+  match o { Some(+) -> 1  None -> 0 }
+}
+pub fn main() -> Int { get(None) + nope }

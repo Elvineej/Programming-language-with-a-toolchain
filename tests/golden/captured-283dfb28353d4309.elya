@@ -1,0 +1,3 @@
+effect Log { fn say(s: String) -> Unit }
+fn f(g: fn() / {Log | Log} -> Int) -> Int { g() }
+pub fn main() -> Int { 0 }

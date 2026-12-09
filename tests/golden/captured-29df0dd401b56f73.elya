@@ -1,0 +1,8 @@
+linear type File { File(Int) }
+fn read(f: File) -> Int { match f { File(n) -> n } }
+effect Give { fn give() -> Int }
+fn two() / {Give} -> Int { give() + give() }
+pub fn main() -> Int {
+  let f = File(1)
+  handle { two() } with { Give.give() -> resume(read(f)) }
+}

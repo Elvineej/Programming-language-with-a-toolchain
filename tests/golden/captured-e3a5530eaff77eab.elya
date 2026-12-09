@@ -1,0 +1,7 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+pub fn main() {
+  let _ = if 1 { 2 } else { 3 }
+  io.println("x")
+}
+//~ ERROR[E0403] condition must be

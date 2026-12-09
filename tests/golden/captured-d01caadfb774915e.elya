@@ -1,0 +1,8 @@
+effect Y { fn yld() -> Unit }
+effect L { fn lg() -> Int }
+effect Z { fn z() -> Int }
+fn task(body) { handle { body() } with { Y.yld() -> fn() { let a = z()  let r = resume(Unit)  r() + a }  return(x) -> fn() { x } } }
+pub fn main() -> Int {
+  let k = handle { task(fn() { let _ = yld()  lg() }) } with { L.lg() -> resume(1)  return(r) -> r }
+  handle { k() } with { Z.z() -> resume(1)  return(r) -> r }
+}

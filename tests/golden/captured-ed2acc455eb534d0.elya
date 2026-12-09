@@ -1,0 +1,7 @@
+fn f(a: Int,, b: Int) -> Int {
+  let k = apply(
+    fn(x) { x }, 1)
+  k + w1
+}
+fn apply(h, v) { h(v) + w2 }
+pub fn main() -> Int { f(1, 2) }

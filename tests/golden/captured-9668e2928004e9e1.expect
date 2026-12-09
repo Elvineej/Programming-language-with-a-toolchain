@@ -1,0 +1,10 @@
+status 1 stdout 0 diagnostics 781
+[31m[E0423] Error:[0m effect row mismatch
+    [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mcaptured-9668e2928004e9e1.elya:11:3[38;5;246m][0m
+    [38;5;246m│[0m
+ [38;5;246m11 │[0m [38;5;249m [0m[38;5;249m [0m[31mf[0m[31me[0m[31mt[0m[31mc[0m[31mh[0m[31m([0m[31mu[0m[31mr[0m[31ml[0m[31m)[0m
+ [38;5;240m   │[0m   [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m   │[0m        [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m the body performs an effect the declared row does not
+ [38;5;240m   │[0m 
+ [38;5;240m   │[0m [38;5;115mHelp[0m: the rows differ by exactly: {Net}
+[38;5;246m────╯[0m

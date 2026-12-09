@@ -1,0 +1,2 @@
+fn f() -> Int { let y = 2 }
+pub fn main() -> Int { f() }

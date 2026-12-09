@@ -1,0 +1,7 @@
+status 0 stdout 131 diagnostics 0
+W.word asked W.word("a")
+W.mix asked W.mix(4, "q\"z", Box(1, 2))
+W.yes asked W.yes()
+W.roll asked W.roll(6)
+W.now asked W.now()
+54

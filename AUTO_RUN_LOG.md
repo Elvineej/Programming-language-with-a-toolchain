@@ -96,6 +96,11 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   the runner agrees on 1,014 of 1,014. The review: a decode target and the
   ground types' fields still take their closure, and patterns are walked
   (three golden programs; each part, taken out, fails one).
+- O3, second slice: the `golden-capture` feature captured 1,695 programs
+  the tests build at run time; screened (twice, 10 s, the same), the set
+  grows to 1,817. The clock counts as the host now. The back end in Elya
+  agrees on 1,786; its 23 known limits are NOT_SELFHOSTED and 4 slow long
+  blocks are TOO_SLOW.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

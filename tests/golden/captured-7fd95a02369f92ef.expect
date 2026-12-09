@@ -1,0 +1,8 @@
+status 0 stdout 219 diagnostics 0
+Ask.num(41) via Ask.num(41)
+Ask.yes() via Ask.yes()
+Ask.word("he said \"hi\"\n\\ \t\r") via Ask.word("he said \"hi\"\n\\ \t\r")
+Ask.tick() via Ask.tick()
+Ask.shape(3) via Ask.shape(3)
+Ask.shape(0) via Ask.shape(0)
+1038

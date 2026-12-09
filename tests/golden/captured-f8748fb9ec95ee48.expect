@@ -1,0 +1,13 @@
+status 1 stdout 0 diagnostics 1333
+[31m[E0429] Error:[0m affine value `f` may be captured by a multi-shot handler
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mcaptured-f8748fb9ec95ee48.elya:9:10[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m8 │[0m [38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249ml[0m[38;5;249me[0m[38;5;249mt[0m[38;5;249m [0m[38;5;249m_[0m[38;5;249m [0m[38;5;249m=[0m[38;5;249m [0m[31mc[0m[31mo[0m[31mi[0m[31mn[0m[31m([0m[31m)[0m
+ [38;5;240m  │[0m             [31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m                [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m this may resume more than once: it performs `Flip`, a `multi` effect
+ [38;5;246m9 │[0m [38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249mr[0m[38;5;249me[0m[38;5;249ma[0m[38;5;249md[0m[38;5;249m([0m[31mf[0m[38;5;249m)[0m
+ [38;5;240m  │[0m          [31m┬[0m  
+ [38;5;240m  │[0m          [31m╰[0m[31m─[0m[31m─[0m used after a multi-shot perform
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: `f` is a `File`, which is `linear`: a multi-shot resume runs what follows the perform again, using it again; consume it before the perform
+[38;5;246m───╯[0m

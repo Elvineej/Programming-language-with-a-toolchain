@@ -1,0 +1,36 @@
+type Shape { Dot, Box(Int, Int) }
+effect Ask {
+fn num(n: Int) -> Int
+fn yes() -> Bool
+fn word(w: String) -> String
+fn tick() -> Unit
+fn shape(k: Int) -> Shape
+}
+fn live(body) {
+handle { body() } with {
+Ask.num(n) -> resume(n + 1)
+Ask.yes() -> resume(True)
+Ask.word(w) -> resume("ok" <> w)
+Ask.tick() -> resume(Unit)
+Ask.shape(k) -> resume(if k > 0 { Box(k, 0 - 4) } else { Dot })
+}
+}
+fn prog() / {Ask} -> Int {
+let a = num(41)
+let b = if yes() { 1 } else { 0 }
+let w = word("he said \"hi\"\n\\ \t\r")
+let _ = tick()
+let s = match shape(3) { Dot -> 0  Box(x, y) -> x * y }
+let d = match shape(0) { Dot -> 1000  Box(x, y) -> 0 }
+a + b + s + d + (if w == "ok" { 100 } else { 7 })
+}
+fn rec(body) {
+handle { body() } with any {
+op(o) -> {
+let v = op.perform(o)
+io.println(op.name(o) <> " " <> op.show(o) <> " = " <> op.encode(o, v))
+resume(v)
+}
+}
+}
+pub fn main() -> Int { live(fn() { rec(fn() { prog() }) }) }

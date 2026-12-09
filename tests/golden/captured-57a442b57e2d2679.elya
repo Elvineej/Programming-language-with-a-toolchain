@@ -1,0 +1,9 @@
+type List(a) { Nil, Cons(a, List(a)) }
+type Opt(a) { No, Yes(a) }
+type Bx { B(fn(Int) -> Int) }
+effect K { fn k(f: Bx) -> Int }
+fn rec(body) { handle { body() } with any { op(o) -> {
+io.println("before")
+io.println(if Yes(o) == Yes(o) { "x" } else { "y" })
+resume(op.perform(o)) } } }
+pub fn main() -> Int { handle { rec(fn() { k(B(fn(x) { x })) }) } with { K.k(f) -> resume(match f { B(g) -> g(1) }) } }

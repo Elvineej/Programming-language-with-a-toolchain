@@ -1,0 +1,57 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+effect Price {
+  fn quote(quantity: Int) -> Int
+}
+
+type Requests {
+  NoRequests,
+  Request(Int, Requests)
+}
+
+type Observed {
+  Observed(Int, Requests)
+}
+
+fn total(quantity: Int) / {Price} -> Int {
+  quantity * quote(quantity)
+}
+
+fn print_requests(requests: Requests) / {IO} -> Unit {
+  match requests {
+    NoRequests -> Unit
+    Request(n, rest) -> {
+      io.println("asked for: " <> int.to_string(n))
+      print_requests(rest)
+    }
+  }
+}
+
+pub fn main() {
+  let result = handle {
+    total(6)
+  } with {
+    Price.quote(quantity) -> resume(7)
+    return(x) -> x
+  }
+  io.println(if result == 42 { "test: passed" } else { "test: FAILED" })
+
+  let observed = handle {
+    total(6)
+  } with {
+    Price.quote(quantity) -> {
+      match resume(7) {
+        Observed(x, rest) -> Observed(x, Request(quantity, rest))
+      }
+    }
+    return(x) -> Observed(x, NoRequests)
+  }
+
+  match observed {
+    Observed(x, requests) -> {
+      io.println("result: " <> int.to_string(x))
+      print_requests(requests)
+    }
+  }
+}

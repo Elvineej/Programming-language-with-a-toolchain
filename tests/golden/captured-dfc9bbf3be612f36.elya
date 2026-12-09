@@ -1,0 +1,1 @@
+pub fn main() -> Int { string.length(string.slice("abc", 2, 1)) }

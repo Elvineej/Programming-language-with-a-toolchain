@@ -1,0 +1,5 @@
+fn f(b: Bool) -> Bool { match b {
+  True -> b
+    && False
+  False -> b } }
+pub fn main() -> Int { 1 }

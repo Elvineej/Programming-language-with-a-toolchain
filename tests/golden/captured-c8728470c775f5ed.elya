@@ -1,0 +1,12 @@
+effect World { fn roll(s: Int) -> Int }
+fn rec(body) {
+let run = handle { body() } with any {
+op(o) -> { let v = op.perform(o)  fn(u: Int) { resume(v)(u) } }
+return(x) -> fn(u: Int) { x }
+}
+run
+}
+fn pure_call(g: fn(Int) / {} -> Int) / {} -> Int { g(0) }
+pub fn main() -> Int {
+handle { pure_call(rec(fn() { roll(1) })) } with { World.roll(s) -> resume(s) }
+}

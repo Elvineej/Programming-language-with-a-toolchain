@@ -1,0 +1,4 @@
+linear type File { File(Int) }
+fn read(f: File) -> Int { match f { File(n) -> n } }
+fn loop(f: File, n: Int) -> Int { if n == 0 { read(f) } else { loop(f, n - 1) + read(f) } }
+pub fn main() -> Int { loop(File(1), 2) }

@@ -1,0 +1,6 @@
+effect Log { fn say(s: String) -> Unit }
+fn quiet(body) { handle { body() } with { Log.say(s) -> resume(Unit) } }
+effect Ask { fn ask() -> Int }
+fn a(f: fn() / {e} -> Int) / {e} -> Int { let u = b  f() }
+fn b(n: Int) / {e} -> Int { let u = a  n }
+pub fn main() -> Int { handle { a(fn() { ask() }) } with { Ask.ask() -> resume(5) } }

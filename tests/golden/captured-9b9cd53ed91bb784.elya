@@ -1,0 +1,18 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+fn first(borrow xs: Array(Int)) -> Int {
+  array.get(xs, 0)
+}
+
+pub fn main() {
+  let xs: Array(Int) = array.new()
+  let xs = array.push(xs, 10)
+  let xs = array.push(xs, 20)
+
+  io.println(int.to_string(array.length(xs)))
+  io.println(int.to_string(first(xs)))
+
+  let xs = array.set(xs, 1, 32)
+  io.println(int.to_string(first(xs) + array.get(xs, 1)))
+}

@@ -1,0 +1,9 @@
+effect E { fn e() -> Int }
+type Option(a) { None, Some(a) }
+fn run(o: Option(Option(Option(Option(Option(Option(Option(Option(fn() / {E} -> Int))))))))) / {E} -> Int {
+  match o { Some(Some(Some(Some(Some(Some(Some(Some(k)))))))) -> k() + e()  _ -> 0 }
+}
+pub fn main() -> Int {
+  let mk = fn() { Some(Some(Some(Some(Some(Some(Some(Some(fn() { 15 }))))))))  }
+  handle { run(mk()) } with { E.e() -> resume(1) }
+}

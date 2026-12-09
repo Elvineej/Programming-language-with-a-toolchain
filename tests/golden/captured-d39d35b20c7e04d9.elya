@@ -1,0 +1,23 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+effect Pricing {
+  fn rate(quantity: Int) -> Int
+  fn fee() -> Int
+}
+
+fn total(quantity: Int) / {Pricing} -> Int {
+  let price = rate(quantity)
+  quantity * price + fee()
+}
+
+pub fn main() {
+  let result = handle {
+    total(3)
+  } with {
+    Pricing.rate(quantity) -> resume(4)
+    Pricing.fee() -> resume(2)
+    return(x) -> x
+  }
+  io.println(int.to_string(result))
+}

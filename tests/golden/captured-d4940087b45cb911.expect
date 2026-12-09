@@ -1,0 +1,11 @@
+status 0 stdout 74 diagnostics 0
+main: start
+  ping
+main
+    pong
+  ping
+main
+    pong
+  ping
+main: done
+3

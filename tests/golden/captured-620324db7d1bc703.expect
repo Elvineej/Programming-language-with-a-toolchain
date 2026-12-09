@@ -1,0 +1,10 @@
+status 1 stdout 0 diagnostics 725
+[31m[E0421] Error:[0m this function is declared pure but performs `Log`
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mcaptured-620324db7d1bc703.elya:7:3[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m7 │[0m [38;5;249m [0m[38;5;249m [0m[31ml[0m[31mo[0m[31mg[0m[31m([0m[31m"[0m[31mx[0m[31m"[0m[31m)[0m
+ [38;5;240m  │[0m   [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m       [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m performed here
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: the declared row is {} (pure); the body performs {Log}
+[38;5;246m───╯[0m

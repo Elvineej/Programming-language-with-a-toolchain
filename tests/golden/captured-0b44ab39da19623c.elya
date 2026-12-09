@@ -1,0 +1,18 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+pub fn main() {
+  let n: Int = 6 * 7
+  let f: Float = float.parse("2.5") +. float.of_int(1)
+  let ready: Bool = n == 42 && f >. 3.0
+  let s: String = "héllo"
+
+  io.println(int.to_string(n))
+  io.println(float.to_string(f))
+  io.println(if ready { "ready" } else { "not ready" })
+  io.println(int.to_string(string.length(s)))
+  io.println(int.to_string(string.byte_at(s, 1)))
+  io.println(string.slice(s, 1, 3))
+  io.println(float.to_string(float.of_bits(float.to_bits(1.5))))
+  io.println(int.to_string(float.round(f)))
+}

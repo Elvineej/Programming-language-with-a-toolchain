@@ -1,0 +1,3 @@
+effect E { fn op(x: Int) -> Int }
+fn f() -> Int { handle { op(1) } with { op(x) -> resume(x) } }
+pub fn main() -> Int { f() }

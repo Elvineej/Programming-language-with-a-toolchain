@@ -1,0 +1,27 @@
+fn show(x: Float) { io.println(float.to_string(x)) }
+effect E { fn e() -> Float }
+fn r() / {E} -> Int { float.round(e()) + float.truncate(e()) }
+pub fn main() -> Int {
+  show(float.of_int(3))
+  show(float.of_int(-7))
+  show(float.of_int(9007199254740993))
+  show(float.of_int(-9223372036854775807 - 1))
+  show(float.of_int(9223372036854775807))
+  io.println(int.to_string(float.truncate(2.7)))
+  io.println(int.to_string(float.round(2.7)))
+  io.println(int.to_string(float.truncate(-2.7)))
+  io.println(int.to_string(float.round(-2.7)))
+  io.println(int.to_string(float.truncate(2.5)))
+  io.println(int.to_string(float.round(2.5)))
+  io.println(int.to_string(float.truncate(-2.5)))
+  io.println(int.to_string(float.round(-2.5)))
+  io.println(int.to_string(float.truncate(0.49999999999999994)))
+  io.println(int.to_string(float.round(0.49999999999999994)))
+  io.println(int.to_string(float.truncate(-0.0)))
+  io.println(int.to_string(float.round(-0.0)))
+  io.println(int.to_string(float.truncate(-9223372036854775808.0)))
+  io.println(int.to_string(float.round(-9223372036854775808.0)))
+  io.println(int.to_string(float.truncate(9223372036854774784.0)))
+  io.println(int.to_string(float.round(9223372036854774784.0)))
+  handle { r() } with { E.e() -> resume(-3.5) }
+}

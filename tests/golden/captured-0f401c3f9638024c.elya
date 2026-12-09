@@ -1,0 +1,8 @@
+effect E { fn e() -> Int }
+type Option(a) { None, Some(a) }
+type N(a) { Z(a), S(N(Option(a))) }
+fn run(o: N(fn() / {E} -> Int)) / {E} -> Int { match o { Z(k) -> k() + e()  S(_) -> 7 } }
+pub fn main() -> Int {
+  let mk = fn() { Z(fn() { 15 }) }
+  handle { run(mk()) } with { E.e() -> resume(1) }
+}

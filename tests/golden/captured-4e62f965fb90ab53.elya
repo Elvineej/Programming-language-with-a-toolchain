@@ -1,0 +1,32 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+
+effect Number {
+  fn pick() -> Int
+}
+
+effect Switch {
+  fn enabled() -> Bool
+}
+
+fn program() / {Number, Switch} -> Int {
+  let n = pick()
+  if enabled() { n * 2 } else { n }
+}
+
+fn fixed_answers(body) {
+  handle {
+    body()
+  } with any {
+    op(o) -> {
+      let answer = if op.name(o) == "Number.pick" { "21" } else { "True" }
+      resume(op.decode(o, answer))
+    }
+    return(x) -> x
+  }
+}
+
+pub fn main() {
+  let result = fixed_answers(fn() { program() })
+  io.println(int.to_string(result))
+}

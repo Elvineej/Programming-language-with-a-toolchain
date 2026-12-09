@@ -1,0 +1,2 @@
+effect E { fn e() -> Int }
+pub fn main() -> Int { handle { e() } with { E.e() -> { let w = resume(1) } } }
