@@ -1151,16 +1151,21 @@ fn inst_ty(args: List(Ty), t: Ty) -> Ty {
 fn inst_tys(args: List(Ty), ts: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(inst_ty(args, t), inst_tys(args, rest)) } }
 fn has_key(cs: List(CInfo), key: String) -> Bool { match cs { Nil -> False  Cons(CInfo(_, k, _, _), rest) -> k == key || has_key(rest, key) } }
 type Insts { Insts(List(CInfo), Int, Int) }
-// Instances are made through their constructors' fields, so a non-regular
-// type (`Nest(a)` holding a `Nest(Opt(a))`) has no end: past this many
-// instances the walk stops and the module is refused (Rust's mono refuses
-// too many type instances; this walk makes more than its demand does, so
-// the bound is above Rust's 256).
+// Instances are made for the types the program uses, every expression's,
+// parameter's and pattern's (Rust's `pat` demands a nested pattern's), not
+// through an instance's own fields: after mono every value the program
+// builds has its type as some expression's, so a non-regular type (`Nest(a)`
+// holding a `Nest(List(a))`) makes only the instances its program reaches,
+// as Rust's are lazy (`instances_are_lazy_for_a_non_regular_type`). A value
+// `any.decode` builds has no expression for its parts, so a decode target
+// takes its whole closure through fields (Rust's `demand_closure`, D5), as
+// do the ground types' fields. Past this many the module is refused (Rust's
+// mono refuses too many type instances; its bound is 256).
 fn max_insts() -> Int { 512 }
 // The same walk as the emitter's (`emit_module`): the ground types' fields,
 // then the functions.
 fn instances_ok(ts: List(CType), gs: List(CGeneric), fs: List(CFn)) -> Stage {
-  match use_fns(gs, fs, use_tys(gs, ground_fields(infos(ts, 0, Nil), Nil), Insts(Nil, 0, 0))) { Insts(_, _, k) -> if k > max_insts() { Outside("too many type instances") } else { InStage } }
+  match use_fns(gs, fs, use_closure(gs, ground_fields(infos(ts, 0, Nil), Nil), Insts(infos(ts, 0, Nil), 0, 0))) { Insts(_, _, k) -> if k > max_insts() { Outside("too many type instances") } else { InStage } }
 }
 fn add_ctors(cs: List(CCtor), args: List(Ty), key: String, ins: Insts) -> Insts {
   match cs {
@@ -1182,7 +1187,7 @@ fn use_ty(gs: List(CGeneric), t: Ty, ins: Insts) -> Insts {
           No -> ins2
           Yes(CGeneric(_, _, cs)) -> {
             let key = type_key(t)
-            match ins2 { Insts(acc, tag, k) -> if has_key(acc, key) || k > max_insts() { Insts(acc, tag, k) } else { use_tys(gs, ctor_fields(cs, args), add_ctors(cs, args, key, Insts(acc, tag, k + 1))) } }
+            match ins2 { Insts(acc, tag, k) -> if has_key(acc, key) || k > max_insts() { Insts(acc, tag, k) } else { add_ctors(cs, args, key, Insts(acc, tag, k + 1)) } }
           }
         }
       }
@@ -1198,13 +1203,13 @@ fn use_expr(gs: List(CGeneric), e: CExpr, ins: Insts) -> Insts {
       let ins2 = use_ty(gs, t, ins)
       match k {
         KApp(f, args) -> use_exprs(gs, Cons(f, args), ins2)
-        KBuiltin(_, args) -> use_exprs(gs, args, ins2)
+        KBuiltin(n, args) -> use_exprs(gs, args, if n == "any.decode" { use_closure(gs, Cons(t, Nil), ins2) } else { ins2 })
         KCtor(_, args) -> use_exprs(gs, args, ins2)
         KPrim(_, args) -> use_exprs(gs, args, ins2)
         KLambda(ps, b) -> use_expr(gs, b, use_tys(gs, param_tys(ps), ins2))
         KLet(_, v, b) -> use_expr(gs, b, use_expr(gs, v, ins2))
         KIf(c, x, y) -> use_exprs(gs, Cons(c, Cons(x, Cons(y, Nil))), ins2)
-        KMatch(s, arms) -> use_arms(gs, arms, use_expr(gs, s, ins2))
+        KMatch(s, arms) -> use_arms(gs, ty_of(s), arms, use_expr(gs, s, ins2))
         KPerform(_, _, ot, args) -> use_exprs(gs, args, use_ty(gs, ot, ins2))
         KResume(v) -> use_expr(gs, v, ins2)
         KHandle(body, _, cs, ret) -> use_clauses(gs, cs, match ret { No -> use_expr(gs, body, ins2)  Yes(CRet(_, rb)) -> use_expr(gs, rb, use_expr(gs, body, ins2)) })
@@ -1216,12 +1221,55 @@ fn use_expr(gs: List(CGeneric), e: CExpr, ins: Insts) -> Insts {
 fn use_clauses(gs: List(CGeneric), cs: List(CClause), ins: Insts) -> Insts {
   match cs { Nil -> ins  Cons(CClause(_, _, ps, b), rest) -> use_clauses(gs, rest, use_expr(gs, b, use_tys(gs, param_tys(ps), ins))) }
 }
-fn use_arms(gs: List(CGeneric), arms: List(CArm), ins: Insts) -> Insts {
-  match arms { Nil -> ins  Cons(CArm(_, b), rest) -> use_arms(gs, rest, use_expr(gs, b, ins)) }
+fn use_arms(gs: List(CGeneric), st: Ty, arms: List(CArm), ins: Insts) -> Insts {
+  match arms { Nil -> ins  Cons(CArm(p, b), rest) -> use_arms(gs, st, rest, use_expr(gs, b, use_pat(gs, st, p, ins))) }
+}
+// A pattern against the type it matches: a constructor's, its type's
+// instance, then its sub-patterns against its fields'.
+fn use_pat(gs: List(CGeneric), t: Ty, p: CPat, ins: Insts) -> Insts {
+  match p {
+    QCtor(c, ps) -> {
+      let ins2 = use_ty(gs, t, ins)
+      match ins2 { Insts(acc, _, _) -> match ctor_info(acc, c, match t { TCon(_, Nil) -> ""  _ -> type_key(t) }) { CInfo(_, _, _, fs) -> use_pats(gs, fs, ps, ins2) } }
+    }
+    _ -> ins
+  }
+}
+fn use_pats(gs: List(CGeneric), ts: List(Ty), ps: List(CPat), ins: Insts) -> Insts {
+  match ts { Nil -> ins  Cons(t, tr) -> match ps { Nil -> ins  Cons(p, pr) -> use_pats(gs, tr, pr, use_pat(gs, t, p, ins)) } }
+}
+// The types `ts` reach through their constructors' fields, each instance
+// once (`seen`): a decode target's, the ground types' fields'.
+fn use_closure(gs: List(CGeneric), ts: List(Ty), ins: Insts) -> Insts { match closure_tys(gs, ts, Nil, ins) { Reached(_, ins2) -> ins2 } }
+type Reached { Reached(List(String), Insts) }
+fn closure_tys(gs: List(CGeneric), ts: List(Ty), seen: List(String), ins: Insts) -> Reached {
+  match ts { Nil -> Reached(seen, ins)  Cons(t, rest) -> match closure_ty(gs, t, seen, ins) { Reached(seen2, ins2) -> closure_tys(gs, rest, seen2, ins2) } }
+}
+fn closure_ty(gs: List(CGeneric), t: Ty, seen: List(String), ins: Insts) -> Reached {
+  match t {
+    TFn(ps, _, r) -> match closure_tys(gs, ps, seen, ins) { Reached(seen2, ins2) -> closure_ty(gs, r, seen2, ins2) }
+    TCon(n, args) -> match closure_tys(gs, args, seen, ins) {
+      Reached(seen2, ins2) -> match args {
+        Nil -> Reached(seen2, ins2)
+        _ -> match generic_of(gs, n) {
+          No -> Reached(seen2, ins2)
+          Yes(CGeneric(_, _, cs)) -> {
+            let key = type_key(t)
+            let ins3 = use_ty(gs, t, ins2)
+            match ins3 { Insts(_, _, k) -> if has_str(seen2, key) || k > max_insts() { Reached(seen2, ins3) } else { closure_tys(gs, ctor_fields(cs, args), Cons(key, seen2), ins3) } }
+          }
+        }
+      }
+    }
+    _ -> Reached(seen, ins)
+  }
 }
 fn param_tys(ps: List(CParam)) -> List(Ty) { match ps { Nil -> Nil  Cons(CParam(_, t), rest) -> Cons(t, param_tys(rest)) } }
 fn use_fns(gs: List(CGeneric), fs: List(CFn), ins: Insts) -> Insts {
   match fs { Nil -> ins  Cons(CFn(_, ps, b), rest) -> use_fns(gs, rest, use_expr(gs, b, use_tys(gs, param_tys(ps), ins))) }
+}
+fn instances_only(cs: List(CInfo)) -> List(CInfo) {
+  match cs { Nil -> Nil  Cons(CInfo(c, k, tag, fs), rest) -> if k == "" { instances_only(rest) } else { Cons(CInfo(c, k, tag, fs), instances_only(rest)) } }
 }
 fn ground_fields(cs: List(CInfo), acc: List(Ty)) -> List(Ty) {
   match cs { Nil -> acc  Cons(CInfo(_, _, _, fs), rest) -> ground_fields(rest, rev_onto(fs, acc)) }
@@ -2180,7 +2228,10 @@ pub fn emit_module(m0: CModule) -> String {
       let sigs = sigs_of(fs)
       let ground_cs = infos(ts, 0, Nil)
       let n = len_infos(ground_cs, 0)
-      let cs = match use_fns(gs, fs, use_tys(gs, ground_fields(ground_cs, Nil), Insts(Nil, n, 0))) { Insts(insts, _, _) -> rev_onto(rev(ground_cs), rev(insts)) }
+      // The walk starts from the ground constructors, so a pattern of one
+      // finds its fields (`use_pat`); they are kept once, before the
+      // instances.
+      let cs = match use_fns(gs, fs, use_closure(gs, ground_fields(ground_cs, Nil), Insts(ground_cs, n, 0))) { Insts(insts, _, _) -> rev_onto(rev(ground_cs), rev(instances_only(insts))) }
       let cx0 = ECx(sigs, cs, len_infos(cs, 0) + sites_fns(fs, 0), eff_cx(fs), Nil)
       let rall = reflect_all(cx0, ts, fs)
       let cx = match cx0 { ECx(a, b, c, d, _) -> ECx(a, b, c, d, match rall { RAll(_, ns) -> ns }) }

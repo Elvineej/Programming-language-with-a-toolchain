@@ -91,6 +91,11 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
 - rows.elya: a ground type's field binders are tracked (a ground type
   cannot write a row variable), fixing the upcast at an `if`'s join (4 for
   304); NOT_SELFHOSTED down to one. Mutants 2, killed.
+- emit.elya: type instances follow use, not an instance's fields, so a
+  non-regular type (`Nest(List(a))`) builds; NOT_SELFHOSTED is empty and
+  the runner agrees on 1,014 of 1,014. The review: a decode target and the
+  ground types' fields still take their closure, and patterns are walked
+  (three golden programs; each part, taken out, fails one).
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

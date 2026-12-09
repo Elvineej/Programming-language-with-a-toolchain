@@ -193,3 +193,28 @@ is built after O1, once the files exist.
     (`Opt(fn(Int) -> Int)`, `Some(g)`) stays untracked, which is
     conservative, and it already gives 304. The golden program
     `upcast_of_a_generic_field.elya` keeps it so.
+- `NOT_SELFHOSTED` is empty (2026-12-09): polymorphic recursion builds.
+  - emit.elya made a generic type's instances through each instance's
+    constructors' fields. So `Nest(a)`, holding a `Nest(List(a))`, never
+    ended, and the module was refused as having too many type instances.
+  - Instances now follow use alone: the ground types' fields, and every
+    expression's and parameter's type. After mono, every value's type is
+    some expression's, so the constructors of every value that exists have
+    an instance. Rust's instances are lazy too.
+  - The review found two places where a value's type appears on no
+    expression. Rust demands an instance for each, and so now does the
+    back end in Elya:
+    - a value `any.decode` builds. A decode target takes its whole closure
+      through fields, as do the ground types' fields, since a ground decode
+      target reaches its parts through them. This is Rust's
+      `demand_closure`, D5. Before, `op.decode` failed with "a type with no
+      instance".
+    - a nested pattern, `NCons(_, NCons(xs, _))`. Each pattern is walked
+      against the type it matches, as Rust's `pat` demands. Before, the
+      branch's IR was invalid (`ret ptr` of an i64).
+  - Three golden programs keep these:
+    - `instance_of_a_decoded_field.elya`
+    - `instance_of_a_decoded_ground_field.elya`
+    - `instance_of_a_nested_pattern.elya`
+  - Each of the three parts, taken out, fails its program. The examples'
+    output is unchanged, and the runner agrees on all 1,016.

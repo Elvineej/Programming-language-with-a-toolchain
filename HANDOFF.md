@@ -978,8 +978,10 @@ built: the programs of `crates/codegen/tests/*.rs` joined the set (1,017),
 which found the back end in Elya wrong on 8: mono.elya's alias rule is
 fixed (6 and 2), two stay in `tests/golden/NOT_SELFHOSTED` (an upcast at an
 `if`'s join, polymorphic recursion). The upcast at a join is
-fixed since (rows.elya tracks a ground type's field binders). Next:
-polymorphic recursion, then the Rust tests' remaining programs (built by
+fixed since (rows.elya tracks a ground type's field binders). So is polymorphic
+recursion (emit.elya's type instances follow use, a decode target's and a
+pattern's included, not fields):
+NOT_SELFHOSTED is empty. Next: the Rust tests' remaining programs (built by
 `format!`, which no snapshot sees).
 **O4 built**: `scripts/golden.sh`, the runner without Rust, which the
 switch test runs with stage 2 on Unix (568 agree). E0426's set is written

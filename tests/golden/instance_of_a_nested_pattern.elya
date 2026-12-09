@@ -1,0 +1,4 @@
+type List(a) { Nil, Cons(a, List(a)) }
+type Nest(a) { NNil, NCons(a, Nest(List(a))) }
+fn second(n: Nest(Int)) -> List(Int) { match n { NCons(_, NCons(xs, _)) -> xs  _ -> Nil } }
+pub fn main() -> Int { match second(NNil) { Nil -> 0  _ -> 1 } }

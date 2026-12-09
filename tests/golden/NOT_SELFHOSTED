@@ -1,5 +1,3 @@
 # Golden programs the back end in Elya builds wrongly or refuses where the
 # Rust back end does not (spec 2026-12-08-elya-the-golden-programs O3): each
 # must still differ under stage 2, so the list only shrinks.
-# Polymorphic recursion (`Nest(List(a))`): too many type instances.
-codegen_native_codegen-213600.elya

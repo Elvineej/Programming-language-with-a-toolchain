@@ -1,0 +1,10 @@
+import elya/replay
+type Opt(a) { None, Some(a) }
+type Box(a) { B(Opt(a)) }
+effect Ask { fn ask() -> Box(Int) }
+fn val(b: Box(Int)) -> Int { match b { B(_) -> 7 } }
+pub fn main() -> Int {
+  match replay.replay(fn() { val(ask()) }, TraceEntry("Ask.ask()", "B(Some(3))", TraceEnd)) { Replayed(x) -> x  Diverged(a, b) -> { io.println(a)
+ io.println(b)
+ -1 }  _ -> -2 }
+}
