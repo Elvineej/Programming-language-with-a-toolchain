@@ -187,8 +187,7 @@ fn snapshot(root: &Path) {
         let text = std::fs::read_to_string(&path).expect("a captured program");
         let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
         let name = format!("captured-{stem}.elya");
-        if text.len() > 20_000 || seen.contains(&text) || golden::TOO_SLOW.contains(&name.as_str())
-        {
+        if text.len() > 20_000 || seen.contains(&text) {
             continue;
         }
         let (_, diags, _) = elya::front_end_with(&name, &text, &mut |_| None);
@@ -290,7 +289,7 @@ fn the_golden_programs_agree_with_the_evaluator() {
     // Measured: 570 (O1), 1,017 with the codegen tests' programs, 1,817 with
     // the programs they build at run time (O3); the set only grows.
     assert!(
-        names.len() >= 1_817,
+        names.len() >= 1_826,
         "the golden programs ({})",
         names.len()
     );

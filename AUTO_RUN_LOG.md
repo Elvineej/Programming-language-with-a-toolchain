@@ -101,6 +101,12 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   grows to 1,817. The clock counts as the host now. The back end in Elya
   agrees on 1,786; its 23 known limits are NOT_SELFHOSTED and 4 slow long
   blocks are TOO_SLOW.
+- emit.elya: a tail's `let` roots only what the rest still uses, so a
+  block's IR is linear in its `let`s (100 lets: 680 KB to 55 KB); TOO_SLOW
+  is gone and the 4 long blocks are back (1,826). The review found the
+  first version unrooted an operand's siblings; operand lets are no longer
+  narrowed, five golden programs collect mid-expression. Mutants 7, 5
+  killed (one after a program was written for it).
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

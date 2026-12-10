@@ -1,0 +1,11 @@
+type L { Nil, Cons(Int, L) }
+fn churn(n, acc) { if n == 0 { acc } else { let g = Cons(n, Cons(n, Nil))
+ churn(n - 1, acc + 1) } }
+fn join(a: String, b: String) -> String { a <> b }
+pub fn main() / {IO} -> Int {
+  let s = int.to_string(41) <> "-outer"
+  let r = if { let t = int.to_string(churn(30000, 0))
+ string.length(t) > 3 } { s } else { "none" }
+  io.println(r)
+  string.length(r)
+}

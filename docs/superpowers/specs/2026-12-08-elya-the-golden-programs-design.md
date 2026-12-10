@@ -233,10 +233,10 @@ is built after O1, once the files exist.
     `time.now_ms` is left out. Two of them printed an elapsed time that
     differed between runners, and the evaluator's clock is not the native
     runtime's.
-  - Four programs the back end in Elya takes minutes to build are left out
-    (`TOO_SLOW`), so the runner's time limit decides nothing. Each is a block
-    of hundreds of `let`s, and its IR grows with their square: 23 MB for
-    600 lines.
+  - Four programs the back end in Elya took minutes to build were left out
+    at first (`TOO_SLOW`). Each is a block of hundreds of `let`s, and its IR
+    grew with their square: 23 MB for 600 lines. The next item fixes that,
+    and they are back in.
   - The Rust back end refuses 4 more (`NOT_NATIVE`, now 8).
   - The back end in Elya refuses 23 by name, all the stage's known limits
     (`NOT_SELFHOSTED`):
@@ -247,3 +247,26 @@ is built after O1, once the files exist.
     - a string with a character `plain` does not accept;
     - the builtin `$generic`.
   - On everything else the runner agrees: 1,786 programs, in 11 minutes.
+- Long blocks in the back end in Elya (2026-12-10).
+  - The cause: before each allocation, emit.elya rooted every value bound
+    so far, shadowed or dead ones too, so a block's IR grew with the square
+    of its `let`s.
+  - A `let` in a tail's place (a function's body, a handler clause's body,
+    a CPS tail) now keeps only what the rest still uses (`live_env`: the
+    newest binding of each name its body reads, and the emitter's own
+    `$`-names, which no expression names). While its value is computed,
+    what the body will read stays rooted as pending (`env_vals(after)`).
+  - A `let` in an operand's place (a call's argument, `<>`'s left side, an
+    `if`'s condition, a `match`'s subject) is not narrowed: the values
+    around it are rooted only by its env. The first version narrowed it
+    too, and the review found the hole; five golden programs keep it shut,
+    `rooted_after_a_let_in_{arg,concat,cond,scrut,a_clause}.elya`, each
+    collecting about 30,000 times mid-expression.
+  - A 100-`let` block's IR: 680 KB before, 55 KB now; the four long blocks
+    build in 1 to 2 seconds and join the set (1,826).
+  - Mutants 7: 5 killed (operand lets narrowed, CPS and clause lets with
+    no pending, own names dropped, the CPS site's env narrowed to nothing);
+    the clause one was killed only once `rooted_after_a_let_in_a_clause`
+    was written for it.
+  - The runner agrees on 1,795; NOT_SELFHOSTED is still the 23 limits.
+

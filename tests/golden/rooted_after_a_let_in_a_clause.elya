@@ -1,0 +1,13 @@
+type L { Nil, Cons(Int, L) }
+effect Ask { fn ask(n: Int) -> String }
+fn churn(n, acc) { if n == 0 { acc } else { let g = Cons(n, Cons(n, Nil))
+ churn(n - 1, acc + 1) } }
+pub fn main() / {IO} -> Int {
+  let r = handle { ask(41) } with { Ask.ask(x) -> {
+    let s = int.to_string(x) <> "-clause"
+    let t = int.to_string(churn(30000, 0))
+    resume(s <> "/" <> t)
+  } }
+  io.println(r)
+  string.length(r)
+}

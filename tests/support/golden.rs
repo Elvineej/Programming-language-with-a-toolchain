@@ -127,14 +127,3 @@ pub fn host_bound(text: &str) -> bool {
     .any(|f| text.contains(f))
         || text.contains("@D@")
 }
-
-/// Programs the back end in Elya takes minutes to build (a block of hundreds
-/// of `let`s: its IR grows with their square), left out of the snapshot so
-/// the runner's time limit decides nothing; tests/native_long_blocks.rs and
-/// the Rust back end keep them.
-pub const TOO_SLOW: &[&str] = &[
-    "captured-421aceecef5158de.elya",
-    "captured-c047faf1c799f37e.elya",
-    "captured-ec7e90a4612fe721.elya",
-    "captured-f4b05320839c4128.elya",
-];

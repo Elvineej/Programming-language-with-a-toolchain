@@ -982,12 +982,12 @@ fixed since (rows.elya tracks a ground type's field binders). So is polymorphic
 recursion (emit.elya's type instances follow use, a decode target's and a
 pattern's included, not fields):
 NOT_SELFHOSTED is empty. The programs the tests build at run
-time are in too (captured by the `golden-capture` feature): 1,817 golden
-programs, and the back end in Elya agrees on all but its 23 known limits
-(NOT_SELFHOSTED: frames over 60 values, constructors over 62 fields,
-closures over 61 captures, `main` types it cannot print, strings `plain`
-refuses, `$generic`) and 4 long blocks it builds too slowly (TOO_SLOW: IR
-quadratic in a block's `let`s). Next: those limits, one by one.
+time are in too (captured by the `golden-capture` feature). A tail's `let`
+now roots only what the rest of the code uses, so long blocks build in
+linear IR. 1,826 golden programs; the back end in Elya agrees on all but its
+23 known limits (NOT_SELFHOSTED: frames over 60 values, constructors over 62
+fields, closures over 61 captures, `main` types it cannot print, strings
+`plain` refuses, `$generic`). Next: those limits, one by one.
 **O4 built**: `scripts/golden.sh`, the runner without Rust, which the
 switch test runs with stage 2 on Unix (568 agree). E0426's set is written
 `{IO}` in Elya, as `OBSERVABLE_EFFECTS` is today. Decided 2026-12-06 by the maintainer:

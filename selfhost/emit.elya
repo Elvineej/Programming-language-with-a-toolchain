@@ -298,6 +298,27 @@ fn ir_bytes(s: String, i: Int, from: Int, b: Buffer) -> Buffer {
 // scope binds, the operands already computed (`pend`) and the call's own
 // arguments are pushed on the runtime's shadow stack before it and popped
 // after (D5). Over-rooting a dead value only keeps it a little longer.
+// The bindings an expression can still use (spec
+// 2026-12-08-elya-the-golden-programs, the long blocks): the names in
+// `live`, each once (its newest binding), and the emitter's own (`$kont`,
+// `$cont`), which no expression names. A tail's `let` (a function's,
+// a CPS region's, a clause's body: nothing follows it but the return) has
+// its value emitted with its own names in scope and the values its body
+// needs pending (`env_vals`), so those stay rooted inside the value even
+// where it shadows their names, and its body keeps the bindings it uses.
+// Rooting every binding in scope made a block's IR grow with the square of
+// its `let`s. A `let` that is not a tail is not narrowed (see `emit`).
+fn live_env(env: List(EBind), live: List(String), seen: List(String)) -> List(EBind) {
+  match env {
+    Nil -> Nil
+    Cons(EBind(n, v), rest) -> if has(seen, n) { live_env(rest, live, seen) } else {
+      if has(live, n) || (string.length(n) > 0 && string.byte_at(n, 0) == 36) { Cons(EBind(n, v), live_env(rest, live, Cons(n, seen))) } else { live_env(rest, live, Cons(n, seen)) }
+    }
+  }
+}
+fn env_vals(env: List(EBind), acc: List(Val)) -> List(Val) {
+  match env { Nil -> acc  Cons(EBind(_, v), rest) -> env_vals(rest, Cons(v, acc)) }
+}
 fn env_roots(env: List(EBind), acc: List(String)) -> List(String) {
   match env { Nil -> acc  Cons(EBind(_, Val(v, LPtr)), rest) -> env_roots(rest, Cons(v, acc))  Cons(_, rest) -> env_roots(rest, acc) }
 }
@@ -550,6 +571,9 @@ fn emit(cx: ECx, env: List(EBind), pend: List(Val), e: CExpr, em: Emit) -> Gotv 
       KLit(l) -> Gotv(Val(lit_value(l), lt_of(t)), em)
       KVar(n) -> if bound(env, n) || !is_fn(cx, n) { Gotv(lookup(env, n), em) } else { fn_value(cx, env, pend, n, em) }
       KLambda(ps, body) -> lambda(cx, env, pend, ps, body, t, em)
+      // Not narrowed here: a `let` in an operand's place (an argument, a
+      // condition, a scrutinee) has siblings its body cannot name that the
+      // scope still roots. Only a tail's `let` is narrowed (`emit_tail`).
       KLet(n, v, b) -> match emit(cx, env, pend, v, em) { Gotv(val, em2) -> emit(cx, Cons(EBind(n, val), env), pend, b, em2) }
       KPrim(op, Cons(a, Cons(b, Nil))) -> match emit(cx, env, pend, a, em) {
         Gotv(va, em2) -> match emit(cx, env, Cons(va, pend), b, em2) { Gotv(vb, em3) -> prim(cx, env, pend, op, is_string(a), is_float(a), va, vb, em3) }
@@ -612,7 +636,10 @@ fn emit(cx: ECx, env: List(EBind), pend: List(Val), e: CExpr, em: Emit) -> Gotv 
 fn emit_tail(cx: ECx, env: List(EBind), e: CExpr, em: Emit, r: LTy) -> Emit {
   match e {
     CExpr(_, _, t, k) -> match k {
-      KLet(n, v, b) -> match emit(cx, env, Nil, v, em) { Gotv(val, em2) -> emit_tail(cx, Cons(EBind(n, val), env), b, em2, r) }
+      KLet(n, v, b) -> {
+        let after = live_env(env, free_vars(b, Cons(n, Nil), Nil), Nil)
+        match emit(cx, live_env(env, free_vars(v, Nil, Nil), Nil), env_vals(after, Nil), v, em) { Gotv(val, em2) -> emit_tail(cx, Cons(EBind(n, val), after), b, em2, r) }
+      }
       KIf(c, a, b) -> match emit(cx, env, Nil, c, em) {
         Gotv(Val(cv, _), em2) -> match new_label(em2) {
           Fresh1(lt, em3) -> match new_label(em3) {
@@ -1712,9 +1739,11 @@ fn cps_tail(cx: ECx, env: List(EBind), e: CExpr, em: Emit) -> Emit {
   match e {
     CExpr(_, _, _, k) -> match k {
       KLet(n, v, b) -> if has_site(v) {
-        match site_frame(cx, env, n, ty_of(v), b, em) { Gotv(f, em2) -> cps_tail(cx, Cons(EBind("$kont", f), env), v, em2) }
+        // The frame saves what the body uses; the value needs only its own.
+        match site_frame(cx, env, n, ty_of(v), b, em) { Gotv(f, em2) -> cps_tail(cx, Cons(EBind("$kont", f), live_env(env, free_vars(v, Nil, Nil), Nil)), v, em2) }
       } else {
-        match emit(cx, env, Nil, v, em) { Gotv(val, em2) -> cps_tail(cx, Cons(EBind(n, val), env), b, em2) }
+        let after = live_env(env, free_vars(b, Cons(n, Nil), Nil), Nil)
+        match emit(cx, live_env(env, free_vars(v, Nil, Nil), Nil), env_vals(after, Nil), v, em) { Gotv(val, em2) -> cps_tail(cx, Cons(EBind(n, val), after), b, em2) }
       }
       KIf(c, a, b) -> if_tail(cx, env, c, a, b, em, TCps)
       KMatch(sc, arms) -> match emit(cx, env, Nil, sc, em) {
@@ -2032,7 +2061,10 @@ fn mm(e: CExpr, mul: Bool) -> CExpr {
 fn clause_tail(cx: ECx, env: List(EBind), e: CExpr, em: Emit) -> Emit {
   match e {
     CExpr(_, _, _, k) -> match k {
-      KLet(n, v, b) -> match emit(cx, env, Nil, v, em) { Gotv(val, em2) -> clause_tail(cx, Cons(EBind(n, val), env), b, em2) }
+      KLet(n, v, b) -> {
+        let after = live_env(env, free_vars(b, Cons(n, Nil), Nil), Nil)
+        match emit(cx, live_env(env, free_vars(v, Nil, Nil), Nil), env_vals(after, Nil), v, em) { Gotv(val, em2) -> clause_tail(cx, Cons(EBind(n, val), after), b, em2) }
+      }
       KIf(c, a, b) -> if_tail(cx, env, c, a, b, em, TCl)
       KMatch(sc, arms) -> match emit(cx, env, Nil, sc, em) {
         Gotv(sv, em2) -> match emit_arms(cx, env, Nil, sv, ty_of(sc), arms, em2, "", Nil, TCl) { Arms(_, em3) -> em3 }
