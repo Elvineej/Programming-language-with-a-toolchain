@@ -1,0 +1,83 @@
+type L { Nil, Cons(Int, L) }
+fn churn(n, acc) { if n == 0 { acc } else { let g = Cons(n, Cons(n, Nil))
+ churn(n - 1, acc + 1) } }
+effect Ask { fn ask() -> Int }
+fn g(k: Int) / {Ask} -> String {
+  let c0 = 0 + k
+  let c1 = 1 + k
+  let c2 = 2 + k
+  let c3 = 3 + k
+  let c4 = 4 + k
+  let c5 = 5 + k
+  let c6 = 6 + k
+  let c7 = 7 + k
+  let c8 = 8 + k
+  let c9 = 9 + k
+  let c10 = 10 + k
+  let c11 = 11 + k
+  let c12 = 12 + k
+  let c13 = 13 + k
+  let c14 = 14 + k
+  let c15 = 15 + k
+  let c16 = 16 + k
+  let c17 = 17 + k
+  let c18 = 18 + k
+  let c19 = 19 + k
+  let c20 = 20 + k
+  let c21 = 21 + k
+  let c22 = 22 + k
+  let c23 = 23 + k
+  let c24 = 24 + k
+  let c25 = 25 + k
+  let c26 = 26 + k
+  let c27 = 27 + k
+  let c28 = 28 + k
+  let c29 = 29 + k
+  let c30 = 30 + k
+  let c31 = 31 + k
+  let c32 = 32 + k
+  let c33 = 33 + k
+  let c34 = 34 + k
+  let c35 = 35 + k
+  let c36 = 36 + k
+  let c37 = 37 + k
+  let c38 = 38 + k
+  let c39 = 39 + k
+  let c40 = 40 + k
+  let c41 = 41 + k
+  let c42 = 42 + k
+  let c43 = 43 + k
+  let c44 = 44 + k
+  let c45 = 45 + k
+  let c46 = 46 + k
+  let c47 = 47 + k
+  let c48 = 48 + k
+  let c49 = 49 + k
+  let c50 = 50 + k
+  let c51 = 51 + k
+  let c52 = 52 + k
+  let c53 = 53 + k
+  let c54 = 54 + k
+  let c55 = 55 + k
+  let c56 = 56 + k
+  let c57 = 57 + k
+  let c58 = 58 + k
+  let c59 = 59 + k
+  let c60 = 60 + k
+  let c61 = 61 + k
+  let c62 = 62 + k
+  let c63 = 63 + k
+  let c64 = 64 + k
+  let c65 = 65 + k
+  let c66 = int.to_string(66) <> "-s"
+  let c67 = int.to_string(67) <> "-s"
+  let c68 = int.to_string(68) <> "-s"
+  let c69 = int.to_string(69) <> "-s"
+  let x = ask()
+  int.to_string(x + c0 + c1 + c2 + c3 + c4 + c5 + c6 + c7 + c8 + c9 + c10 + c11 + c12 + c13 + c14 + c15 + c16 + c17 + c18 + c19 + c20 + c21 + c22 + c23 + c24 + c25 + c26 + c27 + c28 + c29 + c30 + c31 + c32 + c33 + c34 + c35 + c36 + c37 + c38 + c39 + c40 + c41 + c42 + c43 + c44 + c45 + c46 + c47 + c48 + c49 + c50 + c51 + c52 + c53 + c54 + c55 + c56 + c57 + c58 + c59 + c60 + c61 + c62 + c63 + c64 + c65) <> c66 <> c67 <> c68 <> c69
+}
+pub fn main() / {IO} -> Int {
+  let r = handle { g(1) } with { Ask.ask() -> resume(churn(30000, 0)) }
+  io.println(r)
+  string.length(r)
+}

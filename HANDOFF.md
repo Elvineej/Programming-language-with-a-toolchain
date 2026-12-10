@@ -984,10 +984,11 @@ pattern's included, not fields):
 NOT_SELFHOSTED is empty. The programs the tests build at run
 time are in too (captured by the `golden-capture` feature). A tail's `let`
 now roots only what the rest of the code uses, so long blocks build in
-linear IR. 1,826 golden programs; the back end in Elya agrees on all but its
-23 known limits (NOT_SELFHOSTED: frames over 60 values, constructors over 62
-fields, closures over 61 captures, `main` types it cannot print, strings
-`plain` refuses, `$generic`). Next: those limits, one by one.
+linear IR. Rows wider than one mask word are built as Rust's are, so
+frames, constructors and closures of any width build. 1,830 golden
+programs; the back end in Elya agrees on all but its 9 known limits
+(NOT_SELFHOSTED: `main` types it cannot print, strings `plain` refuses,
+`$generic`). Next: those limits, one by one.
 **O4 built**: `scripts/golden.sh`, the runner without Rust, which the
 switch test runs with stage 2 on Unix (568 agree). E0426's set is written
 `{IO}` in Elya, as `OBSERVABLE_EFFECTS` is today. Decided 2026-12-06 by the maintainer:

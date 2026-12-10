@@ -1,0 +1,12 @@
+type L { Nil, Cons(Int, L) }
+fn churn(n, acc) { if n == 0 { acc } else { let g = Cons(n, Cons(n, Nil))
+ churn(n - 1, acc + 1) } }
+type W { W(Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, String, Int, Int, Int, Int, Int, Int) }
+fn mk() -> W { W(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, int.to_string(63) <> "-sign-bit", 64, 65, 66, 67, 68, 69) }
+fn get(w: W) -> String { match w { W(_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, s, _, _, _, _, _, _) -> s } }
+pub fn main() / {IO} -> Int {
+  let w = mk()
+  let n = churn(30000, 0)
+  io.println(get(w))
+  n - 30000
+}

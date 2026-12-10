@@ -107,6 +107,11 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   first version unrooted an operand's siblings; operand lets are no longer
   narrowed, five golden programs collect mid-expression. Mutants 7, 5
   killed (one after a program was written for it).
+- emit.elya: rows wider than one mask word, as Rust's (mask words after
+  the table, the float masks too): constructors over 62 fields, closures
+  over 61 captures and frames over 60 saved values build. NOT_SELFHOSTED
+  23 to 9; four golden programs collect around wide values. Mutants 6,
+  killed (bit 63's after a program for it).
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

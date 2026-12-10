@@ -269,4 +269,25 @@ is built after O1, once the files exist.
     the clause one was killed only once `rooted_after_a_let_in_a_clause`
     was written for it.
   - The runner agrees on 1,795; NOT_SELFHOSTED is still the 23 limits.
+- Wide rows in the back end in Elya (2026-12-10).
+  - Three of NOT_SELFHOSTED's six limits had one cause: a descriptor row's
+    pointer mask was one Int, so a constructor of more than 62 fields, a
+    closure of more than 61 captures and a frame of more than 60 saved
+    values (a handler's, 58) were refused.
+  - A row of more than 64 words now carries, in its mask's place, where its
+    mask words begin, after the table's rows; the float masks `elya_eq`
+    reads likewise. This is Rust's `push_row`, read by gc.c's
+    `gc_field_is_heap` and runtime.c's `elya_eq`. Masks are built a bit at
+    a time (`MB`); bit 63, the sign bit, is added as the least Int.
+  - The 14 programs off NOT_SELFHOSTED (9 left: `plain`, `main`'s types,
+    `$generic`). Four golden programs keep it, each collecting about 30,000
+    times while the value lives: a constructor of 70 words (strings past
+    the 64th, and a negative zero only equal through its wide float mask),
+    a closure of 70 captures, a frame of 70 saved values, and a pointer at
+    bit 63.
+  - tests/selfhost_backend.rs's three refusals (#97, #98, the wider
+    constructor and closure) are compared now, with 70 of each (a rule-8
+    change: the expected refusals were the test's).
+  - Mutants 6, all killed; the bit-63 one only once
+    `wide_constructor_pointer_at_bit_63` was written for it.
 

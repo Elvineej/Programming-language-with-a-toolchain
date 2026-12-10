@@ -13,22 +13,5 @@ captured-394020a5f796be2d.elya
 captured-558ef25c6a0f2fd5.elya
 captured-d0622a2035cc84d5.elya
 captured-f2744c1d4f9f4f7f.elya
-# A closure of more than 61 captures.
-captured-32c22d35e5e63096.elya
-captured-a49f2004249a4e27.elya
-captured-c816c300bf7a70d0.elya
-captured-fcadc0ead5c59f0e.elya
-# A constructor of more than 62 fields.
-captured-16688204d4980003.elya
-captured-3081769561808947.elya
-captured-3abd038aa99c040c.elya
-captured-b43c3ebe5421b29c.elya
-captured-be97265044265f5e.elya
-captured-fe9ac7a524c1f620.elya
-# A frame of more than 60 saved values.
-captured-06861eccefa59053.elya
-captured-0eefcbeba4af4469.elya
-captured-a32d0fa6cb973944.elya
-captured-f38a5b09dded279a.elya
 # The builtin `$generic`.
 captured-c0cf3890ecc742fd.elya

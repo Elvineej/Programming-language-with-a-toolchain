@@ -289,7 +289,7 @@ fn the_golden_programs_agree_with_the_evaluator() {
     // Measured: 570 (O1), 1,017 with the codegen tests' programs, 1,817 with
     // the programs they build at run time (O3); the set only grows.
     assert!(
-        names.len() >= 1_826,
+        names.len() >= 1_830,
         "the golden programs ({})",
         names.len()
     );

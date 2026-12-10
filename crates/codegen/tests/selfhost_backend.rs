@@ -148,6 +148,10 @@
 //! generic: #172, #173, #175 refused (`$generic`). E2, an instance's key
 //! without its row's arguments: #175 differs (two instantiations share a
 //! clone).
+//! Wide rows (2026-12-10): a constructor, closure or frame wider than one
+//! mask word is built, its mask words after the table (Rust's `push_row`):
+//! R3, R4 and X12's refusals are gone, and #97, #98 and the wider
+//! constructor and closure (63, 62, and 70 of each) are compared.
 
 // Only the module reader is used here.
 #[allow(dead_code)]
@@ -308,12 +312,20 @@ fn proof() {
                 support::wide_closure(61),
             ),
             (
-                "refused wide constructor".to_string(),
+                "focused wider constructor".to_string(),
                 support::wide_ctor(63),
             ),
             (
-                "refused wide closure".to_string(),
+                "focused wider closure".to_string(),
                 support::wide_closure(62),
+            ),
+            (
+                "focused constructor of two mask words".to_string(),
+                support::wide_ctor(70),
+            ),
+            (
+                "focused closure of two mask words".to_string(),
+                support::wide_closure(70),
             ),
         ]);
     let (mut compared, mut refused) = (0, 0);

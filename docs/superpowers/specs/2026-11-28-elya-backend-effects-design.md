@@ -89,7 +89,8 @@ callee (Rust's own refusal), a resume inside a lambda, an operation of more
 than two parameters (a clause's code takes the continuation and the frame
 too, and win64's tail calls stop at five), a frame whose pointer mask needs a
 second word (a site frame of more than 60 saved values, a handler frame of
-more than 58), and `main` performing an effect.
+more than 58; built since 2026-12-10, as Rust's wide rows), and `main`
+performing an effect.
 
 Evidence: 24 new focused programs (17 compared, 7 refusals pinned at the
 stage's edges) and three former refusals now compared, the corpus again, and two programs on a one-MiB stack (a

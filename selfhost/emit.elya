@@ -86,7 +86,7 @@ fn check_expr(fs: List(CFn), locals: List(String), e: CExpr) -> Stage {
       KLet(n, v, b) -> first(check_expr(fs, locals, v), check_expr(fs, Cons(n, locals), b))
       KIf(c, a, b) -> first(check_expr(fs, locals, c), first(check_expr(fs, locals, a), check_expr(fs, locals, b)))
       KCtor(_, args) -> check_all(fs, locals, args)
-      KLambda(ps, b) -> first(check_params(ps), first(if count_in(free_vars(b, param_names(ps, Nil), Nil), locals, 0) > 61 { Outside("a closure of more than 61 captures") } else { InStage }, check_expr(fs, param_names(ps, locals), b)))
+      KLambda(ps, b) -> first(check_params(ps), check_expr(fs, param_names(ps, locals), b))
       KMatch(sc, arms) -> first(check_expr(fs, locals, sc), check_arms(fs, locals, arms))
       KHandle(body, _, cs, ret) -> first(check_expr(fs, locals, body), first(check_clauses(fs, locals, cs), match ret { No -> InStage  Yes(CRet(n, rb)) -> check_expr(fs, Cons(n, locals), rb) }))
       KResume(v) -> check_expr(fs, locals, v)
@@ -135,20 +135,8 @@ fn all_literal(ts: List(Ty)) -> Bool { match ts { Nil -> True  Cons(t, rest) -> 
 fn main_type(fs: List(CFn)) -> LTy {
   match fs { Nil -> LNone  Cons(CFn(n, _, CExpr(_, _, t, _)), rest) -> if n == "main" { lt_of(t) } else { main_type(rest) } }
 }
-// A row's pointer mask is one word: a constructor's fields from bit 0, a
-// closure's captures from bit 1 (after its code), so 62 fields and 61
-// captures at most; Rust's wider rows (mask words) are not in the stage.
-fn count_in(ns: List(String), locals: List(String), n: Int) -> Int {
-  match ns { Nil -> n  Cons(x, rest) -> count_in(rest, locals, if has(locals, x) { n + 1 } else { n }) }
-}
-fn check_ctors(cs: List(CCtor)) -> Stage {
-  match cs { Nil -> InStage  Cons(CCtor(_, fs), rest) -> if len_tys(fs, 0) > 62 { Outside("a constructor of more than 62 fields") } else { check_ctors(rest) } }
-}
-fn check_types(ts: List(CType)) -> Stage {
-  match ts { Nil -> InStage  Cons(CType(_, cs), rest) -> first(check_ctors(cs), check_types(rest)) }
-}
 fn check_generics(gs: List(CGeneric)) -> Stage {
-  match gs { Nil -> InStage  Cons(CGeneric(_, _, cs), rest) -> first(check_ctors(cs), first(if wide_fields(cs) { Outside("a parametric type's field of a function of more than three parameters") } else { InStage }, check_generics(rest))) }
+  match gs { Nil -> InStage  Cons(CGeneric(_, _, cs), rest) -> first(if wide_fields(cs) { Outside("a parametric type's field of a function of more than three parameters") } else { InStage }, check_generics(rest)) }
 }
 // A record is a ground type, so a parametric type's field cannot need one.
 fn wide_fn(t: Ty) -> Bool {
@@ -193,7 +181,7 @@ fn known_in(ns: List(String), e: CExpr) -> Bool {
 fn known_arms(ns: List(String), arms: List(CArm)) -> Bool { match arms { Nil -> True  Cons(CArm(p, b), rest) -> known_pat(ns, p) && known_in(ns, b) && known_arms(ns, rest) } }
 fn known_clauses(ns: List(String), cs: List(CClause)) -> Bool { match cs { Nil -> True  Cons(CClause(_, _, _, b), rest) -> known_in(ns, b) && known_clauses(ns, rest) } }
 fn check_module(m: CModule) -> Stage {
-  match m { CModule(ts, gs, fs) -> first(check_types(ts), first(check_generics(gs), first(check_fns(fs, fs), first(check_effects_marked(fs), first(instances_ok(ts, gs, fs), ctors_known(ctor_names(ts, gs), fs)))))) }
+  match m { CModule(ts, gs, fs) -> first(check_generics(gs), first(check_fns(fs, fs), first(check_effects_marked(fs), first(instances_ok(ts, gs, fs), ctors_known(ctor_names(ts, gs), fs))))) }
 }
 
 // ---- Emission state ---------------------------------------------------------
@@ -220,7 +208,7 @@ type LJob {
 // numbered.
 type FRows { FRows(List(Row2), List(Row2), Int) }
 type Mx { Mx(List(SConst), List(LJob), List(Row2), Int, List(String), FRows) }
-type Row2 { Row2(Int, Int) }
+type Row2 { Row2(Int, List(Int)) }
 linear type Emit { Emit(Buffer, Int, String, Mx, Int) }
 type Val { Val(String, LTy) }
 linear type Gotv { Gotv(Val, Emit) }
@@ -694,13 +682,28 @@ fn closure_call(cx: ECx, env: List(EBind), pend: List(Val), e: CExpr, em: Emit, 
 
 // A closure's tag: the next after the constructors', its row recorded.
 linear type Numbered { Numbered(Int, Emit) }
-fn new_closure(em: Emit, arity: Int, mask: Int, job: LJob) -> Numbered {
+fn new_closure(em: Emit, arity: Int, mask: List(Int), job: LJob) -> Numbered {
   match em {
     Emit(b, n, l, Mx(cs, js, rws, lk, ws, fr), k) -> Numbered(lk, Emit(b, n, l, Mx(cs, Cons(job, js), Cons(Row2(arity, mask), rws), lk + 1, ws, fr), k))
   }
 }
-fn cap_mask(caps: List(EBind), bit: Int, acc: Int) -> Int {
-  match caps { Nil -> acc  Cons(EBind(_, Val(_, t)), rest) -> cap_mask(rest, bit * 2, if t == LPtr { acc + bit } else { acc }) }
+// A pointer mask a word at a time, as Rust's `PtrMask`: the words done
+// (newest first), the word being filled, its next bit's value and position.
+// Bit 63 is the sign bit (Int is signed), added as the least Int.
+type MB { MB(List(Int), Int, Int, Int) }
+fn mb_push(m: MB, set: Bool) -> MB {
+  match m {
+    MB(done, cur, bit, pos) -> {
+      let cur2 = if set { if pos == 63 { cur + (0 - 9223372036854775807 - 1) } else { cur + bit } } else { cur }
+      if pos == 63 { MB(Cons(cur2, done), 0, 1, 0) } else { MB(done, cur2, if pos == 62 { bit } else { bit * 2 }, pos + 1) }
+    }
+  }
+}
+fn mb_words(m: MB) -> List(Int) {
+  match m { MB(done, cur, _, pos) -> match done { Nil -> Cons(cur, Nil)  Cons(_, _) -> rev_ints(if pos == 0 { done } else { Cons(cur, done) }, Nil) } }
+}
+fn cap_mask(caps: List(EBind), m: MB) -> List(Int) {
+  match caps { Nil -> mb_words(m)  Cons(EBind(_, Val(_, t)), rest) -> cap_mask(rest, mb_push(m, t == LPtr)) }
 }
 fn cap_vals(caps: List(EBind)) -> List(Val) { match caps { Nil -> Nil  Cons(EBind(_, v), rest) -> Cons(v, cap_vals(rest)) } }
 fn alloc_closure(cx: ECx, env: List(EBind), pend: List(Val), tag: Int, code: String, caps: List(Val), em: Emit) -> Gotv {
@@ -714,7 +717,7 @@ fn lambda(cx: ECx, env: List(EBind), pend: List(Val), ps: List(CParam), body: CE
   let caps = captures(env, free_vars(body, param_names(ps, Nil), Nil), Nil)
   let r = match t { TFn(_, _, rt) -> lt_of(rt)  _ -> LI64 }
   match em {
-    Emit(b, n, l, Mx(cs, js, rws, lk, ws, fr), k) -> match new_closure(Emit(b, n, l, Mx(cs, js, rws, lk, ws, fr), k), 1 + len_binds(caps, 0), cap_mask(caps, 2, 0), LamJob(lk, needs_cps(t), ps, body, caps, r)) {
+    Emit(b, n, l, Mx(cs, js, rws, lk, ws, fr), k) -> match new_closure(Emit(b, n, l, Mx(cs, js, rws, lk, ws, fr), k), 1 + len_binds(caps, 0), cap_mask(caps, MB(Nil, 0, 2, 1)), LamJob(lk, needs_cps(t), ps, body, caps, r)) {
       Numbered(i, em2) -> alloc_closure(cx, env, pend, n_ctors(cx) + i, "@elya$lam." <> int.to_string(i), cap_vals(caps), em2)
     }
   }
@@ -733,7 +736,7 @@ fn fn_value(cx: ECx, env: List(EBind), pend: List(Val), f: String, em: Emit) -> 
     Emit(b, n, l, Mx(cs, js, rws, lk, ws, fr), k) -> {
       let mx = if has(ws, f) { Mx(cs, js, rws, lk, ws, fr) } else { Mx(cs, Cons(WrapJob(f), js), rws, lk, Cons(f, ws), fr) }
       match mx {
-        Mx(cs2, js2, rws2, lk2, ws2, fr2) -> alloc_closure(cx, env, pend, n_ctors(cx) + lk2, "@elya$wrap." <> f, Nil, Emit(b, n, l, Mx(cs2, js2, Cons(Row2(1, 0), rws2), lk2 + 1, ws2, fr2), k))
+        Mx(cs2, js2, rws2, lk2, ws2, fr2) -> alloc_closure(cx, env, pend, n_ctors(cx) + lk2, "@elya$wrap." <> f, Nil, Emit(b, n, l, Mx(cs2, js2, Cons(Row2(1, Cons(0, Nil)), rws2), lk2 + 1, ws2, fr2), k))
       }
     }
   }
@@ -1314,32 +1317,51 @@ fn handler_base(cx: ECx) -> Int { match cx { ECx(_, _, _, EffCx(_, _, ns, _), _)
 fn cont_tag(cx: ECx) -> Int { match cx { ECx(_, _, _, EffCx(_, _, _, nh), _) -> handler_base(cx) + nh } }
 fn rows(cx: ECx) -> Int { cont_tag(cx) + 1 }
 fn is_heap(t: Ty) -> Bool { lt_of(t) == LPtr }
-fn mask(fs: List(Ty), bit: Int, acc: Int) -> Int {
-  match fs { Nil -> acc  Cons(f, rest) -> mask(rest, bit * 2, if is_heap(f) { acc + bit } else { acc }) }
+fn mask(fs: List(Ty), m: MB) -> List(Int) {
+  match fs { Nil -> mb_words(m)  Cons(f, rest) -> mask(rest, mb_push(m, is_heap(f))) }
 }
 // A constructor's float mask for `elya_eq`: bit i set iff field i is a
 // `Float`, compared as a float (spec 2026-10-23-elya-float-natively D2).
-fn fmask(fs: List(Ty), bit: Int, acc: Int) -> Int {
-  match fs { Nil -> acc  Cons(f, rest) -> fmask(rest, bit * 2, match f { TB(1) -> acc + bit  _ -> acc }) }
+fn fmask(fs: List(Ty), m: MB) -> List(Int) {
+  match fs { Nil -> mb_words(m)  Cons(f, rest) -> fmask(rest, mb_push(m, match f { TB(1) -> True  _ -> False })) }
 }
-fn float_rows(cs: List(CInfo), b: String) -> String {
-  match cs { Nil -> b  Cons(CInfo(_, _, _, fs), rest) -> float_rows(rest, b <> "i64 " <> int.to_string(fmask(fs, 1, 0)) <> ", ") }
+// A table's rows as text, its wide rows' mask words after them (each
+// `, i64 w`), and where the next of those begins. A row of more than 64
+// words carries, in its mask's place, where its words begin (lib.rs
+// `push_row`; gc.c `gc_field_is_heap`, runtime.c `elya_eq`).
+type DTab { DTab(String, String, Int) }
+fn tab_text(t: DTab, s: String) -> DTab { match t { DTab(r, w, o) -> DTab(r <> s, w, o) } }
+fn tab_words(ws: List(Int), w: String) -> String { match ws { Nil -> w  Cons(x, rest) -> tab_words(rest, w <> ", i64 " <> int.to_string(x)) } }
+fn tab_mask(t: DTab, arity: Int, ws: List(Int)) -> DTab {
+  match t {
+    DTab(r, w, o) -> if arity <= 64 { DTab(r <> "i64 " <> int.to_string(match ws { Cons(x, _) -> x  Nil -> 0 }) <> ", ", w, o) } else { DTab(r <> "i64 " <> int.to_string(o) <> ", ", tab_words(ws, w), o + len_ints(ws, 0)) }
+  }
+}
+fn tab_row(t: DTab, arity: Int, ws: List(Int)) -> DTab { tab_mask(tab_text(t, "i64 " <> int.to_string(arity) <> ", "), arity, ws) }
+fn float_rows(cs: List(CInfo), t: DTab) -> DTab {
+  match cs { Nil -> t  Cons(CInfo(_, _, _, fs), rest) -> float_rows(rest, tab_mask(t, len_tys(fs, 0), fmask(fs, MB(Nil, 0, 1, 0)))) }
 }
 fn len_tys(ts: List(Ty), n: Int) -> Int { match ts { Nil -> n  Cons(_, rest) -> len_tys(rest, n + 1) } }
-fn desc_rows(cs: List(CInfo), b: String) -> String {
-  match cs { Nil -> b  Cons(CInfo(_, _, _, fs), rest) -> desc_rows(rest, b <> "i64 " <> int.to_string(len_tys(fs, 0)) <> ", i64 " <> int.to_string(mask(fs, 1, 0)) <> ", ") }
+fn desc_rows(cs: List(CInfo), t: DTab) -> DTab {
+  match cs { Nil -> t  Cons(CInfo(_, _, _, fs), rest) -> desc_rows(rest, tab_row(t, len_tys(fs, 0), mask(fs, MB(Nil, 0, 1, 0)))) }
 }
 // The closures' rows in tag order, then a row for each tag numbered but
 // not used (the count is a bound, D4's tags contiguous).
-fn closure_rows(rws: List(Row2), b: String) -> String {
-  match rws { Nil -> b  Cons(Row2(a, m), rest) -> closure_rows(rest, b <> "i64 " <> int.to_string(a) <> ", i64 " <> int.to_string(m) <> ", ") }
+fn closure_rows(t: DTab, rws: List(Row2)) -> DTab {
+  match rws { Nil -> t  Cons(Row2(a, m), rest) -> closure_rows(tab_row(t, a, m), rest) }
 }
 fn spare_rows(n: Int, b: String) -> String { if n <= 0 { b } else { spare_rows(n - 1, b <> "i64 0, i64 0, ") } }
 fn len_rows(rws: List(Row2), n: Int) -> Int { match rws { Nil -> n  Cons(_, rest) -> len_rows(rest, n + 1) } }
 fn tables(cx: ECx, rws: List(Row2), fr: FRows) -> String {
   match cx {
-    ECx(_, cs, t, EffCx(_, _, ns, nh), _) -> "@.gc_desc = private unnamed_addr constant [" <> int.to_string(2 * rows(cx)) <> " x i64] [" <> desc_rows(cs, "") <> closure_rows(rws, "") <> spare_rows(t - n_ctors(cx) - len_rows(rws, 0), "") <> "i64 0, i64 0, i64 -1, i64 0, " <> effect_rows(fr, ns, nh) <> "]\n" <>
-      "@.eq_float = private unnamed_addr constant [" <> int.to_string(n_ctors(cx) + 1) <> " x i64] [" <> float_rows(cs, "") <> "i64 0]\n"
+    ECx(_, cs, t, EffCx(_, _, ns, nh), _) -> {
+      let d = effect_rows(tab_text(tab_text(closure_rows(desc_rows(cs, DTab("", "", 2 * rows(cx))), rws), spare_rows(t - n_ctors(cx) - len_rows(rws, 0), "")), "i64 0, i64 0, i64 -1, i64 0, "), fr, ns, nh)
+      let f = tab_text(float_rows(cs, DTab("", "", n_ctors(cx) + 1)), "i64 0")
+      match d { DTab(dr, dw, dn) -> match f { DTab(fr2, fw, fnx) ->
+        "@.gc_desc = private unnamed_addr constant [" <> int.to_string(dn) <> " x i64] [" <> dr <> dw <> "]\n" <>
+        "@.eq_float = private unnamed_addr constant [" <> int.to_string(fnx) <> " x i64] [" <> fr2 <> fw <> "]\n"
+      } }
+    }
   }
 }
 
@@ -1474,8 +1496,8 @@ fn eff_cx(fs: List(CFn)) -> EffCx {
 }
 fn fns_cps_lambda(fs: List(CFn)) -> Bool { match fs { Nil -> False  Cons(CFn(_, _, b), rest) -> has_cps_lambda(b) || fns_cps_lambda(rest) } 
 }
-fn effect_rows(fr: FRows, ns: Int, nh: Int) -> String {
-  match fr { FRows(sr, hr, _) -> "i64 2, i64 2, " <> closure_rows(rev(sr), "") <> spare_rows(ns - len_rows(sr, 0), "") <> closure_rows(rev(hr), "") <> spare_rows(nh - len_rows(hr, 0), "") <> "i64 3, i64 5" }
+fn effect_rows(t: DTab, fr: FRows, ns: Int, nh: Int) -> DTab {
+  match fr { FRows(sr, hr, _) -> tab_text(tab_text(closure_rows(tab_text(closure_rows(tab_text(t, "i64 2, i64 2, "), rev(sr)), spare_rows(ns - len_rows(sr, 0), "")), rev(hr)), spare_rows(nh - len_rows(hr, 0), "")), "i64 3, i64 5") }
 }
 
 // ---- The stage's effects (E2): one-shot, direct handles ------------------------
@@ -1527,7 +1549,7 @@ fn convention(cps: List(String), n: String, t: Ty) -> Stage {
 type EffEnv { EffEnv(List(CFn), List(String), List(EffOp)) }
 fn check_effects(fs: List(CFn)) -> Stage {
   let cps = cps_names(fs, Nil)
-  first(if has(cps, "main") { Outside("`main` performing an effect") } else { InStage }, first(eff_fns(EffEnv(fs, cps, ops_fns(fs, False, Nil)), fs), wide_fns_frames(anf_fns(fs))))
+  first(if has(cps, "main") { Outside("`main` performing an effect") } else { InStage }, eff_fns(EffEnv(fs, cps, ops_fns(fs, False, Nil)), fs))
 }
 fn check_effects_marked(fs: List(CFn)) -> Stage { check_effects(mark_fns(ops_fns(fs, False, Nil), fs)) }
 
@@ -1580,26 +1602,6 @@ fn has_cps_resume(e: CExpr) -> Bool {
   }
 }
 fn any_cps_resume(xs: List(CExpr)) -> Bool { match xs { Nil -> False  Cons(x, rest) -> has_cps_resume(x) || any_cps_resume(rest) } }
-// A frame's pointer mask is one word: a site frame saves 60 values at most
-// (bits 2 to 61), a handler frame 58 (bits 4 to 61), counted after the
-// pre-pass names its operands.
-fn wide_fns_frames(fs: List(CFn)) -> Stage {
-  match fs { Nil -> InStage  Cons(CFn(_, ps, b), rest) -> first(wide_frames(param_names(ps, Nil), b), wide_fns_frames(rest)) }
-}
-fn wide_all(locals: List(String), xs: List(CExpr)) -> Stage { match xs { Nil -> InStage  Cons(x, rest) -> first(wide_frames(locals, x), wide_all(locals, rest)) } }
-fn wide_arms(locals: List(String), arms: List(CArm)) -> Stage { match arms { Nil -> InStage  Cons(CArm(p, b), rest) -> first(wide_frames(pat_names(p, locals), b), wide_arms(locals, rest)) } }
-fn wide_clauses(locals: List(String), cs: List(CClause)) -> Stage { match cs { Nil -> InStage  Cons(CClause(_, _, ps, b), rest) -> first(wide_frames(Cons("$cont", param_names(ps, locals)), b), wide_clauses(locals, rest)) } }
-fn wide_frames(locals: List(String), e: CExpr) -> Stage {
-  match e {
-    CExpr(_, _, _, k) -> match k {
-      KLet(n, v, b) -> first(if has_site(v) && count_in(free_vars(b, Cons(n, Nil), Nil), locals, 0) > 60 { Outside("a frame of more than 60 saved values") } else { InStage }, first(wide_frames(locals, v), wide_frames(Cons(n, locals), b)))
-      KLambda(ps, b) -> wide_frames(param_names(ps, locals), b)
-      KMatch(sc, arms) -> first(wide_frames(locals, sc), wide_arms(locals, arms))
-      KHandle(b, _, cs, ret) -> first(if count_in(handle_free(b, cs, ret, Nil, Nil), locals, 0) > 58 { Outside("a handler frame of more than 58 saved values") } else { InStage }, first(wide_frames(locals, b), first(wide_clauses(locals, cs), match ret { No -> InStage  Yes(CRet(n, rb)) -> wide_frames(Cons(n, locals), rb) })))
-      _ -> wide_all(locals, children(e))
-    }
-  }
-}
 fn eff_fns(x: EffEnv, fs: List(CFn)) -> Stage {
   match fs { Nil -> InStage  Cons(CFn(_, ps, b), rest) -> first(check_eff(x, param_names(ps, Nil), b), eff_fns(x, rest)) }
 }
@@ -1806,7 +1808,7 @@ fn site_frame(cx: ECx, env: List(EBind), x: String, xt: Ty, rest: CExpr, em: Emi
   match em {
     Emit(b, c, l, Mx(scs, js, rws, lk, ws, FRows(sr, hr, nk)), sk) -> {
       let tag = if n == 0 { frame_tag(cx) } else { site_base(cx) + len_rows(sr, 0) }
-      let sr2 = if n == 0 { sr } else { Cons(Row2(2 + n, cap_mask(saved, 4, 2)), sr) }
+      let sr2 = if n == 0 { sr } else { Cons(Row2(2 + n, cap_mask(saved, MB(Nil, 2, 4, 2))), sr) }
       let em2 = Emit(b, c, l, Mx(scs, Cons(SiteJob(nk, x, xt, saved, rest), js), rws, lk, ws, FRows(sr2, hr, nk + 1)), sk)
       match rooted(em2, roots(env, Nil, Nil), "call ptr @elya_alloc(i64 " <> int.to_string(3 + n) <> ")", LPtr) {
         Gotv(Val(fr, _), em3) -> Gotv(Val(fr, LPtr), store_fields(line(em3, "store i64 " <> int.to_string(tag) <> ", ptr " <> fr), fr, Cons(Val("ptrtoint (ptr @elya$k." <> int.to_string(nk) <> " to i64)", LI64), Cons(lookup(env, "$kont"), cap_vals(saved))), 1))
@@ -1894,7 +1896,7 @@ fn handler_frame(cx: ECx, env: List(EBind), pend: List(Val), cps: Bool, body: CE
     Emit(b, c, l, Mx(scs, js, rws, lk, ws, FRows(sr, hr, nk)), sk) -> {
       let i = len_rows(hr, 0)
       let hn = "@elya$h." <> int.to_string(i)
-      let em2 = Emit(b, c, l, Mx(scs, Cons(HandJob(i, cps, body, cs, ret, saved, ty_of(body)), js), rws, lk, ws, FRows(sr, Cons(Row2(4 + n, cap_mask(saved, 16, 10)), hr), nk)), sk)
+      let em2 = Emit(b, c, l, Mx(scs, Cons(HandJob(i, cps, body, cs, ret, saved, ty_of(body)), js), rws, lk, ws, FRows(sr, Cons(Row2(4 + n, cap_mask(saved, MB(Nil, 10, 16, 4))), hr), nk)), sk)
       match rooted(em2, roots(env, pend, Nil), "call ptr @elya_alloc(i64 " <> int.to_string(5 + n) <> ")", LPtr) {
         Gotv(Val(fr, _), em3) -> match fresh(line(em3, "store i64 " <> int.to_string(handler_base(cx) + i) <> ", ptr " <> fr)) {
           Fresh1(oh, em4) -> HFrame(fr, oh, hn, store_fields(line(em4, oh <> " = load ptr, ptr @elya_current_handler"), fr, Cons(Val("ptrtoint (ptr " <> hn <> ".ret to i64)", LI64), Cons(next, Cons(Val("ptrtoint (ptr " <> hn <> ".tab to i64)", LI64), Cons(Val(oh, LPtr), cap_vals(saved))))), 1))
