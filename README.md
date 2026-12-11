@@ -14,7 +14,28 @@ implement. Design specs and implementation plans live under
 `docs/superpowers/specs/` and `docs/superpowers/plans/` — start with the
 language design (`.../2026-08-05-elya-language-design.md`).
 
-## Build & run
+## Install (no Rust needed)
+
+Each release ships the compiler written in Elya, built from the previous
+release's compiler by `scripts/bootstrap.sh`. Elya compiles to native code
+through clang, so install LLVM first (`winget install LLVM.LLVM` on Windows,
+`apt install clang` on Debian/Ubuntu), then:
+
+```sh
+# Linux x86_64: installs to ~/.elya
+curl -fsSL https://raw.githubusercontent.com/Elvineej/Programming-language-with-a-toolchain/main/scripts/install.sh | sh
+```
+
+```powershell
+# Windows x86_64: installs to %LOCALAPPDATA%\elya and adds it to your PATH
+irm https://raw.githubusercontent.com/Elvineej/Programming-language-with-a-toolchain/main/scripts/install.ps1 | iex
+```
+
+Both download the latest release, check its SHA-256 and unpack it;
+`ELYA_VERSION=v0.1.0` picks a given release. Then `elya run hello.elya`.
+Or download the archive from the Releases page and unzip it yourself.
+
+## Build & run (from source, with Rust)
 
 The repository is a Cargo workspace: `elya` (the front end, deliberately
 LLVM-free), `elya-codegen` (Core → LLVM → native object; the only crate that

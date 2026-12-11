@@ -117,6 +117,21 @@ jobs:
           (cd dist && sha256sum "$a" > "$a.sha256" && cat "$a.sha256")
           echo "name=elya-$ver-${{ matrix.platform }}" >> "$GITHUB_OUTPUT"
 
+      - name: The install script installs the archive and it runs a program
+        run: |
+          a="$(ls dist/*.tar.gz dist/*.zip 2>/dev/null | head -1)"
+          if [ "$RUNNER_OS" = Windows ]; then
+            ELYA_ARCHIVE="$(cygpath -w "$PWD/$a")" ELYA_HOME="$(cygpath -w "$RUNNER_TEMP/elya-installed")" \
+              pwsh -NoProfile -File scripts/install.ps1
+            exe="$RUNNER_TEMP/elya-installed/bin/elya.exe"
+          else
+            ELYA_ARCHIVE="$PWD/$a" ELYA_HOME="$RUNNER_TEMP/elya-installed" sh scripts/install.sh
+            exe="$RUNNER_TEMP/elya-installed/bin/elya"
+          fi
+          out="$("$exe" run examples/01_hello.elya)"
+          echo "$out"
+          case "$out" in "Hello, Elya!"*) ;; *) echo "the installed compiler did not run 01_hello"; exit 1 ;; esac
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.archive.outputs.name }}
