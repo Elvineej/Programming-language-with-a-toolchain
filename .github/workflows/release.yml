@@ -1,0 +1,132 @@
+# Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+# SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+# Releases (spec 2026-12-11-elya-the-seed S1, S2, S3, S7). For each platform:
+# a seed (the latest published release's compiler, or, before the first,
+# the Rust compiler's build of selfhost/elya.elya), scripts/bootstrap.sh
+# from it (three stages and the fixed point), scripts/golden.sh with the
+# result, and the result as an archive with its SHA-256.
+#
+# Run by hand or on a push that changes this file: the archives are the
+# run's artifacts, nothing more. On a pushed tag `v*` they are also attached
+# to a draft release, which the maintainer publishes; tags are the
+# maintainer's to push (S7).
+name: release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+    branches: ['claude/**']
+    paths: ['.github/workflows/release.yml', 'scripts/bootstrap.sh']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux-x86_64
+          - os: windows-latest
+            platform: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: LLVM 18 and clang (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq llvm-18-dev libpolly-18-dev clang-18 libzstd-dev zlib1g-dev
+          sudo ln -sf /usr/bin/clang-18 /usr/local/bin/clang
+          echo "LLVM_SYS_180_PREFIX=/usr/lib/llvm-18" >> "$GITHUB_ENV"
+          clang --version
+
+      - name: LLVM 18 and clang (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          curl -fsSL -o llvm.tar.xz https://github.com/llvm/llvm-project/releases/download/llvmorg-18.1.8/clang+llvm-18.1.8-x86_64-pc-windows-msvc.tar.xz
+          mkdir -p /c/llvm18
+          tar -xJf llvm.tar.xz -C /c/llvm18 --strip-components=1 || echo "tar reported errors (symlinks); verifying"
+          /c/llvm18/bin/clang.exe --version
+          echo 'LLVM_SYS_180_PREFIX=C:\llvm18' >> "$GITHUB_ENV"
+          echo 'C:\llvm18\bin' >> "$GITHUB_PATH"
+          "$VCPKG_INSTALLATION_ROOT/vcpkg.exe" install "libxml2[core]:x64-windows-static-md" > xml.log 2>&1 || { cat xml.log; exit 1; }
+          cp "$VCPKG_INSTALLATION_ROOT/installed/x64-windows-static-md/lib/libxml2.lib" /c/llvm18/lib/libxml2s.lib
+
+      - name: The seed (S2)
+        run: |
+          ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
+          mkdir -p seed/bin
+          prev=$(gh release list --exclude-drafts --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null || true)
+          if [ -n "$prev" ] && [ "$prev" != "${GITHUB_REF_NAME}" ]; then
+            echo "seed: release $prev"
+            case "$RUNNER_OS" in Windows) a="elya-$prev-${{ matrix.platform }}.zip" ;; *) a="elya-$prev-${{ matrix.platform }}.tar.gz" ;; esac
+            gh release download "$prev" --pattern "$a" --pattern "$a.sha256" --dir seed-dl
+            (cd seed-dl && sha256sum -c "$a.sha256")
+            case "$a" in *.zip) 7z x -oseed-un "seed-dl/$a" > /dev/null ;; *) mkdir seed-un && tar -xzf "seed-dl/$a" -C seed-un ;; esac
+            rm -rf seed && mv seed-un/elya seed
+          else
+            echo "seed: no release yet; the Rust compiler builds selfhost/elya.elya"
+            echo "RUST_SEED=1" >> "$GITHUB_ENV"
+          fi
+
+      - uses: Swatinem/rust-cache@v2
+        if: env.RUST_SEED == '1'
+
+      - name: The seed from Rust (before the first release)
+        if: env.RUST_SEED == '1'
+        run: |
+          ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
+          cargo build --release -p elya-cli --features codegen
+          target/release/elya$ext build selfhost/elya.elya -o "seed/bin/elya$ext"
+          rm -f selfhost/elya.ll
+
+      - name: Bootstrap (S5)
+        run: sh scripts/bootstrap.sh seed out
+
+      - name: The golden programs with the result (S3)
+        run: |
+          ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
+          sh scripts/golden.sh "$PWD/out/elya/bin/elya$ext"
+
+      - name: The archive (S1)
+        id: archive
+        run: |
+          case "$GITHUB_REF" in
+            refs/tags/v*) ver="$GITHUB_REF_NAME" ;;
+            *) ver="dev-${GITHUB_SHA::7}" ;;
+          esac
+          mkdir -p dist
+          if [ "$RUNNER_OS" = Windows ]; then
+            a="elya-$ver-${{ matrix.platform }}.zip"
+            (cd out && 7z a -tzip -r "../dist/$a" elya > /dev/null)
+          else
+            a="elya-$ver-${{ matrix.platform }}.tar.gz"
+            tar -czf "dist/$a" -C out elya
+          fi
+          (cd dist && sha256sum "$a" > "$a.sha256" && cat "$a.sha256")
+          echo "name=$a" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.archive.outputs.name }}
+          path: dist/
+
+      - name: A draft release (S7; only on a tag the maintainer pushed)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+                 --title "Elya $GITHUB_REF_NAME" --notes "Built from a seed by scripts/bootstrap.sh; see spec 2026-12-11-elya-the-seed." \
+            || gh release view "$GITHUB_REF_NAME" > /dev/null
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
