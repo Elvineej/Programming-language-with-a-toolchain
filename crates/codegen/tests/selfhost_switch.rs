@@ -451,6 +451,65 @@ fn switch() {
     copy_tree(&root.join("crates/codegen/src"), &pkg.join("lib/runtime"));
     copy_tree(&root.join("src/std"), &pkg.join("lib/std"));
     unpacked(Some(0), "hello\n");
+    // Elya built from a seed with no Rust (spec 2026-12-11-elya-the-seed S5):
+    // scripts/bootstrap.sh, given that unpacked stage 2 as the seed, builds
+    // three stages and checks their fixed point; its stage 2 writes the IR
+    // this test's did, and the release it lays out runs a program with no
+    // flags. A directory with no compiler in it is not a seed, nor is the
+    // release the run would replace.
+    #[cfg(unix)]
+    {
+        let script = root.join("scripts/bootstrap.sh");
+        let boot = dir.join("boot");
+        let o = Command::new("sh")
+            .arg(&script)
+            .arg(&pkg)
+            .arg(&boot)
+            .output()
+            .expect("run the bootstrap");
+        assert!(
+            o.status.success(),
+            "the bootstrap fails: {}{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        );
+        let ir = std::fs::read(boot.join("stage2.ll")).expect("the bootstrap's stage 2 IR");
+        assert!(
+            ir == ir2,
+            "the bootstrap's stage 2 writes other IR than this test's"
+        );
+        let o = Command::new(boot.join("elya/bin/elya"))
+            .current_dir(&away)
+            .args(["run", "hello.elya"])
+            .output()
+            .expect("run the bootstrapped compiler");
+        assert_eq!(
+            o.status.code(),
+            Some(0),
+            "the bootstrapped release does not run"
+        );
+        assert!(String::from_utf8_lossy(&o.stdout).starts_with("hello\n"));
+        let o = Command::new("sh")
+            .arg(&script)
+            .arg(&away)
+            .arg(dir.join("boot-none"))
+            .output()
+            .expect("run the bootstrap");
+        assert_eq!(o.status.code(), Some(1), "a seed with no compiler is taken");
+        // Nor is a seed inside the release the run would replace.
+        let o = Command::new("sh")
+            .arg(&script)
+            .arg(boot.join("elya"))
+            .arg(&boot)
+            .output()
+            .expect("run the bootstrap");
+        assert_eq!(
+            o.status.code(),
+            Some(1),
+            "a seed the run would delete is taken"
+        );
+        assert!(boot.join("elya/bin/elya").exists(), "the seed was deleted");
+    }
     // Each stage builds the examples as the Rust compiler does, or refuses one
     // by name.
     let mut examples: Vec<_> = std::fs::read_dir(root.join("examples"))

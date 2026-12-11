@@ -124,7 +124,12 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   released binary): `io.exe_path()` on both back ends, recorded and
   replayed; the driver in Elya finds `../lib/runtime` and `../lib/std`
   beside its executable without flags, so an unpacked release runs.
-  Mutants 4, killed.
+  Mutants 4, killed. Gate 1,782 (710ba3d).
+- Then S5: `scripts/bootstrap.sh <seed> <out>`, Elya from a seed with no
+  Rust: three stages, the fixed point, stage 2 laid out as a release. The
+  switch test runs it on Unix with the unpacked stage 2 as the seed. By
+  hand: a missing seed, a seed that builds nothing and a tampered stage 3
+  each fail it.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

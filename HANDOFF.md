@@ -996,9 +996,12 @@ an upcast through a non-regular type) are the next limits to lift, in Elya.
 **The seed** (spec 2026-12-11-elya-the-seed; decided 2026-12-11 by the
 maintainer: a released binary, not committed IR, not Rust kept): a release
 carries stage 2 with its runtime and library, and builds the next. S6 built:
-`io.exe_path()`, and the driver finds `lib/` beside its executable. Next:
-`scripts/bootstrap.sh` (S5), then the release workflow (S7: Claude tags or
-publishes only when the maintainer says so).
+`io.exe_path()`, and the driver finds `lib/` beside its executable. S5
+built: `sh scripts/bootstrap.sh <seed> <out>` builds Elya from a seed's
+`bin/elya` with no Rust (three stages, the fixed point, stage 2 laid out as
+a release in `<out>/elya`); the switch test runs it on Unix. Next: the
+release workflow (S1, S3, S7), first as `workflow_dispatch` artifacts with
+no release; Claude tags or publishes only when the maintainer says so.
 **O4 built**: `scripts/golden.sh`, the runner without Rust, which the
 switch test runs with stage 2 on Unix (568 agree). E0426's set is written
 `{IO}` in Elya, as `OBSERVABLE_EFFECTS` is today. Decided 2026-12-06 by the maintainer:
