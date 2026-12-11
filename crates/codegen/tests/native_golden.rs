@@ -105,7 +105,7 @@ fn the_golden_programs_built_natively_agree() {
     println!("{total} golden programs built natively agree");
     // Measured: 220 (O1), 649 and 1,189 (O3), eight of them NOT_NATIVE.
     assert!(
-        total >= 1_202,
+        total >= 1_204,
         "the golden programs the front end accepts ({total})"
     );
     let _ = std::fs::remove_dir_all(&dir);

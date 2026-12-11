@@ -93,4 +93,9 @@ pub const FOCUSED: &[&str] = &[
     "effect Log { fn log(s: String) -> Unit }\neffect Ask { fn ask(n: Int) -> Int }\neffect St(s) { fn get() -> s }\ntype T { T(fn(Int) / {Log, Ask} -> Int), U(fn() / {St(Int), St(Bool)} -> Int), W(fn() / {Log, Log} -> Int) }\npub fn main() -> Int { 0 }\n",
     // Builtins the corpus calls only beside a Float literal.
     "pub fn main() / {IO} { let b = buffer.push(buffer.new(), \"x\")\n let n = buffer.length(b)\n let s = buffer.finish(b)\n let f = float.of_int(3)\n io.println(s <> int.to_string(n + float.truncate(f) + float.round(f) + int.wrapping_sub(1, 2) + int.or(1, 2) + int.shl(1, 2) + int.shr(1, 2) + int.ushr(1, 2))) }\n",
+    // A zero-width space, which Rust's `{:?}` escapes: the Core dump still
+    // refuses it (`ESCAPED`), though the back end lowers it since the last
+    // limits (2026-12-10); a literal and a pattern.
+    "pub fn main() -> String { \"a\u{200b}b\" }\n",
+    "pub fn main() -> Int { match \"x\" { \"\u{200b}\" -> 1  _ -> 0 } }\n",
 ];

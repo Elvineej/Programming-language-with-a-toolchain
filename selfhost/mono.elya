@@ -197,14 +197,14 @@ fn mexpr(st: MState, ss: List(MSub), locals: List(String), e: CExpr) -> MR(CExpr
         KCtor(n, args) -> match mexprs(st, ss, locals, args) { MR(xs, st2) -> MR(CExpr(a, b, t, KCtor(n, xs)), st2) }
         KPrim(op, args) -> match mexprs(st, ss, locals, args) { MR(xs, st2) -> MR(CExpr(a, b, t, KPrim(op, xs)), st2) }
         KLambda(ps, body) -> match mexpr(st, ss, names(ps, locals), body) { MR(b2, st2) -> MR(CExpr(a, b, t, KLambda(mparams(ss, ps), b2)), st2) }
-        // A `let` whose value keeps a type variable may be generalized and
-        // used at several types, which `mono.rs` clones per use; that is
-        // not done here, so the value is marked and the back end refuses it.
+        // A `let` of a value that keeps a type variable may be generalized
+        // and used at several types: a lambda is cloned per use; another
+        // value is marked and the back end refuses it.
         KLet(n, v0, body) -> { let v = eta_alias(locals, v0)  match mexpr(st, ss, locals, v) {
           MR(v2, st2) -> match mexpr(st2, ss, Cons(n, locals), body) {
             MR(b2, st3) -> if has_var(sub_ty(ss, expr_ty(v))) && is_lambda(v) {
               local_clones(st3, ss, locals, a, b, t, n, v, v2, b2, uses_of(n, b2, MUseEnd))
-            } else { MR(CExpr(a, b, t, KLet(n, if has_var(sub_ty(ss, expr_ty(v))) { generic_let(v2) } else { v2 }, b2)), st3) }
+            } else { MR(CExpr(a, b, t, KLet(n, if has_var(sub_ty(ss, expr_ty(v))) && may_generalize(v) { generic_let(v2) } else { v2 }, b2)), st3) }
           }
         } }
         KIf(c, x, y) -> match mexpr(st, ss, locals, c) {
@@ -236,6 +236,12 @@ fn mclauses(st: MState, ss: List(MSub), locals: List(String), cs: List(CClause))
 }
 
 fn expr_ty(e: CExpr) -> Ty { match e { CExpr(_, _, t, _) -> t } }
+// A value the checker may have generalized (`is_value`: a variable, a
+// literal, a lambda; a constructor kept with them to be safe). Any other
+// `let` keeps its type monomorphic, so a variable left in it is one nothing
+// constrains, at the default (`Unit`) in the value and every use alike, as
+// in `mono.rs` (`let r = id(fn(y) { y })` never used).
+fn may_generalize(v: CExpr) -> Bool { match v { CExpr(_, _, _, k) -> match k { KVar(_) -> True  KCtor(_, _) -> True  KLambda(_, _) -> True  _ -> False } } }
 fn generic_let(v: CExpr) -> CExpr { match v { CExpr(a, b, t, _) -> CExpr(a, b, t, KBuiltin("$generic", Nil)) } }
 
 fn mfn(st: MState, f: CFn, name: String, ss: List(MSub)) -> MR(CFn) {
@@ -244,8 +250,20 @@ fn mfn(st: MState, f: CFn, name: String, ss: List(MSub)) -> MR(CFn) {
 fn ground_fns(st: MState, fs: List(CFn), acc: List(CFn)) -> MR(List(CFn)) {
   match fs {
     Nil -> MR(acc, st)
-    Cons(f, rest) -> if generic(f) { ground_fns(st, rest, acc) } else {
+    Cons(f, rest) -> if generic(f) { match f { CFn(n, _, _) -> if n == "main" { main_at_unit(st, f, rest, acc) } else { ground_fns(st, rest, acc) } } } else {
       match f { CFn(n, _, _) -> match mfn(st, f, n, Nil) { MR(g, st2) -> ground_fns(st2, rest, Cons(g, acc)) } }
+    }
+  }
+}
+// The entry point is used once, by the shim, at its own type with every
+// variable at the default (`mono.rs`, spec 2026-10-30-elya-main-values D3):
+// `pub fn main() { None }` is `Option(Unit)`. Registered first, so `main`'s
+// own calls at that type are to itself, not to a second clone.
+fn main_at_unit(st: MState, f: CFn, rest: List(CFn), acc: List(CFn)) -> MR(List(CFn)) {
+  let t = ground(sig(f))
+  match st {
+    MSt(fs, is, jobs, k) -> match mfn(MSt(fs, Cons(MInst("main", key_of(t) <> row_key(t), "main"), is), jobs, k), f, "main", Nil) {
+      MR(g, st2) -> ground_fns(st2, rest, Cons(g, acc))
     }
   }
 }

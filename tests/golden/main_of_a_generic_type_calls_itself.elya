@@ -1,0 +1,8 @@
+// `main`'s type keeps a variable: it is built at `Unit` (Option(Unit)), and
+// its own call is to itself at that type, not to a second clone.
+type Option(a) { None, Some(a) }
+fn depth(n: Int) -> Int { if n == 0 { 0 } else { 1 + depth(n - 1) } }
+pub fn main() {
+  io.println(int.to_string(depth(3)))
+  if depth(2) == 5 { main() } else { None }
+}

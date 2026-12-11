@@ -1,17 +1,5 @@
 # Golden programs the back end in Elya builds wrongly or refuses where the
 # Rust back end does not (spec 2026-12-08-elya-the-golden-programs O3): each
 # must still differ under stage 2, so the list only shrinks.
-# The stage's limits the back end in Elya refuses by name, where Rust's
-# builds (O3's capture found them):
-# A string literal with a character Core's `plain` does not accept (one Rust's `{:?}` escapes).
-captured-1309a51b6f828178.elya
-captured-4d8b576007dcdba0.elya
-captured-62d5674ff7df2c59.elya
-# `main` of a type the stage does not print yet.
-captured-1d6d23333d80170d.elya
-captured-394020a5f796be2d.elya
-captured-558ef25c6a0f2fd5.elya
-captured-d0622a2035cc84d5.elya
-captured-f2744c1d4f9f4f7f.elya
-# The builtin `$generic`.
-captured-c0cf3890ecc742fd.elya
+# Empty since the last limits (2026-12-10): `main` of a generic type, a
+# `let` of a non-value left at the default, and literals `plain` refuses.

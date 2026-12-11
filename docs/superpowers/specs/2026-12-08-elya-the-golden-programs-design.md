@@ -291,3 +291,22 @@ is built after O1, once the files exist.
   - Mutants 6, all killed; the bit-63 one only once
     `wide_constructor_pointer_at_bit_63` was written for it.
 
+- The last limits (2026-12-10).
+  - `main` of a generic type (`pub fn main() { None }`): the Elya
+    monomorphizer left a generic `main` out, as it leaves every generic
+    function nothing calls, so the stage saw no `main`. It now builds `main`
+    at its own type with every variable at `Unit` and registers that
+    instance first, so `main`'s own calls at that type are to itself
+    (`mono.rs`'s `run`, spec 2026-10-30-elya-main-values D3). 5 programs.
+  - `$generic`: a `let` whose type keeps a variable was marked whatever its
+    value. The checker generalizes only a value (`is_value`), so a `let` of
+    another expression (`let r = id(fn(y) { y })`) has one type, and a
+    variable left in it is at `Unit` in the value and every use alike. Only
+    a variable or a constructor is still marked. 1 program.
+  - `plain`: the back end needs a literal's bytes, not Rust's `{:?}` of it,
+    so Core's lowering refuses a literal `pretty` cannot write only for
+    `pretty` (`lower`); the back end lowers with `lower_built`. 3 programs.
+  - NOT_SELFHOSTED is empty: the back end in Elya agrees with Rust's on
+    every golden program but the eight NOT_NATIVE ones Rust's cannot build.
+    Two golden programs keep the first two fixes: a `main` of a generic
+    type that calls itself, and `let`s of non-values left at the default.

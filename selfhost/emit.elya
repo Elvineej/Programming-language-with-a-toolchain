@@ -2279,7 +2279,7 @@ pub fn emit_module(m0: CModule) -> String {
 // A resolved program as IR text, or why it is outside the back end's stage.
 type EBuilt { BuiltIr(String), NotBuilt(String) }
 pub fn compile(m: Module, size: Int) -> EBuilt {
-  match core.lower(m, size) {
+  match core.lower_built(m, size) {
     Refused(w) -> NotBuilt(w)
     Ok(cm) -> match prepared(core.effects(m), cm) {
       ZSpecRefused(w) -> NotBuilt(w)
@@ -2295,7 +2295,7 @@ pub fn compile(m: Module, size: Int) -> EBuilt {
 pub fn main() / {IO} {
   match resolve.resolved(io.arg(0), if io.arg_count() > 1 { io.arg(1) } else { "src/std" }) {
     Resolved(m, size, bad, _, _, _) -> if bad { io.println("unsupported a program that does not resolve") } else {
-      match core.lower(m, size) {
+      match core.lower_built(m, size) {
         Refused(w) -> io.println("unsupported " <> w)
         Ok(cm) -> match prepared(core.effects(m), cm) {
           ZSpecRefused(w) -> io.println("unsupported " <> w)

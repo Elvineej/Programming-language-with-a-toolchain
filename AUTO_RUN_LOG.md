@@ -111,7 +111,12 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   the table, the float masks too): constructors over 62 fields, closures
   over 61 captures and frames over 60 saved values build. NOT_SELFHOSTED
   23 to 9; four golden programs collect around wide values. Mutants 6,
-  killed (bit 63's after a program for it).
+  killed (bit 63's after a program for it). (The long-block entry's "5
+  killed" was wrong: all 7 were.)
+- The last limits: a generic `main` is built at `Unit` (mono.rs's rule), a
+  `let` of a non-value is left at the default instead of refused, and the
+  back end lowers any literal (`plain` is for the Core dump only).
+  NOT_SELFHOSTED is empty; 1,832 golden programs, stage 2 agrees on 1,824.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

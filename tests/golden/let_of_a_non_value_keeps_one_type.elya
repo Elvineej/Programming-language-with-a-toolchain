@@ -1,0 +1,13 @@
+// A `let` of a non-value is not generalized: a variable left in its type is
+// one nothing constrains, at the default in the value and its uses alike.
+type List(a) { Nil, Cons(a, List(a)) }
+fn id(x) { x }
+fn len(xs) { match xs { Nil -> 0  Cons(_, rest) -> 1 + len(rest) } }
+pub fn main() -> Int {
+  let unused = id(fn(y) { y })
+  let empty = id(Nil)
+  let f = id(fn(y) { y })
+  io.println(int.to_string(len(empty) + len(Cons(empty, Cons(empty, Nil)))))
+  io.println(int.to_string(f(7)))
+  41 + len(Cons(f, Nil))
+}
