@@ -6,8 +6,9 @@
 # from it (three stages and the fixed point), scripts/golden.sh with the
 # result, and the result as an archive with its SHA-256.
 #
-# Run by hand or on a push that changes this file: the archives are the
-# run's artifacts, nothing more. On a pushed tag `v*` they are also attached
+# Run by hand or on every push to main or claude/**, so a change that breaks
+# building Elya without Rust fails at once: the archives are the run's
+# artifacts, nothing more. On a pushed tag `v*` they are also attached
 # to a draft release, which the maintainer publishes; tags are the
 # maintainer's to push (S7).
 name: release
@@ -16,8 +17,7 @@ on:
   workflow_dispatch:
   push:
     tags: ['v*']
-    branches: ['claude/**']
-    paths: ['.github/workflows/release.yml', 'scripts/bootstrap.sh']
+    branches: ['main', 'claude/**']
 
 permissions:
   contents: write
@@ -115,7 +115,7 @@ jobs:
             tar -czf "dist/$a" -C out elya
           fi
           (cd dist && sha256sum "$a" > "$a.sha256" && cat "$a.sha256")
-          echo "name=$a" >> "$GITHUB_OUTPUT"
+          echo "name=elya-$ver-${{ matrix.platform }}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
