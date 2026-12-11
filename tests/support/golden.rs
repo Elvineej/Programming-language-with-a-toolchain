@@ -75,15 +75,15 @@ pub fn programs(root: &Path) -> Vec<(String, String, Expect)> {
         .collect()
 }
 
-/// The programs the back ends cannot build yet, checked against the evaluator
-/// alone (O2): `tests/golden/NOT_NATIVE`, which scripts/golden.sh reads too,
-/// a list that only shrinks.
+/// The programs the Rust back end cannot build yet (O2):
+/// `tests/golden/NOT_NATIVE`, a list that only shrinks. Stage 2 runs them
+/// all; the ones it gets wrong are in NOT_SELFHOSTED.
 pub fn not_native(root: &Path) -> Vec<String> {
     listed(root, "NOT_NATIVE")
 }
 
-/// The programs the back end in Elya still gets wrong where Rust's does not
-/// (O3): `tests/golden/NOT_SELFHOSTED`. Each must still differ under stage 2.
+/// The programs the back end in Elya still gets wrong (O3):
+/// `tests/golden/NOT_SELFHOSTED`. Each must still differ under stage 2.
 pub fn not_selfhosted(root: &Path) -> Vec<String> {
     listed(root, "NOT_SELFHOSTED")
 }

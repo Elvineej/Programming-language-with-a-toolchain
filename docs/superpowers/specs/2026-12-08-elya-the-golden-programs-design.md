@@ -310,3 +310,16 @@ is built after O1, once the files exist.
     every golden program but the eight NOT_NATIVE ones Rust's cannot build.
     Two golden programs keep the first two fixes: a `main` of a generic
     type that calls itself, and `let`s of non-values left at the default.
+
+- Every program under stage 2 (2026-12-11). NOT_NATIVE was the Rust back
+  end's list, but the runner and the switch test left its eight out for
+  stage 2 as well. Measured: stage 2 builds two of them and agrees with
+  their `.expect` (`levels_agree-10553`, `captured-23a1de2f70488aef`); it
+  refuses the other six by name, as Rust's back end does ("too many type
+  instances" twice, after about 150 seconds each, so the runner's limit
+  ends them first; "a calling convention that disagrees with the callee"
+  three times; "upcast through a non-regular data type" once). So each
+  list is now its back end's own: stage 2 runs every program, NOT_SELFHOSTED
+  holds the six, and a program both back ends refuse is in both lists (the
+  rule that kept them apart is gone). Those six are limits both back ends
+  share, the next to lift in the one that stays.

@@ -314,11 +314,8 @@ fn switch() {
     if cfg!(windows) {
         let gold = dir.join("golden");
         std::fs::create_dir_all(&gold).expect("a directory");
-        let not_native = golden::not_native(&root);
-        let work: Vec<_> = golden::programs(&root)
-            .into_iter()
-            .filter(|(name, _, _)| !not_native.contains(name))
-            .collect();
+        // Every program, those the Rust back end cannot build too.
+        let work: Vec<_> = golden::programs(&root);
         let total = work.len();
         let known = std::sync::Arc::new(golden::not_selfhosted(&root));
         let work = std::sync::Arc::new(std::sync::Mutex::new(work));
@@ -372,8 +369,8 @@ fn switch() {
         let failures = failures.lock().unwrap();
         assert!(failures.is_empty(), "{}", failures.join("\n"));
         println!("stage 2 runs {total} golden programs as they expect");
-        // Measured: 568 (O1), 1,013 and 1,809 (O3).
-        assert!(total >= 1_824, "the golden programs ({total})");
+        // Measured: 568 (O1), 1,013 and 1,809 (O3), 1,832 (every program).
+        assert!(total >= 1_832, "the golden programs ({total})");
     } else {
         let o = Command::new("sh")
             .current_dir(&root)
@@ -401,8 +398,9 @@ fn switch() {
             .expect("the runner's count");
         println!("stage 2 runs {agree} golden programs as they expect");
         // Measured: 568 (O1), 1,011 and 1,786 (O3; 23 in NOT_SELFHOSTED), 1,824
-        // (none in NOT_SELFHOSTED since the last limits).
-        assert!(agree >= 1_824, "the golden programs ({agree})");
+        // (none in NOT_SELFHOSTED since the last limits), 1,826 (every
+        // program run: two of NOT_NATIVE agree, six are in NOT_SELFHOSTED).
+        assert!(agree >= 1_826, "the golden programs ({agree})");
     }
     // Each stage builds the examples as the Rust compiler does, or refuses one
     // by name.

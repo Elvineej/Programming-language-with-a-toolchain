@@ -1,5 +1,16 @@
-# Golden programs the back end in Elya builds wrongly or refuses where the
-# Rust back end does not (spec 2026-12-08-elya-the-golden-programs O3): each
-# must still differ under stage 2, so the list only shrinks.
-# Empty since the last limits (2026-12-10): `main` of a generic type, a
-# `let` of a non-value left at the default, and literals `plain` refuses.
+# Golden programs the back end in Elya builds wrongly or refuses (spec
+# 2026-12-08-elya-the-golden-programs O3): each must still differ under
+# stage 2, so the list only shrinks.
+# Since the last limits (2026-12-10) none where Rust's back end builds the
+# program. Since 2026-12-11 stage 2 runs every program, NOT_NATIVE's too: two
+# of those eight it builds and agrees on; the six below it refuses by name,
+# as Rust's back end does.
+# "too many type instances":
+any_handler-18276.elya
+codegen_native_any-18643.elya
+# "a calling convention that disagrees with the callee":
+codegen_native_std_async-5639.elya
+captured-88504ba42a3b506b.elya
+captured-4c9e855c28d5f65c.elya
+# "upcast through a non-regular data type":
+captured-0f401c3f9638024c.elya

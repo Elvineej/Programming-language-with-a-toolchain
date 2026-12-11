@@ -225,15 +225,12 @@ fn the_golden_programs_agree_with_the_evaluator() {
         .filter(|n| n.ends_with(".elya"))
         .collect();
     names.sort();
-    // Each listed program is one of the set, the Rust back end's list and the
-    // back end in Elya's apart, and a listed program is one the front end
-    // accepts (O2, O3).
+    // Each listed program is one of the set, and a listed program is one the
+    // front end accepts (O2, O3). The lists are each back end's own: a
+    // program both refuse is in both.
     let (not_native, not_selfhosted) = (golden::not_native(root), golden::not_selfhosted(root));
     for n in not_native.iter().chain(&not_selfhosted) {
         assert!(names.contains(n), "{n} is listed but not a golden program");
-    }
-    for n in &not_selfhosted {
-        assert!(!not_native.contains(n), "{n} is in both lists");
     }
     // An expectation without its program is a program lost.
     for e in std::fs::read_dir(&dir).expect("tests/golden") {

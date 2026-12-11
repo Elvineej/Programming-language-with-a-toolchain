@@ -1,6 +1,6 @@
-# Golden programs the back ends cannot build yet, checked against the
-# evaluator alone (spec 2026-12-08-elya-the-golden-programs O2): a list that
-# only shrinks.
+# Golden programs the Rust back end cannot build yet (spec
+# 2026-12-08-elya-the-golden-programs O2): a list that only shrinks. Stage 2
+# runs them all (since 2026-12-11); the ones it refuses are in NOT_SELFHOSTED.
 any_handler-18276.elya
 levels_agree-10553.elya
 codegen_native_any-18643.elya

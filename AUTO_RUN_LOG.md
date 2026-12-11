@@ -117,6 +117,9 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   `let` of a non-value is left at the default instead of refused, and the
   back end lowers any literal (`plain` is for the Core dump only).
   NOT_SELFHOSTED is empty; 1,832 golden programs, stage 2 agrees on 1,824.
+- Every golden program under stage 2: NOT_NATIVE is Rust's list only. Stage
+  2 builds and agrees on two of its eight; the six it refuses, as Rust's
+  does, are NOT_SELFHOSTED. Stage 2 agrees on 1,826.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

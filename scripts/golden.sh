@@ -8,8 +8,9 @@
 # input; what it prints must be the `.expect`'s stdout then its diagnostics
 # (the bytes after the header line) and its status the header's. A program
 # that runs longer than ELYA_GOLDEN_SECONDS (60) has failed. ELYA_GOLDEN_JOBS
-# (4) programs run at once. The programs in tests/golden/NOT_SELFHOSTED are
-# ones the back end in Elya still gets wrong: each must still differ.
+# (4) programs run at once. Every program runs, those the Rust back end
+# cannot build (NOT_NATIVE) too; the programs in tests/golden/NOT_SELFHOSTED
+# are the ones the back end in Elya still gets wrong: each must still differ.
 #
 #   sh scripts/golden.sh <elya> [arguments for `run`...]
 #   e.g. sh scripts/golden.sh ./elya-stage2 --runtime crates/codegen/src --std src/std
@@ -73,10 +74,7 @@ if ! command -v timeout > /dev/null 2>&1 && ! command -v gtimeout > /dev/null 2>
 fi
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-# The programs the back ends cannot build yet (tests/golden/NOT_NATIVE) are
-# left out.
-(cd "$root/tests/golden" && ls ./*.elya | sed 's|^\./||') \
-    | grep -vxF -f "$root/tests/golden/NOT_NATIVE" > "$scratch/names"
+(cd "$root/tests/golden" && ls ./*.elya | sed 's|^\./||') > "$scratch/names"
 total=$(wc -l < "$scratch/names" | tr -d ' ')
 # shellcheck disable=SC2086
 xargs -I {} -P "${ELYA_GOLDEN_JOBS:-4}" sh "$0" --one "$scratch" "$elya" {} $args \

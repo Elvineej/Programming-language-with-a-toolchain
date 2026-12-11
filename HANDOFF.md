@@ -989,7 +989,10 @@ frames, constructors and closures of any width build. The last limits are
 gone (a generic `main` is built at `Unit`, a non-value `let` is left at the
 default, the back end lowers any literal): 1,832 golden programs, and the
 back end in Elya agrees with Rust's on every one Rust's builds (all but the
-eight in NOT_NATIVE); NOT_SELFHOSTED is empty.
+eight in NOT_NATIVE). Stage 2 now runs those eight too: it builds two and
+agrees, and refuses six by name as Rust's does (NOT_SELFHOSTED, each list
+its back end's own). Those six (type instances, a calling convention,
+an upcast through a non-regular type) are the next limits to lift, in Elya.
 **O4 built**: `scripts/golden.sh`, the runner without Rust, which the
 switch test runs with stage 2 on Unix (568 agree). E0426's set is written
 `{IO}` in Elya, as `OBSERVABLE_EFFECTS` is today. Decided 2026-12-06 by the maintainer:
