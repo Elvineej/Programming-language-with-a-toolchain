@@ -383,11 +383,12 @@ fn proof() {
         if let Err(e) = elya_codegen::link(&ll, &elya_exe) {
             panic!("{name}: the IR does not build: {e}\n{ir}");
         }
-        // A program that reads the clock (`time.now_ms`) is told, in the
-        // Elya-built runs, what the Rust-built run was: recorded there and
-        // replayed (a measured duration differs run to run otherwise).
+        // A program that reads the clock (`time.now_ms`) or its own path
+        // (`io.exe_path`) is told, in the Elya-built runs, what the
+        // Rust-built run was: recorded there and replayed (a measured
+        // duration, or the executable's name, differs otherwise).
         let trace = scratch.path().join("clock.trace");
-        let timed = text.contains("time.now_ms");
+        let timed = text.contains("time.now_ms") || text.contains("io.exe_path");
         let record = timed.then_some(("ELYA_RECORD", trace.as_path()));
         let replay = timed.then_some(("ELYA_REPLAY", trace.as_path()));
         let want = run_full(&rust_exe, None, None, record);

@@ -67,6 +67,9 @@ int64_t elya_platform_run(char *const *argv);
 /* The platform's name: "linux", "macos", "windows", "unix" or "none" (spec
  * 2026-11-28-elya-io-os D3). */
 const char *elya_platform_os(void);
+/* The running executable's absolute path, or "" (spec 2026-12-11-elya-the-seed
+ * E3). */
+const char *elya_platform_exe_path(void);
 const char *elya_platform_run_error(void);
 const char *elya_platform_path_error(const char *path);
 int64_t elya_platform_stdin_read(char *into, int64_t n);
@@ -2125,6 +2128,27 @@ void *elya_io_arg(int64_t tag, int64_t i) {
     return r;
 }
 
+/* `io.exe_path()` (spec 2026-12-11-elya-the-seed E1-E3): the running
+ * executable's path, recorded and replayed as `io.os`'s answer is. */
+void *elya_io_exe_path(int64_t tag) {
+    const char *q = "io.exe_path()";
+    if (elya_trace_mode == TRACE_REPLAY) {
+        return trace_string(tag, trace_answer(q));
+    }
+    const char *a = elya_platform_exe_path();
+    int64_t n = (int64_t)rt_strlen(a);
+    void *r = elya_str_lit(tag, a, n);
+    if (elya_trace_mode == TRACE_RECORD) {
+        AnyBuf line = {0};
+        elya_gc_push(r);
+        any_puts(&line, q);
+        io_record(&line, a, n, 1);
+        elya_gc_pop();
+        elya_platform_scratch(line.p, 0);
+    }
+    return r;
+}
+
 /* `io.os()` (spec 2026-11-28-elya-io-os D1-D3): the platform's name,
  * recorded and replayed as `io.arg`'s answer is. */
 void *elya_io_os(int64_t tag) {
@@ -2492,6 +2516,7 @@ ELYA_WEAK int64_t elya_platform_run(char *const *argv) {
 }
 ELYA_WEAK const char *elya_platform_run_error(void) { return "this platform cannot run programs"; }
 ELYA_WEAK const char *elya_platform_os(void) { return "none"; }
+ELYA_WEAK const char *elya_platform_exe_path(void) { return ""; }
 /* No input: at its end at once. */
 ELYA_WEAK int64_t elya_platform_stdin_read(char *into, int64_t n) {
     (void)into;

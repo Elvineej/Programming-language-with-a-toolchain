@@ -293,6 +293,7 @@ const IO_HOST: &[&str] = &[
     "io.run",
     "io.exit",
     "io.os",
+    "io.exe_path",
 ];
 
 /// The qualified name of the host's `io.<name>`, if it is one.
@@ -2289,7 +2290,7 @@ fn host_builtin(
                         _ => None,
                     },
                 ),
-                "io.read_file" | "io.read_stdin" | "io.arg" | "io.os" => (
+                "io.read_file" | "io.read_stdin" | "io.arg" | "io.os" | "io.exe_path" => (
                     "String",
                     crate::literal::read_string(a).map(|s| Value::Str(s.into())),
                 ),
@@ -2394,6 +2395,7 @@ fn io_builtin(
         }
         ("io.run", [Value::Str(command)]) => run_program(command, span),
         ("io.os", []) => Ok(Value::Str(host_os().into())),
+        ("io.exe_path", []) => Ok(Value::Str(host_exe_path().into())),
         _ => Err(rt(span, format!("{name}: wrong arguments"))),
     }
 }
@@ -2408,6 +2410,15 @@ fn host_os() -> &'static str {
         _ if cfg!(unix) => "unix",
         _ => "none",
     }
+}
+
+/// `io.exe_path()` (spec 2026-12-11-elya-the-seed E1): the running
+/// executable's absolute path, `elya`'s here, or `""` where it cannot be told.
+fn host_exe_path() -> String {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.to_str().map(str::to_string))
+        .unwrap_or_default()
 }
 
 /// `io.exit(status)` (spec 2026-11-28-elya-io-exit D1): the run ends with

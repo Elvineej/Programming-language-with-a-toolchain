@@ -120,6 +120,11 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
 - Every golden program under stage 2: NOT_NATIVE is Rust's list only. Stage
   2 builds and agrees on two of its eight; the six it refuses, as Rust's
   does, are NOT_SELFHOSTED. Stage 2 agrees on 1,826.
+- The seed (spec 2026-12-11-elya-the-seed, the maintainer's choice of a
+  released binary): `io.exe_path()` on both back ends, recorded and
+  replayed; the driver in Elya finds `../lib/runtime` and `../lib/std`
+  beside its executable without flags, so an unpacked release runs.
+  Mutants 4, killed.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

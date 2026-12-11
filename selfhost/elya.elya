@@ -28,6 +28,27 @@ fn flag_value(i: Int, flag: String, dflt: String) -> String {
     if io.arg(i) == flag { io.arg(i + 1) } else { flag_value(i + 1, flag, dflt) }
   }
 }
+// Where the runtime and the standard library are with no flag (spec
+// 2026-12-11-elya-the-seed E4): beside an unpacked release's `bin/elya`, in
+// `../lib/runtime` and `../lib/std`, when they are there; else the
+// repository's own, from its root.
+fn default_runtime() -> String { beside("lib/runtime", "runtime.c", "crates/codegen/src") }
+fn default_std() -> String { beside("lib/std", "host.elya", "src/std") }
+fn beside(sub: String, mark: String, dflt: String) -> String {
+  let bin = dir_of(io.exe_path())
+  if bin == "" { dflt } else {
+    let d = dir_of(bin) <> "/" <> sub
+    if dir_of(bin) != "" && io.file_exists(d <> "/" <> mark) { d } else { dflt }
+  }
+}
+// The path up to its last `/` or `\`, or "" with neither.
+fn dir_of(p: String) -> String { dir_before(p, string.length(p) - 1) }
+fn dir_before(p: String, i: Int) -> String {
+  if i < 0 { "" } else {
+    let c = string.byte_at(p, i)
+    if c == 47 || c == 92 { string.slice(p, 0, i) } else { dir_before(p, i - 1) }
+  }
+}
 // `foo.elya` -> `foo`.
 fn stem(p: String) -> String {
   let n = string.length(p)
@@ -114,7 +135,7 @@ fn has_slash(p: String, i: Int) -> Bool { if i >= string.length(p) { False } els
 // be told apart, so there the two differ).
 fn run(file: String) -> Int {
   let out = program(file)
-  match build(Opts(file, out, flag_value(2, "--runtime", "crates/codegen/src"), flag_value(2, "--std", "src/std")), True, has_flag(2, "--dump")) {
+  match build(Opts(file, out, flag_value(2, "--runtime", default_runtime()), flag_value(2, "--std", default_std())), True, has_flag(2, "--dump")) {
     Made(built, held) -> if built != 0 { built } else {
       let status = io.run(out)
       if status == 0 { say(held) } else { Unit }
@@ -130,7 +151,7 @@ pub fn main() / {IO} {
   } else {
     let file = io.arg(1)
     if io.arg(0) == "run" { run(file) } else {
-      match build(Opts(file, flag_value(2, "-o", stem(file)), flag_value(2, "--runtime", "crates/codegen/src"), flag_value(2, "--std", "src/std")), False, has_flag(2, "--dump")) { Made(status, _) -> status }
+      match build(Opts(file, flag_value(2, "-o", stem(file)), flag_value(2, "--runtime", default_runtime()), flag_value(2, "--std", default_std())), False, has_flag(2, "--dump")) { Made(status, _) -> status }
     }
   })
 }

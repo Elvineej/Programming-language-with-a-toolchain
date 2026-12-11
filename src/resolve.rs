@@ -60,14 +60,14 @@ pub const IO_BUILTINS: &[&str] = &[
     "run",
     "exit",
     "os",
+    "exe_path",
 ];
 
 /// How many arguments a builtin takes (every name in [`builtins`]).
 pub fn builtin_arity(full: &str) -> usize {
     match full {
-        "time.now_ms" | "io.read_stdin" | "io.arg_count" | "io.os" | "buffer.new" | "array.new" => {
-            0
-        }
+        "time.now_ms" | "io.read_stdin" | "io.arg_count" | "io.os" | "io.exe_path"
+        | "buffer.new" | "array.new" => 0,
         "op.encode" | "op.decode" | "string.byte_at" | "io.write_file" | "buffer.push"
         | "array.push" | "array.get" => 2,
         "string.slice" | "array.set" => 3,
@@ -98,6 +98,8 @@ pub fn builtins() -> &'static [&'static str] {
         "io.exit",
         // The platform (2026-11-28, spec 2026-11-28-elya-io-os D1).
         "io.os",
+        // The running executable (2026-12-11, spec 2026-12-11-elya-the-seed E1).
+        "io.exe_path",
         // A linear text buffer (spec 2026-11-14-elya-buffer D2).
         "buffer.new",
         "buffer.push",

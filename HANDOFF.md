@@ -993,6 +993,12 @@ eight in NOT_NATIVE). Stage 2 now runs those eight too: it builds two and
 agrees, and refuses six by name as Rust's does (NOT_SELFHOSTED, each list
 its back end's own). Those six (type instances, a calling convention,
 an upcast through a non-regular type) are the next limits to lift, in Elya.
+**The seed** (spec 2026-12-11-elya-the-seed; decided 2026-12-11 by the
+maintainer: a released binary, not committed IR, not Rust kept): a release
+carries stage 2 with its runtime and library, and builds the next. S6 built:
+`io.exe_path()`, and the driver finds `lib/` beside its executable. Next:
+`scripts/bootstrap.sh` (S5), then the release workflow (S7: Claude tags or
+publishes only when the maintainer says so).
 **O4 built**: `scripts/golden.sh`, the runner without Rust, which the
 switch test runs with stage 2 on Unix (568 agree). E0426's set is written
 `{IO}` in Elya, as `OBSERVABLE_EFFECTS` is today. Decided 2026-12-06 by the maintainer:

@@ -79,6 +79,20 @@ fn stage_build(root: &Path, compiler: &Path, source: &Path, out: &Path) -> (bool
     (out.exists(), text)
 }
 
+/// `from`'s files and directories, copied under `to`.
+fn copy_tree(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("a directory");
+    for e in std::fs::read_dir(from).expect("a directory to copy") {
+        let p = e.expect("an entry").path();
+        let q = to.join(p.file_name().expect("a name"));
+        if p.is_dir() {
+            copy_tree(&p, &q);
+        } else {
+            std::fs::copy(&p, &q).expect("copy a file");
+        }
+    }
+}
+
 /// A golden program's run, stopped after 60 seconds as scripts/golden.sh
 /// stops it: its stdout, and its status (`None` when stopped or killed).
 fn limited(mut child: std::process::Child) -> (String, Option<i32>) {
@@ -402,6 +416,41 @@ fn switch() {
         // program run: two of NOT_NATIVE agree, six are in NOT_SELFHOSTED).
         assert!(agree >= 1_826, "the golden programs ({agree})");
     }
+    // An unpacked release (spec 2026-12-11-elya-the-seed S1, E4): stage 2 as
+    // `bin/elya`, the runtime and the standard library in `lib/`, run with
+    // no flags from a directory that has neither, finds them beside itself.
+    // Without `lib/` it does not: the lookup is what found them.
+    let pkg = dir.join("pkg");
+    let bin = pkg.join("bin");
+    std::fs::create_dir_all(&bin).expect("a directory");
+    let elya = exe(&bin, "elya");
+    std::fs::copy(&stage2, &elya).expect("copy stage 2");
+    let away = dir.join("away");
+    std::fs::create_dir_all(&away).expect("a directory");
+    std::fs::write(
+        away.join("hello.elya"),
+        "pub fn main() / {IO} { io.println(\"hello\") }\n",
+    )
+    .expect("write a program");
+    let unpacked = |want: Option<i32>, said: &str| {
+        let o = Command::new(&elya)
+            .current_dir(&away)
+            .args(["run", "hello.elya"])
+            .output()
+            .expect("run the unpacked compiler");
+        assert_eq!(
+            o.status.code(),
+            want,
+            "{}{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        );
+        assert!(String::from_utf8_lossy(&o.stdout).starts_with(said));
+    };
+    unpacked(Some(1), "");
+    copy_tree(&root.join("crates/codegen/src"), &pkg.join("lib/runtime"));
+    copy_tree(&root.join("src/std"), &pkg.join("lib/std"));
+    unpacked(Some(0), "hello\n");
     // Each stage builds the examples as the Rust compiler does, or refuses one
     // by name.
     let mut examples: Vec<_> = std::fs::read_dir(root.join("examples"))

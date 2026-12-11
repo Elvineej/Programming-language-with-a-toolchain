@@ -31,6 +31,11 @@
 #include <signal.h>
 #include <sys/mman.h>
 #include <time.h>
+#include <unistd.h>
+#include <limits.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #endif
 
 /* Memory from the operating system (the collector's page source). */
@@ -594,4 +599,42 @@ const char *elya_platform_os(void) {
 #else
     return "unix";
 #endif
+}
+
+/* `io.exe_path` (spec 2026-12-11-elya-the-seed E3): the running executable's
+ * absolute path, or "" where it cannot be told. Asked once; the answer is
+ * kept. */
+const char *elya_platform_exe_path(void) {
+    static char path[4096];
+    static int asked = 0;
+    if (asked) {
+        return path;
+    }
+    asked = 1;
+    path[0] = 0;
+#if defined(_WIN32)
+    wchar_t wide[4096];
+    DWORD n = GetModuleFileNameW(NULL, wide, 4096);
+    /* A program started by a `\\?\` path is named with it; a drive's path is
+     * answered without, as the platform's other functions take it. */
+    const wchar_t *w = wide;
+    if (n > 6 && wide[0] == L'\\' && wide[1] == L'\\' && wide[2] == L'?' && wide[3] == L'\\' && wide[5] == L':') {
+        w = wide + 4;
+        n -= 4;
+    }
+    if (n == 0 || n >= 4096 ||
+        WideCharToMultiByte(CP_UTF8, 0, w, (int)n + 1, path, (int)sizeof(path), NULL, NULL) == 0) {
+        path[0] = 0;
+    }
+#elif defined(__APPLE__)
+    char raw[4096];
+    uint32_t size = sizeof(raw);
+    if (_NSGetExecutablePath(raw, &size) != 0 || !realpath(raw, path)) {
+        path[0] = 0;
+    }
+#elif defined(__linux__)
+    ssize_t n = readlink("/proc/self/exe", path, sizeof(path) - 1);
+    path[n > 0 ? n : 0] = 0;
+#endif
+    return path;
 }
