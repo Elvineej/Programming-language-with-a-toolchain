@@ -11,6 +11,12 @@
 # (4) programs run at once. Every program runs, those the Rust back end
 # cannot build (NOT_NATIVE) too; the programs in tests/golden/NOT_SELFHOSTED
 # are the ones the back end in Elya still gets wrong: each must still differ.
+# Each program's `check` is compared too (spec 2026-12-11-elya-the-driver):
+# a rejected program's (status 1, no stdout, an error) must print the same
+# diagnostics with status 1; any other must end `ok` with status 0, after
+# exactly its diagnostics when its run ends with 0. (So a golden program that
+# fails at run time with no stdout and "Error" in its text, or one that ends
+# with io.exit(0) after warnings, would need a rule of its own: none does.)
 #
 #   sh scripts/golden.sh <elya> [arguments for `run`...]
 #   e.g. sh scripts/golden.sh ./elya-stage2 --runtime crates/codegen/src --std src/std
@@ -37,6 +43,25 @@ if [ "${1:-}" = "--one" ]; then
     (cd "$work" && $limit "$elya" run "$name" "$@" < /dev/null > "$work/said") 2> /dev/null
     got=$?
     tail -n +2 "$expect" > "$work/want"
+    (cd "$work" && $limit "$elya" check "$name" "$@" < /dev/null > "$work/checked") 2> /dev/null
+    checked=$?
+    out=$(head -n 1 "$expect" | cut -d ' ' -f 4)
+    tail -c +$((out + 1)) "$work/want" > "$work/diags"
+    if [ "$status" = 1 ] && [ "$out" = 0 ] && grep -q "Error" "$work/diags"; then
+        { [ $checked = 1 ] && cmp -s "$work/checked" "$work/want"; } || checkwhy="check: status $checked or diagnostics differ"
+    else
+        printf 'ok\n' >> "$work/diags"
+        if [ $checked != 0 ] || [ "$(tail -n 1 "$work/checked")" != ok ]; then
+            checkwhy="check: status $checked (want 0, ending ok)"
+        elif [ "$status" = 0 ] && ! cmp -s "$work/checked" "$work/diags"; then
+            checkwhy="check: warnings differ"
+        fi
+    fi
+    if [ -n "${checkwhy:-}" ]; then
+        echo "golden: $name: $checkwhy"
+        rm -rf "$work"
+        exit 0
+    fi
     known=no
     if grep -qxF "$name" "$root/tests/golden/NOT_SELFHOSTED"; then known=yes; fi
     if [ "$got" = "$status" ] && cmp -s "$work/said" "$work/want"; then

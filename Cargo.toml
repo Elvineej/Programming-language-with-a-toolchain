@@ -4,7 +4,7 @@
 members = ["crates/codegen", "crates/cli"]
 
 [workspace.package]
-version = "0.0.1"
+version = "0.1.0"
 edition = "2021"
 rust-version = "1.75"
 license = "PolyForm-Strict-1.0.0"

@@ -1005,12 +1005,32 @@ S1, S2, S3, S7 built: `.github/workflows/release.yml` (159bd75) takes a seed
 build of stage 2), bootstraps, runs golden.sh with the result (1,826 agree,
 6 listed, on Linux and on Windows) and archives it with its .sha256; on a
 `v*` tag it makes a draft release. Its trial run passed on both platforms.
-**v0.1.0**: the maintainer said to tag 159bd75 (2026-12-11); this session's
-proxy refuses tag pushes (403), so the maintainer pushes the tag and
-publishes the draft. Claude tags or publishes only when the maintainer says
-so. Next: CI's stage 2 from the published release rather than Rust, then
-retire the Rust tests whose programs are golden ones. Small: name the
-workflow's artifact without `.zip` (GitHub zips it again: `….zip.zip`).
+The bootstrap check runs on every push (e18b2d7); `scripts/install.sh` and
+`install.ps1` install a release with no Rust, and the workflow installs each
+archive it builds and runs 01_hello with it (89a1028). The driver in Elya has
+`check`, `--version`, `help` and `run … -- <args>` (spec
+2026-12-11-elya-the-driver), and the version is 0.1.0; the workflow checks
+`elya --version` against Cargo.toml and a tag against both.
+**v0.1.0**: not on 159bd75 after all (no `--version`, Cargo 0.0.1): the
+maintainer tags the driver commit once it is on `main`. This session's proxy
+refuses tag pushes (403), so the maintainer pushes the tag and publishes the
+draft; Claude tags or publishes only when the maintainer says so. Next: retire
+the Rust tests whose programs are golden ones (inventory first, shown to the
+maintainer before anything is deleted). Decided 2026-12-11 (the maintainer):
+the driver in Elya gets, later, what only Rust's has now: diagnostics on
+stderr (an `io.eprintln`), `run --record`/`--replay`, `--target cortex-m3`
+and `riscv32`, and the `--dump` passes. Also decided 2026-12-11: graphics, the
+maintainer's list (vectors and matrices, the GPU, graphics effect handlers,
+meshes, the camera, web rendering; shaders, scene graph, lighting, animation;
+physics; ray tracing, AI scenes), phased in spec
+2026-12-11-elya-graphics-roadmap (G0 sqrt/trig, arrays, foreign functions,
+wasm32; G1 vector and matrix library first). And the long roadmap (spec
+2026-12-11-elya-long-roadmap): after self-hosting, bare metal next (decided
+by the maintainer), then the scientific, type-system, performance, tool and
+graphics items: the language and compiler first, fastest first, and the
+libraries written in Elya last (decided by the maintainer; the order is in
+that spec) (foreign functions, arrays and tensors, the numeric
+tower, WebAssembly).
 **O4 built**: `scripts/golden.sh`, the runner without Rust, which the
 switch test runs with stage 2 on Unix (568 agree). E0426's set is written
 `{IO}` in Elya, as `OBSERVABLE_EFFECTS` is today. Decided 2026-12-06 by the maintainer:

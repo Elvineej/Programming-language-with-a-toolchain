@@ -135,6 +135,12 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   a draft release on a `v*` tag. The trial run passed on both. `main` is
   159bd75. The maintainer said to tag v0.1.0; the session's proxy refused
   the tag push (403), so the maintainer pushes it.
+- The bootstrap check on every push (e18b2d7); install scripts (89a1028).
+- The driver (spec 2026-12-11-elya-the-driver): `check` agrees with every
+  golden program's diagnostics (1,832; the compiler without it, 0), and
+  golden.sh now checks it; `--version` 0.1.0, `help`, `run … -- <args>`
+  (an argument with a newline refused, status 2). The fixed point holds.
+  v0.1.0 moves from 159bd75 to this commit.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

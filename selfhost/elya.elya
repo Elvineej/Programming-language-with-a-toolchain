@@ -3,7 +3,11 @@
 // The driver, self-hosting part 6 (spec
 // docs/superpowers/specs/2026-11-27-elya-the-switch-design.md D2):
 //   elya build <file> [-o <out>] [--runtime <dir>] [--std <dir>] [--dump]
-//   elya run <file> [--runtime <dir>] [--std <dir>] [--dump]
+//   elya run <file> [--runtime <dir>] [--std <dir>] [--dump] [-- <args>...]
+//   elya check <file> [--std <dir>] [--dump]
+//   elya --version, elya help, elya --help
+// (`check`, `--version`, `help` and the program's arguments after `--`, as
+// Rust's `elya` has them: spec 2026-12-11-elya-the-driver.)
 // (`run` builds, quietly, then runs the program and ends with its status:
 // spec 2026-11-28-elya-retiring-rust T2, decided 2026-12-06.)
 // The resolver in Elya, the checker (with the affine facts) and
@@ -22,9 +26,33 @@ import render / {IO}
 
 type Opts { Opts(String, String, String, String) }
 
-// The value after `flag`, or `dflt`.
+// The version, as the workspace's Cargo.toml has it (the release workflow
+// checks the two agree, and that a tag `v<version>` names this one).
+fn version() -> String { "0.1.0" }
+fn usage() -> String {
+  "usage: elya <command> [options]\n\nCommands:\n" <>
+    "  elya run <file.elya> [-- <args>...]   Build a program and run it.\n" <>
+    "  elya build <file.elya> [-o <out>]     Compile and link a program.\n" <>
+    "  elya check <file.elya>                Check a program without building it.\n" <>
+    "  elya --version                        Print the version, copyright and license.\n" <>
+    "  elya help, elya --help                Print this text.\n\nOptions:\n" <>
+    "  -- <args>...       The program's arguments (run only).\n" <>
+    "  -o <out>           The built program's path.\n" <>
+    "  --runtime <dir>    Where runtime.c is (default: beside the compiler).\n" <>
+    "  --std <dir>        Where the standard library is (default: beside the compiler).\n" <>
+    "  --dump             Diagnostics in the one-line dump form.\n"
+}
+// Where elya's own arguments end: at `--`, after which they are the program's.
+fn args_end(i: Int) -> Int { if i >= io.arg_count() { i } else { if io.arg(i) == "--" { i } else { args_end(i + 1) } } }
+// An argument with a newline in it, after `i`: `io.run` takes the arguments
+// one to a line, so `run` refuses such an argument rather than split it.
+fn newline_arg(i: Int) -> Bool { if i >= io.arg_count() { False } else { has_byte(io.arg(i), 10, 0) || newline_arg(i + 1) } }
+fn has_byte(s: String, b: Int, i: Int) -> Bool { if i >= string.length(s) { False } else { string.byte_at(s, i) == b || has_byte(s, b, i + 1) } }
+// The program's arguments, each on its own line, as `io.run` takes them.
+fn program_args(i: Int) -> String { if i >= io.arg_count() { "" } else { "\n" <> io.arg(i) <> program_args(i + 1) } }
+// The value after `flag`, or `dflt` (elya's own arguments only).
 fn flag_value(i: Int, flag: String, dflt: String) -> String {
-  if i + 1 >= io.arg_count() { dflt } else {
+  if i + 1 >= args_end(0) { dflt } else {
     if io.arg(i) == flag { io.arg(i + 1) } else { flag_value(i + 1, flag, dflt) }
   }
 }
@@ -54,7 +82,7 @@ fn stem(p: String) -> String {
   let n = string.length(p)
   if n > 5 && string.slice(p, n - 5, n) == ".elya" { string.slice(p, 0, n - 5) } else { p <> ".out" }
 }
-fn has_flag(i: Int, flag: String) -> Bool { if i >= io.arg_count() { False } else { io.arg(i) == flag || has_flag(i + 1, flag) } }
+fn has_flag(i: Int, flag: String) -> Bool { if i >= args_end(0) { False } else { io.arg(i) == flag || has_flag(i + 1, flag) } }
 fn say(s: String) -> Unit { if string.length(s) == 0 { Unit } else { io.println(string.slice(s, 0, string.length(s) - 1)) } }
 
 // Diagnostics in the `--dump-full` form, rendered over the program's files
@@ -76,7 +104,10 @@ fn sources(fs: RvFiles, base: Int, ds: RDs) -> Srcs {
 // The status, and for `run` (`quiet`) the warnings of a program that built,
 // held back: Rust's `elya run` shows them after the program's output.
 type Made { Made(Int, String) }
-fn build(o: Opts, quiet: Bool, dump: Bool) -> Made {
+fn build(o: Opts, quiet: Bool, dump: Bool) -> Made { made(o, quiet, dump, False) }
+// With `check`, the front end only: its diagnostics, then `ok` without an
+// error (Rust's `elya check`).
+fn made(o: Opts, quiet: Bool, dump: Bool, check: Bool) -> Made {
   match o {
     Opts(file, out, runtime, std) -> match resolve.resolved_full(file, std, !dump) {
       Resolved(m, size, bad, rtext, grants, files) -> if bad { show(rtext, files, dump)
@@ -93,7 +124,8 @@ fn build(o: Opts, quiet: Bool, dump: Bool) -> Made {
                   show(all, files, dump)
                   ""
                 }
-                if ebad || abad || gbad { Made(1, "") } else {
+                if ebad || abad || gbad { Made(1, "") } else { if check { io.println("ok")
+                  Made(0, "") } else {
                   match emit.compile(m, size) {
                     NotBuilt(w) -> { io.println("elya: build: unsupported " <> w)
                       Made(1, "") }
@@ -106,7 +138,7 @@ fn build(o: Opts, quiet: Bool, dump: Bool) -> Made {
                         Made(1, "") }
                     }
                   }
-                }
+                } }
               }
             }
           }
@@ -137,21 +169,33 @@ fn run(file: String) -> Int {
   let out = program(file)
   match build(Opts(file, out, flag_value(2, "--runtime", default_runtime()), flag_value(2, "--std", default_std())), True, has_flag(2, "--dump")) {
     Made(built, held) -> if built != 0 { built } else {
-      let status = io.run(out)
+      let status = io.run(out <> program_args(args_end(0) + 1))
       if status == 0 { say(held) } else { Unit }
       status
     }
   }
 }
+fn command() -> String { if io.arg_count() == 0 { "" } else { io.arg(0) } }
 pub fn main() / {IO} {
-  io.exit(if io.arg_count() < 2 || (io.arg(0) != "build" && io.arg(0) != "run") {
-    io.println("usage: elya build <file.elya> [-o <out>] [--runtime <dir>] [--std <dir>] [--dump]")
-    io.println("       elya run <file.elya> [--runtime <dir>] [--std <dir>] [--dump]")
+  let c = command()
+  io.exit(if io.arg_count() == 1 && (c == "help" || c == "--help") { say(usage())
+    0 } else { if io.arg_count() == 1 && c == "--version" {
+    io.println("elya " <> version())
+    io.println("Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).")
+    io.println("Licensed under the PolyForm Strict License 1.0.0.")
+    0 } else { if args_end(0) < 2 || (c != "build" && c != "run" && c != "check") || (c != "run" && args_end(0) < io.arg_count()) {
+    say(usage())
     2
   } else {
     let file = io.arg(1)
-    if io.arg(0) == "run" { run(file) } else {
+    if c == "run" { if newline_arg(args_end(0) + 1) { io.println("error: a program argument with a newline in it is not supported yet")
+      2 } else { run(file) } } else { if c == "check" {
+      // Rust's `elya check` on a file it cannot read: status 2.
+      if !io.file_exists(file) { io.println("error: cannot read " <> file)
+        2 } else {
+      match made(Opts(file, "", "", flag_value(2, "--std", default_std())), False, has_flag(2, "--dump"), True) { Made(status, _) -> status } }
+    } else {
       match build(Opts(file, flag_value(2, "-o", stem(file)), flag_value(2, "--runtime", default_runtime()), flag_value(2, "--std", default_std())), False, has_flag(2, "--dump")) { Made(status, _) -> status }
-    }
-  })
+    } }
+  } } })
 }

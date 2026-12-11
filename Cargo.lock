@@ -65,7 +65,7 @@ checksum = "252afb9ae5eaa683babdc6a068b3f5726eb19e05070c731f9b2a23a7c3e8ed34"
 
 [[package]]
 name = "elya"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "ariadne",
  "insta",
@@ -75,7 +75,7 @@ dependencies = [
 
 [[package]]
 name = "elya-cli"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "elya",
  "elya-codegen",
@@ -83,7 +83,7 @@ dependencies = [
 
 [[package]]
 name = "elya-codegen"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "elya",
  "inkwell",
