@@ -129,7 +129,12 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   Rust: three stages, the fixed point, stage 2 laid out as a release. The
   switch test runs it on Unix with the unpacked stage 2 as the seed. By
   hand: a missing seed, a seed that builds nothing and a tampered stage 3
-  each fail it.
+  each fail it. Gate 1,782 (7f86e83).
+- The release workflow (S1, S2, S3, S7; 159bd75): seed, bootstrap,
+  golden.sh (1,826 agree on Linux and on Windows), archive and .sha256;
+  a draft release on a `v*` tag. The trial run passed on both. `main` is
+  159bd75. The maintainer said to tag v0.1.0; the session's proxy refused
+  the tag push (403), so the maintainer pushes it.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

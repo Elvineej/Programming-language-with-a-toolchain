@@ -3,7 +3,7 @@
 Written 2026-10-05 for whichever agent picks this up next. Read this, then `CLAUDE.md`,
 then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house style.
 
-## State at handoff (updated 2026-12-05, an interactive session on `main`)
+## State at handoff (updated 2026-12-11, an interactive session on `main`)
 
 - **Work lands on `main` directly** (the maintainer, 2026-10-30: "Commit in the main
   tho"). `main` has everything: #24 (2026-10-24), then `auto/elya`'s 15 commits since,
@@ -999,9 +999,18 @@ carries stage 2 with its runtime and library, and builds the next. S6 built:
 `io.exe_path()`, and the driver finds `lib/` beside its executable. S5
 built: `sh scripts/bootstrap.sh <seed> <out>` builds Elya from a seed's
 `bin/elya` with no Rust (three stages, the fixed point, stage 2 laid out as
-a release in `<out>/elya`); the switch test runs it on Unix. Next: the
-release workflow (S1, S3, S7), first as `workflow_dispatch` artifacts with
-no release; Claude tags or publishes only when the maintainer says so.
+a release in `<out>/elya`); the switch test runs it on Unix (7f86e83).
+S1, S2, S3, S7 built: `.github/workflows/release.yml` (159bd75) takes a seed
+(the latest published release, SHA-256 checked; before the first, Rust's
+build of stage 2), bootstraps, runs golden.sh with the result (1,826 agree,
+6 listed, on Linux and on Windows) and archives it with its .sha256; on a
+`v*` tag it makes a draft release. Its trial run passed on both platforms.
+**v0.1.0**: the maintainer said to tag 159bd75 (2026-12-11); this session's
+proxy refuses tag pushes (403), so the maintainer pushes the tag and
+publishes the draft. Claude tags or publishes only when the maintainer says
+so. Next: CI's stage 2 from the published release rather than Rust, then
+retire the Rust tests whose programs are golden ones. Small: name the
+workflow's artifact without `.zip` (GitHub zips it again: `….zip.zip`).
 **O4 built**: `scripts/golden.sh`, the runner without Rust, which the
 switch test runs with stage 2 on Unix (568 agree). E0426's set is written
 `{IO}` in Elya, as `OBSERVABLE_EFFECTS` is today. Decided 2026-12-06 by the maintainer:
