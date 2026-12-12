@@ -65,7 +65,11 @@ type Deferred { Deferred(Int, List(Ty)) }
 type Region { Region(Int, Bool) }
 type Gx { Gx(List(Incl), List(Incl), List(Ty), List(Region), List(Deferred), List(Ty), List(Int)) }
 // The row substitution, each row variable's level, the phantom marks.
-linear type Rows { Rows(Array(Row), Array(Int), Array(Bool)) }
+// The row variables' bounds, levels and phantom marks, and the variables
+// marked phantom since the last group closed (newest first): closing a
+// group's phantoms visits those, not every row variable (spec
+// 2026-12-12-elya-scale S1).
+linear type Rows { Rows(Array(Row), Array(Int), Array(Bool), List(Int)) }
 // The substitution, each variable's level, the current level, the
 // diagnostics and the records (both newest first), the context, the rows.
 // Equality (`require_data`): the marked type variables with the comparison
@@ -759,9 +763,9 @@ fn ropen(v: Int) -> Row { Row(Nil, ROpen(v)) }
 fn pure_row() -> Row { Row(Nil, RClosed) }
 fn fresh_row_marked(s: St, phantom: Bool) -> R(Int) {
   match s {
-    St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph), gx, eq, hx) -> {
+    St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph, pp), gx, eq, hx) -> {
       let n = array.length(rsub)
-      R(n, St(sub, lv, cur, ds, rs, cx, Rows(array.push(rsub, Row(Nil, RNone)), array.push(rlv, cur), array.push(ph, phantom)), gx, eq, hx))
+      R(n, St(sub, lv, cur, ds, rs, cx, Rows(array.push(rsub, Row(Nil, RNone)), array.push(rlv, cur), array.push(ph, phantom), if phantom { Cons(n, pp) } else { pp }), gx, eq, hx))
     }
   }
 }
@@ -770,42 +774,42 @@ fn fresh_row(s: St) -> R(Int) { fresh_row_marked(s, False) }
 fn fresh_phantom(s: St) -> R(Int) { fresh_row_marked(s, True) }
 fn row_bound(s: St, v: Int) -> R(Row) {
   match s {
-    St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph), gx, eq, hx) -> {
+    St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph, pp), gx, eq, hx) -> {
       let t = array.get(rsub, v)
-      R(t, St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph), gx, eq, hx))
+      R(t, St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph, pp), gx, eq, hx))
     }
   }
 }
 fn set_row(s: St, v: Int, t: Row) -> St {
-  match s { St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph), gx, eq, hx) -> St(sub, lv, cur, ds, rs, cx, Rows(array.set(rsub, v, t), rlv, ph), gx, eq, hx) }
+  match s { St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph, pp), gx, eq, hx) -> St(sub, lv, cur, ds, rs, cx, Rows(array.set(rsub, v, t), rlv, ph, pp), gx, eq, hx) }
 }
 fn row_level(s: St, v: Int) -> R(Int) {
   match s {
-    St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph), gx, eq, hx) -> {
+    St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph, pp), gx, eq, hx) -> {
       let l = array.get(rlv, v)
-      R(l, St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph), gx, eq, hx))
+      R(l, St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph, pp), gx, eq, hx))
     }
   }
 }
 fn set_row_level(s: St, v: Int, l: Int) -> St {
-  match s { St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph), gx, eq, hx) -> St(sub, lv, cur, ds, rs, cx, Rows(rsub, array.set(rlv, v, l), ph), gx, eq, hx) }
+  match s { St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph, pp), gx, eq, hx) -> St(sub, lv, cur, ds, rs, cx, Rows(rsub, array.set(rlv, v, l), ph, pp), gx, eq, hx) }
 }
 fn is_phantom(s: St, v: Int) -> R(Bool) {
   match s {
-    St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph), gx, eq, hx) -> {
+    St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph, pp), gx, eq, hx) -> {
       let p = array.get(ph, v)
-      R(p, St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph), gx, eq, hx))
+      R(p, St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph, pp), gx, eq, hx))
     }
   }
 }
 fn set_phantom(s: St, v: Int, p: Bool) -> St {
-  match s { St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph), gx, eq, hx) -> St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, array.set(ph, v, p)), gx, eq, hx) }
+  match s { St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph, pp), gx, eq, hx) -> St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, array.set(ph, v, p), if p { Cons(v, pp) } else { pp }), gx, eq, hx) }
 }
 fn row_count(s: St) -> R(Int) {
   match s {
-    St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph), gx, eq, hx) -> {
+    St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph, pp), gx, eq, hx) -> {
       let n = array.length(rsub)
-      R(n, St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph), gx, eq, hx))
+      R(n, St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph, pp), gx, eq, hx))
     }
   }
 }
@@ -3987,8 +3991,8 @@ fn close_group(s: St, fns: List(FnInfo), ms: List(Mem)) -> St {
         // that nothing bound close to pure.
         match get_gx(flush(s6b)) {
           R(Gx(_, _, ptys, regions, _, _, _), s7) -> match row_count(s7) {
-            R(n, s8) -> match get_hx(s8) {
-              R(Hx(rs9, cr9, d9, ops9, effs9, _, mu9, gn9, af9), s9) -> check_generic_rows(close_phantoms(set_hx(set_gx(s9, Gx(Nil, Nil, ptys, regions, Nil, Nil, Nil)), Hx(rs9, cr9, d9, ops9, effs9, Nil, mu9, gn9, af9)), 0, n))
+            R(_, s8) -> match get_hx(s8) {
+              R(Hx(rs9, cr9, d9, ops9, effs9, _, mu9, gn9, af9), s9) -> check_generic_rows(close_phantoms(set_hx(set_gx(s9, Gx(Nil, Nil, ptys, regions, Nil, Nil, Nil)), Hx(rs9, cr9, d9, ops9, effs9, Nil, mu9, gn9, af9))))
             }
           }
         }
@@ -4303,16 +4307,38 @@ fn not_data_list(adts: List(Adt), ts: List(Ty), seen: List(String)) -> Why {
     Cons(t, rest) -> match not_data(adts, t, seen) { Why(w, s2) -> if w != "" { Why(w, s2) } else { not_data_list(adts, rest, s2) } }
   }
 }
-fn close_phantoms(s: St, v: Int, n: Int) -> St {
-  if v == n { s } else {
-    match is_phantom(s, v) {
+// The group's phantoms that nothing bound close to pure: those marked since
+// the last group closed, oldest first (every older one was closed then).
+fn close_phantoms(s: St) -> St {
+  match take_pending(s) { RP(vs, s2) -> close_each(s2, ascending(vs, Nil)) }
+}
+fn close_each(s: St, vs: List(Int)) -> St {
+  match vs {
+    Nil -> s
+    Cons(v, rest) -> match is_phantom(s, v) {
       R(ph, s2) -> {
         let s3 = if ph {
           match row_bound(s2, v) { R(Row(_, b), s2b) -> match b { RNone -> bind_row(s2b, v, pure_row(), 0, 0)  _ -> s2b } }
         } else { s2 }
-        close_phantoms(set_phantom(s3, v, False), v + 1, n)
+        close_each(set_phantom_quiet(s3, v), rest)
       }
     }
+  }
+}
+type RP { RP(List(Int), St) }
+fn take_pending(s: St) -> RP {
+  match s { St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph, pp), gx, eq, hx) -> RP(pp, St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph, Nil), gx, eq, hx)) }
+}
+// A phantom mark cleared without being queued again.
+fn set_phantom_quiet(s: St, v: Int) -> St {
+  match s { St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, ph, pp), gx, eq, hx) -> St(sub, lv, cur, ds, rs, cx, Rows(rsub, rlv, array.set(ph, v, False), pp), gx, eq, hx) }
+}
+// The marks, newest first, as oldest first, each once: a variable is marked
+// as it is made, or (`absorb`) just after, so the list descends.
+fn ascending(xs: List(Int), acc: List(Int)) -> List(Int) {
+  match xs {
+    Nil -> acc
+    Cons(x, rest) -> ascending(rest, match acc { Cons(y, _) -> if x == y { acc } else { Cons(x, acc) }  Nil -> Cons(x, acc) })
   }
 }
 // Step 3: each member generalized; at the top level the environment holds
@@ -4585,7 +4611,7 @@ fn infer_module(m: Module, size: Int) -> Ran {
       let fns = fn_infos(decls, Nil)
       let order = tarjan(all_edges(fns, fns, Nil), len(fns))
       let known = Cons(Arity("Array", 1), known_types(decls, Nil))
-      let st0 = St(array.new(), array.new(), 0, Nil, Nil, Ctx(Nil, known, Nil, Nil, Nil, decl_kinds(decls)), Rows(array.new(), array.new(), array.new()), Gx(Nil, Nil, Nil, Nil, Nil, Nil, Nil), Eqs(Nil, Nil, Nil), Hx(Nil, Nil, 0, Nil, Nil, Nil, Nil, Gn(0, Nil, Nil), af0))
+      let st0 = St(array.new(), array.new(), 0, Nil, Nil, Ctx(Nil, known, Nil, Nil, Nil, decl_kinds(decls)), Rows(array.new(), array.new(), array.new(), Nil), Gx(Nil, Nil, Nil, Nil, Nil, Nil, Nil), Eqs(Nil, Nil, Nil), Hx(Nil, Nil, 0, Nil, Nil, Nil, Nil, Gn(0, Nil, Nil), af0))
       let st1 = set_hx(st0, Hx(Nil, Nil, 0, Nil, effect_names(decls, Nil), Nil, multi_names(decls, Nil), Gn(0, Nil, Nil), af0))
       let declared = match type_decls(st1, decls, Nil) { R(env0, s0) -> R(env0, effect_decls(s0, decls)) }
       match match declared { R(env0, s0) -> groups(s0, fns, order, env0, Nil) } {

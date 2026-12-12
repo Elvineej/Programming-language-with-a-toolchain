@@ -1053,7 +1053,16 @@ and `mmio.write8|16|32`, performing `IO`, volatile on a board, failing by
 name on a host; in both front ends (the passes' agreement), the back end in
 Elya and the runtime; a register program per board in
 `tests/boards/mmio/` (52 of 52 with them). Next in bare metal: B5 (real
-chips: which, the maintainer's hardware) and B4 (interrupts by polling). New board features go into the
+chips: which, the maintainer's hardware) and B4 (interrupts by polling).
+**The compiler in Elya's scale** (spec 2026-12-12-elya-scale):
+`scripts/scale.sh`, any `elya`, the complexity tests' shapes at n and 2n,
+in the release workflow on Linux. It found the checker in Elya quadratic
+where Rust's is linear: S1 fixed (closing a group's phantoms visited every
+row variable: now those marked since the last close; 800 functions 957 ms
+to 265 ms); S2 open, listed KNOWN (every pending inclusion flushed after
+each lambda; Rust flushes the changed ones, 2026-10-31 D4). **v0.1.0**:
+`main` reached 68d5c6d (all three workflows green) and the maintainer was
+given that commit to tag. New board features go into the
 compiler written in Elya only: Rust's is frozen until it is removed. Next: show the maintainer the
 inventory, retire the covered Rust tests, then remove Rust; then bare metal
 proper. Decided 2026-12-12 (the maintainer): implement a batch of work

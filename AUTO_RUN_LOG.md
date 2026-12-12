@@ -177,6 +177,12 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   and an address outside 32 bits failing by name on each); the Rust suite
   passes; two golden expectations name `elya/mmio` among the standard
   modules now (E0600's help).
+- `main` -> 68d5c6d after Windows, Linux and the release passed; the
+  maintainer has the tag commands for v0.1.0 there.
+- Scale (spec 2026-12-12-elya-scale): `scripts/scale.sh`; S1, the phantom
+  close in proportion to the group (callgrind: 54% of checking 300
+  functions); golden 1,829 agree, the checker parity tests pass, the fixed
+  point holds. S2 (inclusion flush) listed KNOWN.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 
