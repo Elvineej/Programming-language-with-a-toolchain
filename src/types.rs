@@ -3412,6 +3412,9 @@ impl Infer {
             ("io", "arg") => (vec![Ty::int()], Ty::str()),
             ("time", "now_ms") => (Vec::new(), Ty::int()),
             ("time", "sleep_ms") => (vec![Ty::int()], Ty::unit()),
+            // Device registers (spec 2026-12-12-elya-bare-metal B2).
+            ("mmio", "read8" | "read16" | "read32") => (vec![Ty::int()], Ty::int()),
+            ("mmio", "write8" | "write16" | "write32") => (vec![Ty::int(), Ty::int()], Ty::unit()),
             _ => return None,
         })
     }

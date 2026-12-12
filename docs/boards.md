@@ -62,6 +62,33 @@ qemu-system-riscv32 -M virt -bios none -display none -serial stdio -monitor none
   -kernel prog-uart.elf          # stop QEMU after the `elya: exit` line
 ```
 
+### Device registers (`mmio`)
+
+`mmio.read8`, `mmio.read16`, `mmio.read32` (an address, the register's
+value) and `mmio.write8`, `mmio.write16`, `mmio.write32` (an address and a
+value) read and write a device register with a volatile access of that
+width (spec 2026-12-12-elya-bare-metal B2). They perform `IO`. An address
+outside 32 bits fails by name; on a host, where there are no device
+registers, any of them fails by name. Keep the addresses in a handler of an
+effect of your own, so the same program can run against a fake device:
+
+```elya
+effect Leds { fn set(v: Int) -> Unit }
+
+// On the MPS2 board: FPGAIO LED0. A test handles `Leds` with a list instead.
+fn on_board(body) {
+  handle { body() } with {
+    Leds.set(v) -> { mmio.write32(1073905664, v)  resume(Unit) }
+  }
+}
+
+pub fn main() { on_board(fn() { set(3) }) }
+```
+
+`tests/boards/mmio/` holds a program for each board, run by
+`scripts/boards.sh` (the MPS2 FPGA's LED register; the RISC-V CLINT's
+`mtimecmp` and `mtime`).
+
 ## What a program sees
 
 - Standard output and standard error, through semihosting; its exit status, as

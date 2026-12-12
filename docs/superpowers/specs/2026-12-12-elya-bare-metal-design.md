@@ -18,7 +18,7 @@ needs, measured against what exists.
   attached, a semihosting call stops the processor: today nothing runs on
   real hardware.
 
-## B1. Output without a debugger: the UART
+## B1. Output without a debugger: the UART (built)
 
 Each board writes `io.println` and `io.eprintln` to its serial port (the
 `mps2-an385`'s CMSDK UART0 at 0x40004000; `virt`'s NS16550 at 0x10000000)
@@ -28,7 +28,7 @@ CI, where it also carries the exit status. With the UART, the end of `main`
 processor (`wfi` in a loop). `scripts/boards.sh` runs each program both ways
 on QEMU (`-serial stdio` for the UART).
 
-## B2. Registers: `mmio`
+## B2. Registers: `mmio` (built)
 
 Builtins that read and write a device register at an address:
 `mmio.read32(addr: Int) -> Int`, `mmio.write32(addr: Int, value: Int) ->
@@ -39,7 +39,12 @@ on) }`) is where the addresses live: the same program runs against a fake
 board in a test by handling `Gpio` differently. Volatile loads and stores
 in both back ends; on the host, `mmio.*` fails by name ("no device
 registers on a hosted program"). Not recorded in traces: a replay of a
-program that touched hardware is refused by name.
+program that touched hardware is refused by name. Built: the front ends
+(both, so the self-hosted passes still agree with Rust's on every file),
+the back end in Elya and the runtime (`elya_mmio_read`/`elya_mmio_write`:
+volatile on a board, a failure by name on a host); Rust's back end does
+not build them (it is frozen). A program for each board in
+`tests/boards/mmio/`, compared with its own expectation.
 
 ## B3. Time: a real clock (exists)
 

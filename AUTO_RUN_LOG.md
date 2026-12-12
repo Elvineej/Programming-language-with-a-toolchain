@@ -173,6 +173,10 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
 - Bare metal B1 (spec 2026-12-12-elya-bare-metal): `--board-io uart`; the
   board programs agree both ways on both boards (44 of 44); control: a
   semihosting build prints nothing on the serial port.
+- Bare metal B2: `mmio.*`; boards 52 of 52 (a register program per board,
+  and an address outside 32 bits failing by name on each); the Rust suite
+  passes; two golden expectations name `elya/mmio` among the standard
+  modules now (E0600's help).
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

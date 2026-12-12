@@ -1,0 +1,11 @@
+// Device registers on the RISC-V board (spec 2026-12-12-elya-bare-metal B2):
+// the CLINT's mtimecmp holds what is written; its mtime moves.
+fn mtimecmp() -> Int { 33570816 }
+fn mtime() -> Int { 33603576 }
+pub fn main() {
+  mmio.write32(mtimecmp(), 305419896)
+  io.println("mtimecmp " <> int.to_string(mmio.read32(mtimecmp())))
+  let a = mmio.read32(mtime())
+  let _ = time.sleep_ms(5)
+  io.println(if mmio.read32(mtime()) != a { "mtime moves" } else { "mtime stands still" })
+}

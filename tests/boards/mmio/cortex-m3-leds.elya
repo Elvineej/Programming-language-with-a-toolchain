@@ -1,0 +1,9 @@
+// Device registers on the Cortex-M3 board (spec 2026-12-12-elya-bare-metal
+// B2): the MPS2 FPGA's LED register (FPGAIO LED0) holds what is written.
+fn leds() -> Int { 1073905664 }
+pub fn main() {
+  mmio.write32(leds(), 2)
+  io.println("leds " <> int.to_string(mmio.read32(leds())))
+  mmio.write8(leds(), 1)
+  io.println("leds " <> int.to_string(mmio.read8(leds())))
+}

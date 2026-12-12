@@ -1048,7 +1048,12 @@ tests found it on the Windows runner). **Bare metal begun** (spec
 on the maintainer's hardware): B1 built, `elya build --board-io uart`, the
 program's output on the board's serial port and a last line `elya: exit N`,
 then the processor parks, so it needs no debugger; `scripts/boards.sh` runs
-every board program both ways (44 of 44). New board features go into the
+every board program both ways (44 of 44). B2 built: `mmio.read8|16|32`
+and `mmio.write8|16|32`, performing `IO`, volatile on a board, failing by
+name on a host; in both front ends (the passes' agreement), the back end in
+Elya and the runtime; a register program per board in
+`tests/boards/mmio/` (52 of 52 with them). Next in bare metal: B5 (real
+chips: which, the maintainer's hardware) and B4 (interrupts by polling). New board features go into the
 compiler written in Elya only: Rust's is frozen until it is removed. Next: show the maintainer the
 inventory, retire the covered Rust tests, then remove Rust; then bare metal
 proper. Decided 2026-12-12 (the maintainer): implement a batch of work

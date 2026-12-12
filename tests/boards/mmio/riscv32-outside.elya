@@ -1,0 +1,5 @@
+// An address outside 32 bits fails by name (spec 2026-12-12-elya-bare-metal B2).
+pub fn main() {
+  io.println("before")
+  io.println(int.to_string(mmio.read32(4294967296)))
+}

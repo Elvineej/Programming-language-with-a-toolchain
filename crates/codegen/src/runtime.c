@@ -2523,6 +2523,69 @@ void *elya_cont_copy(void *cont, int64_t hlo, int64_t hhi) {
 /* `main`'s `Int` (or `Unit`) value line, written by the `@main` shim. */
 void elya_main_int(int64_t v) { rt_printf(1, "%lld\n", (long long)v); }
 
+/* `mmio.read8|16|32(addr)` and `mmio.write8|16|32(addr, value)` (spec
+ * 2026-12-12-elya-bare-metal B2): a device register, read or written with a
+ * volatile access of that width on a board; an address outside 32 bits fails
+ * by name. A hosted program has no device registers: it fails by name, in the
+ * evaluator's words. */
+static const char *mmio_name(int64_t width, int write) {
+    if (width == 8) {
+        return write ? "mmio.write8" : "mmio.read8";
+    }
+    if (width == 16) {
+        return write ? "mmio.write16" : "mmio.read16";
+    }
+    return write ? "mmio.write32" : "mmio.read32";
+}
+#ifdef ELYA_FREESTANDING
+static uintptr_t mmio_address(int64_t width, int write, int64_t addr) {
+    if (addr < 0 || (uint64_t)addr > 0xffffffffu) {
+        elya_platform_flush();
+        rt_printf(2, "elya: %s: address %lld is outside the board's 32 bits\n",
+                  mmio_name(width, write), (long long)addr);
+        elya_platform_exit(1);
+    }
+    return (uintptr_t)addr;
+}
+int64_t elya_mmio_read(int64_t width, int64_t addr) {
+    uintptr_t p = mmio_address(width, 0, addr);
+    if (width == 8) {
+        return *(volatile uint8_t *)p;
+    }
+    if (width == 16) {
+        return *(volatile uint16_t *)p;
+    }
+    return *(volatile uint32_t *)p;
+}
+void elya_mmio_write(int64_t width, int64_t addr, int64_t value) {
+    uintptr_t p = mmio_address(width, 1, addr);
+    if (width == 8) {
+        *(volatile uint8_t *)p = (uint8_t)value;
+    } else if (width == 16) {
+        *(volatile uint16_t *)p = (uint16_t)value;
+    } else {
+        *(volatile uint32_t *)p = (uint32_t)value;
+    }
+}
+#else
+static void mmio_hosted(int64_t width, int write) {
+    elya_platform_flush();
+    rt_printf(2, "elya: %s: a hosted program has no device registers (mmio runs on a board)\n",
+              mmio_name(width, write));
+    elya_platform_exit(1);
+}
+int64_t elya_mmio_read(int64_t width, int64_t addr) {
+    (void)addr;
+    mmio_hosted(width, 0);
+    return 0;
+}
+void elya_mmio_write(int64_t width, int64_t addr, int64_t value) {
+    (void)addr;
+    (void)value;
+    mmio_hosted(width, 1);
+}
+#endif
+
 #ifndef ELYA_FREESTANDING
 #include "platform_hosted.c"
 #else

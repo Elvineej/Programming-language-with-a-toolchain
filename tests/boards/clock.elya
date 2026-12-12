@@ -1,0 +1,15 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// The board's clock (spec 2026-12-12-elya-bare-metal B3): it moves, and a
+// sleep waits at least as long as asked, on the host and on each board.
+fn wait(n: Int, slept: Int) -> Int {
+  if n == 0 { slept } else {
+    let a = time.now_ms()
+    let _ = time.sleep_ms(30)
+    let b = time.now_ms()
+    wait(n - 1, if b - a >= 30 { slept + 1 } else { slept })
+  }
+}
+pub fn main() {
+  io.println("slept " <> int.to_string(wait(3, 0)) <> " of 3")
+}

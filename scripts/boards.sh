@@ -71,5 +71,32 @@ $(cat "$work/got.err")"
         fi
     done
 done
+# The device-register programs (spec 2026-12-12-elya-bare-metal B2), one
+# board's each (named for it): a host has no registers, so each is compared
+# with its own .expect (stdout, `status N`, stderr).
+for src in "$root"/tests/boards/mmio/*.elya; do
+    name=$(basename "$src" .elya)
+    case $name in cortex-m3-*) board=cortex-m3 ;; *) board=riscv32 ;; esac
+    if [ $board = cortex-m3 ]; then qemu="qemu-system-arm -M mps2-an385"; else qemu="qemu-system-riscv32 -M virt -bios none"; fi
+    work="$scratch/mmio-$name"
+    mkdir "$work"
+    cp "$src" "$work/p.elya"
+    if ! (cd "$work" && "$elya" build p.elya --target $board -o p.elf > "$work/build.log" 2>&1); then
+        echo "boards: $name: not built"; sed 's/^/  /' "$work/build.log" | head -5
+        failed=$((failed + 1)); continue
+    fi
+    # shellcheck disable=SC2086
+    got=$(cd "$work" && timeout 120 $qemu -display none -serial none -monitor none \
+        -semihosting-config enable=on,target=native -kernel p.elf 2> "$work/got.err"; echo "status $?")
+    got="$got
+$(cat "$work/got.err")"
+    got=$(printf '%s\n' "$got")
+    want=$(cat "${src%.elya}.expect")
+    if [ "$got" = "$want" ]; then agreed=$((agreed + 1)); else
+        echo "boards: $name: got"; echo "$got" | head -4 | sed 's/^/  /'
+        echo "  want"; echo "$want" | head -4 | sed 's/^/  /'
+        failed=$((failed + 1))
+    fi
+done
 echo "boards: $agreed agree, $failed differ"
 [ "$failed" -eq 0 ]

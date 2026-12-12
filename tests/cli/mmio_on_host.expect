@@ -1,0 +1,6 @@
+status 0 stdout 28 stderr 83
+before
+status 1
+ok
+status 0
+elya: mmio.read32: a hosted program has no device registers (mmio runs on a board)

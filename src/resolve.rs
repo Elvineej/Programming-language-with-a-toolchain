@@ -71,7 +71,8 @@ pub fn builtin_arity(full: &str) -> usize {
         "time.now_ms" | "io.read_stdin" | "io.arg_count" | "io.os" | "io.exe_path"
         | "buffer.new" | "array.new" => 0,
         "op.encode" | "op.decode" | "string.byte_at" | "io.write_file" | "io.set_env"
-        | "buffer.push" | "array.push" | "array.get" => 2,
+        | "mmio.write8" | "mmio.write16" | "mmio.write32" | "buffer.push" | "array.push"
+        | "array.get" => 2,
         "string.slice" | "array.set" => 3,
         f if f
             .strip_prefix("int.")
@@ -148,6 +149,13 @@ pub fn builtins() -> &'static [&'static str] {
         "int.ushr",
         "time.now_ms",
         "time.sleep_ms",
+        // Device registers on a board (spec 2026-12-12-elya-bare-metal B2).
+        "mmio.read8",
+        "mmio.read16",
+        "mmio.read32",
+        "mmio.write8",
+        "mmio.write16",
+        "mmio.write32",
         // On an operation `o` of a `with any` clause (2026-10-16).
         "op.name",
         "op.show",
