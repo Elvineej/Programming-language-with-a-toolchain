@@ -1,0 +1,22 @@
+// elya/math's long reduction on a board (spec 2026-12-12-elya-float-functions F3):
+// soft floats and exact integers, the same bits as on the host.
+import elya/math
+fn show(name: String, x: Float, r: Float) -> Unit {
+  io.println(name <> "(" <> int.to_string(float.to_bits(x)) <> ") = " <> float.to_string(r) <> " " <> int.to_string(float.to_bits(r)))
+}
+fn row(x: Float) -> Unit {
+  show("sin", x, math.sin(x))
+  show("cos", x, math.cos(x))
+  show("tan", x, math.tan(x))
+}
+pub fn main() {
+  row(float.of_bits(4699825049472085272))
+  row(float.of_bits(4701340746312056832))
+  row(float.of_bits(-4504553762945236992))
+  row(float.of_bits(4756540486875873280))
+  row(float.of_bits(4936209963552724370))
+  row(float.of_bits(8432616859780293119))
+  row(float.of_bits(-128383115725867620))
+  row(float.of_bits(9218868437227405311))
+  row(float.of_bits(4817745636528479808))
+}

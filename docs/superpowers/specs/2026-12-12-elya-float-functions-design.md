@@ -28,13 +28,22 @@ series in s = f/(2+f). `atan`: the four-interval reduction; `atan2` from it.
 Measured against glibc on 21,108 inputs (each function over small, medium,
 tiny and huge arguments, subnormals, zeros, infinities): every result within
 one ulp (between 1.7% and 19% exactly one ulp apart, the rest equal), but
-for sin, cos and tan of 1e308.
+for sin, cos and tan of 1e308, which needed F3.
 
-## F3. Not yet
+## F3. The long reduction (built)
 
-sin, cos and tan of magnitude 2^20 * pi/2 (about 1.6e6) or more need
-fdlibm's long reduction (`__kernel_rem_pio2`, 2/pi to 1,584 bits): until it
-is written they give NaN rather than a wrong number.
+sin, cos and tan of magnitude 2^20 * pi/2 (about 1.6e6) or more: x = M * 2^E
+(M of 53 bits); x * 2/pi modulo 4 is M times 2/pi's bits from where they
+stop mattering (the earlier ones make a multiple of 4), ten 24-bit limbs of
+fdlibm's table, multiplied exactly in integers; the product's two bits above
+the binary point are n mod 4, the 168 below it the fraction (at least 2^-62
+for any double, so 106 bits remain after it), which a double-double times
+pi/2 (Dekker's product, no fused multiply-add) makes a + b for the kernels.
+Against glibc on 4,548 arguments from 1.6e6 to 1.8e308: all within one ulp
+but the classic worst case 5.319372648326541e255 (and its negative), where
+glibc is the one off: high-precision arithmetic (mpmath, 400 bits) gives
+cos = -4.6871659242546276e-19, Elya's -4.687165924254628e-19 (glibc
+-4.68716592425462e-19).
 
 ## F4. Tests
 

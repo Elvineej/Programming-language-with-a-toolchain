@@ -168,8 +168,8 @@ pub fn ceil(x: Float) -> Float {
 //   granted, provided that this notice is preserved.
 //
 // Their error is under one ulp. Arguments of sin, cos and tan of magnitude
-// 2^20 * pi/2 (about 1.6e6) or more need fdlibm's long reduction, not
-// written yet: they give NaN.
+// 2^20 * pi/2 (about 1.6e6) or more take the long reduction
+// (`rem_pio2_large`), in exact integer arithmetic.
 
 fn mf(b: Int) -> Float { float.of_bits(b) }
 // The high 32 bits, unsigned; signed; and without the sign.
@@ -264,12 +264,101 @@ fn rem_pio2(x: Float, ix: Int) -> MathReduced {
   } else { MathReduced(n, y0, (r -. y0) -. w) }
 }
 
+
+// fdlibm's long reduction for large arguments, in exact integer arithmetic:
+// x = M * 2^E (M an integer of 53 bits); x * 2/pi is M times 2/pi's bits
+// from where they stop mattering modulo 4 (the earlier ones make a multiple
+// of 4), taken in 24-bit limbs (fdlibm's ipio2: 2/pi to 1,248 bits); the
+// product's two bits above the binary point are n mod 4, the 168 below it
+// the fraction, which a double-double times pi/2 makes a + b. The fraction
+// is at least 2^-62 for any double (its closest approach to a multiple of
+// pi/2), and 168 bits leave 106 after it.
+type MathLimbs { MLimbEnd, MLimb(Int, MathLimbs) }
+fn two_over_pi() -> MathLimbs { MLimb(10680707, MLimb(7228996, MLimb(1387004, MLimb(2578385, MLimb(16069853, MLimb(12639074, MLimb(9804092, MLimb(4427841, MLimb(16666979, MLimb(11263675, MLimb(12935607, MLimb(2387514, MLimb(4345298, MLimb(14681673, MLimb(3074569, MLimb(13734428, MLimb(16653803, MLimb(1880361, MLimb(10960616, MLimb(8533493, MLimb(3062596, MLimb(8710556, MLimb(7349940, MLimb(6258241, MLimb(3772886, MLimb(3769171, MLimb(3798172, MLimb(8675211, MLimb(12450088, MLimb(3874808, MLimb(9961438, MLimb(366607, MLimb(15675153, MLimb(9132554, MLimb(7151469, MLimb(3571407, MLimb(2607881, MLimb(12013382, MLimb(4155038, MLimb(6285869, MLimb(7677882, MLimb(13102053, MLimb(15825725, MLimb(473591, MLimb(9065106, MLimb(15363067, MLimb(6271263, MLimb(9264392, MLimb(5636912, MLimb(4652155, MLimb(7056368, MLimb(13614112, MLimbEnd)))))))))))))))))))))))))))))))))))))))))))))))))))) }
+fn limb_at(ls: MathLimbs, i: Int) -> Int { match ls { MLimbEnd -> 0  MLimb(v, rest) -> if i == 0 { v } else { limb_at(rest, i - 1) } } }
+// The window w_0 .. w_9, little-endian: w_i = ipio2[k0 + 9 - i].
+fn window(t: MathLimbs, k0: Int, i: Int) -> MathLimbs { if i == 10 { MLimbEnd } else { MLimb(limb_at(t, k0 + 9 - i), window(t, k0, i + 1)) } }
+// M (as limbs m0, m1, m2) times the window: 13 limbs, little-endian.
+fn product(m0: Int, m1: Int, m2: Int, w: MathLimbs, t: Int, carry: Int) -> MathLimbs {
+  if t == 13 { MLimbEnd } else {
+    let s = carry + m0 * limb_at(w, t) + (if t >= 1 { m1 * limb_at(w, t - 1) } else { 0 }) + (if t >= 2 { m2 * limb_at(w, t - 2) } else { 0 })
+    MLimb(int.and(s, 16777215), product(m0, m1, m2, w, t + 1, int.shr(s, 24)))
+  }
+}
+// The bits of p from pos up, width of them (at most 24).
+fn bits_at(p: MathLimbs, pos: Int, width: Int) -> Int {
+  let li = pos / 24
+  let off = pos - li * 24
+  let v = int.or(int.shr(limb_at(p, li), off), int.shl(limb_at(p, li + 1), 24 - off))
+  int.and(v, int.shl(1, width) - 1)
+}
+// The fraction's chunks c1 .. c7, from the binary point down.
+fn chunks(p: MathLimbs, f: Int, i: Int) -> MathLimbs { if i == 8 { MLimbEnd } else { MLimb(bits_at(p, f - 24 * i, 24), chunks(p, f, i + 1)) } }
+// 2^168 - c (the chunks as one number), for a fraction of 0.5 or more.
+fn complement(c: MathLimbs) -> MathLimbs { match complement_from(c) { MathBorrow(r, _) -> r } }
+type MathBorrow { MathBorrow(MathLimbs, Int) }
+fn complement_from(c: MathLimbs) -> MathBorrow {
+  match c {
+    MLimbEnd -> MathBorrow(MLimbEnd, 1)
+    MLimb(v, rest) -> match complement_from(rest) {
+      MathBorrow(r, add) -> {
+        let s = 16777215 - v + add
+        MathBorrow(MLimb(int.and(s, 16777215), r), int.shr(s, 24))
+      }
+    }
+  }
+}
+fn first_nonzero(c: MathLimbs, i: Int) -> Int { match c { MLimbEnd -> 0 - 1  MLimb(v, rest) -> if v != 0 { i } else { first_nonzero(rest, i + 1) } } }
+// 2^n, for -1074 < n < 1024.
+fn pow2(n: Int) -> Float { if n >= 0 - 1022 { float.of_bits((n + 1023) * 4503599627370496) } else { float.of_bits((n + 1023 + 54) * 4503599627370496) *. mf(4363988038922010624) } }
+// Dekker's exact product of doubles, without a fused multiply-add.
+fn hi26(a: Float) -> Float { let c = 134217729.0 *. a
+  c -. (c -. a) }
+fn rem_pio2_large(x: Float) -> MathReduced {
+  let bits = float.to_bits(x)
+  let m = int.or(int.and(bits, 4503599627370495), 4503599627370496)
+  let e = expo(x) - 1075
+  let k0 = if e - 2 >= 24 { (e - 2) / 24 } else { 0 }
+  let s = e - 24 * (k0 + 1)
+  let f = 216 - s
+  let p = product(int.and(m, 16777215), int.and(int.shr(m, 24), 16777215), int.shr(m, 48), window(two_over_pi(), k0, 0), 0, 0)
+  let n0 = bits_at(p, f, 2)
+  let c = chunks(p, f, 1)
+  let up = limb_at(c, 0) >= 8388608
+  let cc = if up { complement(c) } else { c }
+  let n = if up { n0 + 1 } else { n0 }
+  let a = first_nonzero(cc, 1)
+  if a < 0 { MathReduced(n, 0.0, 0.0) } else {
+    let hi0 = float.of_int(limb_at(cc, a - 1) * 16777216 + limb_at(cc, a)) *. pow2(0 - 24 * (a + 1))
+    let lo0 = float.of_int(limb_at(cc, a + 1) * 16777216 + limb_at(cc, a + 2)) *. pow2(0 - 24 * (a + 3))
+    let fh = hi0 +. lo0
+    let fl = lo0 -. (fh -. hi0)
+    let ph = mf(4609753056924675352)
+    let pl = mf(4364452196894661639)
+    let p0 = fh *. ph
+    let ah = hi26(fh)
+    let al = fh -. ah
+    let bh = hi26(ph)
+    let bl = ph -. bh
+    let err = ((ah *. bh -. p0) +. ah *. bl +. al *. bh) +. al *. bl
+    let t = err +. (fh *. pl +. fl *. ph)
+    let y0 = p0 +. t
+    let y1 = t -. (y0 -. p0)
+    let y0s = if up { neg(y0) } else { y0 }
+    let y1s = if up { neg(y1) } else { y1 }
+    if bits < 0 { MathReduced(0 - n, neg(y0s), neg(y1s)) } else { MathReduced(n, y0s, y1s) }
+  }
+}
+
+// x - n * pi/2 as a + b, for any finite |x| > pi/4.
+fn reduce(x: Float, ix: Int) -> MathReduced { if ix >= 1094263291 { rem_pio2_large(x) } else { rem_pio2(x, ix) } }
+
 // The sine of x, in radians.
 pub fn sin(x: Float) -> Float {
   let ix = hi_abs(x)
   if ix <= 1072243195 { if ix < 1045430272 { x } else { k_sin(x, 0.0, 0) } } else {
-    if ix >= 2146435072 { x -. x } else { if ix >= 1094263291 { nan() } else {
-      match rem_pio2(x, ix) {
+    if ix >= 2146435072 { x -. x } else { {
+      match reduce(x, ix) {
         MathReduced(n, a, b) -> {
           let q = int.and(n, 3)
           if q == 0 { k_sin(a, b, 1) } else { if q == 1 { k_cos(a, b) } else { if q == 2 { neg(k_sin(a, b, 1)) } else { neg(k_cos(a, b)) } } }
@@ -283,8 +372,8 @@ pub fn sin(x: Float) -> Float {
 pub fn cos(x: Float) -> Float {
   let ix = hi_abs(x)
   if ix <= 1072243195 { if ix < 1044816030 { 1.0 } else { k_cos(x, 0.0) } } else {
-    if ix >= 2146435072 { x -. x } else { if ix >= 1094263291 { nan() } else {
-      match rem_pio2(x, ix) {
+    if ix >= 2146435072 { x -. x } else { {
+      match reduce(x, ix) {
         MathReduced(n, a, b) -> {
           let q = int.and(n, 3)
           if q == 0 { k_cos(a, b) } else { if q == 1 { neg(k_sin(a, b, 1)) } else { if q == 2 { neg(k_cos(a, b)) } else { k_sin(a, b, 1) } } }
@@ -298,8 +387,8 @@ pub fn cos(x: Float) -> Float {
 pub fn tan(x: Float) -> Float {
   let ix = hi_abs(x)
   if ix <= 1072243195 { if ix < 1044381696 { x } else { k_tan(x, 0.0, 1) } } else {
-    if ix >= 2146435072 { x -. x } else { if ix >= 1094263291 { nan() } else {
-      match rem_pio2(x, ix) { MathReduced(n, a, b) -> k_tan(a, b, 1 - 2 * int.and(n, 1)) }
+    if ix >= 2146435072 { x -. x } else { {
+      match reduce(x, ix) { MathReduced(n, a, b) -> k_tan(a, b, 1 - 2 * int.and(n, 1)) }
     } }
   }
 }

@@ -1064,7 +1064,10 @@ board and in the evaluator; checked against the hardware on 20 million
 doubles). Then `sin`, `cos`, `tan`, `exp`, `log`, `atan`, `atan2` (spec
 2026-12-12-elya-float-functions), written in Elya in `elya/math` (fdlibm's
 algorithms), so the evaluator and every back end agree bit for bit with no
-change to either compiler; within one ulp of glibc on 21,108 inputs. `scripts/golden.sh` now names
+change to either compiler; within one ulp of glibc on 21,108 inputs; sin,
+cos and tan of any size (the long reduction in exact integers, within one
+ulp on 4,548 arguments up to 1.8e308, better than glibc on the classic worst
+case). `scripts/golden.sh` now names
 a program that gave no answer (f36dc60's Linux release run had one, unnamed).
 **The compiler in Elya's scale** (spec 2026-12-12-elya-scale):
 `scripts/scale.sh`, any `elya`, the complexity tests' shapes at n and 2n,

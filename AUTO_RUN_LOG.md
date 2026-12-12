@@ -196,6 +196,7 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   within one ulp of glibc on 21,108 inputs; golden 1,831 (a new program:
   native and the evaluator give the same bits), boards 64 of 64 (the same
   program on soft floats); the whole Rust suite passes.
+- The long reduction (F3): golden 1,832, boards 68 of 68.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 
