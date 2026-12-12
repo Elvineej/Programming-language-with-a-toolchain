@@ -3101,15 +3101,17 @@ fn a_unit_literal_compiles_natively() {
 }
 
 #[test]
-fn a_unit_main_prints_its_text_then_its_word() {
-    // A Unit-valued main compiles: the shim prints main's word, which for Unit
-    // is 0, after the program's text (plan Task 11: A9's main is
-    // `io.println(...)`). The text is compared with the evaluator's output.
+fn a_unit_main_prints_its_text_and_no_word() {
+    // A Unit-valued main compiles and prints its text, then nothing: a `Unit`
+    // main has no value line (spec 2026-12-12-elya-unit-main; until then the
+    // shim printed 0). The text is compared with the evaluator's output.
     let src = "pub fn main() { io.println(\"hi\") }\n";
     let dir = temp_dir("unit-main");
     let core = lower_src(src);
     let exe = compile_and_link(&core, &dir, "unit-main");
-    let (text, value) = native_text_value(&exe, "unit-main");
+    let out = native(&exe).output().expect("run produced binary");
+    assert!(out.status.success(), "binary exited {:?}", out.status);
+    let text = String::from_utf8(out.stdout).expect("native stdout must be UTF-8");
     let session = Session::new();
     let (m, pd) = parse_module(&session, src);
     assert!(pd.is_empty(), "parse: {pd:?}");
@@ -3120,7 +3122,6 @@ fn a_unit_main_prints_its_text_then_its_word() {
         "native text diverges from the evaluator"
     );
     assert_eq!(text, "hi\n");
-    assert_eq!(value, "0", "Unit's word");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -3167,8 +3168,7 @@ fn a_state_passing_tail_loop_is_bounded_natively_at_a_million() {
     let out = native(&exe).output().expect("run produced binary");
     diagnose_crash(&out.status, "state-tail-million");
     assert!(out.status.success(), "binary exited {:?}", out.status);
-    let (text, _unit_word) =
-        split_text_and_value(&String::from_utf8_lossy(&out.stdout), "state-tail-million");
+    let text = String::from_utf8_lossy(&out.stdout);
     assert_eq!(
         text, "x\n",
         "the state-passing tail loop must run to completion at N = 1_000_000 and print exactly one line"

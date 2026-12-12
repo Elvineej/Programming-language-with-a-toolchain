@@ -58,7 +58,7 @@ fn expected(name: &str, text: &str) -> Expect {
     match (o.error, o.line) {
         (None, Some(Ok(line))) => Expect {
             status: 0,
-            stdout: format!("{}{line}\n", o.output),
+            stdout: elya::with_line(&o.output, &line),
             diagnostics: format!(
                 "{}{}",
                 o.errors,

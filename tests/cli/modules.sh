@@ -10,5 +10,8 @@ P
 echo "status $?"
 "$ELYA" check main.elya
 echo "status $?"
-"$ELYA" build main.elya && ./main$X
+"$ELYA" build main.elya > said
+echo "status $?"
+sed 's/\.exe$//' said
+./main$X
 echo "status $?"

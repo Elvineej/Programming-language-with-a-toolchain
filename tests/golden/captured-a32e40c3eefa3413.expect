@@ -1,5 +1,4 @@
-status 0 stdout 44 diagnostics 0
+status 0 stdout 42 diagnostics 0
 add_one: 42
 twice_add3: 16
 sum_to(10): 55
-0

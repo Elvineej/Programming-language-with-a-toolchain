@@ -1,9 +1,8 @@
-status 0 stdout 265 stderr 0
+status 0 stdout 261 stderr 0
 a "b"
 c|in
 |x y
 1
-0
 status 0
 elya trace 1
 io.write_file("t.txt", "a \"b\"\nc") = Unit
@@ -16,7 +15,6 @@ a "b"
 c|in
 |x y
 1
-0
 status 0
 main.elya
 trace.txt

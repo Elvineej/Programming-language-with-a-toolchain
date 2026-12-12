@@ -1,10 +1,9 @@
-status 0 stdout 51 stderr 0
+status 0 stdout 56 stderr 0
 42
-0
 status 0
 ok
 status 0
+status 0
 built main
 42
-0
 status 0

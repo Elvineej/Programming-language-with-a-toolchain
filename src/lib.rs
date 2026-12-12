@@ -142,6 +142,17 @@ pub fn run_source(name: &str, text: &str) -> Result<String, String> {
 /// What `elya run` shows (spec 2026-10-16-elya-differential-sweep): the
 /// program's output, kept when the run fails (D1), and main's value. `error` is
 /// the rendered diagnostic of a front-end or runtime failure.
+/// What a run prints on stdout: its output, then main's value line and a
+/// newline, or nothing more for a `Unit` main, whose line is empty (spec
+/// 2026-12-12-elya-unit-main).
+pub fn with_line(output: &str, line: &str) -> String {
+    if line.is_empty() {
+        output.to_string()
+    } else {
+        format!("{output}{line}\n")
+    }
+}
+
 pub struct RunOutcome {
     pub output: String,
     /// What the program wrote on stderr with `io.eprintln`, kept as `output`
@@ -152,7 +163,9 @@ pub struct RunOutcome {
     pub value: Option<Result<i64, String>>,
     /// The value line `elya run --value` and a native binary print after the
     /// output: main's value as a literal (spec 2026-10-30-elya-main-values D1;
-    /// `Unit` is `0`), or why it has none (a function is not data, D2).
+    /// empty for `Unit`, which prints no line: spec 2026-12-12-elya-unit-main),
+    /// or why it has none (a function is not data, D2). [`with_line`] puts it
+    /// after the output as it is printed.
     pub line: Option<Result<String, String>>,
     pub error: Option<String>,
     /// The status `io.exit` ended the run with (spec 2026-11-28-elya-io-exit
@@ -218,7 +231,9 @@ impl RunOutcome {
                 errors,
                 line: Some(match &v {
                     eval::Value::Int(n) => Ok(n.to_string()),
-                    eval::Value::Unit => Ok("0".to_string()),
+                    // A `Unit` main prints no line (spec 2026-12-12-elya-unit-main,
+                    // amending 2026-10-30-elya-main-values D1, where it printed `0`).
+                    eval::Value::Unit => Ok(String::new()),
                     other => literal::show(types, other)
                         .map_err(|what| format!("main's value is {what}, which is not data")),
                 }),

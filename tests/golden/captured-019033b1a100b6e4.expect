@@ -1,5 +1,4 @@
-status 0 stdout 39 diagnostics 0
+status 0 stdout 37 diagnostics 0
 test: passed
 result: 42
 asked for: 6
-0

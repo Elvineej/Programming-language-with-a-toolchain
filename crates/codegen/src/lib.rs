@@ -269,7 +269,8 @@ fn fn_type_of<'ctx>(
 
 /// Whether `main`'s value line is its literal, written by the reflection table
 /// after the run (spec 2026-10-30-elya-main-values D1), rather than the shim's
-/// `%lld`. An `Int` main prints its digits and a `Unit` main `0`, as always.
+/// `%lld`. An `Int` main prints its digits; a `Unit` main prints nothing
+/// (spec 2026-12-12-elya-unit-main; until then `0`).
 pub(crate) fn main_shows_value(ty: &Ty) -> bool {
     !matches!(ty, Ty::Base(TyCon::Int) | Ty::Base(TyCon::Unit))
 }
@@ -3632,7 +3633,8 @@ fn build_module<'ctx>(ctx: &'ctx Context, core: &CoreModule) -> Result<Module<'c
         .try_as_basic_value()
         .left()
         .ok_or_else(|| internal("elya_start did not return a value"))?;
-    if !shows_value {
+    // A `Unit` main prints no line (spec 2026-12-12-elya-unit-main).
+    if !shows_value && !matches!(main_ty, Ty::Base(TyCon::Unit)) {
         b.build_call(main_int, &[v.into()], "").map_err(internal)?;
     }
     // AFTER the answer, so a stats dump can never interleave with the value the

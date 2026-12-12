@@ -40,10 +40,7 @@ fn float_bits_natively_as_the_evaluator() {
     let dir = temp_dir("bits");
     let o = run(&build(&bits_program(), &dir));
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    assert_eq!(
-        String::from_utf8_lossy(&o.stdout),
-        format!("{}0\n", bits_out())
-    );
+    assert_eq!(String::from_utf8_lossy(&o.stdout), bits_out());
 }
 
 #[test]

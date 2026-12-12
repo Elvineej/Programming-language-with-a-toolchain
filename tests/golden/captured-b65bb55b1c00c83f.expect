@@ -1,4 +1,4 @@
-status 0 stdout 231 diagnostics 0
+status 0 stdout 229 diagnostics 0
 0
 -9223372036854775808
 4609434218613702656
@@ -15,4 +15,3 @@ status 0 stdout 231 diagnostics 0
 4681608360884174848
 nan
 -1
-0

@@ -1,3 +1,2 @@
-status 0 stdout 31 diagnostics 0
+status 0 stdout 29 diagnostics 0
 Q.take(-9223372036854775808)
-0

@@ -1038,9 +1038,11 @@ They found three driver bugs, fixed: a stray argument before `--` was
 ignored (`run --record p.elya p.elya` overwrote the program with its
 trace); `run` left the program and its `.ll` behind, overwriting a user's
 file of that name; and the language had no way to remove a file (new
-`io.remove_file`, both compilers, the runtime). Seen, not changed: a native
-program whose `main` returns Unit prints `0` (golden records it), where
-Rust's evaluator `run` prints nothing. Next: show the maintainer the
+`io.remove_file`, both compilers, the runtime). **A `Unit` main prints
+nothing** (spec 2026-12-12-elya-unit-main, amending main-values D1: hello
+printed `Hello, Elya!` then `0`); 198 golden expectations lost their `0`.
+`build` names its default output `.exe` on Windows, as Rust's does (the CLI
+tests found it on the Windows runner). Next: show the maintainer the
 inventory, retire the covered Rust tests, then remove Rust; then bare metal
 proper. Decided 2026-12-12 (the maintainer): implement a batch of work
 first, then test and fix what fails, where that is faster than testing each

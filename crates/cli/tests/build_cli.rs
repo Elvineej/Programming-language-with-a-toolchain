@@ -154,7 +154,7 @@ fn a_program_with_only_warnings_builds() {
     );
     let run = Command::new(&exe).output().expect("run produced binary");
     assert!(run.status.success(), "{run:?}");
-    assert_eq!(String::from_utf8_lossy(&run.stdout), "tick\ndone\n0\n");
+    assert_eq!(String::from_utf8_lossy(&run.stdout), "tick\ndone\n");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -281,8 +281,9 @@ fn elya_build_of_a_2000_line_main_runs() {
     assert!(out.status.success(), "binary exited {:?}", out.status);
     let text = String::from_utf8_lossy(&out.stdout);
     let lines: Vec<&str> = text.lines().collect();
-    // 2000 lines, then main's value (a `Unit` main prints 0).
-    assert_eq!(lines.len(), 2001);
+    // 2000 lines, and no value line: a `Unit` main prints none (spec
+    // 2026-12-12-elya-unit-main).
+    assert_eq!(lines.len(), 2000);
     assert_eq!(lines[1999], "1999");
     std::fs::remove_dir_all(&dir).ok();
 }

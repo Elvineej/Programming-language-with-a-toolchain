@@ -47,7 +47,7 @@ fn buffers_natively_are_the_evaluators_under_a_collection_at_every_allocation() 
         assert_eq!(String::from_utf8_lossy(&out.stdout), want, "{stress:?}");
     }
     let o = elya::run_source_outcome_with("t.elya", BUILDS, &mut |_| None);
-    assert_eq!(format!("{}{}\n", o.output, o.line.unwrap().unwrap()), want);
+    assert_eq!(elya::with_line(&o.output, &o.line.unwrap().unwrap()), want);
     std::fs::remove_dir_all(&dir).ok();
 }
 

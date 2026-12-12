@@ -75,9 +75,7 @@ fn run_case(
     );
     assert!(output.stderr.is_empty(), "{}: {output:?}", case.name);
     let stdout = String::from_utf8(output.stdout).expect("native parser output is UTF-8");
-    let dump = stdout
-        .strip_suffix("0\n")
-        .expect("native runtime appends main's Unit value line");
+    let dump = stdout.as_str();
     support::assert_dump(&support::case_label(case), dump, &case.dump);
     elapsed
 }

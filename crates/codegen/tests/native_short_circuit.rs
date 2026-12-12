@@ -43,7 +43,7 @@ fn stdout(src: &str, tag: &str) -> String {
 #[test]
 fn short_circuits_natively_as_the_evaluator_does() {
     assert_eq!(stdout(SKIPPED, "skipped"), format!("{SKIPPED_VALUE}\n"));
-    assert_eq!(stdout(ORDER, "order"), format!("{ORDER_OUT}0\n"));
+    assert_eq!(stdout(ORDER, "order"), ORDER_OUT);
     assert_eq!(stdout(GUARD, "guard"), format!("{GUARD_VALUE}\n"));
     assert_eq!(stdout(TAIL, "tail"), format!("{TAIL_VALUE}\n"));
     assert_eq!(stdout(MULTI, "multi"), format!("{MULTI_VALUE}\n"));

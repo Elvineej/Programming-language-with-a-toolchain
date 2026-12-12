@@ -27,7 +27,7 @@ pub fn statuses() -> String {
 }
 
 /// What [`statuses`] prints natively, where the child's line comes in order.
-pub const STATUSES_OUT: &str = "0\n3\nbefore\nchild\nafter 0\n0\n";
+pub const STATUSES_OUT: &str = "0\n3\nbefore\nchild\nafter 0\n";
 
 /// A program running something that is not there.
 pub const MISSING: &str = "pub fn main() / {IO} { io.println(\"x\")\n let r = io.run(\"elya-no-such-program-here\")\n io.println(int.to_string(r)) }\n";

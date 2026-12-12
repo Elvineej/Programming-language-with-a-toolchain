@@ -87,7 +87,7 @@ const DECLS: &str = "type Option(a) { None, Some(a) }\n\
 fn every_data_main_prints_its_literal() {
     for (body, want) in [
         ("7", "7"),
-        ("Unit", "0"),
+        ("Unit", ""),
         ("True", "True"),
         ("1.5", "1.5"),
         // `0.0 *. -1.0`, not `-0.0`: after `io.println(..)` on the same line a
@@ -108,7 +108,13 @@ fn every_data_main_prints_its_literal() {
             ("out\n", Ok(want)),
             "{body}"
         );
-        assert_eq!(native_run(&src, "data"), (text, line), "{body} natively");
+        // What the binary prints, whole: a `Unit` main prints no value line
+        // (spec 2026-12-12-elya-unit-main), so it is compared as printed.
+        let (nt, nl) = native_run(&src, "data");
+        let printed = |t: &str, l: &Result<String, String>| {
+            elya::with_line(t, l.as_deref().expect("a value"))
+        };
+        assert_eq!(printed(&nt, &nl), printed(&text, &line), "{body} natively");
     }
 }
 

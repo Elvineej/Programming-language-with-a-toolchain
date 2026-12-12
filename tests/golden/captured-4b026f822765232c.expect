@@ -1,4 +1,3 @@
-status 0 stdout 30 diagnostics 0
+status 0 stdout 28 diagnostics 0
 caught: division by zero
 -1
-0

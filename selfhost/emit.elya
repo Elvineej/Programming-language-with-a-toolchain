@@ -1132,27 +1132,29 @@ fn prelude() -> String {
   "declare { i64, i1 } @llvm.smul.with.overflow.i64(i64, i64)\n\n"
 }
 // The entry: `main`'s value printed as the Rust back end prints it, an
-// `Int` (or `Unit`, 0) by `elya_main_int` after the program, a `Bool` by
-// name.
+// `Int` by `elya_main_int` after the program, a `Bool` by name, a `Unit`
+// not at all (spec 2026-12-12-elya-unit-main).
 // Whether `main` answers a `Float`: printed by its text, as the Rust back
 // end prints it (spec 2026-11-28-elya-float-in-elya D4).
-fn main_float(fs: List(CFn)) -> Bool {
-  match fs { Nil -> False  Cons(CFn(n, _, b), rest) -> if n == "main" { match ty_of(b) { TB(1) -> True  _ -> False } } else { main_float(rest) } }
+// 1 a `Float` main, 4 a `Unit` one, else 0.
+fn main_kind(fs: List(CFn)) -> Int { if main_is(fs, 1) { 1 } else { if main_is(fs, 4) { 4 } else { 0 } } }
+fn main_is(fs: List(CFn), k: Int) -> Bool {
+  match fs { Nil -> False  Cons(CFn(n, _, b), rest) -> if n == "main" { match ty_of(b) { TB(j) -> j == k  _ -> False } } else { main_is(rest, k) } }
 }
-fn entry(cx: ECx, main_lt: LTy, fl: Bool, rf: Refl) -> String {
+fn entry(cx: ECx, main_lt: LTy, mk: Int, rf: Refl) -> String {
   match rf { Refl(True, globals, node) -> globals <> "define i64 @elya_entry() {\nentry:\n  %v = call tailcc " <> lt_text(main_lt) <> " @elya.main()\n" <>
     (if main_lt == LPtr { "  %w = ptrtoint ptr %v to i64\n" } else { "  %w = add i64 %v, 0\n" }) <>
     "  call void @elya_trace_finish()\n  %s = call ptr @elya_any_show(i64 " <> stag(cx) <> ", ptr @.any_table, ptr @.any_names, i64 " <> int.to_string(node) <> ", i64 %w, ptr @.any_before, ptr @.any_after)\n  call void @elya_println(ptr %s)\n  ret i64 0\n}\n\n" <> main_shim(cx, False)
-  Refl(False, globals, _) -> globals <> entry_plain(cx, main_lt, fl) }
+  Refl(False, globals, _) -> globals <> entry_plain(cx, main_lt, mk) }
 }
-fn entry_plain(cx: ECx, main_lt: LTy, fl: Bool) -> String {
+fn entry_plain(cx: ECx, main_lt: LTy, mk: Int) -> String {
   "@.true = private unnamed_addr constant [4 x i8] c\"True\"\n@.false = private unnamed_addr constant [5 x i8] c\"False\"\n\n" <>
   "define i64 @elya_entry() {\nentry:\n  %v = call tailcc " <> lt_text(main_lt) <> " @elya.main()\n" <>
   (if main_lt == LI1 {
     "  %t = call ptr @elya_str_lit(i64 " <> stag(cx) <> ", ptr @.true, i64 4)\n  call void @elya_gc_push(ptr %t)\n  %f = call ptr @elya_str_lit(i64 " <> stag(cx) <> ", ptr @.false, i64 5)\n  call void @elya_gc_pop()\n  %s = select i1 %v, ptr %t, ptr %f\n  call void @elya_println(ptr %s)\n  ret i64 0\n}\n\n"
-  } else { if fl {
+  } else { if mk == 1 {
     "  %s = call ptr @elya_float_to_string(i64 " <> stag(cx) <> ", i64 %v)\n  call void @elya_println(ptr %s)\n  ret i64 0\n}\n\n"
-  } else { "  ret i64 %v\n}\n\n" } }) <> main_shim(cx, !(main_lt == LI1 || fl))
+  } else { "  ret i64 %v\n}\n\n" } }) <> main_shim(cx, !(main_lt == LI1 || mk == 1 || mk == 4))
 }
 fn main_shim(cx: ECx, prints: Bool) -> String {
   "define i32 @main(i32 %0, ptr %1) {\nentry:\n  call void @elya_gc_init(ptr @.gc_desc, i64 " <> int.to_string(rows(cx)) <> ")\n  call void @elya_eq_init(ptr @.eq_float, i64 " <> int.to_string(n_ctors(cx)) <> ")\n  call void @elya_handle_end_init(ptr @elya_rt_handle_end)\n" <>
@@ -2277,7 +2279,7 @@ pub fn emit_module(m0: CModule) -> String {
       let rall = reflect_all(cx0, ts, fs)
       let cx = match cx0 { ECx(a, b, c, d, _) -> ECx(a, b, c, d, match rall { RAll(_, ns) -> ns }) }
       match emit_fns(cx, fs, Emit(buffer.new(), 0, "entry", Mx(Nil, Nil, Nil, 0, Nil, FRows(Nil, Nil, 0)), 0)) {
-        Emit(body, _, _, Mx(ss, _, rws, _, _, fr), _) -> buffer.finish(buffer.push(emit_strs(rev(ss), buffer.push(buffer.new(), prelude() <> tables(cx, rev(rws), fr))), buffer.finish(body) <> entry(cx, match sig_of(sigs, "main") { ESig(_, _, r) -> r }, main_float(fs), match rall { RAll(rf, _) -> rf })))
+        Emit(body, _, _, Mx(ss, _, rws, _, _, fr), _) -> buffer.finish(buffer.push(emit_strs(rev(ss), buffer.push(buffer.new(), prelude() <> tables(cx, rev(rws), fr))), buffer.finish(body) <> entry(cx, match sig_of(sigs, "main") { ESig(_, _, r) -> r }, main_kind(fs), match rall { RAll(rf, _) -> rf })))
       }
     }
   }

@@ -1,5 +1,5 @@
-status 0 stdout 302 stderr 0
-status 0: slept 150 0 
+status 0 stdout 300 stderr 0
+status 0: slept 150 
 status 1: 
   says: replay diverged at entry 2
   says: time.sleep_ms(5)

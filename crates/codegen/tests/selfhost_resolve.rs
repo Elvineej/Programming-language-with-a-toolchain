@@ -4,7 +4,7 @@
 //! spec docs/superpowers/specs/2026-11-15-elya-resolution-in-elya-design.md
 //! D4, D5): `selfhost/resolve.elya` compiled and run on every program the
 //! evaluator's test compares, each equal to `elya resolve --dump` byte for
-//! byte (only the native runtime's final Unit value line is removed), and
+//! byte (a `Unit` main prints no value line: spec 2026-12-12-elya-unit-main), and
 //! the largest program timed against Rust.
 
 #[path = "../../../tests/support/selfhost_parse.rs"]
@@ -48,9 +48,7 @@ fn run(executable: &Path, root: &Path, std: &Path, name: &str, want: &str) -> Du
     );
     assert!(output.stderr.is_empty(), "{name}: {output:?}");
     let stdout = String::from_utf8(output.stdout).expect("UTF-8 output");
-    let dump = stdout
-        .strip_suffix("0\n")
-        .expect("the native runtime appends main's Unit value line");
+    let dump = stdout.as_str();
     parse_support::assert_dump(name, dump, want);
     elapsed
 }

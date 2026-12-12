@@ -128,7 +128,7 @@ fn elya_run_value_prints_main_as_a_native_binary_does() {
         &["--value"],
     );
     assert!(unit.status.success(), "{unit:?}");
-    assert_eq!(String::from_utf8_lossy(&unit.stdout), "x\n0\n");
+    assert_eq!(String::from_utf8_lossy(&unit.stdout), "x\n");
     // Every data type's literal (spec 2026-10-30-elya-main-values D1; until then
     // a `Bool` main was refused by name: a changed expectation).
     let boolean = run(

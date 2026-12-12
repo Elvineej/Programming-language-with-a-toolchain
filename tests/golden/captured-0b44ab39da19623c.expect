@@ -1,4 +1,4 @@
-status 0 stdout 30 diagnostics 0
+status 0 stdout 28 diagnostics 0
 42
 3.5
 ready
@@ -7,4 +7,3 @@ ready
 é
 1.5
 4
-0

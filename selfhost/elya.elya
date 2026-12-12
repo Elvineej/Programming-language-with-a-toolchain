@@ -365,7 +365,7 @@ pub fn main() / {IO} {
         2 } else {
       match made(Opts(file, "", "", flag_value(2, "--std", default_std())), False, has_flag(2, "--dump"), True) { Made(status, _) -> status } }
     } else {
-      match build(Opts(file, flag_value(2, "-o", stem(file) <> (if target() == "host" { "" } else { ".elf" })), flag_value(2, "--runtime", default_runtime()), flag_value(2, "--std", default_std())), False, has_flag(2, "--dump")) { Made(status, _) -> status }
+      match build(Opts(file, flag_value(2, "-o", stem(file) <> (if target() != "host" { ".elf" } else { if io.os() == "windows" { ".exe" } else { "" } })), flag_value(2, "--runtime", default_runtime()), flag_value(2, "--std", default_std())), False, has_flag(2, "--dump")) { Made(status, _) -> status }
     } }
   } } } } } } })
 }

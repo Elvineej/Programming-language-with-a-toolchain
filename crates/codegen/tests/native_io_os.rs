@@ -45,7 +45,7 @@ fn io_os_natively_answers_as_the_evaluator_does() {
     let o = run(&build(PROGRAM, &dir), &[]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let want = elya::run_source_outcome("main.elya", PROGRAM).output;
-    assert_eq!(String::from_utf8_lossy(&o.stdout), format!("{want}0\n"));
+    assert_eq!(String::from_utf8_lossy(&o.stdout), want);
 }
 
 #[test]
@@ -60,5 +60,5 @@ fn io_os_natively_is_recorded_and_replayed() {
     let other = dir.join("other.trace");
     std::fs::write(&other, "elya trace 1\nio.os() = \"windows\"\n").expect("write a trace");
     let again = run(&exe, &[("ELYA_REPLAY", &other)]);
-    assert_eq!(String::from_utf8_lossy(&again.stdout), "windows\n0\n");
+    assert_eq!(String::from_utf8_lossy(&again.stdout), "windows\n");
 }

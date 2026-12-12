@@ -63,11 +63,7 @@ fn native_proof() {
             "native checker: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let stdout = String::from_utf8(output.stdout).expect("UTF-8");
-        stdout
-            .strip_suffix("0\n")
-            .expect("native runtime appends main's Unit value line")
-            .to_owned()
+        String::from_utf8(output.stdout).expect("UTF-8")
     };
     let corpus = parse_support::corpus(&root);
     let texts = corpus
@@ -171,9 +167,7 @@ fn native_proof() {
             .expect("run native checker");
         assert!(output.status.success(), "F6-{:02}: {output:?}", i + 1);
         let stdout = String::from_utf8(output.stdout).expect("UTF-8");
-        let got = stdout
-            .strip_suffix("0\n")
-            .expect("native runtime appends main's Unit value line");
+        let got = stdout.as_str();
         parse_support::assert_dump(&format!("F6-{:02}", i + 1), got, &want);
     }
     let (name, text, _) = largest.expect("a program in the built stages");

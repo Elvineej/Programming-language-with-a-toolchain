@@ -21,7 +21,7 @@ fn evaluated(src: &str) -> String {
     let o = elya::run_source_outcome_with("main.elya", src, &mut no_files);
     assert!(o.error.is_none(), "{:?}", o.error);
     let line = o.line.expect("a value line").expect("a value");
-    format!("{}{line}\n", o.output)
+    elya::with_line(&o.output, &line)
 }
 
 /// The native binary's stdout (its output, then main's value line).

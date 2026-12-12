@@ -451,7 +451,7 @@ fn value_cmd(args: &[String], host: elya::eval::Host) -> ExitCode {
     surface_warnings(path, &text);
     match o.line {
         Some(Ok(line)) => {
-            println!("{line}");
+            print!("{}", elya::with_line("", &line));
             ExitCode::SUCCESS
         }
         Some(Err(why)) => {

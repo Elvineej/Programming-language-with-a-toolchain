@@ -53,7 +53,7 @@ fn io_exe_path_natively_names_the_program_and_its_copy() {
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(
         String::from_utf8_lossy(&o.stdout),
-        format!("{}\n0\n", plain(&exe))
+        format!("{}\n", plain(&exe))
     );
     // Copied elsewhere, it names the copy: the answer is asked, not built in.
     let other = dir.join("elsewhere");
@@ -63,7 +63,7 @@ fn io_exe_path_natively_names_the_program_and_its_copy() {
     let o = run(&copy, &[]);
     assert_eq!(
         String::from_utf8_lossy(&o.stdout),
-        format!("{}\n0\n", plain(&copy))
+        format!("{}\n", plain(&copy))
     );
 }
 
@@ -85,6 +85,6 @@ fn io_exe_path_natively_is_recorded_and_replayed() {
     let again = run(&exe, &[("ELYA_REPLAY", &other)]);
     assert_eq!(
         String::from_utf8_lossy(&again.stdout),
-        "/opt/elya/bin/elya\n0\n"
+        "/opt/elya/bin/elya\n"
     );
 }

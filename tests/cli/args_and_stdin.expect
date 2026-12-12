@@ -1,4 +1,4 @@
-status 0 stdout 120 stderr 0
+status 0 stdout 116 stderr 0
 0: one
 1: two words
 2: -x
@@ -7,10 +7,8 @@ count 4
 input: from stdin
 
 again: []
-0
 status 0
 count 0
 input: 
 again: []
-0
 status 0

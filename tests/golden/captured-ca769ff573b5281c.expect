@@ -1,8 +1,7 @@
-status 0 stdout 132 diagnostics 0
+status 0 stdout 130 diagnostics 0
 recorded: 42
 elya trace 1
 Input.read_number(7) = 41
 
 replayed: 42
 diverged: asked Input.read_number(8), held Input.read_number(7)
-0

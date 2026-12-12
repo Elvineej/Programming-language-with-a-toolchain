@@ -1,6 +1,5 @@
-status 0 stdout 5 diagnostics 1458
+status 0 stdout 3 diagnostics 1458
 ok
-0
 [33m[E0431] Warning:[0m unreachable match arm
    [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0madt-2085.elya:2:35[38;5;246m][0m
    [38;5;246m│[0m

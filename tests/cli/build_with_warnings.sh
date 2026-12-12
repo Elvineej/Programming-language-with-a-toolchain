@@ -6,6 +6,6 @@ pub fn main() { io.println(int.to_string(f(Some(4)))) }
 P
 "$ELYA" build w.elya > out 2> err
 echo "status $?"
-cat out
+sed 's/\.exe$//' out
 grep -c "Warning" err
 ./w$X

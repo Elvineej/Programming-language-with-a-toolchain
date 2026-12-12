@@ -60,6 +60,12 @@ fn text(out: &Output) -> String {
     }
 }
 
+/// All a `Unit` main's binary printed: it prints no value line (spec
+/// 2026-12-12-elya-unit-main).
+fn unit_text(out: &Output) -> String {
+    String::from_utf8(out.stdout.clone()).expect("UTF-8")
+}
+
 /// The message of a native failure: stderr is exactly `elya: <message>\n`.
 fn failure(out: &Output, code: i32) -> String {
     let e = String::from_utf8(out.stderr.clone()).expect("UTF-8");
@@ -89,7 +95,7 @@ fn an_evaluator_trace_replays_natively() {
     std::fs::write(&t, &trace).unwrap();
     let native = run(&exe, &[("ELYA_REPLAY", &t)]);
     assert!(native.status.success(), "{native:?}");
-    assert_eq!(text(&native), out);
+    assert_eq!(unit_text(&native), out);
     // A hand-written trace is the world, natively too.
     std::fs::write(
         &t,
@@ -97,7 +103,7 @@ fn an_evaluator_trace_replays_natively() {
     )
     .unwrap();
     let native = run(&exe, &[("ELYA_REPLAY", &t)]);
-    assert_eq!(text(&native), "slept\n150\n");
+    assert_eq!(unit_text(&native), "slept\n150\n");
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -117,7 +123,7 @@ fn a_native_trace_replays_in_both() {
     let again = run(&exe, &[("ELYA_REPLAY", &t)]);
     assert_eq!(again.stdout, live.stdout);
     let eval = run_source_replaying("c.elya", CLOCK, &trace).expect("the evaluator replays it");
-    assert_eq!(eval, text(&live));
+    assert_eq!(eval, unit_text(&live));
     // The timers example, recorded natively, replays in the evaluator.
     let timers = include_str!("../../../examples/08_timers.elya");
     let exe = build(timers, &dir, "timers");
@@ -157,7 +163,7 @@ fn replay_failures_have_the_evaluators_words() {
     std::fs::write(&t, trace).unwrap();
     let native = run(&exe, &[("ELYA_REPLAY", &t)]);
     assert_eq!(
-        text(&native),
+        unit_text(&native),
         run_source_replaying("c.elya", CLOCK, trace).unwrap()
     );
     std::fs::write(&t, "not a trace\n").unwrap();
@@ -248,7 +254,7 @@ fn the_trace_is_read_as_the_evaluator_reads_it() {
             let (native, eval) = both_read(&exe, &dir, trace.as_bytes());
             let eval = eval.unwrap_or_else(|e| panic!("{trace:?}: the evaluator refused: {e}"));
             assert!(native.status.success(), "{trace:?}: {native:?}");
-            assert_eq!(text(&native), eval, "{trace:?}");
+            assert_eq!(unit_text(&native), eval, "{trace:?}");
         }
     }
     let mut bad = format!("elya trace 1\n{good}").into_bytes();

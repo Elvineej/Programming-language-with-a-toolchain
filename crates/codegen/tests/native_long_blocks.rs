@@ -40,7 +40,7 @@ fn both(src: String, tag: &'static str) -> (String, String) {
         .spawn(move || {
             let o = elya::run_source_outcome_with("main.elya", &src, &mut no_files);
             assert!(o.error.is_none(), "{tag}: {:?}", o.error);
-            let want = format!("{}{}\n", o.output, o.line.expect("a value").expect("data"));
+            let want = elya::with_line(&o.output, &o.line.expect("a value").expect("data"));
             let (module, diags, _) = elya::front_end_with("main.elya", &src, &mut no_files);
             assert!(diags.is_empty(), "{tag}: {diags:?}");
             let session = elya::Session::new();

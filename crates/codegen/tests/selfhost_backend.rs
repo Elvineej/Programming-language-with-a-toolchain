@@ -350,9 +350,7 @@ fn proof() {
             String::from_utf8_lossy(&out.stderr)
         );
         let ir = String::from_utf8(out.stdout).expect("UTF-8");
-        let ir = ir
-            .strip_suffix("0\n")
-            .expect("native runtime appends main's Unit value line");
+        let ir = ir.as_str();
         if ir.starts_with("unsupported ") {
             refused += 1;
             if let Some(i) = name.strip_prefix("focused #") {
@@ -455,7 +453,7 @@ fn flat_stack(root: &Path, scratch: &parse_support::Scratch, emitter: &Path) {
             .output()
             .expect("run the back end");
         let ir = String::from_utf8(out.stdout).expect("UTF-8");
-        let ir = ir.strip_suffix("0\n").expect("main's Unit value line");
+        let ir = ir.as_str();
         assert!(!ir.starts_with("unsupported "), "flat stack #{i}: {ir}");
         let ll = dir.join(format!("p{i}.ll"));
         std::fs::write(&ll, ir).expect("write the IR");
@@ -518,7 +516,7 @@ fn two_modules(root: &Path, scratch: &parse_support::Scratch, emitter: &Path) {
         .output()
         .expect("run the back end");
     let ir = String::from_utf8(out.stdout).expect("UTF-8");
-    let ir = ir.strip_suffix("0\n").expect("main's Unit value line");
+    let ir = ir.as_str();
     assert!(!ir.starts_with("unsupported "), "two modules: {ir}");
     let ll = dir.join("program.ll");
     std::fs::write(&ll, ir).expect("write the IR");
@@ -574,7 +572,7 @@ fn build_both(root: &Path, emitter: &Path, scratch: &Path, tool: &str) -> (PathB
         .output()
         .expect("run the back end");
     let ir = String::from_utf8(out.stdout).expect("UTF-8");
-    let ir = ir.strip_suffix("0\n").expect("main's Unit line");
+    let ir = ir.as_str();
     assert!(
         !ir.starts_with("unsupported "),
         "{tool}: the back end in Elya refuses it: {ir}"

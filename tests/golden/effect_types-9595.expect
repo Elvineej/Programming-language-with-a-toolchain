@@ -1,7 +1,6 @@
-status 0 stdout 12 diagnostics 3808
+status 0 stdout 10 diagnostics 3808
 tick
 done
-0
 [33m[E0426] Warning:[0m a multi-shot handler may run its continuation's effects more than once
    [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0meffect_types-9595.elya:4:9[38;5;246m][0m
    [38;5;246m│[0m

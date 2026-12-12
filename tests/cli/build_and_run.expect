@@ -1,11 +1,9 @@
-status 0 stdout 96 stderr 0
-built hello
+status 0 stdout 92 stderr 0
 status 0
+built hello
 built and ran
-0
+status 0
 status 0
 built out/named
-status 0
 built and ran
-0
 status 0
