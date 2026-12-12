@@ -1203,3 +1203,7 @@ below is left for the next run except the "computed callee" note.
   equality -- see PARKED; a decision candidate for later: inclusion constraints).
 - Next: HANDOFF step 1 (native multi-shot handlers).
 - Windows-gate debt (check.ps1 not run): 786df15, 1a59091, b56566f.
+
+- 2026-12-12: elya/math F9 (trunc, round, copysign, fmod, exp2, asinh, acosh,
+  atanh) and F10 (a local is no call-graph edge, both compilers; found by an
+  accuracy program whose `fn c0` met log1p's local `c0`).

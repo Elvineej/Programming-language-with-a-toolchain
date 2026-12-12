@@ -1,0 +1,55 @@
+// elya/math's trunc, round, exp2, asinh, acosh, atanh, fmod and copysign (spec
+// 2026-12-12-elya-float-functions F9) on a board: soft floats, the host's bits.
+import elya/math
+fn show(name: String, x: Float, r: Float) -> Unit {
+  io.println(name <> "(" <> float.to_string(x) <> ") = " <> float.to_string(r) <> (if r == r { " " <> int.to_string(float.to_bits(r)) } else { "" }))
+}
+fn row(x: Float) -> Unit {
+  show("trunc", x, math.trunc(x))
+  show("round", x, math.round(x))
+  show("exp2", x, math.exp2(x))
+  show("asinh", x, math.asinh(x))
+  show("acosh", x, math.acosh(x))
+  show("atanh", x, math.atanh(x))
+}
+fn pair(x: Float, y: Float) -> Unit {
+  show("fmod " <> float.to_string(y), x, math.fmod(x, y))
+  show("copysign " <> float.to_string(y), x, math.copysign(x, y))
+}
+pub fn main() {
+  row(float.of_bits(0))
+  row(float.of_bits(-9223372036854775808))
+  row(float.of_bits(118622047889322841))
+  row(float.of_bits(-4744044051958185505))
+  row(float.of_bits(4598175219545276416))
+  row(float.of_bits(-4620693217682128896))
+  row(float.of_bits(4602678819172646912))
+  row(float.of_bits(4607182418800017408))
+  row(float.of_bits(-4616189618054758400))
+  row(float.of_bits(4609434218613702656))
+  row(float.of_bits(-4610560118520545280))
+  row(float.of_bits(4611686018427387904))
+  row(float.of_bits(4602677850135585599))
+  row(float.of_bits(4607182418800017407))
+  row(float.of_bits(-4618441417868443648))
+  row(float.of_bits(4615514078110652826))
+  row(float.of_bits(-4597823375824388096))
+  row(float.of_bits(4756540486875873280))
+  row(float.of_bits(-4362241638549381120))
+  row(float.of_bits(4841369599423283199))
+  row(float.of_bits(9094988921128908188))
+  row(float.of_bits(9218868437227405312))
+  row(float.of_bits(-4503599627370496))
+  pair(float.of_bits(4622100592565682176), float.of_bits(4613937818241073152))
+  pair(float.of_bits(-4603804719079489536), float.of_bits(4612811918334230528))
+  pair(float.of_bits(4619567317775286272), float.of_bits(-4610560118520545280))
+  pair(float.of_bits(9094988921128908188), float.of_bits(4613937818241073152))
+  pair(float.of_bits(1), float.of_bits(20240225330731))
+  pair(float.of_bits(20240225330731), float.of_bits(1))
+  pair(float.of_bits(-9223372036854775808), float.of_bits(4607182418800017408))
+  pair(float.of_bits(4613937818241073152), float.of_bits(9218868437227405312))
+  pair(float.of_bits(4861130398305394688), float.of_bits(4591870180066957722))
+  pair(float.of_bits(9110782046170513408), float.of_bits(103582791429521408))
+  pair(float.of_bits(4618441417868443648), float.of_bits(4613937818241073152))
+  pair(float.of_bits(-4604930618986332160), float.of_bits(4613937818241073152))
+}

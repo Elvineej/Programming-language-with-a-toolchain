@@ -88,3 +88,31 @@ arguments, into a branch to the C function, which does not pop them: the
 stack was 16 bytes off from then on. The board pass now makes every call to
 a C function `notail` on ARM (`selfhost/board.elya`). Every board program
 agrees again on both boards (76 of 76, the three float programs included).
+
+## F9. trunc, round, copysign, fmod, exp2, asinh, acosh, atanh (built)
+
+`trunc` and `round` (halves away from zero, as C's) keep the sign, so
+`round(-0.25)` is -0.0. `copysign` moves the sign bit. `fmod` is exact:
+both magnitudes as integer mantissa and exponent, the remainder by long
+division ten bits at a time (below 2^63 throughout), scaled back once and
+given x's sign; NaN for an infinite x, a zero y or a NaN, x for an infinite
+y. `exp2(x)` is `fpow(2.0, x)`. `asinh`, `acosh`, `atanh` are fdlibm's.
+Against glibc on 17,219 arguments (24,219 calls with the 7,000 pairs):
+trunc, round, fmod and copysign equal bit for bit; exp2, acosh and atanh
+within one ulp of the truth; asinh within one ulp but one argument at 1.10
+(0.49994620763714076, where fdlibm's formula meets log1p's own error; glibc
+uses another method).
+
+## F10. A local is no edge in the call graph
+
+Writing the accuracy program found a bug in both compilers. Inference types
+mutually recursive functions together (an SCC of the call graph), and the
+graph took every name in a body as an edge to the function of that name,
+locals included. elya/math's `log1p` binds a local `c0`; a program with its
+own `fn c0` that called `math.asinh` put `c0`, `asinh` and `log1p` in one
+group, so the module's pure functions shared the program's `IO` and the
+import failed with E0606. The graph now leaves out a name a `let` (for what
+follows it), a pattern, a parameter or a handler's binder introduces, in
+`src/types.rs` and `selfhost/check.elya` alike. Every golden expectation
+recorded from Rust is unchanged; `tests/golden/module_local_is_no_edge.elya`
+keeps the case.

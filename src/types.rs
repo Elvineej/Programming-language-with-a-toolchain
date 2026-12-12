@@ -5500,7 +5500,8 @@ fn infer_all_counted(module: &Module, want_types: bool) -> (InferAllOut, u64) {
     let mut edges: Vec<Vec<usize>> = vec![Vec::new(); fns.len()];
     for (i, f) in fns.iter().enumerate() {
         let mut refs = Vec::new();
-        collect_refs(&f.body.node, &mut refs);
+        let mut bound: Vec<String> = f.params.iter().map(|p| p.node.name.clone()).collect();
+        collect_refs(&f.body.node, &mut refs, &mut bound);
         for r in refs {
             if let Some(&j) = name_idx.get(r.as_str()) {
                 if !edges[i].contains(&j) {
@@ -5757,64 +5758,104 @@ fn infer_all_counted(module: &Module, want_types: bool) -> (InferAllOut, u64) {
     )
 }
 
-fn collect_refs(b: &Block, acc: &mut Vec<String>) {
+fn collect_refs(b: &Block, acc: &mut Vec<String>, bound: &mut Vec<String>) {
+    // A `let` binds its name for the statements after it and the tail, never
+    // for its own value (spec 2026-12-12-elya-float-functions F9: a local was
+    // an edge to the function of its name, and an imported module's local
+    // `c0` put the importer's `fn c0` in the module's SCC group, so the
+    // module's pure function shared the importer's `IO`).
+    let depth = bound.len();
     for st in b.stmts.iter() {
         match &st.node {
-            Stmt::Let { value, .. } => collect_refs_expr(&value.node, acc),
-            Stmt::Expr(e) => collect_refs_expr(&e.node, acc),
+            Stmt::Let { name, value, .. } => {
+                collect_refs_expr(&value.node, acc, bound);
+                bound.push(name.clone());
+            }
+            Stmt::Expr(e) => collect_refs_expr(&e.node, acc, bound),
         }
     }
     if let Some(t) = &b.tail {
-        collect_refs_expr(&t.node, acc);
+        collect_refs_expr(&t.node, acc, bound);
+    }
+    bound.truncate(depth);
+}
+
+fn pattern_binds(p: &Pattern, bound: &mut Vec<String>) {
+    match p {
+        Pattern::Var(n) => bound.push(n.clone()),
+        Pattern::Ctor { args, .. } => {
+            for a in args.iter() {
+                pattern_binds(&a.node, bound);
+            }
+        }
+        Pattern::Wild | Pattern::Lit(_) => {}
     }
 }
 
-fn collect_refs_expr(e: &Expr, acc: &mut Vec<String>) {
+fn collect_refs_expr(e: &Expr, acc: &mut Vec<String>, bound: &mut Vec<String>) {
     match e {
-        Expr::Var(n) => acc.push(n.clone()),
-        Expr::Call { callee, args } => {
-            collect_refs_expr(&callee.node, acc);
-            for a in args.iter() {
-                collect_refs_expr(&a.node, acc);
+        Expr::Var(n) => {
+            if !bound.contains(n) {
+                acc.push(n.clone())
             }
         }
-        Expr::Unary { expr, .. } => collect_refs_expr(&expr.node, acc),
+        Expr::Call { callee, args } => {
+            collect_refs_expr(&callee.node, acc, bound);
+            for a in args.iter() {
+                collect_refs_expr(&a.node, acc, bound);
+            }
+        }
+        Expr::Unary { expr, .. } => collect_refs_expr(&expr.node, acc, bound),
         Expr::Binary { lhs, rhs, .. } => {
-            collect_refs_expr(&lhs.node, acc);
-            collect_refs_expr(&rhs.node, acc);
+            collect_refs_expr(&lhs.node, acc, bound);
+            collect_refs_expr(&rhs.node, acc, bound);
         }
         Expr::If {
             cond,
             then_block,
             else_block,
         } => {
-            collect_refs_expr(&cond.node, acc);
-            collect_refs(&then_block.node, acc);
-            collect_refs(&else_block.node, acc);
+            collect_refs_expr(&cond.node, acc, bound);
+            collect_refs(&then_block.node, acc, bound);
+            collect_refs(&else_block.node, acc, bound);
         }
-        Expr::Block(b) => collect_refs(b, acc),
+        Expr::Block(b) => collect_refs(b, acc, bound),
         // Exhaustive, with no catch-all (fixed 2026-10-05): a call hidden in a
         // match arm, a lambda or a handler used to be no edge at all, so a
         // caller could be generalised before its callee was typed -- `forall a`
-        // results, and ill-typed programs that checked clean. Over-approximation
-        // (a local sharing a function's name) only merges SCCs, which is safe.
+        // results, and ill-typed programs that checked clean. A name a
+        // pattern, a parameter or a binder introduces is no edge (F9).
         Expr::Match { scrutinee, arms } => {
-            collect_refs_expr(&scrutinee.node, acc);
+            collect_refs_expr(&scrutinee.node, acc, bound);
             for arm in arms.iter() {
-                collect_refs_expr(&arm.node.body.node, acc);
+                let depth = bound.len();
+                pattern_binds(&arm.node.pat.node, bound);
+                collect_refs_expr(&arm.node.body.node, acc, bound);
+                bound.truncate(depth);
             }
         }
-        Expr::Lambda { body, .. } => collect_refs(&body.node, acc),
+        Expr::Lambda { params, body } => {
+            let depth = bound.len();
+            bound.extend(params.iter().map(|p| p.node.name.clone()));
+            collect_refs(&body.node, acc, bound);
+            bound.truncate(depth);
+        }
         Expr::Handle { body, handler } => {
-            collect_refs_expr(&body.node, acc);
+            collect_refs_expr(&body.node, acc, bound);
             for c in &handler.clauses {
-                collect_refs_expr(&c.node.body.node, acc);
+                let depth = bound.len();
+                bound.extend(c.node.params.iter().map(|p| p.node.name.clone()));
+                collect_refs_expr(&c.node.body.node, acc, bound);
+                bound.truncate(depth);
             }
             if let Some(r) = &handler.ret {
-                collect_refs_expr(&r.body.node, acc);
+                let depth = bound.len();
+                bound.push(r.binder.clone());
+                collect_refs_expr(&r.body.node, acc, bound);
+                bound.truncate(depth);
             }
         }
-        Expr::Resume { arg } => collect_refs_expr(&arg.node, acc),
+        Expr::Resume { arg } => collect_refs_expr(&arg.node, acc, bound),
         Expr::Int(_)
         | Expr::Float(_)
         | Expr::Str(_)

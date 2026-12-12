@@ -3684,57 +3684,70 @@ fn only_io(ls: List(Lab)) -> List(Lab) {
 
 // ---- The call graph (`collect_refs`, `tarjan_scc`) ----------------------------
 
-fn refs_block(b: Block, acc: List(String)) -> List(String) {
+// A name a `let` (for what follows it), a pattern, a parameter or a
+// binder introduces is no edge (spec 2026-12-12-elya-float-functions F9);
+// `bound` holds them.
+fn refs_block(b: Block, acc: List(String), bound: List(String)) -> List(String) {
   match b {
-    Block(stmts, tail) -> {
-      let a2 = refs_stmts(stmts, acc)
-      match tail { No -> a2  Yes(t) -> refs_expr(t, a2) }
-    }
+    Block(stmts, tail) -> refs_stmts(stmts, tail, acc, bound)
   }
 }
-fn refs_stmts(stmts: List(Sp(Stmt)), acc: List(String)) -> List(String) {
+fn refs_stmts(stmts: List(Sp(Stmt)), tail: Maybe(Sp(Expr)), acc: List(String), bound: List(String)) -> List(String) {
   match stmts {
-    Nil -> acc
+    Nil -> match tail { No -> acc  Yes(t) -> refs_expr(t, acc, bound) }
     Cons(st, rest) -> match st {
-      Sp(SLet(_, _, v), _, _) -> refs_stmts(rest, refs_expr(v, acc))
-      Sp(SExpr(e), _, _) -> refs_stmts(rest, refs_expr(e, acc))
+      Sp(SLet(n, _, v), _, _) -> refs_stmts(rest, tail, refs_expr(v, acc, bound), Cons(n, bound))
+      Sp(SExpr(e), _, _) -> refs_stmts(rest, tail, refs_expr(e, acc, bound), bound)
     }
   }
 }
-fn refs_list(xs: List(Sp(Expr)), acc: List(String)) -> List(String) {
-  match xs { Nil -> acc  Cons(x, rest) -> refs_list(rest, refs_expr(x, acc)) }
+fn refs_list(xs: List(Sp(Expr)), acc: List(String), bound: List(String)) -> List(String) {
+  match xs { Nil -> acc  Cons(x, rest) -> refs_list(rest, refs_expr(x, acc, bound), bound) }
 }
-fn refs_arms(arms: List(Sp(MatchArm)), acc: List(String)) -> List(String) {
+fn pattern_binds(p: Sp(Pattern), bound: List(String)) -> List(String) {
+  match p {
+    Sp(PVar(n), _, _) -> Cons(n, bound)
+    Sp(PCtor(_, args), _, _) -> patterns_bind(args, bound)
+    _ -> bound
+  }
+}
+fn patterns_bind(ps: List(Sp(Pattern)), bound: List(String)) -> List(String) {
+  match ps { Nil -> bound  Cons(p, rest) -> patterns_bind(rest, pattern_binds(p, bound)) }
+}
+fn params_bind(ps: List(Sp(Param)), bound: List(String)) -> List(String) {
+  match ps { Nil -> bound  Cons(p, rest) -> match p { Sp(Param(n, _, _), _, _) -> params_bind(rest, Cons(n, bound)) } }
+}
+fn refs_arms(arms: List(Sp(MatchArm)), acc: List(String), bound: List(String)) -> List(String) {
   match arms {
     Nil -> acc
-    Cons(a, rest) -> match a { Sp(MatchArm(_, body), _, _) -> refs_arms(rest, refs_expr(body, acc)) }
+    Cons(a, rest) -> match a { Sp(MatchArm(pat, body), _, _) -> refs_arms(rest, refs_expr(body, acc, pattern_binds(pat, bound)), bound) }
   }
 }
-fn refs_clauses(cs: List(Sp(OpClause)), acc: List(String)) -> List(String) {
+fn refs_clauses(cs: List(Sp(OpClause)), acc: List(String), bound: List(String)) -> List(String) {
   match cs {
     Nil -> acc
-    Cons(c, rest) -> match c { Sp(OpClause(_, _, _, body), _, _) -> refs_clauses(rest, refs_expr(body, acc)) }
+    Cons(c, rest) -> match c { Sp(OpClause(_, _, ps, body), _, _) -> refs_clauses(rest, refs_expr(body, acc, params_bind(ps, bound)), bound) }
   }
 }
 // Newest first, as `acc` grows.
-fn refs_expr(e: Sp(Expr), acc: List(String)) -> List(String) {
+fn refs_expr(e: Sp(Expr), acc: List(String), bound: List(String)) -> List(String) {
   match e {
     Sp(node, _, _) -> match node {
-      EVar(n) -> Cons(n, acc)
-      ECall(c, args) -> refs_list(args, refs_expr(c, acc))
-      EUnary(_, x) -> refs_expr(x, acc)
-      EBinary(_, l, r) -> refs_expr(r, refs_expr(l, acc))
-      EIf(c, t, f) -> refs_block(sp_block(f), refs_block(sp_block(t), refs_expr(c, acc)))
-      EBlock(b) -> refs_block(b, acc)
-      EMatch(x, arms) -> refs_arms(arms, refs_expr(x, acc))
-      ELambda(_, body) -> refs_block(sp_block(body), acc)
+      EVar(n) -> if has_str(bound, n) { acc } else { Cons(n, acc) }
+      ECall(c, args) -> refs_list(args, refs_expr(c, acc, bound), bound)
+      EUnary(_, x) -> refs_expr(x, acc, bound)
+      EBinary(_, l, r) -> refs_expr(r, refs_expr(l, acc, bound), bound)
+      EIf(c, t, f) -> refs_block(sp_block(f), refs_block(sp_block(t), refs_expr(c, acc, bound), bound), bound)
+      EBlock(b) -> refs_block(b, acc, bound)
+      EMatch(x, arms) -> refs_arms(arms, refs_expr(x, acc, bound), bound)
+      ELambda(ps, body) -> refs_block(sp_block(body), acc, params_bind(ps, bound))
       EHandle(body, h) -> match h {
         Handler(_, _, clauses, ret) -> {
-          let a2 = refs_clauses(clauses, refs_expr(body, acc))
-          match ret { No -> a2  Yes(ReturnClause(_, rb)) -> refs_expr(rb, a2) }
+          let a2 = refs_clauses(clauses, refs_expr(body, acc, bound), bound)
+          match ret { No -> a2  Yes(ReturnClause(x, rb)) -> refs_expr(rb, a2, Cons(x, bound)) }
         }
       }
-      EResume(x) -> refs_expr(x, acc)
+      EResume(x) -> refs_expr(x, acc, bound)
       _ -> acc
     }
   }
@@ -3761,7 +3774,7 @@ fn all_edges(fns: List(FnInfo), xs: List(FnInfo), acc: List(List(Int))) -> List(
   match xs {
     Nil -> rev(acc)
     Cons(f, rest) -> match f {
-      FnInfo(_, _, _, _, _, body, _) -> all_edges(fns, rest, Cons(edges_of(fns, rev(refs_block(sp_block(body), Nil)), Nil), acc))
+      FnInfo(_, _, _, ps, _, body, _) -> all_edges(fns, rest, Cons(edges_of(fns, rev(refs_block(sp_block(body), Nil, params_bind(ps, Nil))), Nil), acc))
     }
   }
 }

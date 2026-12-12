@@ -1,0 +1,16 @@
+// A local of an imported module is no edge to the importer's function of
+// its name (spec 2026-12-12-elya-float-functions F10): elya/math's log1p
+// binds `c0`, and `fn c0` here used to join log1p's group, so math.asinh
+// seemed to perform IO and the import failed with E0606.
+import elya/math
+fn c0() {
+  io.println(float.to_string(math.asinh(1.0)))
+}
+fn t(x: Int) -> Int {
+  let c0 = x + 1
+  c0 * 2
+}
+pub fn main() {
+  c0()
+  io.println(int.to_string(t(20)))
+}

@@ -1059,3 +1059,106 @@ pub fn cbrt(x: Float) -> Float {
     t +. t *. ((r2 -. t) /. (w +. r2))
   } }
 }
+
+// ---- trunc, round, copysign, fmod, exp2, asinh, acosh, atanh (spec
+// 2026-12-12-elya-float-functions F9). asinh, acosh and atanh are fdlibm's
+// (the notice above); fmod is exact, by integer long division.
+
+// The magnitude of x with the sign of y (a NaN's sign bit included).
+pub fn copysign(x: Float, y: Float) -> Float {
+  float.of_bits(int.or(int.and(float.to_bits(x), 9223372036854775807), int.and(float.to_bits(y), 0 - 9223372036854775807 - 1)))
+}
+
+// Rounding towards zero; the sign is kept, so trunc(-0.5) is -0.0.
+pub fn trunc(x: Float) -> Float {
+  if !is_finite(x) || fabs(x) >=. 4503599627370496.0 { x } else { copysign(float.of_int(float.truncate(x)), x) }
+}
+
+// Rounding to the nearest integer, halves away from zero (C's round); the
+// sign is kept, so round(-0.25) is -0.0.
+pub fn round(x: Float) -> Float {
+  if !is_finite(x) || fabs(x) >=. 4503599627370496.0 { x } else {
+    let t = trunc(x)
+    if fabs(x -. t) >=. 0.5 { t +. copysign(1.0, x) } else { t }
+  }
+}
+
+// The remainder of x / y rounded towards zero, exactly, with the sign of x
+// (C's fmod): NaN when x is infinite, y is zero or either is NaN; x when y
+// is infinite.
+pub fn fmod(x: Float, y: Float) -> Float {
+  if is_nan(x) || is_nan(y) || is_infinite(x) || y == 0.0 { nan() } else {
+    if is_infinite(y) || x == 0.0 { x } else {
+      let ax = fabs(x)
+      let ay = fabs(y)
+      if ax <. ay { x } else {
+        let ex = fmod_exp(ax)
+        let ey = fmod_exp(ay)
+        let my = fmod_mant(ay)
+        let r = fmod_steps(fmod_mant(ax) % my, ex - ey, my)
+        copysign(scalbn(float.of_int(r), ey), x)
+      }
+    }
+  }
+}
+fn fmod_mant(a: Float) -> Int {
+  let m = int.and(float.to_bits(a), 4503599627370495)
+  if expo(a) == 0 { m } else { int.or(m, 4503599627370496) }
+}
+fn fmod_exp(a: Float) -> Int { if expo(a) == 0 { 0 - 1074 } else { expo(a) - 1075 } }
+// r < m < 2^53, so shifting by at most ten bits stays below 2^63.
+fn fmod_steps(r: Int, n: Int, m: Int) -> Int {
+  if n == 0 || r == 0 { r } else {
+    let k = if n < 10 { n } else { 10 }
+    fmod_steps(int.shl(r, k) % m, n - k, m)
+  }
+}
+
+// 2 to the power x.
+pub fn exp2(x: Float) -> Float { fpow(2.0, x) }
+
+// The inverse hyperbolic sine.
+pub fn asinh(x: Float) -> Float {
+  let hx = hi_s(x)
+  let ix = int.and(hx, 2147483647)
+  if ix >= 2146435072 { x +. x } else { if ix < 1043333120 { x } else {
+    let w = if ix > 1102053376 { log(fabs(x)) +. mf(4604418534313441775) } else { if ix > 1073741824 {
+      let t = fabs(x)
+      log(2.0 *. t +. 1.0 /. (float.sqrt(x *. x +. 1.0) +. t))
+    } else {
+      let t = x *. x
+      log1p(fabs(x) +. t /. (1.0 +. float.sqrt(1.0 +. t)))
+    } }
+    if hx > 0 { w } else { neg(w) }
+  } }
+}
+
+// The inverse hyperbolic cosine: NaN below 1.
+pub fn acosh(x: Float) -> Float {
+  let hx = hi_s(x)
+  if hx < 1072693248 { (x -. x) /. (x -. x) } else { if hx >= 1102053376 {
+    if hx >= 2146435072 { x +. x } else { log(x) +. mf(4604418534313441775) }
+  } else { if int.or(hx - 1072693248, lo_u(x)) == 0 { 0.0 } else { if hx > 1073741824 {
+    let t = x *. x
+    log(2.0 *. x -. 1.0 /. (x +. float.sqrt(t -. 1.0)))
+  } else {
+    let t = x -. 1.0
+    log1p(t +. float.sqrt(2.0 *. t +. t *. t))
+  } } } }
+}
+
+// The inverse hyperbolic tangent: NaN beyond 1 in magnitude, infinite at 1.
+pub fn atanh(x: Float) -> Float {
+  let hx = hi_s(x)
+  let ix = int.and(hx, 2147483647)
+  if ix > 1072693248 || ix == 1072693248 && lo_u(x) != 0 || is_nan(x) { (x -. x) /. (x -. x) } else {
+    if ix == 1072693248 { x /. 0.0 } else { if ix < 1043333120 { x } else {
+      let a = fabs(x)
+      let t = if ix < 1071644672 {
+        let s = a +. a
+        0.5 *. log1p(s +. s *. a /. (1.0 -. a))
+      } else { 0.5 *. log1p((a +. a) /. (1.0 -. a)) }
+      if hx >= 0 { t } else { neg(t) }
+    } }
+  }
+}

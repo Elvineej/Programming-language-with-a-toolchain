@@ -1071,7 +1071,11 @@ case); then asin, acos, hypot, log2, log10, fpow, scalbn, expm1, log1p,
 sinh, cosh, tanh, cbrt, all within one ulp of the truth (spec F5-F7). The
 board tests found an LLVM 18 ARM miscompile (a C call after which a
 `tailcc` function returns made a branch that leaves its stacked arguments
-unpopped): C calls are `notail` on ARM now (F8). `scripts/scale.sh`'s KNOWN
+unpopped): C calls are `notail` on ARM now (F8). Then trunc, round,
+copysign, fmod (exact), exp2, asinh, acosh, atanh (F9); writing their
+accuracy program found a call-graph bug in both compilers, a local taken as
+an edge to the function of its name, which put an importer's `fn c0` in
+elya/math's group (E0606): fixed in both (F10). `scripts/scale.sh`'s KNOWN
 shapes are reported, not failed (CI timing put closures under the bound). `scripts/golden.sh` now names
 a program that gave no answer (f36dc60's Linux release run had one, unnamed).
 **The compiler in Elya's scale** (spec 2026-12-12-elya-scale):
