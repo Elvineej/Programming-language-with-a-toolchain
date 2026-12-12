@@ -313,11 +313,31 @@ fn env_roots(env: List(EBind), acc: List(String)) -> List(String) {
 fn val_roots(vs: List(Val), acc: List(String)) -> List(String) {
   match vs { Nil -> acc  Cons(Val(v, LPtr), rest) -> val_roots(rest, Cons(v, acc))  Cons(_, rest) -> val_roots(rest, acc) }
 }
+// One root by `elya_gc_push`; more by one `elya_gc_reserve` and a store
+// each, dropped by one `elya_gc_drop` (spec 2026-12-12-elya-faster-roots:
+// a call per root each way was a third of the compiler's own time).
 fn push_roots(em: Emit, rs: List(String)) -> Emit {
-  match rs { Nil -> em  Cons(r, rest) -> push_roots(line(em, "call void @elya_gc_push(ptr " <> r <> ")"), rest) }
+  match rs {
+    Nil -> em
+    Cons(r, Nil) -> line(em, "call void @elya_gc_push(ptr " <> r <> ")")
+    _ -> match fresh(em) { Fresh1(b, em2) -> store_roots(line(em2, b <> " = call ptr @elya_gc_reserve(i64 " <> int.to_string(len_s(rs)) <> ")"), b, rs, 0) }
+  }
 }
+fn store_roots(em: Emit, b: String, rs: List(String), i: Int) -> Emit {
+  match rs {
+    Nil -> em
+    Cons(r, rest) -> if i == 0 { store_roots(line(em, "store ptr " <> r <> ", ptr " <> b), b, rest, 1) } else {
+      match fresh(em) { Fresh1(p, em2) -> store_roots(line(line(em2, p <> " = getelementptr ptr, ptr " <> b <> ", i64 " <> int.to_string(i)), "store ptr " <> r <> ", ptr " <> p), b, rest, i + 1) }
+    }
+  }
+}
+fn len_s(xs: List(String)) -> Int { match xs { Nil -> 0  Cons(_, rest) -> 1 + len_s(rest) } }
 fn pop_roots(em: Emit, rs: List(String)) -> Emit {
-  match rs { Nil -> em  Cons(_, rest) -> pop_roots(line(em, "call void @elya_gc_pop()"), rest) }
+  match rs {
+    Nil -> em
+    Cons(_, Nil) -> line(em, "call void @elya_gc_pop()")
+    _ -> line(em, "call void @elya_gc_drop(i64 " <> int.to_string(len_s(rs)) <> ")")
+  }
 }
 fn roots(env: List(EBind), pend: List(Val), args: List(Val)) -> List(String) {
   val_roots(args, val_roots(pend, env_roots(env, Nil)))
@@ -1127,6 +1147,8 @@ fn prelude() -> String {
   // 2026-10-22-elya-multi-shot-sharing D1); C cannot `musttail` a `tailcc`.
   "define internal tailcc i64 @elya_rt_handle_end(i64 %v, ptr %f) {\nentry:\n  %h = load ptr, ptr @elya_current_handler\n  %cw = getelementptr i64, ptr %h, i64 1\n  %c = load i64, ptr %cw\n  %code = inttoptr i64 %c to ptr\n  %r = musttail call tailcc i64 %code(i64 %v, ptr %h)\n  ret i64 %r\n}\n" <>
   "declare void @elya_gc_pop()\n" <>
+  "declare ptr @elya_gc_reserve(i64)\n" <>
+  "declare void @elya_gc_drop(i64)\n" <>
   "@.name.shl = private unnamed_addr constant [4 x i8] c\"shl\\00\"\n" <>
   "@.name.shr = private unnamed_addr constant [4 x i8] c\"shr\\00\"\n" <>
   "@.name.ushr = private unnamed_addr constant [5 x i8] c\"ushr\\00\"\n" <>

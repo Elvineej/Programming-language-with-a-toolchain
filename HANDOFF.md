@@ -1075,7 +1075,15 @@ unpopped): C calls are `notail` on ARM now (F8). Then trunc, round,
 copysign, fmod (exact), exp2, asinh, acosh, atanh (F9); writing their
 accuracy program found a call-graph bug in both compilers, a local taken as
 an edge to the function of its name, which put an importer's `fn c0` in
-elya/math's group (E0606): fixed in both (F10). `scripts/scale.sh`'s KNOWN
+elya/math's group (E0606): fixed in both (F10). **Golden expectations without
+Rust** (spec 2026-12-12-elya-golden-write): `scripts/golden.sh --write`
+records a missing `.expect` from the compiler in Elya; re-recording all of
+them that way gave Rust's bytes for every program but the six known
+differences. **A faster compiler in Elya** (spec
+2026-12-12-elya-faster-roots): it checked itself in 12.4 s against Rust's
+0.65 s, 80% of it in the runtime; several roots now go on the shadow stack
+in one call each way (R1) and a hosted program collects after twice its
+live words (R2): 6.5 s. `scripts/scale.sh`'s KNOWN
 shapes are reported, not failed (CI timing put closures under the bound). `scripts/golden.sh` now names
 a program that gave no answer (f36dc60's Linux release run had one, unnamed).
 **The compiler in Elya's scale** (spec 2026-12-12-elya-scale):

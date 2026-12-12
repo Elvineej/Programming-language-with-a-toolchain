@@ -1207,3 +1207,6 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-12: elya/math F9 (trunc, round, copysign, fmod, exp2, asinh, acosh,
   atanh) and F10 (a local is no call-graph edge, both compilers; found by an
   accuracy program whose `fn c0` met log1p's local `c0`).
+- 2026-12-12: golden.sh --write (expectations from the compiler in Elya,
+  equal to Rust's on all but the six known); the compiler in Elya twice as
+  fast checking itself (batched roots, a larger hosted collection budget).

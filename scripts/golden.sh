@@ -25,6 +25,16 @@
 #   sh scripts/golden.sh <elya> [arguments for `run`...]
 #   e.g. sh scripts/golden.sh ./elya-stage2 --runtime crates/codegen/src --std src/std
 #
+# `--write` first records an `.expect` for each program that has none, from
+# the given compiler, so a new golden program needs no Rust (spec
+# 2026-12-12-elya-golden-write): its `run`'s status and stdout; for its
+# diagnostics, a rejected program's `check` errors, or its `run`'s stderr,
+# less a run-time failure's last line (`elya: ...`) when the run failed.
+# An existing `.expect` is never changed. Read what it recorded before
+# committing it: the compiler is the one being tested.
+#
+#   sh scripts/golden.sh --write <elya> [arguments for `run`...]
+#
 # Paths in the arguments are taken from the repository's root.
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -94,8 +104,51 @@ if [ "${1:-}" = "--one" ]; then
     exit 0
 fi
 
+# Record one program's expectation: `golden.sh --record <scratch> <elya> <name> [arguments...]`.
+if [ "${1:-}" = "--record" ]; then
+    scratch=$2 elya=$3 name=$4
+    shift 4
+    expect="$root/tests/golden/${name%.elya}.expect"
+    work="$scratch/${name%.elya}"
+    mkdir "$work"
+    cp "$root/tests/golden/$name" "$work/$name"
+    limit=""
+    for t in timeout gtimeout; do
+        if command -v $t > /dev/null 2>&1; then limit="$t ${ELYA_GOLDEN_SECONDS:-60}"; break; fi
+    done
+    (cd "$work" && $limit "$elya" run "$name" "$@" < /dev/null > "$work/said" 2> "$work/err") 2> /dev/null
+    got=$?
+    (cd "$work" && $limit "$elya" check "$name" "$@" < /dev/null > "$work/checked" 2> "$work/checkerr") 2> /dev/null
+    checked=$?
+    if [ $got -ge 124 ]; then
+        echo "golden: $name: run ended with $got (a time limit or a signal): not recorded"
+        rm -rf "$work"
+        exit 0
+    fi
+    if [ $checked = 1 ]; then
+        cp "$work/checkerr" "$work/diags"
+    elif [ $got != 0 ] && [ "$(tail -n 1 "$work/err" | cut -c1-6)" = "elya: " ]; then
+        lines=$(wc -l < "$work/err")
+        head -n $((lines - 1)) "$work/err" > "$work/diags"
+    else
+        cp "$work/err" "$work/diags"
+    fi
+    {
+        echo "status $got stdout $(wc -c < "$work/said" | tr -d ' ') diagnostics $(wc -c < "$work/diags" | tr -d ' ')"
+        cat "$work/said" "$work/diags"
+    } > "$expect"
+    echo "recorded $name: status $got"
+    rm -rf "$work"
+    exit 0
+fi
+
+write=no
+if [ "${1:-}" = "--write" ]; then
+    write=yes
+    shift
+fi
 if [ $# -lt 1 ]; then
-    echo "usage: sh scripts/golden.sh <elya> [arguments for run...]" >&2
+    echo "usage: sh scripts/golden.sh [--write] <elya> [arguments for run...]" >&2
     exit 2
 fi
 elya=$1
@@ -112,6 +165,15 @@ if ! command -v timeout > /dev/null 2>&1 && ! command -v gtimeout > /dev/null 2>
 fi
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
+if [ $write = yes ]; then
+    (cd "$root/tests/golden" && for f in ./*.elya; do
+        [ -e "${f%.elya}.expect" ] || echo "${f#./}"
+    done) > "$scratch/new"
+    # shellcheck disable=SC2086
+    xargs -I {} -P "${ELYA_GOLDEN_JOBS:-4}" sh "$0" --record "$scratch" "$elya" {} $args \
+        < "$scratch/new" 2>&1 | sort
+    echo "golden: $(wc -l < "$scratch/new" | tr -d ' ') programs had no expectation"
+fi
 (cd "$root/tests/golden" && ls ./*.elya | sed 's|^\./||') > "$scratch/names"
 total=$(wc -l < "$scratch/names" | tr -d ' ')
 # shellcheck disable=SC2086

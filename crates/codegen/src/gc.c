@@ -541,8 +541,9 @@ static void **gc_shadow = NULL;
 static int64_t gc_shadow_top = 0, gc_shadow_cap = 0;
 #endif
 
-void elya_gc_push(void *root) {
-    if (gc_shadow_top == gc_shadow_cap) {
+/* Room for `need` roots in all. */
+static void gc_shadow_grow(int64_t need) {
+    while (need > gc_shadow_cap) {
         int64_t cap = gc_shadow_cap ? gc_shadow_cap * 2 : 256;
 #ifdef ELYA_FREESTANDING
         gc_oom_what = "elya: out of memory growing the shadow stack\n";
@@ -566,6 +567,12 @@ void elya_gc_push(void *root) {
         gc_shadow = grown;
         gc_shadow_cap = cap;
     }
+}
+
+void elya_gc_push(void *root) {
+    if (gc_shadow_top == gc_shadow_cap) {
+        gc_shadow_grow(gc_shadow_top + 1);
+    }
     gc_shadow[gc_shadow_top++] = root;
 }
 
@@ -573,6 +580,23 @@ void elya_gc_pop(void) {
     if (gc_shadow_top > 0) {
         gc_shadow_top--;
     }
+}
+
+/* `k` roots at once (spec 2026-12-12-elya-faster-roots): the slots they go
+ * in, filled by the caller before anything can allocate, and dropped again
+ * by `elya_gc_drop` (the back end in Elya's one call each way, where it made
+ * one call per root each way). */
+void **elya_gc_reserve(int64_t k) {
+    if (gc_shadow_top + k > gc_shadow_cap) {
+        gc_shadow_grow(gc_shadow_top + k);
+    }
+    void **at = gc_shadow + gc_shadow_top;
+    gc_shadow_top += k;
+    return at;
+}
+
+void elya_gc_drop(int64_t k) {
+    gc_shadow_top = gc_shadow_top > k ? gc_shadow_top - k : 0;
 }
 
 /* ---- marking (D5) ---- */
@@ -892,13 +916,27 @@ static size_t gc_free_pages(void) {
 }
 #endif
 
+/* The words a program may allocate before the next collection: the larger
+ * of the floor and the last live level, as above, on a board; hosted, of the
+ * floor and twice the live level (spec 2026-12-12-elya-faster-roots R2: the
+ * compiler in Elya checking itself spent a third of its time collecting, a
+ * fifth less with this; the heap peaks near three times what is live, not
+ * two). The floor stays, so a program's first collection comes as before. */
+static inline int64_t gc_budget(void) {
+#ifdef ELYA_FREESTANDING
+    return gc_live > GC_THRESHOLD_WORDS ? gc_live : GC_THRESHOLD_WORDS;
+#else
+    return 2 * gc_live > GC_THRESHOLD_WORDS ? 2 * gc_live : GC_THRESHOLD_WORDS;
+#endif
+}
+
 /* `words` 8-byte words, zeroed: the contract the constructor code relies on. */
 void *elya_alloc(int64_t words) {
     /* Roots for a collection triggered here are already on the shadow stack;
      * the new object is not yet a mark target. */
     if (gc_no_collect) {
         /* a working block: no collection, and none counted toward the next */
-    } else if (gc_allocated >= (gc_live > GC_THRESHOLD_WORDS ? gc_live : GC_THRESHOLD_WORDS)) {
+    } else if (gc_allocated >= gc_budget()) {
         gc_collect();
     } else if (gc_stress > 0 && ++gc_stress_count >= gc_stress) {
         gc_stress_count = 0;
