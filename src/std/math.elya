@@ -154,3 +154,293 @@ pub fn ceil(x: Float) -> Float {
     if x >. t { float.of_int(n + 1) } else { if x <. t { if n == 0 { -0.0 } else { t } } else { x } }
   }
 }
+
+// ---- sin, cos, tan, exp, log, atan, atan2 (spec 2026-12-12-elya-float-functions)
+//
+// Written in Elya, so the evaluator and every back end run the same float
+// operations in the same order and agree bit for bit, on any machine. The
+// algorithms and coefficients are fdlibm's (as in FreeBSD's msun and
+// openlibm), whose notice is kept as it asks:
+//
+//   Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+//   Developed at SunSoft, a Sun Microsystems, Inc. business.
+//   Permission to use, copy, modify, and distribute this software is freely
+//   granted, provided that this notice is preserved.
+//
+// Their error is under one ulp. Arguments of sin, cos and tan of magnitude
+// 2^20 * pi/2 (about 1.6e6) or more need fdlibm's long reduction, not
+// written yet: they give NaN.
+
+fn mf(b: Int) -> Float { float.of_bits(b) }
+// The high 32 bits, unsigned; signed; and without the sign.
+fn hi_u(x: Float) -> Int { int.ushr(float.to_bits(x), 32) }
+fn hi_s(x: Float) -> Int { let h = hi_u(x)
+  if h >= 2147483648 { h - 4294967296 } else { h } }
+fn hi_abs(x: Float) -> Int { int.and(hi_u(x), 2147483647) }
+fn lo_u(x: Float) -> Int { int.and(float.to_bits(x), 4294967295) }
+// The biased exponent.
+fn expo(x: Float) -> Int { int.and(int.ushr(float.to_bits(x), 52), 2047) }
+// x with its low 32 bits cleared.
+fn lo_cleared(x: Float) -> Float { float.of_bits(int.and(float.to_bits(x), 0 - 4294967296)) }
+// -x, exactly (the sign bit flipped; -0.0 for 0.0).
+fn neg(x: Float) -> Float { float.of_bits(int.xor(float.to_bits(x), int.shl(1, 63))) }
+fn nan() -> Float { 0.0 /. 0.0 }
+
+// sin on [-pi/4, pi/4]: x + y, y the tail of x (iy 0: y is 0).
+fn k_sin(x: Float, y: Float, iy: Int) -> Float {
+  let z = x *. x
+  let w = z *. z
+  let r = mf(4575957461383575718) +. z *. (mf(0 - 4671919876304969259) +. z *. mf(4523617212983017085)) +. z *. w *. (mf(0 - 4730215680275931925) +. z *. mf(4460209850635244924))
+  let v = z *. x
+  if iy == 0 { x +. v *. (mf(0 - 4628199217061079735) +. z *. r) } else {
+    x -. ((z *. (0.5 *. y -. v *. r) -. y) -. v *. mf(0 - 4628199217061079735))
+  }
+}
+
+// cos on [-pi/4, pi/4].
+fn k_cos(x: Float, y: Float) -> Float {
+  let z = x *. x
+  let w = z *. z
+  let r = z *. (mf(4586165620538955084) +. z *. (mf(0 - 4659324094485802633) +. z *. mf(4537941361668330896))) +. w *. w *. (mf(0 - 4714566979978243411) +. z *. (mf(4477121870137962948) +. z *. mf(0 - 4780295122622859052)))
+  let hz = 0.5 *. z
+  let v = 1.0 -. hz
+  v +. (((1.0 -. v) -. hz) +. (z *. r -. x *. y))
+}
+
+// tan on [-pi/4, pi/4]: iy 1 tan, -1 -1/tan.
+fn k_tan(x: Float, y: Float, iy: Int) -> Float {
+  let hx = hi_s(x)
+  if int.and(hx, 2147483647) >= 1072010280 {
+    let xs = if hx < 0 { neg(x) } else { x }
+    let ys = if hx < 0 { neg(y) } else { y }
+    k_tan_poly(mf(4605249457297304856) -. xs +. (mf(4359948597267291143) -. ys), 0.0, iy, hx, True)
+  } else { k_tan_poly(x, y, iy, hx, False) }
+}
+fn k_tan_poly(x: Float, y: Float, iy: Int, hx: Int, big: Bool) -> Float {
+  let z = x *. x
+  let w = z *. z
+  let r = mf(4593971859893059194) +. w *. (mf(4581960672245896759) +. w *. (mf(4570429193025094440) +. w *. (mf(4558562946408670465) +. w *. (mf(4545397049192321702) +. w *. mf(0 - 4687273268743220365)))))
+  let v = z *. (mf(4587938466107703806) +. w *. (mf(4576262931677611155) +. w *. (mf(4564358403679355669) +. w *. (mf(4553182066015801448) +. w *. (mf(4544897349388904425) +. w *. mf(4538267711989316308))))))
+  let s = z *. x
+  let r2 = y +. z *. (s *. (r +. v) +. y)
+  let r3 = r2 +. mf(4599676419421066595) *. s
+  let w2 = x +. r3
+  if big {
+    let vv = float.of_int(iy)
+    float.of_int(1 - int.and(int.shr(hx, 30), 2)) *. (vv -. 2.0 *. (x -. (w2 *. w2 /. (w2 +. vv) -. r3)))
+  } else { if iy == 1 { w2 } else {
+    let z3 = lo_cleared(w2)
+    let v3 = r3 -. (z3 -. x)
+    let a = -1.0 /. w2
+    let t = lo_cleared(a)
+    let s3 = 1.0 +. t *. z3
+    t +. a *. (s3 +. t *. v3)
+  } }
+}
+
+// x - n * pi/2 as a + b, for pi/4 < |x| < 2^20 * pi/2 (fdlibm's medium case:
+// pi/2 in three parts, each round good to 33 more bits).
+type MathReduced { MathReduced(Int, Float, Float) }
+fn rem_pio2(x: Float, ix: Int) -> MathReduced {
+  let fn0 = x *. mf(4603909380684499075) +. 6755399441055744.0
+  let f = fn0 -. 6755399441055744.0
+  let n = float.truncate(f)
+  let r = x -. f *. mf(4609753056924401664)
+  let w = f *. mf(4454258360616903473)
+  let j = int.shr(ix, 20)
+  let y0 = r -. w
+  if j - expo(y0) > 16 {
+    let w2 = f *. mf(4454258360616747008)
+    let r2 = r -. w2
+    let w3 = f *. mf(4297306550709743731) -. ((r -. r2) -. w2)
+    let y1 = r2 -. w3
+    if j - expo(y1) > 49 {
+      let w4 = f *. mf(4297306550709518336)
+      let r3 = r2 -. w4
+      let w5 = f *. mf(4142048980368378305) -. ((r2 -. r3) -. w4)
+      let y2 = r3 -. w5
+      MathReduced(n, y2, (r3 -. y2) -. w5)
+    } else { MathReduced(n, y1, (r2 -. y1) -. w3) }
+  } else { MathReduced(n, y0, (r -. y0) -. w) }
+}
+
+// The sine of x, in radians.
+pub fn sin(x: Float) -> Float {
+  let ix = hi_abs(x)
+  if ix <= 1072243195 { if ix < 1045430272 { x } else { k_sin(x, 0.0, 0) } } else {
+    if ix >= 2146435072 { x -. x } else { if ix >= 1094263291 { nan() } else {
+      match rem_pio2(x, ix) {
+        MathReduced(n, a, b) -> {
+          let q = int.and(n, 3)
+          if q == 0 { k_sin(a, b, 1) } else { if q == 1 { k_cos(a, b) } else { if q == 2 { neg(k_sin(a, b, 1)) } else { neg(k_cos(a, b)) } } }
+        }
+      }
+    } }
+  }
+}
+
+// The cosine of x, in radians.
+pub fn cos(x: Float) -> Float {
+  let ix = hi_abs(x)
+  if ix <= 1072243195 { if ix < 1044816030 { 1.0 } else { k_cos(x, 0.0) } } else {
+    if ix >= 2146435072 { x -. x } else { if ix >= 1094263291 { nan() } else {
+      match rem_pio2(x, ix) {
+        MathReduced(n, a, b) -> {
+          let q = int.and(n, 3)
+          if q == 0 { k_cos(a, b) } else { if q == 1 { neg(k_sin(a, b, 1)) } else { if q == 2 { neg(k_cos(a, b)) } else { k_sin(a, b, 1) } } }
+        }
+      }
+    } }
+  }
+}
+
+// The tangent of x, in radians.
+pub fn tan(x: Float) -> Float {
+  let ix = hi_abs(x)
+  if ix <= 1072243195 { if ix < 1044381696 { x } else { k_tan(x, 0.0, 1) } } else {
+    if ix >= 2146435072 { x -. x } else { if ix >= 1094263291 { nan() } else {
+      match rem_pio2(x, ix) { MathReduced(n, a, b) -> k_tan(a, b, 1 - 2 * int.and(n, 1)) }
+    } }
+  }
+}
+
+// e to the power x.
+pub fn exp(x: Float) -> Float {
+  let hu = hi_u(x)
+  let xsb = int.ushr(hu, 31)
+  let hx = int.and(hu, 2147483647)
+  if hx >= 1082535490 {
+    if hx >= 2146435072 {
+      if int.and(float.to_bits(x), 4503599627370495) != 0 { x +. x } else { if xsb == 0 { x } else { 0.0 } }
+    } else { if x >. mf(4649454530587146735) { 1.0 /. 0.0 } else { if x <. mf(0 - 4573606559926636463) { 0.0 } else { exp_reduce(x, hx, xsb) } } }
+  } else { if x == 1.0 { mf(4613303445314885481) } else { exp_reduce(x, hx, xsb) } }
+}
+fn exp_reduce(x: Float, hx: Int, xsb: Int) -> Float {
+  if hx > 1071001154 {
+    if hx < 1072734898 {
+      let hi = if xsb == 0 { x -. mf(4604418534311723008) } else { x +. mf(4604418534311723008) }
+      let lo = if xsb == 0 { mf(4461442080421002358) } else { neg(mf(4461442080421002358)) }
+      exp_poly(hi -. lo, hi, lo, 1 - xsb - xsb)
+    } else {
+      let k = float.truncate(mf(4609176140021203710) *. x +. (if xsb == 0 { 0.5 } else { -0.5 }))
+      let t = float.of_int(k)
+      let hi = x -. t *. mf(4604418534311723008)
+      let lo = t *. mf(4461442080421002358)
+      exp_poly(hi -. lo, hi, lo, k)
+    }
+  } else { if hx < 1043333120 { 1.0 +. x } else { exp_poly(x, 0.0, 0.0, 0) } }
+}
+fn exp_poly(x: Float, hi: Float, lo: Float, k: Int) -> Float {
+  let t = x *. x
+  let c = x -. t *. (mf(4595172819793696062) +. t *. (mf(0 - 4654820494858601069) +. t *. (mf(4544508515198557740) +. t *. (mf(0 - 4702957295668925455) +. t *. mf(4496342204012209360)))))
+  if k == 0 { 1.0 -. ((x *. c) /. (c -. 2.0) -. x) } else {
+    let y = 1.0 -. ((lo -. (x *. c) /. (2.0 -. c)) -. hi)
+    if k >= 0 - 1021 {
+      if k == 1024 { y *. 2.0 *. mf(9214364837600034816) } else { y *. float.of_bits((1023 + k) * 4503599627370496) }
+    } else { y *. float.of_bits((2023 + k) * 4503599627370496) *. mf(103582791429521408) }
+  }
+}
+
+// The natural logarithm of x: NaN below 0, -inf at 0.
+pub fn log(x: Float) -> Float {
+  let hx = hi_s(x)
+  if hx < 1048576 {
+    if int.or(int.and(hx, 2147483647), lo_u(x)) == 0 { -1.0 /. 0.0 } else {
+      if hx < 0 { nan() } else { log_core(x *. mf(4850376798678024192), 0 - 54) }
+    }
+  } else { log_core(x, 0) }
+}
+fn log_core(x: Float, k0: Int) -> Float {
+  let hx = hi_s(x)
+  if hx >= 2146435072 { x +. x } else {
+    let k = k0 + int.shr(hx, 20) - 1023
+    let h = int.and(hx, 1048575)
+    let i = int.and(h + 614244, 1048576)
+    let xn = float.of_bits(int.or(int.shl(int.or(h, int.xor(i, 1072693248)), 32), lo_u(x)))
+    let k2 = k + int.shr(i, 20)
+    let f = xn -. 1.0
+    let dk = float.of_int(k2)
+    let ln2hi = mf(4604418534311723008)
+    let ln2lo = mf(4461442080421002358)
+    if int.and(1048575, 2 + h) < 3 {
+      if f == 0.0 { if k2 == 0 { 0.0 } else { dk *. ln2hi +. dk *. ln2lo } } else {
+        let r = f *. f *. (0.5 -. mf(4599676419421066581) *. f)
+        if k2 == 0 { f -. r } else { dk *. ln2hi -. ((r -. dk *. ln2lo) -. f) }
+      }
+    } else {
+      let s = f /. (2.0 +. f)
+      let z = s *. s
+      let w = z *. z
+      let t1 = w *. (mf(4600877379321592324) +. w *. (mf(4597174411056806063) +. w *. mf(4594685411790997151)))
+      let t2 = z *. (mf(4604180019048437139) +. w *. (mf(4598818590951641945) +. w *. (mf(4595719342595441630) +. w *. mf(4594499633228436036))))
+      let r = t2 +. t1
+      if int.or(h - 398458, 440401 - h) > 0 {
+        let hfsq = 0.5 *. f *. f
+        if k2 == 0 { f -. (hfsq -. s *. (hfsq +. r)) } else { dk *. ln2hi -. ((hfsq -. (s *. (hfsq +. r) +. dk *. ln2lo)) -. f) }
+      } else {
+        if k2 == 0 { f -. s *. (f -. r) } else { dk *. ln2hi -. ((s *. (f -. r) -. dk *. ln2lo) -. f) }
+      }
+    }
+  }
+}
+
+// The arc tangent of x, in (-pi/2, pi/2).
+pub fn atan(x: Float) -> Float {
+  let hx = hi_s(x)
+  let ix = int.and(hx, 2147483647)
+  if ix >= 1141899264 {
+    if is_nan(x) { x +. x } else {
+      if hx > 0 { mf(4609753056924675352) +. mf(4364452196894661639) } else { neg(mf(4609753056924675352)) -. mf(4364452196894661639) }
+    }
+  } else { if ix < 1071382528 { if ix < 1044381696 { x } else { atan_poly(x, 0 - 1, hx) } } else {
+    let ax = fabs(x)
+    if ix < 1072889856 {
+      if ix < 1072037888 { atan_poly((2.0 *. ax -. 1.0) /. (2.0 +. ax), 0, hx) } else { atan_poly((ax -. 1.0) /. (ax +. 1.0), 1, hx) }
+    } else {
+      if ix < 1073971200 { atan_poly((ax -. 1.5) /. (1.0 +. 1.5 *. ax), 2, hx) } else { atan_poly(-1.0 /. ax, 3, hx) }
+    }
+  } }
+}
+fn atan_hi(id: Int) -> Float { mf(if id == 0 { 4602023952714414927 } else { if id == 1 { 4605249457297304856 } else { if id == 2 { 4607027438436873883 } else { 4609753056924675352 } } }) }
+fn atan_lo(id: Int) -> Float { mf(if id == 0 { 4357843414468748770 } else { if id == 1 { 4359948597267291143 } else { if id == 2 { 4354989122426817469 } else { 4364452196894661639 } } }) }
+fn atan_poly(x: Float, id: Int, hx: Int) -> Float {
+  let z = x *. x
+  let w = z *. z
+  let s1 = z *. (mf(4599676419421066509) +. w *. (mf(4594314991288484863) +. w *. (mf(4591215095208222830) +. w *. (mf(4589464229703073105) +. w *. (mf(4587333258118041067) +. w *. mf(4580351289466214929))))))
+  let s2 = w *. (mf(0 - 4626998257160492092) +. w *. (mf(0 - 4630701217362536847) +. w *. (mf(0 - 4633165035261879699) +. w *. (mf(0 - 4634804155249132134) +. w *. mf(0 - 4637946461342241745)))))
+  if id < 0 { x -. x *. (s1 +. s2) } else {
+    let r = atan_hi(id) -. ((x *. (s1 +. s2) -. atan_lo(id)) -. x)
+    if hx < 0 { neg(r) } else { r }
+  }
+}
+
+// The angle of the point (x, y) from the positive x axis, in [-pi, pi].
+pub fn atan2(y: Float, x: Float) -> Float {
+  if is_nan(x) || is_nan(y) { x +. y } else {
+    let hx = hi_s(x)
+    let hy = hi_s(y)
+    let ix = int.and(hx, 2147483647)
+    let iy = int.and(hy, 2147483647)
+    if hx == 1072693248 && lo_u(x) == 0 { atan(y) } else {
+      let m = int.or(int.and(int.shr(hy, 31), 1), int.and(int.shr(hx, 30), 2))
+      let pi = mf(4614256656552045848)
+      let pi_o_2 = mf(4609753056924675352)
+      let pi_o_4 = mf(4605249457297304856)
+      let pi_lo = mf(4368955796522032135)
+      if int.or(iy, lo_u(y)) == 0 { if m < 2 { y } else { if m == 2 { pi } else { neg(pi) } } } else {
+        if int.or(ix, lo_u(x)) == 0 { if hy < 0 { neg(pi_o_2) } else { pi_o_2 } } else {
+          if ix == 2146435072 {
+            if iy == 2146435072 {
+              if m == 0 { pi_o_4 } else { if m == 1 { neg(pi_o_4) } else { if m == 2 { 3.0 *. pi_o_4 } else { -3.0 *. pi_o_4 } } }
+            } else { if m == 0 { 0.0 } else { if m == 1 { -0.0 } else { if m == 2 { pi } else { neg(pi) } } } }
+          } else { if iy == 2146435072 { if hy < 0 { neg(pi_o_2) } else { pi_o_2 } } else {
+            let k = int.shr(iy - ix, 20)
+            let z = if k > 60 { pi_o_2 +. 0.5 *. pi_lo } else { if hx < 0 && k < 0 - 60 { 0.0 } else { atan(fabs(y /. x)) } }
+            let mm = if k > 60 { int.and(m, 1) } else { m }
+            if mm == 0 { z } else { if mm == 1 { neg(z) } else { if mm == 2 { pi -. (z -. pi_lo) } else { (z -. pi_lo) -. pi } } }
+          } }
+        }
+      }
+    }
+  }
+}

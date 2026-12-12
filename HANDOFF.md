@@ -1061,8 +1061,10 @@ bare metal: B5, real chips (asked the maintainer which boards, 2026-12-12).
 `float.sqrt` (spec 2026-12-12-elya-float-sqrt), correctly rounded, the
 runtime's in integers alone (no libm, no FPU: the same bits on a host, a
 board and in the evaluator; checked against the hardware on 20 million
-doubles). Next: `sin`, `cos`, `exp`, `log`, which need one shared algorithm
-in the evaluator and the runtime, bit for bit. `scripts/golden.sh` now names
+doubles). Then `sin`, `cos`, `tan`, `exp`, `log`, `atan`, `atan2` (spec
+2026-12-12-elya-float-functions), written in Elya in `elya/math` (fdlibm's
+algorithms), so the evaluator and every back end agree bit for bit with no
+change to either compiler; within one ulp of glibc on 21,108 inputs. `scripts/golden.sh` now names
 a program that gave no answer (f36dc60's Linux release run had one, unnamed).
 **The compiler in Elya's scale** (spec 2026-12-12-elya-scale):
 `scripts/scale.sh`, any `elya`, the complexity tests' shapes at n and 2n,

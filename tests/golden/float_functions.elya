@@ -1,0 +1,42 @@
+// elya/math's sin, cos, tan, exp, log, atan and atan2 (spec 2026-12-12-elya-float-functions):
+// written in Elya, the same bits in the evaluator and natively.
+import elya/math
+fn show(name: String, x: Float, r: Float) -> Unit {
+  io.println(name <> "(" <> float.to_string(x) <> ") = " <> float.to_string(r) <> (if r == r { " " <> int.to_string(float.to_bits(r)) } else { "" }))
+}
+fn row(x: Float) -> Unit {
+  show("sin", x, math.sin(x))
+  show("cos", x, math.cos(x))
+  show("tan", x, math.tan(x))
+  show("exp", x, math.exp(x))
+  show("log", x, math.log(x))
+  show("atan", x, math.atan(x))
+  show("atan2(x, -2)", x, math.atan2(x, -2.0))
+}
+pub fn main() {
+  row(float.of_bits(0))
+  row(float.of_bits(-9223372036854775808))
+  row(float.of_bits(4607182418800017408))
+  row(float.of_bits(-4616189618054758400))
+  row(float.of_bits(4602678819172646912))
+  row(float.of_bits(4611686018427387904))
+  row(float.of_bits(4613937818241073152))
+  row(float.of_bits(4621819117588971520))
+  row(float.of_bits(-4603523244102778880))
+  row(float.of_bits(4636737291354636288))
+  row(float.of_bits(4487126258331716666))
+  row(float.of_bits(4683220299150161609))
+  row(float.of_bits(-4541848514830684022))
+  row(float.of_bits(4699193262664056832))
+  row(float.of_bits(4605249457297304856))
+  row(float.of_bits(4609753056924675352))
+  row(float.of_bits(4614256656552045848))
+  row(float.of_bits(-4616112278402827312))
+  row(float.of_bits(4618777949470271048))
+  row(float.of_bits(4619180479784871600))
+  row(float.of_bits(-4599134494213079106))
+  row(float.of_bits(-4597171597357067563))
+  row(float.of_bits(-4606045462198655300))
+  row(float.of_bits(-4602094435225772123))
+  row(float.of_bits(4623178034916763812))
+}
