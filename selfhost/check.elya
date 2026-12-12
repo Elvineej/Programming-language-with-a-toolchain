@@ -2678,7 +2678,7 @@ fn host_signature(m: String, n: String) -> Sig {
         if n == "file_exists" { Sig(Cons(TB(3), Nil), TB(2)) } else {
           if n == "write_file" { Sig(Cons(TB(3), Cons(TB(3), Nil)), TB(4)) } else {
             if n == "read_stdin" { Sig(Nil, TB(3)) } else {
-              if n == "arg_count" { Sig(Nil, TB(0)) } else { if n == "arg" { Sig(Cons(TB(0), Nil), TB(3)) } else { if n == "run" { Sig(Cons(TB(3), Nil), TB(0)) } else { if n == "exit" { Sig(Cons(TB(0), Nil), TB(4)) } else { if n == "os" { Sig(Nil, TB(3)) } else { if n == "exe_path" { Sig(Nil, TB(3)) } else { NoSig } } } } } }
+              if n == "arg_count" { Sig(Nil, TB(0)) } else { if n == "arg" { Sig(Cons(TB(0), Nil), TB(3)) } else { if n == "run" { Sig(Cons(TB(3), Nil), TB(0)) } else { if n == "exit" { Sig(Cons(TB(0), Nil), TB(4)) } else { if n == "os" { Sig(Nil, TB(3)) } else { if n == "exe_path" { Sig(Nil, TB(3)) } else { if n == "set_env" { Sig(Cons(TB(3), Cons(TB(3), Nil)), TB(4)) } else { NoSig } } } } } } }
             }
           }
         }
@@ -4604,7 +4604,7 @@ pub fn check_dump(m: Module, size: Int) -> String { check_dump_with_grants(m, si
 // are printed alone, as Rust's CLI prints every error outside E04xx.
 pub fn check_dump_with_grants(m: Module, size: Int, grants: F6Grants) -> String { check_dump_full(m, size, grants, False) }
 // With `full`, `elya check --dump-full`: each diagnostic's labels and helps.
-fn check_dump_full(m: Module, size: Int, grants: F6Grants, full: Bool) -> String {
+pub fn check_dump_full(m: Module, size: Int, grants: F6Grants, full: Bool) -> String {
   match infer_module(m, size) {
     Ran(lines, env, s0) -> match f6_pass(m, s0, env, grants) {
      F6Diags(Cons(g, gs), s) -> match s { St(_, _, _, _, _, _, _, _, _, _) -> buffer.finish(dump_diags_with(Cons(g, gs), buffer.new(), full)) }

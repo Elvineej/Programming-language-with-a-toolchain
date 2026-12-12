@@ -475,6 +475,40 @@ fn switch() {
     copy_tree(&root.join("crates/codegen/src"), &pkg.join("lib/runtime"));
     copy_tree(&root.join("src/std"), &pkg.join("lib/std"));
     unpacked(Some(0), "hello\n");
+    // Record and replay (spec 2026-12-12-elya-driver-parity P2): `run
+    // --record` writes the trace (the one Rust's evaluator writes: the file
+    // checked here by hand, as `elya run --record` gives it),
+    // and `run --replay` runs from it with no arguments of its own, the
+    // answers the trace's; `--` after `--replay` is a usage error.
+    let traced = "pub fn main() / {IO} -> Int {\n  io.println(io.arg(0))\n  io.println(if io.file_exists(\"gone.txt\") { \"yes\" } else { \"no\" })\n  0\n}\n";
+    std::fs::write(away.join("traced.elya"), traced).expect("write a program");
+    let o = Command::new(&elya)
+        .current_dir(&away)
+        .args(["run", "--record", "t.trace", "traced.elya", "--", "hi"])
+        .output()
+        .expect("record");
+    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(String::from_utf8_lossy(&o.stdout), "hi\nno\n0\n");
+    let trace = std::fs::read_to_string(away.join("t.trace")).expect("the trace");
+    assert_eq!(
+        trace,
+        "elya trace 1\nio.arg(0) = \"hi\"\nio.file_exists(\"gone.txt\") = False\n",
+        "the recorded trace"
+    );
+    std::fs::write(away.join("gone.txt"), "here now").expect("write");
+    let o = Command::new(&elya)
+        .current_dir(&away)
+        .args(["run", "--replay", "t.trace", "traced.elya"])
+        .output()
+        .expect("replay");
+    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(String::from_utf8_lossy(&o.stdout), "hi\nno\n0\n", "the replay");
+    let o = Command::new(&elya)
+        .current_dir(&away)
+        .args(["run", "--replay", "t.trace", "traced.elya", "--", "x"])
+        .output()
+        .expect("replay with arguments");
+    assert_eq!(o.status.code(), Some(2));
     // Elya built from a seed with no Rust (spec 2026-12-11-elya-the-seed S5):
     // scripts/bootstrap.sh, given that unpacked stage 2 as the seed, builds
     // three stages and checks their fixed point; its stage 2 writes the IR

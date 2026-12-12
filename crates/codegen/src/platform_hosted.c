@@ -93,6 +93,19 @@ void elya_platform_exit(int code) { exit(code); }
 
 const char *elya_platform_getenv(const char *name) { return getenv(name); }
 
+/* `io.set_env` (spec 2026-12-12-elya-driver-parity P2): the variable for this
+ * process and the programs it runs. 1 set, 0 not (errno says why). */
+int elya_platform_setenv(const char *name, const char *value) {
+#ifdef _WIN32
+    if (_putenv_s(name, value) != 0) {
+        return 0;
+    }
+    return SetEnvironmentVariableA(name, value) != 0;
+#else
+    return setenv(name, value, 1) == 0;
+#endif
+}
+
 void *elya_platform_scratch(void *p, size_t bytes) {
     if (bytes == 0) {
         free(p);

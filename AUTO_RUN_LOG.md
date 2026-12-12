@@ -148,6 +148,12 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   agrees on 1,826 (6 listed); controls: the previous driver fails `check`,
   a runtime writing eprintln to stdout fails the three stderr programs.
   The Rust side went to CI untested locally (the maintainer's batch way).
+- Driver parity (spec 2026-12-12-elya-driver-parity): the passes' dumps
+  agree with Rust's binary on all 1,835 golden programs for all ten commands
+  (but the three stderr programs, which that binary predates, and six core
+  dumps refused by name); `run --record`/`--replay` through a new
+  `io.set_env`, the trace the same as Rust's evaluator's. CI found one
+  clippy finding in the stderr commit (fixed here).
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

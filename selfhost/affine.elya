@@ -1055,7 +1055,7 @@ pub fn facts(m: Module, size: Int) -> Facts {
     }
   }
 }
-fn affine_dump(m: Module, size: Int) -> String {
+pub fn affine_dump(m: Module, size: Int) -> String {
   match facts(m, size) {
     Facts(many, held, res, late, given, bvs) ->
       buffer.finish(d_bv(bvs, d_given(given, d_late(late, d_resumes(res, d_held(held, d_many(many, buffer.new())))))))

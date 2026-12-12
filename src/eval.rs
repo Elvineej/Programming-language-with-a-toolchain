@@ -294,6 +294,7 @@ const IO_HOST: &[&str] = &[
     "io.exit",
     "io.os",
     "io.exe_path",
+    "io.set_env",
 ];
 
 /// The qualified name of the host's `io.<name>`, if it is one.
@@ -881,7 +882,7 @@ pub mod tree {
                             vals.push(eval_expr(interp, a, env, fns)?);
                         }
                         let [Value::Str(s)] = &vals[..] else {
-                            return Err(rt(span, &format!("io.{name} expects a single String")));
+                            return Err(rt(span, format!("io.{name} expects a single String")));
                         };
                         if name == "println" {
                             interp.println(s);
@@ -2376,6 +2377,19 @@ fn io_builtin(
         ("io.file_exists", [Value::Str(p)]) => Ok(Value::Bool(
             !p.contains('\0') && std::path::Path::new(&**p).is_file(),
         )),
+        // `io.set_env` (spec 2026-12-12-elya-driver-parity P2): for this
+        // process and the programs `io.run` starts; a name that is empty or
+        // holds `=` or a NUL, or a value with a NUL, fails by name.
+        ("io.set_env", [Value::Str(n), Value::Str(v)]) => {
+            if n.is_empty() || n.contains('=') || n.contains('\0') {
+                return Err(rt(span, format!("cannot set `{n}`: not a variable's name")));
+            }
+            if v.contains('\0') {
+                return Err(rt(span, format!("cannot set `{n}`: a value cannot hold a NUL byte")));
+            }
+            std::env::set_var(&**n, &**v);
+            Ok(Value::Unit)
+        }
         ("io.write_file", [Value::Str(p), Value::Str(text)]) => {
             path("write", p)?;
             std::fs::write(&**p, text.as_bytes())

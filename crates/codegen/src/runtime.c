@@ -37,6 +37,7 @@ void elya_platform_exit(int code) __attribute__((noreturn));
 void elya_platform_init(void);
 /* A setting by name, or NULL (a board has none). */
 const char *elya_platform_getenv(const char *name);
+int elya_platform_setenv(const char *name, const char *value);
 /* Working memory outside the heap, `realloc`'s contract: (NULL, n) a new
  * block, (p, n) p grown, (p, 0) p freed; NULL when there is none. */
 void *elya_platform_scratch(void *p, size_t bytes);
@@ -1932,6 +1933,46 @@ void elya_io_write_file(void *path, void *text) {
     elya_gc_pop();
 }
 
+/* `io.set_env(name, value)` (spec 2026-12-12-elya-driver-parity P2): the
+ * variable set for this program and the programs `io.run` starts; a name
+ * that is empty or holds `=` or a NUL, or a value with a NUL, fails by name.
+ * Recorded and replayed as `io.write_file` is (a replay sets nothing). */
+void elya_io_set_env(void *name, void *value) {
+    int64_t *n = (int64_t *)name;
+    int64_t *v = (int64_t *)value;
+    elya_gc_push(name);
+    elya_gc_push(value);
+    AnyBuf q = {0};
+    io_question(&q, "io.set_env", n);
+    any_puts(&q, ", ");
+    any_put_lit(&q, (const char *)&v[2], v[1]);
+    any_puts(&q, ")");
+    if (elya_trace_mode == TRACE_REPLAY) {
+        TraceStr a = trace_answer_n(q.p, q.len);
+        if (!trace_is(a, "Unit")) {
+            trace_wrong_type(a, "Unit");
+        }
+    } else {
+        const char *nc = (const char *)&n[2];
+        const char *vc = (const char *)&v[2];
+        if (n[1] == 0 || rt_memchr(nc, '=', (size_t)n[1]) || rt_memchr(nc, 0, (size_t)n[1])) {
+            io_fail_path("set", n, "not a variable's name");
+        }
+        if (rt_memchr(vc, 0, (size_t)v[1])) {
+            io_fail_path("set", n, "a value cannot hold a NUL byte");
+        }
+        if (!elya_platform_setenv(nc, vc)) {
+            io_fail_path("set", n, "this platform has no environment to set");
+        }
+        if (elya_trace_mode == TRACE_RECORD) {
+            io_record(&q, "Unit", 4, 0);
+        }
+    }
+    elya_platform_scratch(q.p, 0);
+    elya_gc_pop();
+    elya_gc_pop();
+}
+
 /* `io.exit(status)` (spec 2026-11-28-elya-io-exit D1, D4): the program ends
  * here with `status`, its output written first; 0 to 255, or a failure by
  * name. Asks the world nothing, so a trace holds nothing for it (D2). */
@@ -2467,6 +2508,11 @@ ELYA_WEAK void elya_platform_init(void) {}
 ELYA_WEAK const char *elya_platform_getenv(const char *name) {
     (void)name;
     return NULL;
+}
+ELYA_WEAK int elya_platform_setenv(const char *name, const char *value) {
+    (void)name;
+    (void)value;
+    return 0;
 }
 /* Working memory from the one heap (gc.c). */
 ELYA_WEAK void *elya_platform_scratch(void *p, size_t bytes) { return elya_gc_scratch(p, bytes); }

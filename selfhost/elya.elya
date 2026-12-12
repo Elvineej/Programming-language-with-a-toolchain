@@ -6,6 +6,8 @@
 //   elya run <file> [--runtime <dir>] [--std <dir>] [--dump] [-- <args>...]
 //   elya check <file> [--std <dir>] [--dump]
 //   elya --version, elya help, elya --help
+//   elya parse|resolve|check|exhaust --dump|--dump-full <file>,
+//   elya affine|core --dump <file> (Rust's dumps of each pass)
 // (`check`, `--version`, `help` and the program's arguments after `--`, as
 // Rust's `elya` has them: spec 2026-12-11-elya-the-driver.)
 // (`run` builds, quietly, then runs the program and ends with its status:
@@ -23,6 +25,8 @@ import exhaust / {IO}
 import resolve / {IO}
 import emit / {IO}
 import render / {IO}
+import affine / {IO}
+import core / {IO}
 
 type Opts { Opts(String, String, String, String) }
 
@@ -32,8 +36,13 @@ fn version() -> String { "0.1.0" }
 fn usage() -> String {
   "usage: elya <command> [options]\n\nCommands:\n" <>
     "  elya run <file.elya> [-- <args>...]   Build a program and run it.\n" <>
+    "  elya run --record <trace> <file.elya> [-- <args>...]\n" <>
+    "                                        Run, recording the host's answers.\n" <>
+    "  elya run --replay <trace> <file.elya> Run again from a recorded trace.\n" <>
     "  elya build <file.elya> [-o <out>]     Compile and link a program.\n" <>
     "  elya check <file.elya>                Check a program without building it.\n" <>
+    "  elya <pass> --dump <file.elya>        A pass's dump: parse, resolve, check, exhaust,\n" <>
+    "                                        affine, core (--dump-full: parse to exhaust).\n" <>
     "  elya --version                        Print the version, copyright and license.\n" <>
     "  elya help, elya --help                Print this text.\n\nOptions:\n" <>
     "  -- <args>...       The program's arguments (run only).\n" <>
@@ -168,20 +177,114 @@ fn has_slash(p: String, i: Int) -> Bool { if i >= string.length(p) { False } els
 // The warnings after the program's output, when it ends with 0 (Rust shows
 // none after a failure or `io.exit`; a native program's `io.exit(0)` cannot
 // be told apart, so there the two differ).
-fn run(file: String) -> Int {
+fn run(file: String) -> Int { run_from(file, 2, "", "") }
+// `run` with elya's flags from `at`, and with `var` (`ELYA_RECORD` or
+// `ELYA_REPLAY`) set to `trace` for the program, which records or replays
+// its host's answers (spec 2026-12-12-elya-driver-parity P2; the runtime's
+// record and replay, spec 2026-10-17-elya-native-record-replay).
+fn run_from(file: String, at: Int, var: String, trace: String) -> Int {
   let out = program(file)
-  match build(Opts(file, out, flag_value(2, "--runtime", default_runtime()), flag_value(2, "--std", default_std())), True, has_flag(2, "--dump")) {
+  match build(Opts(file, out, flag_value(at, "--runtime", default_runtime()), flag_value(at, "--std", default_std())), True, has_flag(at, "--dump")) {
     Made(built, held) -> if built != 0 { built } else {
-      let status = io.run(out <> program_args(args_end(0) + 1))
+      if var != "" { io.set_env(var, trace) } else { Unit }
+      let status = io.run(out <> (if var == "ELYA_REPLAY" { "" } else { program_args(args_end(0) + 1) }))
       if status == 0 { esay(held) } else { Unit }
       status
     }
   }
 }
+// The passes' dumps, as Rust's `elya <pass> --dump` prints them (the
+// maintainer's list of 2026-12-11): the dump on stdout; status 1 with an
+// error, 2 for a file that cannot be read.
+fn is_dump() -> Bool {
+  let c = command()
+  io.arg_count() == 3 && (io.arg(1) == "--dump" && (c == "parse" || c == "resolve" || c == "check" || c == "exhaust" || c == "affine" || c == "core") ||
+    io.arg(1) == "--dump-full" && (c == "parse" || c == "resolve" || c == "check" || c == "exhaust"))
+}
+fn dump(c: String, full: Bool, file: String) -> Int {
+  if !io.file_exists(file) { io.eprintln("error: cannot read " <> file)
+    2 } else {
+  if c == "parse" {
+    let t = io.read_file(file)
+    say(parse.parse_dump_full(t, full))
+    match parse.parse_full(t) { ParsedSource(_, ds, _) -> match ds { Nil -> 0  _ -> 1 } }
+  } else {
+  if c == "resolve" {
+    say(resolve.resolve_dump_full(file, default_std(), full))
+    match resolve.resolved_full(file, default_std(), full) { Resolved(_, _, bad, _, _, _) -> if bad { 1 } else { 0 } }
+  } else {
+  match resolve.resolved_full(file, default_std(), full) {
+    Resolved(m, size, bad, rtext, grants, _) -> if c == "check" { check_dump(m, size, bad, rtext, grants, full) } else { if bad { say(rtext)
+      1 } else {
+      if c == "exhaust" { match exhaust.diagnostics_full(m, full) { Exhausted(t, ebad) -> { say(t)
+        if ebad { 1 } else { 0 } } } } else {
+      if c == "affine" { say(affine.affine_dump(m, size))
+        0 } else {
+      match check.check_parts_full(m, size, grants, full) {
+        Parts(itext, ibad, atext, abad, gtext, gbad) -> {
+          // `core`: the front end's errors (not its warnings), in its order,
+          // stop it, as Rust's `core --dump` (exhaustiveness only after
+          // inference without errors).
+          let etext = if ibad { "" } else { match exhaust.diagnostics_full(m, False) { Exhausted(t, _) -> t } }
+          let errs = error_lines(itext <> etext <> atext <> gtext, 0, 0)
+          if string.length(errs) > 0 { say(errs)
+            1 } else {
+            match core.lower(m, size) {
+              Ok(cm) -> { io.println(core.pretty(cm))
+                0 }
+              Refused(w) -> { io.println("refused " <> w)
+                1 }
+            }
+          }
+        }
+      } } }
+    }
+  } } } } }
+}
+// `check --dump`, as Rust's: the front end's errors other than inference's
+// (E04xx) stop it and are all it prints; else the inference dump, status 1
+// with any error of the front end (exhaustiveness's too).
+fn check_dump(m: Module, size: Int, bad: Bool, rtext: String, grants: F6Grants, full: Bool) -> Int {
+  let before = error_blocks(rtext, 0, 0, False)
+  if bad && string.length(before) > 0 { say(before)
+    1 } else {
+    say(check.check_dump_full(m, size, grants, full))
+    match check.check_parts_full(m, size, grants, full) {
+      Parts(_, ibad, _, abad, _, gbad) -> {
+        let ebad = if ibad { False } else { match exhaust.diagnostics_full(m, False) { Exhausted(_, b) -> b } }
+        if bad || ibad || abad || gbad || ebad { 1 } else { 0 }
+      }
+    }
+  }
+}
+// The diagnostics of a dump that are errors with a code outside E04xx, each
+// with its lines (a diagnostic's further lines start with a space), from the
+// line starting at `st`; `keep` says whether the current diagnostic is kept.
+fn error_blocks(t: String, st: Int, i: Int, keep: Bool) -> String {
+  if i >= string.length(t) { "" } else {
+    if string.byte_at(t, i) == 10 {
+      let line = string.slice(t, st, i + 1)
+      let head = string.length(line) > 0 && string.byte_at(line, 0) != 32
+      let k = if head { string.length(line) > 10 && string.slice(line, 0, 6) == "error " && string.slice(line, 6, 9) != "E04" } else { keep }
+      (if k { line } else { "" }) <> error_blocks(t, i + 1, i + 1, k)
+    } else { error_blocks(t, st, i + 1, keep) }
+  }
+}
+// The lines of a dump that start `error `, from `i` (the line starts at `st`).
+fn error_lines(t: String, st: Int, i: Int) -> String {
+  if i >= string.length(t) { "" } else {
+    if string.byte_at(t, i) == 10 {
+      let line = string.slice(t, st, i + 1)
+      (if string.length(line) > 6 && string.slice(line, 0, 6) == "error " { line } else { "" }) <> error_lines(t, i + 1, i + 1)
+    } else { error_lines(t, st, i + 1) }
+  }
+}
 fn command() -> String { if io.arg_count() == 0 { "" } else { io.arg(0) } }
 pub fn main() / {IO} {
   let c = command()
-  io.exit(if io.arg_count() == 1 && (c == "help" || c == "--help") { say(usage())
+  io.exit(if is_dump() { dump(c, io.arg(1) == "--dump-full", io.arg(2)) } else {
+    if c == "run" && io.arg_count() > 1 && (io.arg(1) == "--record" || io.arg(1) == "--replay") { traced() } else {
+    if io.arg_count() == 1 && (c == "help" || c == "--help") { say(usage())
     0 } else { if io.arg_count() == 1 && c == "--version" {
     io.println("elya " <> version())
     io.println("Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).")
@@ -200,5 +303,22 @@ pub fn main() / {IO} {
     } else {
       match build(Opts(file, flag_value(2, "-o", stem(file)), flag_value(2, "--runtime", default_runtime()), flag_value(2, "--std", default_std())), False, has_flag(2, "--dump")) { Made(status, _) -> status }
     } }
-  } } })
+  } } } } })
+}
+// `run --record <trace> <file> [-- <args>...]` and `run --replay <trace>
+// <file>`, Rust's words for a wrong one.
+fn traced() -> Int {
+  let replay = io.arg(1) == "--replay"
+  if replay && args_end(0) < io.arg_count() {
+    io.eprintln("error: a replay's arguments are its trace's: `--` and what follows it are for a live run")
+    io.eprintln("usage: elya run --replay <trace> <file.elya>")
+    2
+  } else { if args_end(0) < 4 {
+    io.eprintln("usage: elya run --record <trace> <file.elya> [-- <args>...]")
+    io.eprintln("       elya run --replay <trace> <file.elya>")
+    2
+  } else { if newline_arg(args_end(0) + 1) { io.eprintln("error: a program argument with a newline in it is not supported yet")
+    2 } else {
+    run_from(io.arg(3), 4, if replay { "ELYA_REPLAY" } else { "ELYA_RECORD" }, io.arg(2))
+  } } }
 }
