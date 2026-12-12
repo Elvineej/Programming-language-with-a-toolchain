@@ -172,6 +172,11 @@ typedef struct {
     uint8_t *back;  /* a span's or run's later page: pages back to its head (to 255) */
     size_t nfree;   /* its free pages */
     size_t cursor;  /* where the next search for free pages starts (next fit) */
+    /* A run this long or longer is known not to be free here (0: unknown),
+     * until pages are given back (spec 2026-12-12-elya-faster-roots R4: a
+     * build's large objects searched every page of a fragmented chunk each
+     * time, a sixth of the compiler's time building itself). */
+    size_t no_run;
 } Chunk;
 
 static Chunk gc_chunks[ELYA_MAX_CHUNKS]; /* sorted by base */
@@ -247,6 +252,7 @@ static int gc_add_chunk(void *mem, size_t bytes) {
     gc_chunks[i].back = (uint8_t *)lo + n;
     gc_chunks[i].nfree = n;
     gc_chunks[i].cursor = 0;
+    gc_chunks[i].no_run = 0;
     memset((void *)lo, 0, 2 * n);
     gc_n_chunks++;
     gc_total_pages += n;
@@ -261,7 +267,7 @@ void elya_heap_init(void *base, size_t bytes) { gc_add_chunk(base, bytes); }
 static Page *gc_take_run(size_t n) {
     for (size_t k = 0; k < gc_n_chunks; k++) {
         Chunk *c = &gc_chunks[k];
-        if (c->nfree < n || c->npages < n) {
+        if (c->nfree < n || c->npages < n || (c->no_run && n >= c->no_run)) {
             continue;
         }
         /* Two passes: from the cursor to the end, then from the start. */
@@ -286,6 +292,9 @@ static Page *gc_take_run(size_t n) {
                 }
             }
         }
+        if (!c->no_run || n < c->no_run) {
+            c->no_run = n;
+        }
     }
     return NULL;
 }
@@ -302,6 +311,7 @@ static void gc_release_pages(Page *pg, size_t n) {
     size_t i = chunk_index(c, pg);
     memset(c->kinds + i, PAGE_FREE, n);
     c->nfree += n;
+    c->no_run = 0;
     /* Freed memory first: the next search starts no later than here (the
      * review's peak memory: next fit walked on into untouched pages). */
     if (i < c->cursor) {

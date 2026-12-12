@@ -1213,3 +1213,5 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-12: the checker in Elya's linear lookups made trees (call graph,
   grants walk, the affine pass's many table, the top-level environment):
   checking itself 6.5 s to 2.2 s.
+- 2026-12-12: a build of the compiler in Elya 51 s to 33 s (the GC
+  descriptor table's text joined once; a chunk remembers runs it lacks).

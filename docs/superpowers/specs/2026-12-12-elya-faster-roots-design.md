@@ -58,3 +58,19 @@ Profiled again, the checker's own lookups were next, each a walk of a list:
 `elya check selfhost/elya.elya`: 6.5 s to 2.2 s (12.4 s before R1). The
 output is the same: the golden programs (diagnostics included), the board
 programs, the CLI scripts and the fixed point.
+
+## R4. A build
+
+`elya build selfhost/elya.elya` took 51 s (Rust's: 25 s), 23 s of it clang.
+Callgrind on the rest (128 billion instructions, clang not traced):
+
+- `emit.tables`, three quarters of it: the GC descriptor table's text was
+  built by appending each row, and each unused row, to the whole text so
+  far (`r <> s`), quadratic in the tags. The rows are now pieces in a list,
+  joined once through a buffer;
+- `gc_take_run`, a sixth: a large object searched a fragmented chunk's
+  every page for a free run, each time. A chunk now remembers the shortest
+  run it was found not to have, and is skipped for runs as long until it
+  is given pages back.
+
+A build of the compiler: 51 s to 33 s, of which clang is 23 s.

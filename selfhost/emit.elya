@@ -1379,14 +1379,20 @@ fn fmask(fs: List(Ty), m: MB) -> List(Int) {
 // `, i64 w`), and where the next of those begins. A row of more than 64
 // words carries, in its mask's place, where its words begin (lib.rs
 // `push_row`; gc.c `gc_field_is_heap`, runtime.c `elya_eq`).
-type DTab { DTab(String, String, Int) }
-fn tab_text(t: DTab, s: String) -> DTab { match t { DTab(r, w, o) -> DTab(r <> s, w, o) } }
-fn tab_words(ws: List(Int), w: String) -> String { match ws { Nil -> w  Cons(x, rest) -> tab_words(rest, w <> ", i64 " <> int.to_string(x)) } }
+// A table's rows and its extra mask words as pieces, newest first, joined
+// once (spec 2026-12-12-elya-faster-roots R4: each piece appended to the
+// whole text so far was quadratic, three quarters of a build of the compiler).
+type DTab { DTab(List(String), List(String), Int) }
+fn tab_text(t: DTab, s: String) -> DTab { match t { DTab(r, w, o) -> DTab(Cons(s, r), w, o) } }
+fn tab_words(ws: List(Int), w: List(String)) -> List(String) { match ws { Nil -> w  Cons(x, rest) -> tab_words(rest, Cons(", i64 " <> int.to_string(x), w)) } }
 fn tab_mask(t: DTab, arity: Int, ws: List(Int)) -> DTab {
   match t {
-    DTab(r, w, o) -> if arity <= 64 { DTab(r <> "i64 " <> int.to_string(match ws { Cons(x, _) -> x  Nil -> 0 }) <> ", ", w, o) } else { DTab(r <> "i64 " <> int.to_string(o) <> ", ", tab_words(ws, w), o + len_ints(ws, 0)) }
+    DTab(r, w, o) -> if arity <= 64 { DTab(Cons("i64 " <> int.to_string(match ws { Cons(x, _) -> x  Nil -> 0 }) <> ", ", r), w, o) } else { DTab(Cons("i64 " <> int.to_string(o) <> ", ", r), tab_words(ws, w), o + len_ints(ws, 0)) }
   }
 }
+// The pieces, oldest first, as one text.
+fn joined(xs: List(String)) -> String { buffer.finish(push_pieces(buffer.new(), rev(xs))) }
+fn push_pieces(b: Buffer, xs: List(String)) -> Buffer { match xs { Nil -> b  Cons(x, rest) -> push_pieces(buffer.push(b, x), rest) } }
 fn tab_row(t: DTab, arity: Int, ws: List(Int)) -> DTab { tab_mask(tab_text(t, "i64 " <> int.to_string(arity) <> ", "), arity, ws) }
 fn float_rows(cs: List(CInfo), t: DTab) -> DTab {
   match cs { Nil -> t  Cons(CInfo(_, _, _, fs), rest) -> float_rows(rest, tab_mask(t, len_tys(fs, 0), fmask(fs, MB(Nil, 0, 1, 0)))) }
@@ -1400,16 +1406,17 @@ fn desc_rows(cs: List(CInfo), t: DTab) -> DTab {
 fn closure_rows(t: DTab, rws: List(Row2)) -> DTab {
   match rws { Nil -> t  Cons(Row2(a, m), rest) -> closure_rows(tab_row(t, a, m), rest) }
 }
-fn spare_rows(n: Int, b: String) -> String { if n <= 0 { b } else { spare_rows(n - 1, b <> "i64 0, i64 0, ") } }
+fn spare_rows(n: Int, b: String) -> String { buffer.finish(spare_push(buffer.push(buffer.new(), b), n)) }
+fn spare_push(bf: Buffer, n: Int) -> Buffer { if n <= 0 { bf } else { spare_push(buffer.push(bf, "i64 0, i64 0, "), n - 1) } }
 fn len_rows(rws: List(Row2), n: Int) -> Int { match rws { Nil -> n  Cons(_, rest) -> len_rows(rest, n + 1) } }
 fn tables(cx: ECx, rws: List(Row2), fr: FRows) -> String {
   match cx {
     ECx(_, cs, t, EffCx(_, _, ns, nh), _) -> {
-      let d = effect_rows(tab_text(tab_text(closure_rows(desc_rows(cs, DTab("", "", 2 * rows(cx))), rws), spare_rows(t - n_ctors(cx) - len_rows(rws, 0), "")), "i64 0, i64 0, i64 -1, i64 0, "), fr, ns, nh)
-      let f = tab_text(float_rows(cs, DTab("", "", n_ctors(cx) + 1)), "i64 0")
+      let d = effect_rows(tab_text(tab_text(closure_rows(desc_rows(cs, DTab(Nil, Nil, 2 * rows(cx))), rws), spare_rows(t - n_ctors(cx) - len_rows(rws, 0), "")), "i64 0, i64 0, i64 -1, i64 0, "), fr, ns, nh)
+      let f = tab_text(float_rows(cs, DTab(Nil, Nil, n_ctors(cx) + 1)), "i64 0")
       match d { DTab(dr, dw, dn) -> match f { DTab(fr2, fw, fnx) ->
-        "@.gc_desc = private unnamed_addr constant [" <> int.to_string(dn) <> " x i64] [" <> dr <> dw <> "]\n" <>
-        "@.eq_float = private unnamed_addr constant [" <> int.to_string(fnx) <> " x i64] [" <> fr2 <> fw <> "]\n"
+        "@.gc_desc = private unnamed_addr constant [" <> int.to_string(dn) <> " x i64] [" <> joined(dr) <> joined(dw) <> "]\n" <>
+        "@.eq_float = private unnamed_addr constant [" <> int.to_string(fnx) <> " x i64] [" <> joined(fr2) <> joined(fw) <> "]\n"
       } }
     }
   }

@@ -1084,7 +1084,9 @@ differences. **A faster compiler in Elya** (spec
 0.65 s, 80% of it in the runtime; several roots now go on the shadow stack
 in one call each way (R1) and a hosted program collects after twice its
 live words (R2): 6.5 s; the checker's
-linear lookups made trees (R3): 2.2 s. `scripts/scale.sh`'s KNOWN
+linear lookups made trees (R3): 2.2 s. A build of
+itself 51 s to 33 s (R4: the GC table's text was quadratic; large objects
+searched every page), 23 s of it clang. `scripts/scale.sh`'s KNOWN
 shapes are reported, not failed (CI timing put closures under the bound). `scripts/golden.sh` now names
 a program that gave no answer (f36dc60's Linux release run had one, unnamed).
 **The compiler in Elya's scale** (spec 2026-12-12-elya-scale):
