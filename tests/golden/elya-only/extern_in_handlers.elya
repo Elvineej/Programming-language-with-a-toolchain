@@ -1,0 +1,19 @@
+// An extern function performs IO: called inside a handled computation, a
+// closure and a recursive function, it keeps their order.
+extern "llabs" fn magnitude(x: Int) -> Int
+effect Ask { fn ask(x: Int) -> Int }
+fn sum_magnitudes(xs: List(Int)) -> Int { match xs { Nil -> 0  Cons(x, rest) -> magnitude(x) + sum_magnitudes(rest) } }
+type List(a) { Nil, Cons(a, List(a)) }
+pub fn main() {
+  let r = handle {
+    let a = ask(0 - 3)
+    let b = ask(4)
+    a + b
+  } with {
+    Ask.ask(x) -> resume(magnitude(x) * 10)
+  }
+  io.println(int.to_string(r))
+  let f = fn(x) { magnitude(x) + 1 }
+  io.println(int.to_string(f(0 - 9)))
+  io.println(int.to_string(sum_magnitudes(Cons(0 - 1, Cons(2, Cons(0 - 3, Nil))))))
+}

@@ -1,0 +1,17 @@
+// Extern functions (spec 2026-12-12-elya-extern-functions): C's math
+// library, whose results here are exact on every platform, a C name given
+// apart from the Elya one, and an extern function passed as a value.
+extern fn sqrt(x: Float) -> Float
+extern fn fabs(x: Float) -> Float
+extern fn floor(x: Float) -> Float
+extern fn fmod(x: Float, y: Float) -> Float
+extern fn hypot(x: Float, y: Float) -> Float
+extern "llabs" fn magnitude(x: Int) -> Int
+fn twice(f: fn(Float) -> Float, x: Float) -> Float { f(f(x)) }
+pub fn main() {
+  io.println(float.to_string(sqrt(2.0)) <> " " <> int.to_string(float.to_bits(sqrt(2.0))))
+  io.println(float.to_string(fabs(-2.5)) <> " " <> float.to_string(floor(-2.5)))
+  io.println(float.to_string(fmod(10.5, 3.0)) <> " " <> float.to_string(hypot(3.0, 4.0)))
+  io.println(int.to_string(magnitude(0 - 42)) <> " " <> int.to_string(magnitude(7)))
+  io.println(float.to_string(twice(sqrt, 16.0)))
+}

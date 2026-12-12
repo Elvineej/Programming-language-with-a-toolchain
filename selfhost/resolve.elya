@@ -981,11 +981,14 @@ fn check_var(borrow r: Array(MapSlot(RV)), n: String, a: Int, b: Int, sc: List(L
 }
 fn check_builtin(md: String, n: String, a: Int, b: Int, called: Bool, ds: List(ParseDiag)) -> List(ParseDiag) {
   let full = md <> "." <> n
+  // An extern function's body (spec 2026-12-12-elya-extern-functions).
+  if md == "$extern" { ds } else {
   if !has_str(builtin_names(), full) { Cons(ParseDiag("E0201", a, b, "unknown builtin `" <> full <> "`", PLab(a, b, "no such function", PXEnd)), ds) } else {
     if called { ds } else {
       let ps = wrapper_params(0, builtin_arity(md, n), "")
       Cons(ParseDiag("E0208", a, b, "builtin `" <> full <> "` used as a value", PLab(a, b, "a builtin can only be called", PHelp("to pass it on, wrap it in a function: `fn(" <> ps <> ") { " <> full <> "(" <> ps <> ") }`", PXEnd))), ds)
     }
+  }
   }
 }
 // The wrapper's parameters: `a`, `b`, .. `z`, then `a26`, `a27`, ..

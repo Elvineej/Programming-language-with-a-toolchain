@@ -440,7 +440,7 @@ fn lower_arms(cx: Cx, locals: List(String), arms: List(Sp(MatchArm))) -> Low(Lis
 
 fn call(cx: Cx, locals: List(String), callee: Sp(Expr), args: List(Sp(Expr)), a: Int, b: Int, ty: Ty) -> Low(CExpr) {
   match callee {
-    Sp(EQualified(m, n), ca, cb) -> if is_builtin(m <> "." <> n) {
+    Sp(EQualified(m, n), ca, cb) -> if is_builtin(m <> "." <> n) || m == "$extern" {
       match exprs(cx, locals, args) { Refused(w) -> Refused(w)  Ok(xs) -> Ok(CExpr(a, b, ty, KBuiltin(m <> "." <> n, xs))) }
     } else { plain_call(cx, locals, callee, args, a, b, ty) }
     Sp(EVar(n), ca, cb) -> if is_ctor(cx, n) {

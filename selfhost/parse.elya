@@ -231,7 +231,12 @@ fn close_brace(borrow ts: Array(Token), src: String, s: State) -> Read(Unit) {
 }
 fn starts_decl(borrow ts: Array(Token), src: String, i: Int) -> Bool {
   let k = tk(ts, src, i)
-  k == 3 || k == 6 || k == 9 || k == 10 || k == 13 || (k == 4 && tk(ts, src, i + 1) == 24)
+  k == 3 || k == 6 || k == 9 || k == 10 || k == 13 || (k == 4 && tk(ts, src, i + 1) == 24) || at_extern(ts, src, i)
+}
+// `extern fn` or `extern "name" fn` (spec 2026-12-12-elya-extern-functions):
+// `extern` is a word only there, so a program may still name a value so.
+fn at_extern(borrow ts: Array(Token), src: String, i: Int) -> Bool {
+  tk(ts, src, i) == 24 && payload(ts, src, i) == "extern" && (tk(ts, src, i + 1) == 4 || (tk(ts, src, i + 1) == 2 && tk(ts, src, i + 2) == 4))
 }
 fn brace_delta(k: Int) -> Int { if k == 61 { 1 } else { if k == 62 { -1 } else { 0 } } }
 fn count_braces(borrow ts: Array(Token), src: String, i: Int, end: Int, n: Int) -> Int {
@@ -1172,6 +1177,13 @@ fn parse_module(borrow ts: Array(Token), src: String, s: State, imports: List(Sp
         Failed(s) -> module_continue(ts, src, module_failed(ts, src, s, reported), before, imports, decls)
       }
     } else {
+      if at_extern(ts, src, before) || (k == 3 && at_extern(ts, src, before + 1)) {
+        let fs = if k == 3 { bump(ts, src, s) } else { s }
+        match parse_extern(ts, src, fs, k == 3, start_at(ts, src, s)) {
+          Read(d, s) -> module_continue(ts, src, s, before, imports, Cons(d, decls))
+          Failed(s) -> module_continue(ts, src, module_failed(ts, src, s, reported), before, imports, decls)
+        }
+      } else {
       if k == 3 || k == 4 {
         let start = start_at(ts, src, s)
         let is_pub = k == 3
@@ -1198,9 +1210,58 @@ fn parse_module(borrow ts: Array(Token), src: String, s: State, imports: List(Sp
           Failed(s) -> module_continue(ts, src, module_failed(ts, src, s, reported), before, imports, decls)
         }
       }
+      }
     }
   }
 }
+// `extern ["c_name"] fn name(p: T, ..) [-> R]`, no body: a function whose
+// body calls the C function `c_name` (its own name when none is given) with
+// its parameters, `$extern.c_name(p, ..)`, which the checker types as
+// performing IO and the back end lowers to a C call. Its parameters need
+// types; its result is Unit when not written.
+fn parse_extern(borrow ts: Array(Token), src: String, s: State, is_pub: Bool, start: Int) -> Read(Sp(Decl)) {
+  let s = bump(ts, src, s)
+  let named = peek(ts, src, s) == 2
+  let link = if named { payload(ts, src, state_pos(s)) } else { "" }
+  let s = if named { bump(ts, src, s) } else { s }
+  match decl_expect(ts, src, s, 4, "expected `fn`") {
+    Failed(s) -> Failed(s)
+    Read(_, s) -> match decl_lower(ts, src, s, "expected function name") {
+      Failed(s) -> Failed(s)
+      Read(name, s) -> match decl_expect(ts, src, s, 59, "expected `(`") {
+        Failed(s) -> Failed(s)
+        Read(_, s) -> match parse_params(ts, src, s) {
+          Failed(s) -> Failed(s)
+          Read(params, s) -> if !all_typed(params) { err_at(s, src, sp_start(name), sp_end(name), "an extern function's parameters need types") } else {
+            let ret = if peek(ts, src, s) == 38 {
+              match parse_type(ts, src, bump(ts, src, s)) { Read(t, s) -> Read(t, s) Failed(s) -> Failed(s) }
+            } else { Read(Sp(TypeAnn("Unit", Nil, No), sp_start(name), sp_end(name)), s) }
+            match ret {
+              Failed(s) -> Failed(s)
+              Read(ret, s) -> {
+                let end = sp_end(ret)
+                let c = if link == "" { sp_node(name) } else { link }
+                // Spans of their own, as the checker records a type by span:
+                // the callee the name's, the call the result's, each
+                // argument its parameter's.
+                let call = Sp(ECall(Sp(EQualified("$extern", c), sp_start(name), sp_end(name)), param_vars(params)), sp_start(ret), end)
+                let body = Sp(Block(Nil, Yes(call)), sp_start(ret), end)
+                Read(Sp(DFn(is_pub, sp_node(name), params, No, Yes(ret), body), start, end), s)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+fn all_typed(ps: List(Sp(Param))) -> Bool {
+  match ps { Nil -> True  Cons(Sp(Param(_, ann, _), _, _), rest) -> match ann { No -> False  Yes(_) -> all_typed(rest) } }
+}
+fn param_vars(ps: List(Sp(Param))) -> List(Sp(Expr)) {
+  match ps { Nil -> Nil  Cons(Sp(Param(n, _, _), a, b), rest) -> Cons(Sp(EVar(n), a, b), param_vars(rest)) }
+}
+fn err_at(s: State, src: String, a: Int, b: Int, message: String) -> Read(x) { Failed(push_diag(s, src, "E0100", a, b, message)) }
 fn parse_fn(borrow ts: Array(Token), src: String, s: State, is_pub: Bool) -> Read(Sp(Decl)) {
   let start = start_at(ts, src, s)
   match decl_expect(ts, src, s, 4, "expected `fn`") {

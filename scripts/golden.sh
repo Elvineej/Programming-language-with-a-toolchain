@@ -13,6 +13,9 @@
 # (4) programs run at once. Every program runs, those the Rust back end
 # cannot build (NOT_NATIVE) too; the programs in tests/golden/NOT_SELFHOSTED
 # are the ones the back end in Elya still gets wrong: each must still differ.
+# The programs in tests/golden/elya-only/ use what only the compiler in Elya
+# has (Rust's compiler is frozen; spec 2026-12-12-elya-extern-functions X5):
+# this runner runs them with the others; Rust's tests read the top level only.
 # Each program's `check` is compared too (spec 2026-12-11-elya-the-driver):
 # a rejected program's (status 1, no stdout, an error) must print the same
 # diagnostics on stderr, nothing on stdout, with status 1; any other must
@@ -46,17 +49,18 @@ if [ "${1:-}" = "--one" ]; then
     expect="$root/tests/golden/${name%.elya}.expect"
     status=$(head -n 1 "$expect" | cut -d ' ' -f 2)
     work="$scratch/${name%.elya}"
-    mkdir "$work"
-    cp "$root/tests/golden/$name" "$work/$name"
+    mkdir -p "$work"
+    cp "$root/tests/golden/$name" "$work/"
+    base=${name##*/}
     limit=""
     for t in timeout gtimeout; do
         if command -v $t > /dev/null 2>&1; then limit="$t ${ELYA_GOLDEN_SECONDS:-60}"; break; fi
     done
     # The shell's own word on a program killed by a signal goes to the
     # subshell's stderr, not into the report.
-    (cd "$work" && $limit "$elya" run "$name" "$@" < /dev/null > "$work/said" 2> "$work/err") 2> /dev/null
+    (cd "$work" && $limit "$elya" run "$base" "$@" < /dev/null > "$work/said" 2> "$work/err") 2> /dev/null
     got=$?
-    (cd "$work" && $limit "$elya" check "$name" "$@" < /dev/null > "$work/checked" 2> "$work/checkerr") 2> /dev/null
+    (cd "$work" && $limit "$elya" check "$base" "$@" < /dev/null > "$work/checked" 2> "$work/checkerr") 2> /dev/null
     checked=$?
     out=$(head -n 1 "$expect" | cut -d ' ' -f 4)
     tail -n +2 "$expect" | head -c "$out" > "$work/want"
@@ -110,15 +114,16 @@ if [ "${1:-}" = "--record" ]; then
     shift 4
     expect="$root/tests/golden/${name%.elya}.expect"
     work="$scratch/${name%.elya}"
-    mkdir "$work"
-    cp "$root/tests/golden/$name" "$work/$name"
+    mkdir -p "$work"
+    cp "$root/tests/golden/$name" "$work/"
+    base=${name##*/}
     limit=""
     for t in timeout gtimeout; do
         if command -v $t > /dev/null 2>&1; then limit="$t ${ELYA_GOLDEN_SECONDS:-60}"; break; fi
     done
-    (cd "$work" && $limit "$elya" run "$name" "$@" < /dev/null > "$work/said" 2> "$work/err") 2> /dev/null
+    (cd "$work" && $limit "$elya" run "$base" "$@" < /dev/null > "$work/said" 2> "$work/err") 2> /dev/null
     got=$?
-    (cd "$work" && $limit "$elya" check "$name" "$@" < /dev/null > "$work/checked" 2> "$work/checkerr") 2> /dev/null
+    (cd "$work" && $limit "$elya" check "$base" "$@" < /dev/null > "$work/checked" 2> "$work/checkerr") 2> /dev/null
     checked=$?
     if [ $got -ge 124 ]; then
         echo "golden: $name: run ended with $got (a time limit or a signal): not recorded"
@@ -166,7 +171,8 @@ fi
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 if [ $write = yes ]; then
-    (cd "$root/tests/golden" && for f in ./*.elya; do
+    (cd "$root/tests/golden" && for f in ./*.elya ./elya-only/*.elya; do
+        [ -e "$f" ] || continue
         [ -e "${f%.elya}.expect" ] || echo "${f#./}"
     done) > "$scratch/new"
     # shellcheck disable=SC2086
@@ -174,7 +180,7 @@ if [ $write = yes ]; then
         < "$scratch/new" 2>&1 | sort
     echo "golden: $(wc -l < "$scratch/new" | tr -d ' ') programs had no expectation"
 fi
-(cd "$root/tests/golden" && ls ./*.elya | sed 's|^\./||') > "$scratch/names"
+(cd "$root/tests/golden" && ls ./*.elya ./elya-only/*.elya 2> /dev/null | sed 's|^\./||') > "$scratch/names"
 total=$(wc -l < "$scratch/names" | tr -d ' ')
 # shellcheck disable=SC2086
 xargs -I {} -P "${ELYA_GOLDEN_JOBS:-4}" sh "$0" --one "$scratch" "$elya" {} $args \

@@ -2789,6 +2789,16 @@ fn op_builtin(s: St, n: String, args: List(Sp(Expr)), cs: Int, ce: Int, start: I
 }
 fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: Int, env: List(Entry), amb: Int) -> R(Ty) {
   match callee {
+    // An extern function's body: the C call, whose types the function's
+    // annotations give, performing IO (spec 2026-12-12-elya-extern-functions).
+    Sp(EQualified("$extern", _), cs, ce) -> match infer_args(s, args, env, Nil, amb) {
+      R(ts, s2) -> match fresh(s2) {
+        R(ret, s3) -> {
+          let s4 = surface(add_effect(s3, amb, "IO", start, end))
+          R(ret, record(s4, cs, ce, TFn(ts, Row(Cons(Lab("IO", Nil, cs, ce), Nil), RClosed), ret)))
+        }
+      }
+    }
     Sp(EQualified(m, n), cs, ce) -> if m == "array" && (n == "new" || n == "push" || n == "set" || n == "get" || n == "length") { array_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "buffer" && (n == "new" || n == "push" || n == "finish" || n == "length") { buffer_call(s, n, args, cs, ce, start, end, env, amb) } else { match host_signature(m, n) {
       // The host's builtins perform `IO` (`type_builtin_call`).
       Sig(params, ret) -> match infer_args(s, args, env, Nil, amb) {

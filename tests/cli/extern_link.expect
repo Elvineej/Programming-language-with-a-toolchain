@@ -1,0 +1,15 @@
+status 0 stdout 101 stderr 76
+clang 0
+6
+6.0
+25
+status 0
+status 0
+built use
+6
+6.0
+25
+status 0
+without the object: status 1
+status 1
+elya: build: unsupported extern function `strlen`'s parameter: Int or Float

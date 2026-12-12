@@ -51,6 +51,90 @@ fn ty_ok(t: Ty) -> Stage { match lt_of(t) { LNone -> Outside("a value of a type 
 fn builtins() -> List(String) {
   Cons("io.println", Cons("io.eprintln", Cons("int.to_string", Cons("string.length", Cons("string.byte_at", Cons("string.slice", Cons("int.wrapping_add", Cons("int.wrapping_sub", Cons("int.wrapping_mul", Cons("int.and", Cons("int.or", Cons("int.xor", Cons("int.shl", Cons("int.shr", Cons("int.ushr", Cons("array.new", Cons("array.push", Cons("array.set", Cons("array.get", Cons("array.length", Cons("buffer.new", Cons("buffer.push", Cons("buffer.finish", Cons("buffer.length", Cons("io.read_file", Cons("io.file_exists", Cons("io.write_file", Cons("io.read_stdin", Cons("io.arg_count", Cons("io.arg", Cons("io.run", Cons("io.exit", Cons("io.os", Cons("io.exe_path", Cons("io.set_env", Cons("io.remove_file", Cons("float.to_string", Cons("float.of_int", Cons("float.truncate", Cons("float.round", Cons("float.parse", Cons("float.to_bits", Cons("float.of_bits", Cons("float.sqrt", Cons("time.now_ms", Cons("time.sleep_ms", Cons("mmio.read8", Cons("mmio.read16", Cons("mmio.read32", Cons("mmio.write8", Cons("mmio.write16", Cons("mmio.write32", Cons("irq.enable", Cons("irq.disable", Cons("irq.pending", Cons("any.show", Cons("any.decode", Cons("any.check", Cons("any.fail", Nil)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 }
+// ---- Extern functions (spec 2026-12-12-elya-extern-functions) -------------
+// `$extern.c_name(args)`: a C call. Int is an `i64`, Float a `double`; the
+// result may also be Unit (`void`).
+fn is_extern(n: String) -> Bool { string.length(n) > 8 && string.slice(n, 0, 8) == "$extern." }
+fn extern_name(n: String) -> String { string.slice(n, 8, string.length(n)) }
+fn c_ty(t: Ty) -> String {
+  match t { TB(0) -> "i64"  TB(1) -> "double"  TB(4) -> "void"  _ -> "" }
+}
+fn extern_ok(n: String, args: List(CExpr), t: Ty) -> Stage {
+  if c_ty(t) == "" { Outside("extern function `" <> extern_name(n) <> "`'s result: Int, Float or Unit") } else { extern_args_ok(n, args) }
+}
+fn extern_args_ok(n: String, args: List(CExpr)) -> Stage {
+  match args {
+    Nil -> InStage
+    Cons(CExpr(_, _, t, _), rest) -> if c_ty(t) == "" || c_ty(t) == "void" { Outside("extern function `" <> extern_name(n) <> "`'s parameter: Int or Float") } else { extern_args_ok(n, rest) }
+  }
+}
+// The call: each Float argument's bits made a double, a Float result's
+// double made bits. A C function allocates nothing of Elya's: no roots.
+fn extern_call(n: String, args: List(CExpr), t: Ty, vs: List(Val), em: Emit) -> Gotv {
+  match extern_args(args, vs, em, Nil) {
+    ExtArgs(texts, em2) -> {
+      let call = "call " <> c_ty(t) <> " @" <> extern_name(n) <> "(" <> commas(texts) <> ")"
+      match t {
+        TB(4) -> Gotv(Val("0", LI64), line(em2, call))
+        TB(1) -> match fresh(em2) { Fresh1(d, em3) -> assign(line(em3, d <> " = " <> call), "bitcast double " <> d <> " to i64", LI64) }
+        _ -> assign(em2, call, LI64)
+      }
+    }
+  }
+}
+linear type ExtArgs { ExtArgs(List(String), Emit) }
+fn extern_args(args: List(CExpr), vs: List(Val), em: Emit, acc: List(String)) -> ExtArgs {
+  match args {
+    Nil -> ExtArgs(rev(acc), em)
+    Cons(CExpr(_, _, t, _), rest) -> match vs {
+      Nil -> ExtArgs(rev(acc), em)
+      Cons(v, vrest) -> match t {
+        TB(1) -> match fresh(em) { Fresh1(d, em2) -> extern_args(rest, vrest, line(em2, d <> " = bitcast i64 " <> vtext(v) <> " to double"), Cons("double " <> d, acc)) }
+        _ -> extern_args(rest, vrest, em, Cons("i64 " <> vtext(v), acc))
+      }
+    }
+  }
+}
+fn commas(xs: List(String)) -> String { match xs { Nil -> ""  Cons(x, Nil) -> x  Cons(x, rest) -> x <> ", " <> commas(rest) } }
+// Each extern function called, declared once, by its first call's types.
+fn extern_decls(fs: List(CFn)) -> String { ext_text(ext_fns(fs, Nil), "") }
+fn ext_text(xs: List(String), acc: String) -> String { match xs { Nil -> acc  Cons(x, rest) -> ext_text(rest, acc <> x) } }
+fn ext_fns(fs: List(CFn), acc: List(String)) -> List(String) { match fs { Nil -> rev(acc)  Cons(CFn(_, _, b), rest) -> ext_fns(rest, ext_expr(b, acc)) } }
+fn ext_expr(e: CExpr, acc: List(String)) -> List(String) {
+  match e {
+    CExpr(_, _, t, k) -> match k {
+      KBuiltin(n, args) -> {
+        let acc2 = ext_list(args, acc)
+        if !is_extern(n) { acc2 } else {
+          let key = "@" <> extern_name(n) <> "("
+          if ext_has_decl(acc2, key) { acc2 } else { Cons("declare " <> c_ty(t) <> " " <> key <> commas(ext_tys(args)) <> ")\n", acc2) }
+        }
+      }
+      KApp(f, args) -> ext_list(Cons(f, args), acc)
+      KCtor(_, args) -> ext_list(args, acc)
+      KPrim(_, args) -> ext_list(args, acc)
+      KLambda(_, b) -> ext_expr(b, acc)
+      KLet(_, v, b) -> ext_expr(b, ext_expr(v, acc))
+      KIf(c, x, y) -> ext_list(Cons(c, Cons(x, Cons(y, Nil))), acc)
+      KMatch(sc, arms) -> ext_arms(arms, ext_expr(sc, acc))
+      KPerform(_, _, _, args) -> ext_list(args, acc)
+      KResume(v) -> ext_expr(v, acc)
+      KHandle(body, _, cs, ret) -> ext_clauses(cs, match ret { No -> ext_expr(body, acc)  Yes(CRet(_, rb)) -> ext_expr(rb, ext_expr(body, acc)) })
+      _ -> acc
+    }
+  }
+}
+fn ext_has_decl(acc: List(String), key: String) -> Bool {
+  match acc { Nil -> False  Cons(x, rest) -> contains_at(x, key, 0) || ext_has_decl(rest, key) }
+}
+fn contains_at(s: String, k: String, i: Int) -> Bool {
+  if i + string.length(k) > string.length(s) { False } else { string.slice(s, i, i + string.length(k)) == k || contains_at(s, k, i + 1) }
+}
+fn ext_tys(args: List(CExpr)) -> List(String) { match args { Nil -> Nil  Cons(CExpr(_, _, t, _), rest) -> Cons(c_ty(t), ext_tys(rest)) } }
+fn ext_list(xs: List(CExpr), acc: List(String)) -> List(String) { match xs { Nil -> acc  Cons(x, rest) -> ext_list(rest, ext_expr(x, acc)) } }
+fn ext_clauses(cs: List(CClause), acc: List(String)) -> List(String) { match cs { Nil -> acc  Cons(CClause(_, _, _, b), rest) -> ext_clauses(rest, ext_expr(b, acc)) } }
+fn ext_arms(arms: List(CArm), acc: List(String)) -> List(String) { match arms { Nil -> acc  Cons(CArm(_, b), rest) -> ext_arms(rest, ext_expr(b, acc)) } }
+
 fn builtin_ok(n: String) -> Stage {
   if has(builtins(), n) { InStage } else { Outside("builtin " <> n) }
 }
@@ -81,7 +165,7 @@ fn check_expr(fs: List(CFn), locals: List(String), e: CExpr) -> Stage {
       KLit(_) -> InStage
       KVar(n) -> if has(locals, n) || has_fn(fs, n) { InStage } else { Outside("a name outside the stage") }
       KApp(f, args) -> check_all(fs, locals, Cons(f, args))
-      KBuiltin(n, args) -> first(builtin_ok(n), check_all(fs, locals, args))
+      KBuiltin(n, args) -> first(if is_extern(n) { extern_ok(n, args, t) } else { builtin_ok(n) }, check_all(fs, locals, args))
       KPrim(op, args) -> first(prim_ok(op), first(match args { Cons(x, _) -> eq_operand(op, x)  Nil -> InStage }, check_all(fs, locals, args)))
       KLet(n, v, b) -> first(check_expr(fs, locals, v), check_expr(fs, Cons(n, locals), b))
       KIf(c, a, b) -> first(check_expr(fs, locals, c), first(check_expr(fs, locals, a), check_expr(fs, locals, b)))
@@ -471,6 +555,7 @@ fn builtin(cx: ECx, env: List(EBind), pend: List(Val), n: String, args: List(CEx
   let a = vtext(nth(vs, 0))
   let b = vtext(nth(vs, 1))
   let rs = roots(env, pend, vs)
+  if is_extern(n) { extern_call(n, args, t, vs, em) } else {
   if string.length(n) > 6 && string.slice(n, 0, 6) == "float." { float_builtin(cx, rs, n, a, em) } else {
   if string.slice(n, 0, 4) == "any." { any_builtin(cx, rs, n, args, t, vs, em) } else {
   if string.slice(n, 0, 3) == "mmi" || string.slice(n, 0, 4) == "irq." || string.slice(n, 0, 3) == "arr" || string.slice(n, 0, 3) == "buf" || string.slice(n, 0, 3) == "tim" || string.slice(n, 0, 3) == "io." && n != "io.println" && n != "io.eprintln" { io_data(cx, rs, n, args, t, vs, em) } else {
@@ -488,7 +573,7 @@ fn builtin(cx: ECx, env: List(EBind), pend: List(Val), n: String, args: List(CEx
   if n == "int.xor" { assign(em, "xor i64 " <> a <> ", " <> b, LI64) } else {
   if n == "int.shl" { shift(em, "shl", "shl", a, b) } else {
   if n == "int.shr" { shift(em, "shr", "ashr", a, b) } else {
-  if n == "int.ushr" { shift(em, "ushr", "lshr", a, b) } else { unknown(em, n) } } } } } } } } } } } } } } } } } }
+  if n == "int.ushr" { shift(em, "ushr", "lshr", a, b) } else { unknown(em, n) } } } } } } } } } } } } } } } } } } }
 }
 // `float.*` (spec 2026-11-28-elya-float-in-elya D4), as the Rust back end
 // lowers them: the text and the conversions through the runtime, `of_int` by
@@ -2327,7 +2412,7 @@ pub fn emit_module(m0: CModule) -> String {
       let rall = reflect_all(cx0, ts, fs)
       let cx = match cx0 { ECx(a, b, c, d, _) -> ECx(a, b, c, d, match rall { RAll(_, ns) -> ns }) }
       match emit_fns(cx, fs, Emit(buffer.new(), 0, "entry", Mx(Nil, Nil, Nil, 0, Nil, FRows(Nil, Nil, 0)), 0)) {
-        Emit(body, _, _, Mx(ss, _, rws, _, _, fr), _) -> buffer.finish(buffer.push(emit_strs(rev(ss), buffer.push(buffer.new(), prelude() <> tables(cx, rev(rws), fr))), buffer.finish(body) <> entry(cx, match sig_of(sigs, "main") { ESig(_, _, r) -> r }, main_kind(fs), match rall { RAll(rf, _) -> rf })))
+        Emit(body, _, _, Mx(ss, _, rws, _, _, fr), _) -> buffer.finish(buffer.push(emit_strs(rev(ss), buffer.push(buffer.new(), prelude() <> extern_decls(fs) <> tables(cx, rev(rws), fr))), buffer.finish(body) <> entry(cx, match sig_of(sigs, "main") { ESig(_, _, r) -> r }, main_kind(fs), match rall { RAll(rf, _) -> rf })))
       }
     }
   }

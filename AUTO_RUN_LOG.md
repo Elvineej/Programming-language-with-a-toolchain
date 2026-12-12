@@ -1215,3 +1215,5 @@ below is left for the next run except the "computed callee" note.
   checking itself 6.5 s to 2.2 s.
 - 2026-12-12: a build of the compiler in Elya 51 s to 33 s (the GC
   descriptor table's text joined once; a chunk remembers runs it lacks).
+- 2026-12-12: extern functions (calling C) in the compiler in Elya, with
+  `--link`; tests/golden/elya-only/ for what Rust's frozen compiler lacks.

@@ -1,0 +1,3 @@
+// An extern function's parameters need types.
+extern fn mystery(x) -> Int
+pub fn main() { io.println(int.to_string(mystery(1))) }

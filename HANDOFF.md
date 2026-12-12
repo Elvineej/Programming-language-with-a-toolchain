@@ -1086,7 +1086,13 @@ in one call each way (R1) and a hosted program collects after twice its
 live words (R2): 6.5 s; the checker's
 linear lookups made trees (R3): 2.2 s. A build of
 itself 51 s to 33 s (R4: the GC table's text was quadratic; large objects
-searched every page), 23 s of it clang. `scripts/scale.sh`'s KNOWN
+searched every page), 23 s of it clang. **Extern functions** (spec
+2026-12-12-elya-extern-functions, the roadmap's C interface): `extern fn
+sqrt(x: Float) -> Float`, `extern "llabs" fn magnitude(x: Int) -> Int`;
+Int and Float, a Unit result; `IO`; `--link <arg>`; `-lm` linked. The
+compiler in Elya only: Rust's is frozen, and golden programs that use what
+only Elya's has live in `tests/golden/elya-only/` (golden.sh runs and
+records them; Rust's tests read the top level). Guide: docs/guide/c.md. `scripts/scale.sh`'s KNOWN
 shapes are reported, not failed (CI timing put closures under the bound). `scripts/golden.sh` now names
 a program that gave no answer (f36dc60's Linux release run had one, unnamed).
 **The compiler in Elya's scale** (spec 2026-12-12-elya-scale):
