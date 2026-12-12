@@ -1,0 +1,5 @@
+// A line the board has not fails by name (spec 2026-12-12-elya-bare-metal B4).
+pub fn main() {
+  io.println("before")
+  irq.enable(200)
+}

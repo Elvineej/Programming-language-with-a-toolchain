@@ -124,6 +124,7 @@ pub fn host_bound(text: &str) -> bool {
         "io.remove_file(",
         // Device registers: a hosted program has none.
         "mmio.",
+        "irq.",
         // The clock: an elapsed time printed, or the evaluator's clock where
         // the native runtime's starts at 0.
         "time.now_ms(",

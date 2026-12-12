@@ -2567,7 +2567,50 @@ void elya_mmio_write(int64_t width, int64_t addr, int64_t value) {
         *(volatile uint32_t *)p = (uint32_t)value;
     }
 }
+/* `irq.enable(n)`, `irq.disable(n)`, `irq.pending(n)` (spec
+ * 2026-12-12-elya-bare-metal B4): the board's interrupt line `n`. Its
+ * handler (the board file's) sets the line's flag and masks the line, so a
+ * level-triggered source does not interrupt again before the program has
+ * seen it; `pending` answers the flag and clears it, and the program clears
+ * the source and enables the line again. A line the board has not fails by
+ * name; a board with no interrupts fails by name. */
+int elya_platform_irq(int op, int64_t n);
+static int64_t irq_op(int op, int64_t n) {
+    static const char *const names[] = {"irq.enable", "irq.disable", "irq.pending"};
+    int r = elya_platform_irq(op, n);
+    if (r < 0) {
+        elya_platform_flush();
+        if (r == -2) {
+            rt_printf(2, "elya: %s: this board has no interrupts\n", names[op]);
+        } else {
+            rt_printf(2, "elya: %s: this board has no interrupt line %lld\n", names[op], (long long)n);
+        }
+        elya_platform_exit(1);
+    }
+    return r;
+}
+void elya_irq_enable(int64_t n) { (void)irq_op(0, n); }
+void elya_irq_disable(int64_t n) { (void)irq_op(1, n); }
+int64_t elya_irq_pending(int64_t n) { return irq_op(2, n); }
 #else
+static void irq_hosted(const char *what) {
+    elya_platform_flush();
+    rt_printf(2, "elya: %s: a hosted program has no interrupts (irq runs on a board)\n", what);
+    elya_platform_exit(1);
+}
+void elya_irq_enable(int64_t n) {
+    (void)n;
+    irq_hosted("irq.enable");
+}
+void elya_irq_disable(int64_t n) {
+    (void)n;
+    irq_hosted("irq.disable");
+}
+int64_t elya_irq_pending(int64_t n) {
+    (void)n;
+    irq_hosted("irq.pending");
+    return 0;
+}
 static void mmio_hosted(int64_t width, int write) {
     elya_platform_flush();
     rt_printf(2, "elya: %s: a hosted program has no device registers (mmio runs on a board)\n",
@@ -2621,6 +2664,11 @@ ELYA_WEAK void elya_platform_release(void *p, size_t bytes) {
     (void)bytes;
 }
 ELYA_WEAK int64_t elya_platform_now_ms(void) { return 0; }
+ELYA_WEAK int elya_platform_irq(int op, int64_t n) {
+    (void)op;
+    (void)n;
+    return -2;
+}
 ELYA_WEAK void elya_platform_sleep_ms(int64_t ms) { (void)ms; }
 ELYA_WEAK int elya_platform_trace_create(const char *path) {
     (void)path;

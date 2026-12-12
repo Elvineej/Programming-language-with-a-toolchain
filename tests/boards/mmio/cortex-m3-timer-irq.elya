@@ -1,0 +1,32 @@
+// An interrupt, by polling (spec 2026-12-12-elya-bare-metal B4): the MPS2's
+// CMSDK timer 0 (interrupt line 8) counts down 10 ms at 25 MHz and asks;
+// the program sees the line pending, clears the timer, and enables it again;
+// a flag answered once is clear.
+fn timer() -> Int { 1073741824 }
+fn wait(line: Int, left: Int) -> Bool {
+  if left == 0 { False } else { if irq.pending(line) { True } else {
+    let _ = time.sleep_ms(1)
+    wait(line, left - 1)
+  } }
+}
+fn tick(n: Int) -> Int {
+  if n == 0 { 0 } else {
+    let seen = wait(8, 2000)
+    mmio.write32(timer() + 12, 1)
+    irq.enable(8)
+    io.println(if seen { "tick" } else { "no tick" })
+    tick(n - 1)
+  }
+}
+pub fn main() {
+  mmio.write32(timer() + 8, 250000)
+  mmio.write32(timer() + 4, 250000)
+  mmio.write32(timer(), 9)
+  irq.enable(8)
+  let _ = tick(2)
+  mmio.write32(timer(), 0)
+  mmio.write32(timer() + 12, 1)
+  irq.disable(8)
+  let _ = irq.pending(8)
+  io.println(if irq.pending(8) { "still pending" } else { "quiet" })
+}

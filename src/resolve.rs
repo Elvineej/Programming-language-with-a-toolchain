@@ -156,6 +156,10 @@ pub fn builtins() -> &'static [&'static str] {
         "mmio.write8",
         "mmio.write16",
         "mmio.write32",
+        // Interrupts on a board, by polling (spec 2026-12-12-elya-bare-metal B4).
+        "irq.enable",
+        "irq.disable",
+        "irq.pending",
         // On an operation `o` of a `with any` clause (2026-10-16).
         "op.name",
         "op.show",

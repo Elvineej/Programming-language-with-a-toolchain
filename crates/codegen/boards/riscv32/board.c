@@ -199,6 +199,53 @@ void elya_platform_sleep_ms(int64_t ms) {
     }
 }
 
+/* Interrupts by polling (spec 2026-12-12-elya-bare-metal B4): the PLIC's
+ * sources 1 to 95, for hart 0 in machine mode. `elya_board_irq` claims the
+ * source, sets its flag, masks it and completes; `elya_platform_irq`
+ * enables (priority 1, the external interrupt unmasked), masks, or answers
+ * and clears the flag (with interrupts held off). */
+#define PLIC_PRIORITY ((volatile uint32_t *)0x0c000000)
+#define PLIC_ENABLE ((volatile uint32_t *)0x0c002000)
+#define PLIC_THRESHOLD (*(volatile uint32_t *)0x0c200000)
+#define PLIC_CLAIM (*(volatile uint32_t *)0x0c200004)
+#define ELYA_IRQ_LINES 96
+static volatile uint32_t elya_irq_flags[3];
+
+void elya_board_irq(void) {
+    uint32_t n = PLIC_CLAIM;
+    if (n > 0 && n < ELYA_IRQ_LINES) {
+        elya_irq_flags[n >> 5] |= 1u << (n & 31);
+        PLIC_ENABLE[n >> 5] &= ~(1u << (n & 31));
+    }
+    if (n) {
+        PLIC_CLAIM = n;
+    }
+}
+
+int elya_platform_irq(int op, int64_t n) {
+    if (n < 1 || n >= ELYA_IRQ_LINES) {
+        return -1;
+    }
+    uint32_t w = (uint32_t)n >> 5, bit = 1u << ((uint32_t)n & 31);
+    if (op == 0) {
+        PLIC_PRIORITY[n] = 1;
+        PLIC_THRESHOLD = 0;
+        PLIC_ENABLE[w] |= bit;
+        __asm__ volatile("csrs mie, %0" ::"r"(1u << 11));
+        __asm__ volatile("csrs mstatus, %0" ::"r"(1u << 3));
+        return 0;
+    }
+    if (op == 1) {
+        PLIC_ENABLE[w] &= ~bit;
+        return 0;
+    }
+    __asm__ volatile("csrc mstatus, %0" ::"r"(1u << 3) : "memory");
+    int was = (elya_irq_flags[w] & bit) != 0;
+    elya_irq_flags[w] &= ~bit;
+    __asm__ volatile("csrs mstatus, %0" ::"r"(1u << 3) : "memory");
+    return was;
+}
+
 void elya_board_main(void) {
     elya_board_guard();
     elya_heap_init(__heap_start, (size_t)(__heap_end - __heap_start));

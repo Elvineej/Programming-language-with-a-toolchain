@@ -1,0 +1,3 @@
+before
+status 1
+elya: irq.enable: this board has no interrupt line 200

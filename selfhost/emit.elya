@@ -49,7 +49,7 @@ type Stage { InStage, Outside(String) }
 fn first(a: Stage, b: Stage) -> Stage { match a { InStage -> b  Outside(w) -> Outside(w) } }
 fn ty_ok(t: Ty) -> Stage { match lt_of(t) { LNone -> Outside("a value of a type outside the stage")  LPtr -> InStage  _ -> InStage } }
 fn builtins() -> List(String) {
-  Cons("io.println", Cons("io.eprintln", Cons("int.to_string", Cons("string.length", Cons("string.byte_at", Cons("string.slice", Cons("int.wrapping_add", Cons("int.wrapping_sub", Cons("int.wrapping_mul", Cons("int.and", Cons("int.or", Cons("int.xor", Cons("int.shl", Cons("int.shr", Cons("int.ushr", Cons("array.new", Cons("array.push", Cons("array.set", Cons("array.get", Cons("array.length", Cons("buffer.new", Cons("buffer.push", Cons("buffer.finish", Cons("buffer.length", Cons("io.read_file", Cons("io.file_exists", Cons("io.write_file", Cons("io.read_stdin", Cons("io.arg_count", Cons("io.arg", Cons("io.run", Cons("io.exit", Cons("io.os", Cons("io.exe_path", Cons("io.set_env", Cons("io.remove_file", Cons("float.to_string", Cons("float.of_int", Cons("float.truncate", Cons("float.round", Cons("float.parse", Cons("float.to_bits", Cons("float.of_bits", Cons("time.now_ms", Cons("time.sleep_ms", Cons("mmio.read8", Cons("mmio.read16", Cons("mmio.read32", Cons("mmio.write8", Cons("mmio.write16", Cons("mmio.write32", Cons("any.show", Cons("any.decode", Cons("any.check", Cons("any.fail", Nil)))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  Cons("io.println", Cons("io.eprintln", Cons("int.to_string", Cons("string.length", Cons("string.byte_at", Cons("string.slice", Cons("int.wrapping_add", Cons("int.wrapping_sub", Cons("int.wrapping_mul", Cons("int.and", Cons("int.or", Cons("int.xor", Cons("int.shl", Cons("int.shr", Cons("int.ushr", Cons("array.new", Cons("array.push", Cons("array.set", Cons("array.get", Cons("array.length", Cons("buffer.new", Cons("buffer.push", Cons("buffer.finish", Cons("buffer.length", Cons("io.read_file", Cons("io.file_exists", Cons("io.write_file", Cons("io.read_stdin", Cons("io.arg_count", Cons("io.arg", Cons("io.run", Cons("io.exit", Cons("io.os", Cons("io.exe_path", Cons("io.set_env", Cons("io.remove_file", Cons("float.to_string", Cons("float.of_int", Cons("float.truncate", Cons("float.round", Cons("float.parse", Cons("float.to_bits", Cons("float.of_bits", Cons("time.now_ms", Cons("time.sleep_ms", Cons("mmio.read8", Cons("mmio.read16", Cons("mmio.read32", Cons("mmio.write8", Cons("mmio.write16", Cons("mmio.write32", Cons("irq.enable", Cons("irq.disable", Cons("irq.pending", Cons("any.show", Cons("any.decode", Cons("any.check", Cons("any.fail", Nil))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 }
 fn builtin_ok(n: String) -> Stage {
   if has(builtins(), n) { InStage } else { Outside("builtin " <> n) }
@@ -453,7 +453,7 @@ fn builtin(cx: ECx, env: List(EBind), pend: List(Val), n: String, args: List(CEx
   let rs = roots(env, pend, vs)
   if string.length(n) > 6 && string.slice(n, 0, 6) == "float." { float_builtin(cx, rs, n, a, em) } else {
   if string.slice(n, 0, 4) == "any." { any_builtin(cx, rs, n, args, t, vs, em) } else {
-  if string.slice(n, 0, 3) == "mmi" || string.slice(n, 0, 3) == "arr" || string.slice(n, 0, 3) == "buf" || string.slice(n, 0, 3) == "tim" || string.slice(n, 0, 3) == "io." && n != "io.println" && n != "io.eprintln" { io_data(cx, rs, n, args, t, vs, em) } else {
+  if string.slice(n, 0, 3) == "mmi" || string.slice(n, 0, 4) == "irq." || string.slice(n, 0, 3) == "arr" || string.slice(n, 0, 3) == "buf" || string.slice(n, 0, 3) == "tim" || string.slice(n, 0, 3) == "io." && n != "io.println" && n != "io.eprintln" { io_data(cx, rs, n, args, t, vs, em) } else {
   if n == "int.to_string" { rooted(em, roots(env, pend, vs), "call ptr @elya_int_to_string(i64 " <> stag(cx) <> ", i64 " <> a <> ")", LPtr) } else {
   if n == "io.println" { rooted(em, roots(env, pend, vs), "call void @elya_println(ptr " <> a <> ")", LNone) } else {
   if n == "io.eprintln" { rooted(em, roots(env, pend, vs), "call void @elya_eprintln(ptr " <> a <> ")", LNone) } else {
@@ -529,7 +529,11 @@ fn any_builtin(cx: ECx, rs: List(String), n: String, args: List(CExpr), t: Ty, v
 fn mmio_call(em: Emit, rs: List(String), n: String, a: String, b: String) -> Gotv {
   let w = if n == "mmio.read8" || n == "mmio.write8" { "8" } else { if n == "mmio.read16" || n == "mmio.write16" { "16" } else { "32" } }
   if n == "mmio.read8" || n == "mmio.read16" || n == "mmio.read32" { assign(em, "call i64 @elya_mmio_read(i64 " <> w <> ", i64 " <> a <> ")", LI64) } else {
-    if n == "mmio.write8" || n == "mmio.write16" || n == "mmio.write32" { rooted(em, rs, "call void @elya_mmio_write(i64 " <> w <> ", i64 " <> a <> ", i64 " <> b <> ")", LNone) } else { unknown(em, n) } }
+    if n == "mmio.write8" || n == "mmio.write16" || n == "mmio.write32" { rooted(em, rs, "call void @elya_mmio_write(i64 " <> w <> ", i64 " <> a <> ", i64 " <> b <> ")", LNone) } else {
+      // Interrupts, by polling (spec 2026-12-12-elya-bare-metal B4).
+      if n == "irq.enable" { rooted(em, rs, "call void @elya_irq_enable(i64 " <> a <> ")", LNone) } else {
+        if n == "irq.disable" { rooted(em, rs, "call void @elya_irq_disable(i64 " <> a <> ")", LNone) } else {
+          if n == "irq.pending" { match assign(em, "call i64 @elya_irq_pending(i64 " <> a <> ")", LI64) { Gotv(Val(v, _), em2) -> assign(em2, "icmp ne i64 " <> v <> ", 0", LI1) } } else { unknown(em, n) } } } } }
 }
 fn unknown(em: Emit, n: String) -> Gotv { assign(em, "unknown builtin " <> n, LI64) }
 fn arg_ty(args: List(CExpr)) -> Ty { match args { Cons(CExpr(_, _, t, _), _) -> t  Nil -> TB(4) } }
@@ -1088,6 +1092,9 @@ fn prelude() -> String {
   "declare void @elya_time_sleep_ms(i64)\n" <>
   "declare i64 @elya_mmio_read(i64, i64)\n" <>
   "declare void @elya_mmio_write(i64, i64, i64)\n" <>
+  "declare void @elya_irq_enable(i64)\n" <>
+  "declare void @elya_irq_disable(i64)\n" <>
+  "declare i64 @elya_irq_pending(i64)\n" <>
   "declare ptr @elya_io_arg(i64, i64)\n" <>
   "declare i64 @elya_io_run(ptr)\n" <>
   "declare void @elya_io_exit(i64)\n" <>

@@ -183,6 +183,9 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   close in proportion to the group (callgrind: 54% of checking 300
   functions); golden 1,829 agree, the checker parity tests pass, the fixed
   point holds. S2 (inclusion flush) listed KNOWN.
+- Bare metal B4: `irq.*`, interrupts by polling; boards 56 of 56; control:
+  a handler that sets no flag, "no tick" and "no alarm". The two E0600
+  golden expectations now list `elya/irq` too.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

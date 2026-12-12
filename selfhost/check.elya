@@ -2692,7 +2692,10 @@ fn host_signature(m: String, n: String) -> Sig {
     if m == "time" && n == "now_ms" { Sig(Nil, TB(0)) } else { if m == "time" && n == "sleep_ms" { Sig(Cons(TB(0), Nil), TB(4)) } else {
       // Device registers (spec 2026-12-12-elya-bare-metal B2).
       if m == "mmio" && (n == "read8" || n == "read16" || n == "read32") { Sig(Cons(TB(0), Nil), TB(0)) } else {
-        if m == "mmio" && (n == "write8" || n == "write16" || n == "write32") { Sig(Cons(TB(0), Cons(TB(0), Nil)), TB(4)) } else { NoSig } } } }
+        if m == "mmio" && (n == "write8" || n == "write16" || n == "write32") { Sig(Cons(TB(0), Cons(TB(0), Nil)), TB(4)) } else {
+          // Interrupts, by polling (spec 2026-12-12-elya-bare-metal B4).
+          if m == "irq" && (n == "enable" || n == "disable") { Sig(Cons(TB(0), Nil), TB(4)) } else {
+            if m == "irq" && n == "pending" { Sig(Cons(TB(0), Nil), TB(2)) } else { NoSig } } } } } }
   }
 }
 // The array builtins (spec 2026-11-14-elya-arrays-and-borrowing D2), pure,

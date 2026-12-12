@@ -1,0 +1,36 @@
+// An interrupt, by polling (spec 2026-12-12-elya-bare-metal B4): the virt
+// board's Goldfish RTC (PLIC source 11) raises its alarm 10 ms ahead; the
+// program sees the line pending, clears the alarm, and enables it again.
+fn rtc() -> Int { 1052672 }
+fn now() -> Int {
+  let lo = mmio.read32(rtc())
+  let hi = mmio.read32(rtc() + 4)
+  hi * 4294967296 + lo
+}
+fn arm(at: Int) {
+  mmio.write32(rtc() + 12, at / 4294967296)
+  mmio.write32(rtc() + 8, at % 4294967296)
+}
+fn wait(line: Int, left: Int) -> Bool {
+  if left == 0 { False } else { if irq.pending(line) { True } else {
+    let _ = time.sleep_ms(1)
+    wait(line, left - 1)
+  } }
+}
+fn alarm(n: Int) -> Int {
+  if n == 0 { 0 } else {
+    arm(now() + 10000000)
+    let seen = wait(11, 2000)
+    mmio.write32(rtc() + 28, 1)
+    irq.enable(11)
+    io.println(if seen { "alarm" } else { "no alarm" })
+    alarm(n - 1)
+  }
+}
+pub fn main() {
+  mmio.write32(rtc() + 16, 1)
+  irq.enable(11)
+  let _ = alarm(2)
+  irq.disable(11)
+  io.println(if irq.pending(11) { "still pending" } else { "quiet" })
+}

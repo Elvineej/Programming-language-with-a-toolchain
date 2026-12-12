@@ -3415,6 +3415,9 @@ impl Infer {
             // Device registers (spec 2026-12-12-elya-bare-metal B2).
             ("mmio", "read8" | "read16" | "read32") => (vec![Ty::int()], Ty::int()),
             ("mmio", "write8" | "write16" | "write32") => (vec![Ty::int(), Ty::int()], Ty::unit()),
+            // Interrupts, by polling (spec 2026-12-12-elya-bare-metal B4).
+            ("irq", "enable" | "disable") => (vec![Ty::int()], Ty::unit()),
+            ("irq", "pending") => (vec![Ty::int()], Ty::bool()),
             _ => return None,
         })
     }

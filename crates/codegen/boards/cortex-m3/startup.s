@@ -11,10 +11,14 @@
 .thumb
 .section .vectors,"a",%progbits
 /* The initial stack, then 15 system exceptions and 48 interrupts (the
- * AN385 has 45; QEMU models 32). None is enabled. */
+ * AN385 has 45; QEMU models 32). None is enabled until a program asks
+ * (`irq.enable`); each interrupt enters `elya_board_irq` (board.c). */
 .word __handler_stack_top, Reset_Handler, Default_Handler, HardFault_Handler
-.rept 12 + 48
+.rept 12
 .word Default_Handler
+.endr
+.rept 48
+.word elya_board_irq
 .endr
 
 .text

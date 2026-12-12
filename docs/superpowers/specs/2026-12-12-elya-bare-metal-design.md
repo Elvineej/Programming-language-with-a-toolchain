@@ -53,7 +53,7 @@ Measured: both boards already have one (`time.now_ms` from the MPS2 FPGA's
 `time.sleep_ms` waits on it). What is left is a board program that uses it
 in CI (the clock example, as a board program, on both).
 
-## B4. Interrupts, later
+## B4. Interrupts, by polling (built)
 
 An interrupt runs code the program did not call, possibly mid-allocation,
 so it cannot run an Elya closure directly while the collector may move
@@ -62,6 +62,19 @@ objects. First form: an interrupt sets a flag the runtime keeps per line
 its own loop or a handler of a `Tick` effect: every interrupt's effect is
 handled at a point the program chose. Handlers run at interrupt time are a
 later spec, after the collector can be paused.
+
+Built as `irq.enable(n)`, `irq.disable(n)`, `irq.pending(n) -> Bool`
+(performing `IO`; a host fails by name). The handler sets line n's flag and
+masks the line (a level-triggered source would otherwise interrupt again
+before the program has looked); `pending` answers and clears the flag with
+interrupts held off. Cortex-M3: the 48 external vectors enter
+`elya_board_irq`, which reads IPSR and masks in the NVIC. RISC-V: the trap
+entry keeps the program's sp in mscratch, saves the caller-saved registers
+on its own stack, and for an interrupt (mcause's top bit) runs
+`elya_board_irq` (claim, flag, mask, complete) and returns with `mret`;
+lines are the PLIC's sources 1 to 95. Tested in QEMU: the MPS2's CMSDK timer
+0 (line 8) and the virt board's Goldfish RTC alarm (source 11), each twice;
+control: a handler that sets no flag gives "no tick" / "no alarm".
 
 ## B5. Real hardware
 
@@ -75,6 +88,6 @@ vendor's tool (`st-flash`, `espflash`), documented, not wrapped.
 
 ## Order
 
-B1 and B3's board program (both testable on QEMU in CI), B2, then B5 with the maintainer's
-boards, then B4. In the compiler written in Elya only: Rust's is frozen
+B1 and B3's board program (both testable on QEMU in CI), B2, B4 (all
+built), then B5 with the maintainer's boards. In the compiler written in Elya only: Rust's is frozen
 until it is removed (its board build keeps semihosting).

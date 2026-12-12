@@ -206,6 +206,45 @@ void elya_platform_sleep_ms(int64_t ms) {
     }
 }
 
+/* Interrupts by polling (spec 2026-12-12-elya-bare-metal B4): every external
+ * interrupt (the vector table's 48) enters `elya_board_irq`, which sets line
+ * n's flag and masks the line in the NVIC; `elya_platform_irq` enables,
+ * masks, or answers and clears the flag (with interrupts held off). */
+#define NVIC_ISER ((volatile uint32_t *)0xE000E100)
+#define NVIC_ICER ((volatile uint32_t *)0xE000E180)
+#define ELYA_IRQ_LINES 48
+static volatile uint32_t elya_irq_flags[2];
+
+void elya_board_irq(void) {
+    uint32_t ipsr;
+    __asm__ volatile("mrs %0, ipsr" : "=r"(ipsr));
+    uint32_t n = ipsr - 16;
+    if (n < ELYA_IRQ_LINES) {
+        elya_irq_flags[n >> 5] |= 1u << (n & 31);
+        NVIC_ICER[n >> 5] = 1u << (n & 31);
+    }
+}
+
+int elya_platform_irq(int op, int64_t n) {
+    if (n < 0 || n >= ELYA_IRQ_LINES) {
+        return -1;
+    }
+    uint32_t w = (uint32_t)n >> 5, bit = 1u << ((uint32_t)n & 31);
+    if (op == 0) {
+        NVIC_ISER[w] = bit;
+        return 0;
+    }
+    if (op == 1) {
+        NVIC_ICER[w] = bit;
+        return 0;
+    }
+    __asm__ volatile("cpsid i" ::: "memory");
+    int was = (elya_irq_flags[w] & bit) != 0;
+    elya_irq_flags[w] &= ~bit;
+    __asm__ volatile("cpsie i" ::: "memory");
+    return was;
+}
+
 void elya_board_main(void) {
     elya_board_guard();
     elya_heap_init(__heap_start, (size_t)(__heap_end - __heap_start));

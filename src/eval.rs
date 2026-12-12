@@ -892,11 +892,11 @@ pub mod tree {
                         }
                         return Ok(Value::Unit);
                     }
-                    if module == "mmio" {
+                    if module == "mmio" || module == "irq" {
                         for a in args.iter() {
                             eval_expr(interp, a, env, fns)?;
                         }
-                        return Err(super::mmio_hosted(name, span));
+                        return Err(super::board_only(module, name, span));
                     }
                     if module == "time" && (name == "now_ms" || name == "sleep_ms") {
                         let mut vals = Vec::new();
@@ -1621,13 +1621,15 @@ pub mod cek {
                     Expr::Qualified { module, name } if module == "time" && name == "sleep_ms" => {
                         CalleeSlot::Builtin("time.sleep_ms")
                     }
-                    Expr::Qualified { module, name } if module == "mmio" => {
+                    Expr::Qualified { module, name } if module == "mmio" || module == "irq" => {
                         match super::MMIO_BUILTINS
                             .iter()
-                            .find(|b| b.strip_prefix("mmio.") == Some(name))
+                            .find(|b| b.split_once('.') == Some((module.as_str(), name.as_str())))
                         {
                             Some(b) => CalleeSlot::Builtin(b),
-                            None => return Err(rt(span, format!("unknown builtin `mmio.{name}`"))),
+                            None => {
+                                return Err(rt(span, format!("unknown builtin `{module}.{name}`")))
+                            }
                         }
                     }
                     Expr::Qualified { module, name }
@@ -2133,8 +2135,9 @@ pub mod cek {
                 interp.eprintln(s);
                 Ok(State::Return(Value::Unit, k))
             }
-            CalleeSlot::Builtin(b) if b.starts_with("mmio.") => {
-                Err(super::mmio_hosted(&b["mmio.".len()..], span))
+            CalleeSlot::Builtin(b) if b.starts_with("mmio.") || b.starts_with("irq.") => {
+                let (module, name) = b.split_once('.').expect("a qualified builtin");
+                Err(super::board_only(module, name, span))
             }
             CalleeSlot::Builtin(b)
                 if b == "time.now_ms" || b == "time.sleep_ms" || super::IO_HOST.contains(&b) =>
@@ -2364,8 +2367,9 @@ fn live_builtin(
     }
 }
 
-/// The device registers (spec 2026-12-12-elya-bare-metal B2): a hosted
-/// program has none, so `mmio.*` fails by name, in the runtime's words.
+/// The device registers and interrupts (spec 2026-12-12-elya-bare-metal B2,
+/// B4): a hosted program has neither, so `mmio.*` and `irq.*` fail by name,
+/// in the runtime's words.
 const MMIO_BUILTINS: &[&str] = &[
     "mmio.read8",
     "mmio.read16",
@@ -2373,12 +2377,20 @@ const MMIO_BUILTINS: &[&str] = &[
     "mmio.write8",
     "mmio.write16",
     "mmio.write32",
+    "irq.enable",
+    "irq.disable",
+    "irq.pending",
 ];
 
-fn mmio_hosted(name: &str, span: Span) -> RuntimeError {
+fn board_only(module: &str, name: &str, span: Span) -> RuntimeError {
+    let what = if module == "irq" {
+        "interrupts"
+    } else {
+        "device registers"
+    };
     rt(
         span,
-        format!("mmio.{name}: a hosted program has no device registers (mmio runs on a board)"),
+        format!("{module}.{name}: a hosted program has no {what} ({module} runs on a board)"),
     )
 }
 

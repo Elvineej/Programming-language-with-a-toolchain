@@ -1,6 +1,9 @@
-status 0 stdout 28 stderr 83
+status 0 stdout 44 stderr 158
 before
 status 1
 ok
 status 0
+before
+status 1
 elya: mmio.read32: a hosted program has no device registers (mmio runs on a board)
+elya: irq.enable: a hosted program has no interrupts (irq runs on a board)

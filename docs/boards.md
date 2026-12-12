@@ -89,6 +89,31 @@ pub fn main() { on_board(fn() { set(3) }) }
 `scripts/boards.sh` (the MPS2 FPGA's LED register; the RISC-V CLINT's
 `mtimecmp` and `mtime`).
 
+### Interrupts, by polling (`irq`)
+
+`irq.enable(line)`, `irq.disable(line)` and `irq.pending(line) -> Bool`
+(spec 2026-12-12-elya-bare-metal B4). An interrupt never runs Elya code: the
+board's handler sets the line's flag and masks the line, and the program
+asks `irq.pending` when it chooses (it answers the flag and clears it), then
+clears the device's request and enables the line again. Lines are the
+board's: the Cortex-M3's NVIC interrupts 0 to 47, the RISC-V PLIC's sources
+1 to 95; another line fails by name, and so does any `irq` call on a host.
+
+```elya
+// The MPS2's timer 0, line 8: 10 ms at 25 MHz.
+mmio.write32(1073741832, 250000)    // RELOAD
+mmio.write32(1073741824, 9)         // CTRL: enable, interrupt
+irq.enable(8)
+// ... later, in the program's own loop:
+if irq.pending(8) {
+  mmio.write32(1073741836, 1)       // INTCLEAR
+  irq.enable(8)
+}
+```
+
+The board programs `cortex-m3-timer-irq` and `riscv32-rtc-irq` (the
+Goldfish RTC's alarm) in `tests/boards/mmio/` run both in QEMU.
+
 ## What a program sees
 
 - Standard output and standard error, through semihosting; its exit status, as

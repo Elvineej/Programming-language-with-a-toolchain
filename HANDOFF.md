@@ -1052,8 +1052,11 @@ every board program both ways (44 of 44). B2 built: `mmio.read8|16|32`
 and `mmio.write8|16|32`, performing `IO`, volatile on a board, failing by
 name on a host; in both front ends (the passes' agreement), the back end in
 Elya and the runtime; a register program per board in
-`tests/boards/mmio/` (52 of 52 with them). Next in bare metal: B5 (real
-chips: which, the maintainer's hardware) and B4 (interrupts by polling).
+`tests/boards/mmio/` (52 of 52 with them). B4 built: `irq.enable`,
+`irq.disable`, `irq.pending` (the handler flags and masks the line, the
+program polls; NVIC on the Cortex-M3, the PLIC and a trap that returns on
+RISC-V), tested with a timer and an RTC alarm in QEMU (56 of 56). Next in
+bare metal: B5, real chips (asked the maintainer which boards, 2026-12-12).
 **The compiler in Elya's scale** (spec 2026-12-12-elya-scale):
 `scripts/scale.sh`, any `elya`, the complexity tests' shapes at n and 2n,
 in the release workflow on Linux. It found the checker in Elya quadratic
