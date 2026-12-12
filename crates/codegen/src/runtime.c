@@ -267,6 +267,32 @@ void *elya_str_lit(int64_t tag, const char *bytes, int64_t len) {
     return p;
 }
 
+/* Extern functions' strings (spec 2026-12-12-elya-extern-functions X6): an
+ * Elya string handed to C as a copy ending in a zero byte, in working memory
+ * (never collected, freed after the call); a C string given back as a new
+ * Elya string, read up to its zero byte (a null pointer is ""). C keeps its
+ * own: the runtime never frees what C returns. */
+char *elya_c_string(void *s) {
+    const int64_t *t = (const int64_t *)s;
+    int64_t n = t[1];
+    char *c = (char *)elya_gc_scratch(NULL, (size_t)n + 1);
+    memcpy(c, &t[2], (size_t)n);
+    c[n] = 0;
+    return c;
+}
+
+void elya_c_free(char *c) { elya_gc_scratch(c, 0); }
+
+void *elya_string_of_c(int64_t tag, const char *c) {
+    int64_t n = 0;
+    if (c) {
+        while (c[n]) {
+            n++;
+        }
+    }
+    return elya_str_lit(tag, c ? c : "", n);
+}
+
 /* A linear text buffer (spec 2026-11-14-elya-buffer D3): one object,
  * `[tag][length][capacity][bytes]`, holding no pointers. It carries the string
  * tag, whose descriptor row traces nothing, so the collector needs no row of

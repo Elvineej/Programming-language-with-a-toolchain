@@ -1,6 +1,6 @@
 # Extern functions: calling C
 
-Status: X1-X5 built, in the compiler in Elya only. The long roadmap's
+Status: X1-X6 built, in the compiler in Elya only. The long roadmap's
 "C interface", the first of the language basics after the maths: GPU
 interfaces, native scientific libraries and Python all reach Elya through
 it.
@@ -29,11 +29,11 @@ annotation fixes; a pure function that calls it is an error as for any
 
 ## X3. The types
 
-Int is C's `int64_t`, Float its `double`; the result may also be Unit
-(`void`). The back end refuses any other type by name when the program is
-built ("extern function `f`'s parameter: Int or Float"); strings, buffers
-and arrays come later, with a decision on who owns the memory. (C's `int`
-and `long` are not 64 bits everywhere: bind `llabs`, not `labs`.)
+Int is C's `int64_t`, Float its `double`, String a `const char *` (X6);
+the result may also be Unit (`void`). The back end refuses any other type
+by name when the program is built ("extern function `f`'s parameter: Int,
+Float or String"); buffers, arrays and data come later. (C's `int` and
+`long` are not 64 bits everywhere: bind `llabs`, not `labs`.)
 
 ## X4. The call and the link
 
@@ -62,5 +62,18 @@ with the rest, and records their expectations with `--write` (spec
 
 `tests/cli/extern_link.sh` compiles a C file with clang and links it with
 `--link` into `run` and `build`: an Int and Float mix, a Unit result, state
-kept on the C side; without the object the build fails; a String
+kept on the C side; without the object the build fails; a Bool
 parameter is refused by name.
+
+## X6. Strings
+
+A String argument goes to C as a copy ending in a zero byte, in the
+runtime's working memory (never collected), freed after the call; a String
+result is read up to its zero byte into a new Elya string, after which the
+copies are freed (so a result pointing into an argument, as `strstr`'s
+does, is read before its memory goes), and a null pointer reads as `""`.
+C keeps what it returns: the runtime never frees it. A string holding a
+zero byte reaches C cut there. C's own output (`puts`) is buffered apart
+from Elya's `io.println`, so the two may interleave out of order.
+`tests/golden/elya-only/extern_strings.elya`: `strlen`, `strstr` (found,
+not found), `strchr`, a concatenated argument.

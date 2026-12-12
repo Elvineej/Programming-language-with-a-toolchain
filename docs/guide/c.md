@@ -30,15 +30,20 @@ the rest are there to declare.
 
 ## 2. The types
 
-An `Int` is C's `int64_t` and a `Float` its `double`. A result may also be
-left out, for a C function that returns nothing (`void`):
+An `Int` is C's `int64_t`, a `Float` its `double` and a `String` a
+`const char *`. A result may also be left out, for a C function that
+returns nothing (`void`):
 
 ```elya
 extern fn bump(n: Int)
+extern fn strlen(s: String) -> Int
+extern fn getenv(name: String) -> String
 ```
 
-Other types (strings, arrays, data) are refused when the program is built,
-for now. Mind C's own integer types: `int` and `long` are not 64 bits on
+A string goes to C as a copy, freed when the call returns; a string C
+returns is copied into a new Elya string (a null pointer is `""`), and C
+keeps its own. Other types (arrays, data) are refused when the program is
+built, for now. Mind C's own integer types: `int` and `long` are not 64 bits on
 every system, so declare `llabs` (a `long long`), not `labs`.
 
 ## 3. A name of its own

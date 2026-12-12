@@ -1,0 +1,14 @@
+// Extern functions with strings (spec 2026-12-12-elya-extern-functions X6):
+// an Elya string goes to C as a C string, a C string comes back as a new
+// Elya string (a null pointer as ""), even one pointing into an argument.
+extern fn strlen(s: String) -> Int
+extern fn strstr(hay: String, needle: String) -> String
+extern fn strchr(s: String, c: Int) -> String
+pub fn main() {
+  io.println(int.to_string(strlen("hello")) <> " " <> int.to_string(strlen("")))
+  io.println(strstr("haystack with needle inside", "needle"))
+  io.println("[" <> strstr("abc", "zzz") <> "]")
+  io.println(strchr("key=value", 61))
+  let words = "one two three"
+  io.println(int.to_string(strlen(words <> " four")))
+}

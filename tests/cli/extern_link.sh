@@ -33,7 +33,7 @@ sed 's/\.exe$//' said
 echo "status $?"
 "$ELYA" run use.elya > /dev/null 2>&1
 echo "without the object: status $?"
-# Int and Float only, and a Unit result: anything else is refused by name.
-printf 'extern fn strlen(s: String) -> Int\npub fn main() { io.println(int.to_string(strlen("abc"))) }\n' > text.elya
-"$ELYA" run text.elya
+# Int, Float and String, and a Unit result: anything else is refused by name.
+printf 'extern fn isatty(fd: Bool) -> Int\npub fn main() { io.println(int.to_string(isatty(True))) }\n' > flag.elya
+"$ELYA" run flag.elya
 echo "status $?"
