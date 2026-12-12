@@ -404,9 +404,41 @@ fn scale_list(xs: List(FE), why: AWhy) -> List(FE) {
 type CS { CS(Tabs, List(Mode), Array(List(KV)), List(ME), List(BE)) }
 type CR { CR(CFrame, CS) }
 
-fn me_put(xs: List(ME), k: Int, m: Many) -> List(ME) {
-  match xs { Nil -> Cons(ME(k, m), Nil)  Cons(ME(a, w), rest) -> if a == k { Cons(ME(k, m), rest) } else { Cons(ME(a, w), me_put(rest, k, m)) } }
+// Newest first, a key put again kept again: `many_sorted` keeps each key's
+// newest (spec 2026-12-12-elya-faster-roots R3: replacing in place, then an
+// insertion sort, were quadratic).
+fn me_put(xs: List(ME), k: Int, m: Many) -> List(ME) { Cons(ME(k, m), xs) }
+// Ascending by key, each key once with its newest value: a stable merge sort
+// of the newest-first list, then the first of each run of a key.
+fn many_sorted(xs: List(ME)) -> List(ME) { me_first(me_msort(xs, me_len(xs, 0))) }
+fn me_len(xs: List(ME), n: Int) -> Int { match xs { Nil -> n  Cons(_, rest) -> me_len(rest, n + 1) } }
+type MeHalves { MeHalves(List(ME), List(ME)) }
+fn me_take(xs: List(ME), n: Int, acc: List(ME)) -> MeHalves {
+  if n == 0 { MeHalves(me_rev(acc, Nil), xs) } else { match xs { Nil -> MeHalves(me_rev(acc, Nil), Nil)  Cons(x, rest) -> me_take(rest, n - 1, Cons(x, acc)) } }
 }
+fn me_rev(xs: List(ME), acc: List(ME)) -> List(ME) { match xs { Nil -> acc  Cons(x, rest) -> me_rev(rest, Cons(x, acc)) } }
+fn me_msort(xs: List(ME), n: Int) -> List(ME) {
+  if n < 2 { xs } else {
+    match me_take(xs, n / 2, Nil) { MeHalves(l, r) -> me_merge(me_msort(l, n / 2), me_msort(r, n - n / 2), Nil) }
+  }
+}
+// Equal keys: the left one first, so the newest stays first.
+fn me_merge(l: List(ME), r: List(ME), acc: List(ME)) -> List(ME) {
+  match l {
+    Nil -> me_rev(acc, r)
+    Cons(ME(a, x), lrest) -> match r {
+      Nil -> me_rev(acc, l)
+      Cons(ME(b, y), rrest) -> if b < a { me_merge(l, rrest, Cons(ME(b, y), acc)) } else { me_merge(lrest, r, Cons(ME(a, x), acc)) }
+    }
+  }
+}
+fn me_first(xs: List(ME)) -> List(ME) {
+  match xs {
+    Nil -> Nil
+    Cons(ME(a, x), rest) -> Cons(ME(a, x), me_first(me_skip(rest, a)))
+  }
+}
+fn me_skip(xs: List(ME), k: Int) -> List(ME) { match xs { Cons(ME(a, _), rest) -> if a == k { me_skip(rest, k) } else { xs }  Nil -> Nil } }
 fn be_get(xs: List(BE), k: Int) -> Maybe(CFrame) {
   match xs { Nil -> No  Cons(BE(a, f), rest) -> if a == k { Yes(f) } else { be_get(rest, k) } }
 }
@@ -978,9 +1010,6 @@ fn first_given(uses: List(KV), b: Int, borrow bo: Array(List(KV))) -> Maybe(Int)
 fn why_text(w: AWhy) -> String {
   match w { WTwice -> "twice"  WClosure(k) -> "closure " <> show_key(k)  WClause(k) -> "clause " <> show_key(k) }
 }
-fn insert_me(xs: List(ME), e: ME) -> List(ME) {
-  match xs { Nil -> Cons(e, Nil)  Cons(ME(a, m), rest) -> match e { ME(k, _) -> if k < a { Cons(e, xs) } else { Cons(ME(a, m), insert_me(rest, e)) } } }
-}
 fn insert_lp(xs: List(LP), e: LP) -> List(LP) {
   match xs { Nil -> Cons(e, Nil)  Cons(LP(a, m), rest) -> match e { LP(k, _) -> if k < a { Cons(e, xs) } else { Cons(LP(a, m), insert_lp(rest, e)) } } }
 }
@@ -990,8 +1019,8 @@ fn insert_le(xs: List(LE), e: LE) -> List(LE) {
 fn insert_bv(xs: List(BV), e: BV) -> List(BV) {
   match xs { Nil -> Cons(e, Nil)  Cons(BV(a, n, m), rest) -> match e { BV(k, _, _) -> if k < a { Cons(e, xs) } else { if k == a { Cons(e, rest) } else { Cons(BV(a, n, m), insert_bv(rest, e)) } } } }
 }
-fn d_many(xs: List(ME), b: Buffer) -> Buffer {
-  match xs { Nil -> b  Cons(ME(k, Many(at, w)), rest) -> d_many(rest, buffer.push(b, "many " <> show_key(k) <> " " <> show_key(at) <> " " <> why_text(w) <> "\n")) }
+fn d_many(t: MeT, b: Buffer) -> Buffer {
+  match t { MeTip -> b  MeBin(l, ME(k, Many(at, w)), r) -> d_many(r, buffer.push(d_many(l, b), "many " <> show_key(k) <> " " <> show_key(at) <> " " <> why_text(w) <> "\n")) }
 }
 fn d_held(xs: List(LP), b: Buffer) -> Buffer {
   match xs { Nil -> b  Cons(LP(p, es), rest) -> d_held(rest, d_entries(p, es, b)) }
@@ -1023,7 +1052,24 @@ fn sort_by_insert(xs: List(a), acc: List(a), ins: fn(List(a), a) -> List(a)) -> 
 // used many times, what each point holds, each handler's resumes, the
 // reads after a binding was given away, the `borrow` parameters given
 // away, and the functions with `borrow` parameters used as values.
-type Facts { Facts(List(ME), List(LP), List(LP), List(LE), List(KV), List(BV)) }
+// The bindings used many times as a balanced tree on their keys, for the
+// checker's lookup of every binding (spec 2026-12-12-elya-faster-roots R3).
+type MeT { MeTip, MeBin(MeT, ME, MeT) }
+type MeBuilt { MeBuilt(MeT, List(ME)) }
+// The first `n` of an ascending list as a balanced tree, and the rest.
+fn me_build(xs: List(ME), n: Int) -> MeBuilt {
+  if n == 0 { MeBuilt(MeTip, xs) } else {
+    let nl = (n - 1) / 2
+    match me_build(xs, nl) {
+      MeBuilt(l, rest) -> match rest {
+        Nil -> MeBuilt(l, Nil)
+        Cons(e, rest2) -> match me_build(rest2, n - 1 - nl) { MeBuilt(r, rest3) -> MeBuilt(MeBin(l, e, r), rest3) }
+      }
+    }
+  }
+}
+fn me_tree(xs: List(ME)) -> MeT { match me_build(xs, me_len(xs, 0)) { MeBuilt(t, _) -> t } }
+type Facts { Facts(MeT, List(LP), List(LP), List(LE), List(KV), List(BV)) }
 pub fn facts(m: Module, size: Int) -> Facts {
   match m {
     Module(_, decls) -> {
@@ -1038,7 +1084,7 @@ pub fn facts(m: Module, size: Int) -> Facts {
                 let uses = tab_entries(occ, size + 1, Nil)
                 let given = given_fns(fs, uses, bo, Nil)
                 let bvs = match ms { Nil -> Nil  _ -> values_fns(occ, ms, fs, Nil) }
-                let mny = sort_by_insert(many, Nil, insert_me)
+                let mny = me_tree(many_sorted(many))
                 let lt = sort_by_insert(late, Nil, insert_le)
                 let gv = sort_kv(given, Nil)
                 let bv = sort_by_insert(bvs, Nil, insert_bv)

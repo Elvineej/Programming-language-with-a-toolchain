@@ -22,7 +22,43 @@ type Row { Row(List(Lab), Tail) }
 type Ty { TVar(Int), TB(Int), TFn(List(Ty), Row, Ty), TCon(String, List(Ty)), TErr, TNone }
 // Quantified type variables, quantified row variables, the type.
 type Scheme { Scheme(List(Int), List(Int), Ty) }
-type Entry { Entry(String, Scheme) }
+// The environment, innermost first; its outermost part, the top level's
+// schemes, is one `EGlobals`, a tree on the names' hashes (spec
+// 2026-12-12-elya-faster-roots R3: every global name looked up walked the
+// locals and then every top-level scheme).
+type Entry { Entry(String, Scheme), EGlobals(GTree) }
+type GTree { GTip, GBin(Int, String, Scheme, GTree, GTree) }
+fn g_put(t: GTree, h: Int, n: String, sc: Scheme) -> GTree {
+  match t {
+    GTip -> GBin(h, n, sc, GTip, GTip)
+    GBin(h2, n2, sc2, l, r) -> if h < h2 { GBin(h2, n2, sc2, g_put(l, h, n, sc), r) } else {
+      if h == h2 && n == n2 { GBin(h2, n2, sc, l, r) } else { GBin(h2, n2, sc2, l, g_put(r, h, n, sc)) }
+    }
+  }
+}
+fn g_get(t: GTree, h: Int, n: String) -> Maybe(Scheme) {
+  match t {
+    GTip -> No
+    GBin(h2, n2, sc, l, r) -> if h < h2 { g_get(l, h, n) } else { if h == h2 && n == n2 { Yes(sc) } else { g_get(r, h, n) } }
+  }
+}
+// The entries before the globals (newest first) put into them, oldest
+// first, so a later binding of a name wins as it did in the list.
+fn into_globals(env: List(Entry)) -> List(Entry) { Cons(EGlobals(g_fold(env, Nil)), Nil) }
+fn g_fold(env: List(Entry), newer: List(Entry)) -> GTree {
+  match env {
+    Nil -> g_puts(GTip, newer)
+    Cons(EGlobals(t), _) -> g_puts(t, newer)
+    Cons(e, rest) -> g_fold(rest, Cons(e, newer))
+  }
+}
+fn g_puts(t: GTree, es: List(Entry)) -> GTree {
+  match es {
+    Nil -> t
+    Cons(Entry(n, sc), rest) -> g_puts(g_put(t, name_hash(n, 0, 5381), n, sc), rest)
+    Cons(EGlobals(_), rest) -> g_puts(t, rest)
+  }
+}
 // A diagnostic: kind, code, message, span, then its labels and helps
 // (`DX`, for `elya check --dump-full`: spec 2026-12-06-elya-renderer-in-elya
 // R0). A code not carried yet has none (`DXEnd`).
@@ -519,8 +555,8 @@ fn note_binder(s: St, a: Int, b: Int, name: String, sc: Scheme) -> St {
 // Monomorphic hits, not `Maybe`s (the driver's budget of type instances).
 type MeHit { MeNo, MeAt(Int, AWhy) }
 type LeHit { LeNo, LeAt(Int, Int) }
-fn me_get(xs: List(ME), k: Int) -> MeHit {
-  match xs { Nil -> MeNo  Cons(ME(x, Many(at, why)), rest) -> if x == k { MeAt(at, why) } else { me_get(rest, k) } }
+fn me_get(t: MeT, k: Int) -> MeHit {
+  match t { MeTip -> MeNo  MeBin(l, ME(x, Many(at, why)), r) -> if x == k { MeAt(at, why) } else { if k < x { me_get(l, k) } else { me_get(r, k) } } }
 }
 fn le_get(xs: List(LE), k: Int) -> LeHit {
   match xs { Nil -> LeNo  Cons(LE(x, r, g), rest) -> if x == k { LeAt(r, g) } else { le_get(rest, k) } }
@@ -1461,7 +1497,10 @@ fn unify_pairs(s: St, xs: List(Ty), ys: List(Ty), start: Int, end: Int) -> St {
 fn lookup(env: List(Entry), name: String) -> Maybe(Scheme) {
   match env {
     Nil -> No
-    Cons(e, rest) -> match e { Entry(n, sc) -> if n == name { Yes(sc) } else { lookup(rest, name) } }
+    Cons(e, rest) -> match e {
+      Entry(n, sc) -> if n == name { Yes(sc) } else { lookup(rest, name) }
+      EGlobals(t) -> g_get(t, name_hash(name, 0, 5381), name)
+    }
   }
 }
 type Pair { Pair(Int, Ty) }
@@ -3479,12 +3518,29 @@ fn env_mentions_in(s: St, env: List(Entry), sk: String, seen: List(String), cur:
   match env {
     Nil -> R(if cur != "" { cur } else { found }, s)
     Cons(Entry("{", _), rest) -> env_mentions_in(s, rest, sk, Nil, "", if cur != "" { cur } else { found })
+    // The outermost scope: each name once, its latest binding.
+    Cons(EGlobals(t), rest) -> match g_mentions(s, t, sk, seen, cur) {
+      R(c2, s2) -> env_mentions_in(s2, rest, sk, seen, c2, found)
+    }
     Cons(Entry(n, Scheme(_, _, t)), rest) -> if has_str(seen, n) { env_mentions_in(s, rest, sk, seen, cur, found) } else {
       match resolve(s, t) {
         R(rt, s2) -> {
           let better = mentions_con(rt, sk) && (cur == "" || str_lt(n, cur, 0))
           env_mentions_in(s2, rest, sk, Cons(n, seen), if better { n } else { cur }, found)
         }
+      }
+    }
+  }
+}
+fn g_mentions(s: St, t: GTree, sk: String, seen: List(String), cur: String) -> R(String) {
+  match t {
+    GTip -> R(cur, s)
+    GBin(_, n, Scheme(_, _, ty), l, r) -> match g_mentions(s, l, sk, seen, cur) {
+      R(c1, s1) -> {
+        let here = if has_str(seen, n) { R(c1, s1) } else {
+          match resolve(s1, ty) { R(rt, s2) -> R(if mentions_con(rt, sk) && (c1 == "" || str_lt(n, c1, 0)) { n } else { c1 }, s2) }
+        }
+        match here { R(c2, s2) -> g_mentions(s2, r, sk, seen, c2) }
       }
     }
   }
@@ -3752,29 +3808,48 @@ fn refs_expr(e: Sp(Expr), acc: List(String), bound: List(String)) -> List(String
     }
   }
 }
-// The last function of a name, as Rust's name-to-index map keeps it.
-fn fn_index(fns: List(FnInfo), name: String, i: Int, found: Int) -> Int {
-  match fns {
-    Nil -> found
-    Cons(f, rest) -> match f {
-      FnInfo(n, _, _, _, _, _, _) -> fn_index(rest, name, i + 1, if n == name { i } else { found })
+// The last function of a name, as Rust's name-to-index map keeps it: a
+// tree on the names' hashes (spec 2026-12-12-elya-faster-roots R3: a scan
+// of every function for every name in every body was 5% of the compiler's
+// time checking itself).
+type NameIx { NLeaf, NNode(Int, String, Int, NameIx, NameIx) }
+fn name_hash(s: String, i: Int, h: Int) -> Int {
+  if i == string.length(s) { h } else { name_hash(s, i + 1, int.and(int.wrapping_mul(int.xor(h, string.byte_at(s, i)), 1099511628211), 4611686018427387903)) }
+}
+fn ix_put(t: NameIx, h: Int, n: String, v: Int) -> NameIx {
+  match t {
+    NLeaf -> NNode(h, n, v, NLeaf, NLeaf)
+    NNode(h2, n2, v2, l, r) -> if h < h2 { NNode(h2, n2, v2, ix_put(l, h, n, v), r) } else {
+      if h == h2 && n == n2 { NNode(h2, n2, v, l, r) } else { NNode(h2, n2, v2, l, ix_put(r, h, n, v)) }
     }
   }
 }
-fn edges_of(fns: List(FnInfo), names: List(String), acc: List(Int)) -> List(Int) {
+fn ix_get(t: NameIx, h: Int, n: String) -> Int {
+  match t {
+    NLeaf -> 0 - 1
+    NNode(h2, n2, v2, l, r) -> if h < h2 { ix_get(l, h, n) } else { if h == h2 && n == n2 { v2 } else { ix_get(r, h, n) } }
+  }
+}
+fn name_ix(fns: List(FnInfo), i: Int, t: NameIx) -> NameIx {
+  match fns {
+    Nil -> t
+    Cons(FnInfo(n, _, _, _, _, _, _), rest) -> name_ix(rest, i + 1, ix_put(t, name_hash(n, 0, 5381), n, i))
+  }
+}
+fn edges_of(ix: NameIx, names: List(String), acc: List(Int)) -> List(Int) {
   match names {
     Nil -> rev(acc)
     Cons(n, rest) -> {
-      let j = fn_index(fns, n, 0, 0 - 1)
-      edges_of(fns, rest, if j < 0 || has_int(acc, j) { acc } else { Cons(j, acc) })
+      let j = ix_get(ix, name_hash(n, 0, 5381), n)
+      edges_of(ix, rest, if j < 0 || has_int(acc, j) { acc } else { Cons(j, acc) })
     }
   }
 }
-fn all_edges(fns: List(FnInfo), xs: List(FnInfo), acc: List(List(Int))) -> List(List(Int)) {
+fn all_edges(ix: NameIx, xs: List(FnInfo), acc: List(List(Int))) -> List(List(Int)) {
   match xs {
     Nil -> rev(acc)
     Cons(f, rest) -> match f {
-      FnInfo(_, _, _, ps, _, body, _) -> all_edges(fns, rest, Cons(edges_of(fns, rev(refs_block(sp_block(body), Nil, params_bind(ps, Nil))), Nil), acc))
+      FnInfo(_, _, _, ps, _, body, _) -> all_edges(ix, rest, Cons(edges_of(ix, rev(refs_block(sp_block(body), Nil, params_bind(ps, Nil))), Nil), acc))
     }
   }
 }
@@ -4376,8 +4451,8 @@ fn schemes_of(s: St, fns: List(FnInfo), ms: List(Mem), env: List(Entry), lines: 
 fn groups(s: St, fns: List(FnInfo), gs: List(List(Int)), env: List(Entry), lines: List(SchemeLine)) -> R(Out) {
   match gs {
     Nil -> R(Out(env, lines), s)
-    Cons(g, rest) -> match group(s, fns, g, env) {
-      R(Out(env2, more), s2) -> groups(s2, fns, rest, env2, rev_onto(rev(more), lines))
+    Cons(g, rest) -> match group(s, fns, g, into_globals(env)) {
+      R(Out(env2, more), s2) -> groups(s2, fns, rest, into_globals(env2), rev_onto(rev(more), lines))
     }
   }
 }
@@ -4625,7 +4700,7 @@ fn infer_module(m: Module, size: Int) -> Ran {
     Module(_, decls) -> {
       let af0 = Af(affine.facts(m, size), Nil, Nil, Nil, Nil, Nil, Cons("Buffer", Cons("Array", linear_names(decls, Nil))))
       let fns = fn_infos(decls, Nil)
-      let order = tarjan(all_edges(fns, fns, Nil), len(fns))
+      let order = tarjan(all_edges(name_ix(fns, 0, NLeaf), fns, Nil), len(fns))
       let known = Cons(Arity("Array", 1), known_types(decls, Nil))
       let st0 = St(array.new(), array.new(), 0, Nil, Nil, Ctx(Nil, known, Nil, Nil, Nil, decl_kinds(decls)), Rows(array.new(), array.new(), array.new(), Nil), Gx(Nil, Nil, Nil, Nil, Nil, Nil, Nil), Eqs(Nil, Nil, Nil), Hx(Nil, Nil, 0, Nil, Nil, Nil, Nil, Gn(0, Nil, Nil), af0))
       let st1 = set_hx(st0, Hx(Nil, Nil, 0, Nil, effect_names(decls, Nil), Nil, multi_names(decls, Nil), Gn(0, Nil, Nil), af0))
@@ -4765,8 +4840,17 @@ fn main_file(k: Int, full: Bool) / {IO} -> Unit {
 // the first function exposing an effect is the one Rust keeps). ChatGPT
 // wrote this to Claude's brief.
 type F6Walk { F6Walk(List(String), List(String)) }
+// Only the type and effect declarations, which are all the walk looks up
+// (spec 2026-12-12-elya-faster-roots R3: each lookup passed every function).
 fn f6_reverse_decls(ds: List(Sp(Decl)), acc: List(Sp(Decl))) -> List(Sp(Decl)) {
-  match ds { Nil -> acc  Cons(d, rest) -> f6_reverse_decls(rest, Cons(d, acc)) }
+  match ds {
+    Nil -> acc
+    Cons(d, rest) -> match d {
+      Sp(DType(_, _, _, _), _, _) -> f6_reverse_decls(rest, Cons(d, acc))
+      Sp(DEffect(_, _, _, _), _, _) -> f6_reverse_decls(rest, Cons(d, acc))
+      _ -> f6_reverse_decls(rest, acc)
+    }
+  }
 }
 // A declaration found by name (monomorphic, not `Maybe`: the budget of
 // type instances), searched in reverse: Rust's maps keep the last one.

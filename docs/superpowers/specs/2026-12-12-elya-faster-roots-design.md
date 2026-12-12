@@ -1,7 +1,8 @@
 # A faster compiler in Elya: roots and the collection budget
 
 Status: built. Part of retiring Rust: the compiler in Elya will be the only
-one, and it checked itself in 12.4 seconds where Rust's takes 0.65.
+one, and it checked itself in 12.4 seconds where Rust's takes 0.65. Now
+2.2 seconds.
 
 ## Where the time went
 
@@ -36,6 +37,24 @@ The heap peaks near three times what is live instead of two.
 instructions. The output is the same program's: the golden programs, the
 board programs, the CLI scripts and the fixed point are the checks.
 
-What is left, in order: allocation and sweeping (35%), marking (21%), and
-the checker's linear lookups (`fn_index`, `me_get`, `f6_find_type`,
-`lookup`, the affine tables: 17%).
+## R3. The checker's linear lookups
+
+Profiled again, the checker's own lookups were next, each a walk of a list:
+
+- `fn_index` (the call graph's name to function) scanned every function for
+  every name in every body: now a tree on the names' hashes, built once;
+- the grants walk (`f6_find_type`) searched every declaration for each type
+  named: it now searches only the type and effect declarations;
+- the affine pass put each binding used many times by replacing it in
+  place in a list, then sorted the list by insertion, both quadratic: now
+  consed, merge-sorted and its newest of each key kept, then built into a
+  balanced tree the checker's `me_get` searches;
+- `lookup` walked the locals and then every top-level scheme: the top
+  level's schemes are now one `EGlobals` entry at the environment's end, a
+  tree on the names' hashes, refilled between SCC groups; the one walk of
+  the whole environment (`env_mentions`, for an escaping type's message)
+  reads the tree's names, each once, as the list's walk did.
+
+`elya check selfhost/elya.elya`: 6.5 s to 2.2 s (12.4 s before R1). The
+output is the same: the golden programs (diagnostics included), the board
+programs, the CLI scripts and the fixed point.

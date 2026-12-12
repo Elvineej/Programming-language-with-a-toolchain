@@ -1210,3 +1210,6 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-12: golden.sh --write (expectations from the compiler in Elya,
   equal to Rust's on all but the six known); the compiler in Elya twice as
   fast checking itself (batched roots, a larger hosted collection budget).
+- 2026-12-12: the checker in Elya's linear lookups made trees (call graph,
+  grants walk, the affine pass's many table, the top-level environment):
+  checking itself 6.5 s to 2.2 s.
