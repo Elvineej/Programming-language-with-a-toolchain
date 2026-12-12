@@ -96,6 +96,18 @@ fn stem(p: String) -> String {
   let n = string.length(p)
   if n > 5 && string.slice(p, n - 5, n) == ".elya" { string.slice(p, 0, n - 5) } else { p <> ".out" }
 }
+// elya's own arguments from `i` to the program's `--` (or the end): only the
+// flags `c` takes, each with its value. A stray argument (a flag after the
+// program, the program named twice) is a usage error, as Rust's (spec
+// 2026-12-12-elya-cli-tests C1).
+fn flags_ok(i: Int, end: Int, c: String) -> Bool {
+  if i >= end { True } else {
+    let a = io.arg(i)
+    if a == "--dump" { flags_ok(i + 1, end, c) } else {
+      if (a == "--runtime" || a == "--std" || a == "--target" || (c == "build" && a == "-o")) && i + 1 < end { flags_ok(i + 2, end, c) } else { False }
+    }
+  }
+}
 fn has_flag(i: Int, flag: String) -> Bool { if i >= args_end(0) { False } else { io.arg(i) == flag || has_flag(i + 1, flag) } }
 fn say(s: String) -> Unit { if string.length(s) == 0 { Unit } else { io.println(string.slice(s, 0, string.length(s) - 1)) } }
 // The same on stderr, where diagnostics, warnings and errors go, as Rust's
@@ -172,10 +184,12 @@ fn link_flags(os: String) -> String {
   if os == "linux" { "\n-no-pie\n-pthread" } else { if os == "windows" { "" } else { "\n-pthread" } }
 }
 // The status: 0 built, 1 not, 2 a usage error (spec 2026-11-28-elya-io-exit D5).
-// The program `run` builds: beside the source, `.exe` on Windows, and a
-// path `io.run` takes as one (`./` before a bare name).
+// The program `run` builds: beside the source, named apart from what
+// `build` makes (spec 2026-12-12-elya-cli-tests C2: `run` leaves nothing
+// behind, so it must not take a file of the user's), `.exe` on Windows, and
+// a path `io.run` takes as one (`./` before a bare name).
 fn program(file: String) -> String {
-  let p = stem(file) <> (if io.os() == "windows" { ".exe" } else { "" })
+  let p = stem(file) <> "-elya-run" <> (if io.os() == "windows" { ".exe" } else { "" })
   if has_slash(p, 0) { p } else { "./" <> p }
 }
 fn has_slash(p: String, i: Int) -> Bool { if i >= string.length(p) { False } else { string.byte_at(p, i) == 47 || has_slash(p, i + 1) } }
@@ -193,6 +207,9 @@ fn run_from(file: String, at: Int, var: String, trace: String) -> Int {
     Made(built, held) -> if built != 0 { built } else {
       if var != "" { io.set_env(var, trace) } else { Unit }
       let status = io.run(out <> (if var == "ELYA_REPLAY" { "" } else { program_args(args_end(0) + 1) }))
+      // Nothing left behind, as Rust's `elya run` (spec 2026-12-12-elya-cli-tests C2).
+      io.remove_file(out)
+      io.remove_file(out <> ".ll")
       if status == 0 { esay(held) } else { Unit }
       status
     }
@@ -333,7 +350,7 @@ pub fn main() / {IO} {
     io.println("elya " <> version())
     io.println("Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).")
     io.println("Licensed under the PolyForm Strict License 1.0.0.")
-    0 } else { if args_end(0) < 2 || (c != "build" && c != "run" && c != "check") || (c != "run" && args_end(0) < io.arg_count()) {
+    0 } else { if args_end(0) < 2 || (c != "build" && c != "run" && c != "check") || (c != "run" && args_end(0) < io.arg_count()) || !flags_ok(2, args_end(0), c) {
     esay(usage())
     2
   } else {
@@ -364,8 +381,16 @@ fn traced() -> Int {
     io.eprintln("usage: elya run --record <trace> <file.elya> [-- <args>...]")
     io.eprintln("       elya run --replay <trace> <file.elya>")
     2
+  } else { if starts_flag(io.arg(2)) || io.arg(2) == io.arg(3) {
+    io.eprintln("error: `" <> io.arg(2) <> "` is not a trace path (it is a flag or the program)")
+    io.eprintln("usage: elya run --record|--replay <trace> <file.elya>")
+    2
+  } else { if !flags_ok(4, args_end(0), "run") {
+    io.eprintln("usage: elya run --record|--replay <trace> <file.elya>")
+    2
   } else { if newline_arg(args_end(0) + 1) { io.eprintln("error: a program argument with a newline in it is not supported yet")
     2 } else {
     run_from(io.arg(3), 4, if replay { "ELYA_REPLAY" } else { "ELYA_RECORD" }, io.arg(2))
-  } } }
+  } } } } }
 }
+fn starts_flag(s: String) -> Bool { string.length(s) >= 2 && string.slice(s, 0, 2) == "--" }

@@ -1,0 +1,22 @@
+status 0 stdout 265 stderr 0
+a "b"
+c|in
+|x y
+1
+0
+status 0
+elya trace 1
+io.write_file("t.txt", "a \"b\"\nc") = Unit
+io.file_exists("t.txt") = True
+io.read_file("t.txt") = "a \"b\"\nc"
+io.read_stdin() = "in\n"
+io.arg(0) = "x y"
+io.arg_count() = 1
+a "b"
+c|in
+|x y
+1
+0
+status 0
+main.elya
+trace.txt

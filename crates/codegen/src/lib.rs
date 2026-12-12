@@ -806,6 +806,10 @@ pub(crate) fn io_builtin<'ctx>(
             call(lc.io_set_env, &[(*n).into(), (*v).into()])?;
             Ok(i64t.const_int(0, false).into())
         }
+        ("io.remove_file", [p]) => {
+            call(lc.io_remove_file, &[(*p).into()])?;
+            Ok(i64t.const_int(0, false).into())
+        }
         ("io.read_stdin", []) => value(call(lc.io_read_stdin, &[tag.into()])?),
         ("io.arg_count", []) => value(call(lc.io_arg_count, &[])?),
         ("io.arg", [i]) => value(call(lc.io_arg, &[tag.into(), (*i).into()])?),
@@ -1052,6 +1056,7 @@ pub(crate) fn is_native_builtin(name: &str) -> bool {
             | "io.file_exists"
             | "io.write_file"
             | "io.set_env"
+            | "io.remove_file"
             | "io.read_stdin"
             | "io.arg_count"
             | "io.arg"
@@ -2885,6 +2890,7 @@ struct LowerCtx<'a, 'ctx> {
     io_file_exists: FunctionValue<'ctx>,
     io_write_file: FunctionValue<'ctx>,
     io_set_env: FunctionValue<'ctx>,
+    io_remove_file: FunctionValue<'ctx>,
     io_read_stdin: FunctionValue<'ctx>,
     io_arg_count: FunctionValue<'ctx>,
     io_arg: FunctionValue<'ctx>,
@@ -3146,6 +3152,11 @@ fn build_module<'ctx>(ctx: &'ctx Context, core: &CoreModule) -> Result<Module<'c
         ctx.void_type().fn_type(&[ptrt.into(), ptrt.into()], false),
         None,
     );
+    let io_remove_file = module.add_function(
+        "elya_io_remove_file",
+        ctx.void_type().fn_type(&[ptrt.into()], false),
+        None,
+    );
     let io_read_stdin = module.add_function(
         "elya_io_read_stdin",
         ptrt.fn_type(&[i64t.into()], false),
@@ -3365,6 +3376,7 @@ fn build_module<'ctx>(ctx: &'ctx Context, core: &CoreModule) -> Result<Module<'c
         io_file_exists,
         io_write_file,
         io_set_env,
+        io_remove_file,
         io_read_stdin,
         io_arg_count,
         io_arg,

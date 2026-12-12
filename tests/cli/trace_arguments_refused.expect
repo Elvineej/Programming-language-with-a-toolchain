@@ -1,0 +1,10 @@
+status 0 stdout 366 stderr 0
+run p.elya --record t.tr: status 2 stdout 0 stderr-empty no
+run --record --replay p.elya: status 2 stdout 0 stderr-empty no
+run --record p.elya p.elya: status 2 stdout 0 stderr-empty no
+run --record t.tr p.elya extra: status 2 stdout 0 stderr-empty no
+run --replay t.tr p.elya -- a: status 2 stdout 0 stderr-empty no
+pub fn main() { io.println("x") }
+err
+out
+p.elya

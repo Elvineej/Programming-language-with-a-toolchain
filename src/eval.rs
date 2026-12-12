@@ -295,6 +295,7 @@ const IO_HOST: &[&str] = &[
     "io.os",
     "io.exe_path",
     "io.set_env",
+    "io.remove_file",
 ];
 
 /// The qualified name of the host's `io.<name>`, if it is one.
@@ -2391,6 +2392,17 @@ fn io_builtin(
                 ));
             }
             std::env::set_var(&**n, &**v);
+            Ok(Value::Unit)
+        }
+        // `io.remove_file` (spec 2026-12-12-elya-cli-tests C3): a file, not a
+        // directory, removed; failing by name as writing does.
+        ("io.remove_file", [Value::Str(p)]) => {
+            path("remove", p)?;
+            if std::path::Path::new(&**p).is_dir() {
+                return Err(rt(span, format!("cannot remove `{p}`: it is a directory")));
+            }
+            std::fs::remove_file(&**p)
+                .map_err(|e| rt(span, format!("cannot remove `{p}`: {}", file_reason(p, &e))))?;
             Ok(Value::Unit)
         }
         ("io.write_file", [Value::Str(p), Value::Str(text)]) => {

@@ -3402,6 +3402,7 @@ impl Infer {
             ("io", "read_file") => (vec![Ty::str()], Ty::str()),
             ("io", "file_exists") => (vec![Ty::str()], Ty::bool()),
             ("io", "write_file") | ("io", "set_env") => (vec![Ty::str(), Ty::str()], Ty::unit()),
+            ("io", "remove_file") => (vec![Ty::str()], Ty::unit()),
             ("io", "run") => (vec![Ty::str()], Ty::int()),
             ("io", "exit") => (vec![Ty::int()], Ty::unit()),
             ("io", "os") => (Vec::new(), Ty::str()),

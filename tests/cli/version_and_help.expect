@@ -1,0 +1,7 @@
+status 0 stdout 208 stderr 0
+Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+Licensed under the PolyForm Strict License 1.0.0.
+status 0
+help: status 0 stdout-empty no stderr 0
+2
+wrong: status 2 stdout 0 stderr-empty no

@@ -110,6 +110,11 @@ jobs:
           ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
           sh scripts/golden.sh "$PWD/out/elya/bin/elya$ext"
 
+      - name: The CLI tests with the result (spec 2026-12-12-elya-cli-tests)
+        run: |
+          ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
+          sh scripts/cli.sh "$PWD/out/elya/bin/elya$ext"
+
       - name: The boards, from the release (Linux; spec 2026-12-12-elya-board-targets)
         if: runner.os == 'Linux'
         run: |

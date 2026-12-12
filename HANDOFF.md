@@ -1026,8 +1026,23 @@ cortex-m3` and `riscv32` (built, spec 2026-12-12-elya-board-targets: the
 call rewriting as a pass over the IR's text, `selfhost/board.elya`; the link
 through the board's GCC; `scripts/boards.sh` in the release workflow). With
 these the driver in Elya has everything Rust's `elya` has but `run --value`
-(the evaluator's). Next: retire the Rust tests the golden set covers
-(inventory first), then remove Rust; then bare metal proper. Decided 2026-12-12 (the maintainer): implement a batch of work
+(the evaluator's). **The test inventory** (spec
+2026-12-12-elya-rust-test-inventory, measured at a4f7ffe): 610 Rust tests
+read only golden programs, 84 read others (mostly host-bound), 324 read none
+(Rust's internals, or the CLI as a subprocess). **The CLI tests** (spec
+2026-12-12-elya-cli-tests): `tests/cli/*.sh` and `scripts/cli.sh`, any
+`elya`, 26 scripts covering what golden leaves out (files, arguments,
+input, `io.run`, `io.os`, `io.exe_path`, the clock, traces, `build`'s output,
+usage errors, the dumps); run in the release workflow on both platforms.
+They found three driver bugs, fixed: a stray argument before `--` was
+ignored (`run --record p.elya p.elya` overwrote the program with its
+trace); `run` left the program and its `.ll` behind, overwriting a user's
+file of that name; and the language had no way to remove a file (new
+`io.remove_file`, both compilers, the runtime). Seen, not changed: a native
+program whose `main` returns Unit prints `0` (golden records it), where
+Rust's evaluator `run` prints nothing. Next: show the maintainer the
+inventory, retire the covered Rust tests, then remove Rust; then bare metal
+proper. Decided 2026-12-12 (the maintainer): implement a batch of work
 first, then test and fix what fails, where that is faster than testing each
 step; `main` still moves only after CI passes. Also decided 2026-12-11: graphics, the
 maintainer's list (vectors and matrices, the GPU, graphics effect handlers,

@@ -1,0 +1,11 @@
+status 0 stdout 104 stderr 0
+not there before
+there after
+line one
+line two	"quoted" \ é
+
+[]
+a directory is not a file
+0
+status 0
+0

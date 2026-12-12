@@ -405,6 +405,28 @@ int elya_platform_path_write(const char *path, const char *bytes, int64_t n) {
     return failure == 0;
 }
 
+/* `io.remove_file` (spec 2026-12-12-elya-cli-tests C3): 1 removed, 0 not
+ * (errno says why); a directory is refused, never removed. */
+int elya_platform_path_remove(const char *path) {
+    if (elya_path_is_dir(path)) {
+        errno = EISDIR;
+        return 0;
+    }
+#ifdef _WIN32
+    wchar_t *wide = elya_wide_path(path);
+    if (!wide) {
+        return 0;
+    }
+    int ok = _wremove(wide) == 0;
+    int saved = errno;
+    free(wide);
+    errno = saved;
+    return ok;
+#else
+    return remove(path) == 0;
+#endif
+}
+
 /* D2's reason, the evaluator's words: a directory is asked after the failure,
  * which keeps its errno. */
 const char *elya_platform_path_error(const char *path) {

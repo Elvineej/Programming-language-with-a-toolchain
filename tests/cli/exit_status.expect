@@ -1,0 +1,4 @@
+status 0 stdout 16 stderr 10
+before
+status 7
+on stderr

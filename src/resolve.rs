@@ -62,6 +62,7 @@ pub const IO_BUILTINS: &[&str] = &[
     "os",
     "exe_path",
     "set_env",
+    "remove_file",
 ];
 
 /// How many arguments a builtin takes (every name in [`builtins`]).
@@ -106,6 +107,8 @@ pub fn builtins() -> &'static [&'static str] {
         // An environment variable for the programs `io.run` starts (spec
         // 2026-12-12-elya-driver-parity P2).
         "io.set_env",
+        // A file removed (spec 2026-12-12-elya-cli-tests C3).
+        "io.remove_file",
         // A linear text buffer (spec 2026-11-14-elya-buffer D2).
         "buffer.new",
         "buffer.push",

@@ -1,0 +1,7 @@
+status 0 stdout 23 stderr 12
+out 1
+out 2
+0
+status 0
+err 1
+err 2

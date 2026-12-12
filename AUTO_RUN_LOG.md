@@ -158,6 +158,15 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   cortex-m3|riscv32` in the driver in Elya; the eleven board programs agree
   on both boards in QEMU (22 of 22); controls: no ARM padding hard-faults
   three, no RISC-V rewrite stops clang, no nounwind fails the link.
+- The switch test's module reader lacked `board` (ec5b57c; CI's gates
+  would have failed on a4f7ffe).
+- Test inventory (spec 2026-12-12-elya-rust-test-inventory): 610 golden,
+  84 gaps, 324 internal. CLI tests (spec 2026-12-12-elya-cli-tests): 26
+  scripts, any `elya`; found and fixed three driver bugs (stray arguments,
+  `run --record p.elya p.elya` overwriting the program; `run` leaving files;
+  no `io.remove_file`, now added). Against Rust's CLI the 13 that differ
+  differ only where Rust's `run` is the evaluator (no `0` after a Unit main;
+  `io.exe_path` is `elya` itself) and in the help text's wording.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

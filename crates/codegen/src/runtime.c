@@ -38,6 +38,7 @@ void elya_platform_init(void);
 /* A setting by name, or NULL (a board has none). */
 const char *elya_platform_getenv(const char *name);
 int elya_platform_setenv(const char *name, const char *value);
+int elya_platform_path_remove(const char *path);
 /* Working memory outside the heap, `realloc`'s contract: (NULL, n) a new
  * block, (p, n) p grown, (p, 0) p freed; NULL when there is none. */
 void *elya_platform_scratch(void *p, size_t bytes);
@@ -1933,6 +1934,33 @@ void elya_io_write_file(void *path, void *text) {
     elya_gc_pop();
 }
 
+/* `io.remove_file(path)` (spec 2026-12-12-elya-cli-tests C3): a file, not a
+ * directory, removed; failing by name as `io.write_file` does, and recorded
+ * and replayed as it is (a replay removes nothing). */
+void elya_io_remove_file(void *path) {
+    int64_t *p = (int64_t *)path;
+    elya_gc_push(path);
+    AnyBuf q = {0};
+    io_question(&q, "io.remove_file", p);
+    any_puts(&q, ")");
+    if (elya_trace_mode == TRACE_REPLAY) {
+        TraceStr a = trace_answer_n(q.p, q.len);
+        if (!trace_is(a, "Unit")) {
+            trace_wrong_type(a, "Unit");
+        }
+    } else {
+        const char *c = io_path("remove", p);
+        if (!elya_platform_path_remove(c)) {
+            io_fail_path("remove", p, elya_platform_path_error(c));
+        }
+        if (elya_trace_mode == TRACE_RECORD) {
+            io_record(&q, "Unit", 4, 0);
+        }
+    }
+    elya_platform_scratch(q.p, 0);
+    elya_gc_pop();
+}
+
 /* `io.set_env(name, value)` (spec 2026-12-12-elya-driver-parity P2): the
  * variable set for this program and the programs `io.run` starts; a name
  * that is empty or holds `=` or a NUL, or a value with a NUL, fails by name.
@@ -2512,6 +2540,10 @@ ELYA_WEAK const char *elya_platform_getenv(const char *name) {
 ELYA_WEAK int elya_platform_setenv(const char *name, const char *value) {
     (void)name;
     (void)value;
+    return 0;
+}
+ELYA_WEAK int elya_platform_path_remove(const char *path) {
+    (void)path;
     return 0;
 }
 /* Working memory from the one heap (gc.c). */
