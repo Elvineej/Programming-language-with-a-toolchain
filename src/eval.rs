@@ -2385,7 +2385,10 @@ fn io_builtin(
                 return Err(rt(span, format!("cannot set `{n}`: not a variable's name")));
             }
             if v.contains('\0') {
-                return Err(rt(span, format!("cannot set `{n}`: a value cannot hold a NUL byte")));
+                return Err(rt(
+                    span,
+                    format!("cannot set `{n}`: a value cannot hold a NUL byte"),
+                ));
             }
             std::env::set_var(&**n, &**v);
             Ok(Value::Unit)

@@ -487,12 +487,16 @@ fn switch() {
         .args(["run", "--record", "t.trace", "traced.elya", "--", "hi"])
         .output()
         .expect("record");
-    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(
+        o.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
     assert_eq!(String::from_utf8_lossy(&o.stdout), "hi\nno\n0\n");
     let trace = std::fs::read_to_string(away.join("t.trace")).expect("the trace");
     assert_eq!(
-        trace,
-        "elya trace 1\nio.arg(0) = \"hi\"\nio.file_exists(\"gone.txt\") = False\n",
+        trace, "elya trace 1\nio.arg(0) = \"hi\"\nio.file_exists(\"gone.txt\") = False\n",
         "the recorded trace"
     );
     std::fs::write(away.join("gone.txt"), "here now").expect("write");
@@ -501,8 +505,17 @@ fn switch() {
         .args(["run", "--replay", "t.trace", "traced.elya"])
         .output()
         .expect("replay");
-    assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stderr));
-    assert_eq!(String::from_utf8_lossy(&o.stdout), "hi\nno\n0\n", "the replay");
+    assert_eq!(
+        o.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout),
+        "hi\nno\n0\n",
+        "the replay"
+    );
     let o = Command::new(&elya)
         .current_dir(&away)
         .args(["run", "--replay", "t.trace", "traced.elya", "--", "x"])

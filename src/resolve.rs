@@ -70,8 +70,7 @@ pub fn builtin_arity(full: &str) -> usize {
         "time.now_ms" | "io.read_stdin" | "io.arg_count" | "io.os" | "io.exe_path"
         | "buffer.new" | "array.new" => 0,
         "op.encode" | "op.decode" | "string.byte_at" | "io.write_file" | "io.set_env"
-        | "buffer.push"
-        | "array.push" | "array.get" => 2,
+        | "buffer.push" | "array.push" | "array.get" => 2,
         "string.slice" | "array.set" => 3,
         f if f
             .strip_prefix("int.")
