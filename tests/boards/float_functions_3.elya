@@ -1,0 +1,36 @@
+// elya/math's expm1, log1p, sinh, cosh, tanh and cbrt (spec
+// 2026-12-12-elya-float-functions F7) on a board: soft floats, the host's bits.
+import elya/math
+fn show(name: String, x: Float, r: Float) -> Unit {
+  io.println(name <> "(" <> float.to_string(x) <> ") = " <> float.to_string(r) <> (if r == r { " " <> int.to_string(float.to_bits(r)) } else { "" }))
+}
+fn row(x: Float) -> Unit {
+  show("expm1", x, math.expm1(x))
+  show("log1p", x, math.log1p(x))
+  show("sinh", x, math.sinh(x))
+  show("cosh", x, math.cosh(x))
+  show("tanh", x, math.tanh(x))
+  show("cbrt", x, math.cbrt(x))
+}
+pub fn main() {
+  row(float.of_bits(0))
+  row(float.of_bits(-9223372036854775808))
+  row(float.of_bits(4472406533629990549))
+  row(float.of_bits(-4750965503224785259))
+  row(float.of_bits(4598175219545276416))
+  row(float.of_bits(-4620693217682128896))
+  row(float.of_bits(4607182418800017408))
+  row(float.of_bits(-4616189618054758400))
+  row(float.of_bits(4612811918334230528))
+  row(float.of_bits(-4603804719079489536))
+  row(float.of_bits(4627026404658118656))
+  row(float.of_bits(4630826316843712512))
+  row(float.of_bits(-4592545720011063296))
+  row(float.of_bits(4649455562255446835))
+  row(float.of_bits(4649459960301957939))
+  row(float.of_bits(4652007308841189376))
+  row(float.of_bits(20240225330731))
+  row(float.of_bits(4628293042053316608))
+  row(float.of_bits(-4589168020290535424))
+  row(float.of_bits(9094988921128908188))
+}

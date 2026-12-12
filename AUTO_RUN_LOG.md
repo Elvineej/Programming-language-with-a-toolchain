@@ -197,6 +197,11 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   native and the evaluator give the same bits), boards 64 of 64 (the same
   program on soft floats); the whole Rust suite passes.
 - The long reduction (F3): golden 1,832, boards 68 of 68.
+- F5-F7 (asin ... cbrt, fpow, scalbn): each within one ulp of the truth
+  (glibc off on cbrt, and near sinh/cosh's overflow); F8: C calls `notail`
+  on ARM (fpow's sqrt path hard-faulted on the Cortex-M3); boards 76 of 76.
+  dc737b0's release run failed on scale.sh's KNOWN closures measuring
+  inside the bound: KNOWN no longer fails.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

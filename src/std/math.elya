@@ -533,3 +533,529 @@ pub fn atan2(y: Float, x: Float) -> Float {
     }
   }
 }
+
+// ---- asin, acos, hypot, log2, log10 (spec 2026-12-12-elya-float-functions F5),
+// fdlibm's too (notice above).
+
+// R(t) = p(t)/q(t), asin's and acos's rational approximation.
+fn asin_p(t: Float) -> Float { t *. (mf(4595172819793696085) +. t *. (mf(0 - 4623835544539140227) +. t *. (mf(4596417465768494165) +. t *. (mf(0 - 4637438604930937029) +. t *. (mf(4560439845004096136) +. t *. mf(4540259411154564873)))))) }
+fn asin_q(t: Float) -> Float { 1.0 +. t *. (mf(0 - 4610777653840302773) +. t *. (mf(4611733184086379208) +. t *. (mf(0 - 4618997306433404583) +. t *. mf(4590215604441354882)))) }
+
+// The arc sine of x, in [-pi/2, pi/2]; NaN outside [-1, 1].
+pub fn asin(x: Float) -> Float {
+  let hx = hi_s(x)
+  let ix = int.and(hx, 2147483647)
+  let pio2_hi = mf(4609753056924675352)
+  let pio2_lo = mf(4364452196894661639)
+  if ix >= 1072693248 {
+    if int.or(ix - 1072693248, lo_u(x)) == 0 { x *. pio2_hi +. x *. pio2_lo } else { nan() }
+  } else { if ix < 1071644672 {
+    if ix < 1045430272 { x } else {
+      let t = x *. x
+      x +. x *. (asin_p(t) /. asin_q(t))
+    }
+  } else {
+    let w = 1.0 -. fabs(x)
+    let t = w *. 0.5
+    let p = asin_p(t)
+    let q = asin_q(t)
+    let s = float.sqrt(t)
+    let r = if ix >= 1072640819 { pio2_hi -. (2.0 *. (s +. s *. (p /. q)) -. pio2_lo) } else {
+      let w2 = lo_cleared(s)
+      let c = (t -. w2 *. w2) /. (s +. w2)
+      let p2 = 2.0 *. s *. (p /. q) -. (pio2_lo -. 2.0 *. c)
+      let q2 = mf(4605249457297304856) -. 2.0 *. w2
+      mf(4605249457297304856) -. (p2 -. q2)
+    }
+    if hx > 0 { r } else { neg(r) }
+  } }
+}
+
+// The arc cosine of x, in [0, pi]; NaN outside [-1, 1].
+pub fn acos(x: Float) -> Float {
+  let hx = hi_s(x)
+  let ix = int.and(hx, 2147483647)
+  let pio2_hi = mf(4609753056924675352)
+  let pio2_lo = mf(4364452196894661639)
+  if ix >= 1072693248 {
+    if int.or(ix - 1072693248, lo_u(x)) == 0 { if hx > 0 { 0.0 } else { mf(4614256656552045848) +. 2.0 *. pio2_lo } } else { nan() }
+  } else { if ix < 1071644672 {
+    if ix <= 1012924416 { pio2_hi +. pio2_lo } else {
+      let z = x *. x
+      pio2_hi -. (x -. (pio2_lo -. x *. (asin_p(z) /. asin_q(z))))
+    }
+  } else { if hx < 0 {
+    let z = (1.0 +. x) *. 0.5
+    let s = float.sqrt(z)
+    let w = (asin_p(z) /. asin_q(z)) *. s -. pio2_lo
+    mf(4614256656552045848) -. 2.0 *. (s +. w)
+  } else {
+    let z = (1.0 -. x) *. 0.5
+    let s = float.sqrt(z)
+    let df = lo_cleared(s)
+    let c = (z -. df *. df) /. (s +. df)
+    let w = (asin_p(z) /. asin_q(z)) *. s +. c
+    2.0 *. (df +. w)
+  } } }
+}
+
+// x with its high 32 bits replaced by h (the low ones kept).
+fn with_hi(x: Float, h: Int) -> Float { float.of_bits(int.or(int.shl(h, 32), lo_u(x))) }
+
+// sqrt(x*x + y*y) without overflow or underflow on the way.
+pub fn hypot(x: Float, y: Float) -> Float {
+  let hx = hi_abs(x)
+  let hy = hi_abs(y)
+  let swap = hy > hx
+  let a = fabs(if swap { y } else { x })
+  let b = fabs(if swap { x } else { y })
+  let ha = if swap { hy } else { hx }
+  let hb = if swap { hx } else { hy }
+  if ha - hb > 62914560 { a +. b } else {
+    if ha > 1596981248 {
+      if ha >= 2146435072 {
+        let w0 = fabs(x +. 0.0) -. fabs(y +. 0.0)
+        let w1 = if int.or(int.and(ha, 1048575), lo_u(a)) == 0 { a } else { w0 }
+        if int.or(int.xor(hb, 2146435072), lo_u(b)) == 0 { b } else { w1 }
+      } else { hypot_mid(with_hi(a, ha - 629145600), with_hi(b, hb - 629145600), ha - 629145600, hb - 629145600, 600) }
+    } else { if hb < 548405248 {
+      if hb <= 1048575 {
+        if int.or(hb, lo_u(b)) == 0 { a } else {
+          let t1 = mf(9209861237972664320)
+          let a2 = a *. t1
+          let b2 = b *. t1
+          hypot_mid(a2, b2, hi_abs(a2), hi_abs(b2), 0 - 1022)
+        }
+      } else { hypot_mid(with_hi(a, ha + 629145600), with_hi(b, hb + 629145600), ha + 629145600, hb + 629145600, 0 - 600) }
+    } else { hypot_mid(a, b, ha, hb, 0) } }
+  }
+}
+fn hypot_mid(a: Float, b: Float, ha: Int, hb: Int, k: Int) -> Float {
+  let w = a -. b
+  let r = if w >. b {
+    let t1 = float.of_bits(int.shl(ha, 32))
+    let t2 = a -. t1
+    float.sqrt(t1 *. t1 -. (b *. neg(b) -. t2 *. (a +. t1)))
+  } else {
+    let a2 = a +. a
+    let y1 = float.of_bits(int.shl(hb, 32))
+    let y2 = b -. y1
+    let t1 = float.of_bits(int.shl(ha + 1048576, 32))
+    let t2 = a2 -. t1
+    float.sqrt(t1 *. y1 -. (w *. neg(w) -. (t1 *. y2 +. t2 *. b)))
+  }
+  if k != 0 { float.of_bits(int.shl(1072693248 + k * 1048576, 32)) *. r } else { r }
+}
+
+// log(1+f) - f + f*f/2 for f in [sqrt(2)/2 - 1, sqrt(2) - 1] (fdlibm's k_log1p).
+fn k_log1p(f: Float) -> Float {
+  let s = f /. (2.0 +. f)
+  let z = s *. s
+  let w = z *. z
+  let t1 = w *. (mf(4600877379321592324) +. w *. (mf(4597174411056806063) +. w *. mf(4594685411790997151)))
+  let t2 = z *. (mf(4604180019048437139) +. w *. (mf(4598818590951641945) +. w *. (mf(4595719342595441630) +. w *. mf(4594499633228436036))))
+  s *. (0.5 *. f *. f +. (t2 +. t1))
+}
+
+// log2 and log10: x as 2^k * (1 + f), f's logarithm in two parts.
+type MathSplit { MathSplit(Int, Float) }
+fn log_split(x: Float) -> MathSplit {
+  let hx = hi_s(x)
+  let k = int.shr(hx, 20) - 1023
+  let h = int.and(hx, 1048575)
+  let i = int.and(h + 614244, 1048576)
+  MathSplit(k + int.shr(i, 20), float.of_bits(int.or(int.shl(int.or(h, int.xor(i, 1072693248)), 32), lo_u(x))) -. 1.0)
+}
+fn log_special(x: Float, f: fn(Float, Int) -> Float) -> Float {
+  let hx = hi_s(x)
+  if hx < 1048576 {
+    if int.or(int.and(hx, 2147483647), lo_u(x)) == 0 { -1.0 /. 0.0 } else {
+      if hx < 0 { nan() } else { f(x *. mf(4850376798678024192), 0 - 54) }
+    }
+  } else { if hx >= 2146435072 { x +. x } else { if hx == 1072693248 && lo_u(x) == 0 { 0.0 } else { f(x, 0) } } }
+}
+
+// The logarithm of x to base 2.
+pub fn log2(x: Float) -> Float { log_special(x, log2_core) }
+fn log2_core(x: Float, k0: Int) -> Float {
+  match log_split(x) {
+    MathSplit(k, f) -> {
+      let y = float.of_int(k + k0)
+      let hfsq = 0.5 *. f *. f
+      let r = k_log1p(f)
+      let hi = lo_cleared(f -. hfsq)
+      let lo = (f -. hi) -. hfsq +. r
+      let val_hi = hi *. mf(4609176140020449280)
+      let val_lo = (lo +. hi) *. mf(4460540536611119616) +. lo *. mf(4609176140020449280)
+      let w = y +. val_hi
+      (val_lo +. ((y -. w) +. val_hi)) +. w
+    }
+  }
+}
+
+// The logarithm of x to base 10.
+pub fn log10(x: Float) -> Float { log_special(x, log10_core) }
+fn log10_core(x: Float, k0: Int) -> Float {
+  match log_split(x) {
+    MathSplit(k, f) -> {
+      let y = float.of_int(k + k0)
+      let hfsq = 0.5 *. f *. f
+      let r = k_log1p(f)
+      let hi = lo_cleared(f -. hfsq)
+      let lo = (f -. hi) -. hfsq +. r
+      let val_hi = hi *. mf(4601495173784928256)
+      let y2 = y *. mf(4599094494223097856)
+      let val_lo = y *. mf(4420844829172378422) +. (lo +. hi) *. mf(4448312028596710869) +. lo *. mf(4601495173784928256)
+      let w = y2 +. val_hi
+      (val_lo +. ((y2 -. w) +. val_hi)) +. w
+    }
+  }
+}
+
+// ---- fpow (spec 2026-12-12-elya-float-functions F6), fdlibm's (notice above).
+
+// x * 2^n, rounded once (musl's scalbn).
+pub fn scalbn(x: Float, n: Int) -> Float {
+  if n > 1023 {
+    let y = x *. mf(9214364837600034816)
+    let m = n - 1023
+    if m > 1023 { let y2 = y *. mf(9214364837600034816)
+      y2 *. float.of_bits((1023 + min(m - 1023, 1023)) * 4503599627370496) } else { y *. float.of_bits((1023 + m) * 4503599627370496) }
+  } else { if n < 0 - 1022 {
+    // 2^-1022 * 2^53: stays normal, so each step is exact until the last.
+    let y = x *. mf(243194379878006784)
+    let m = n + 1022 - 53
+    if m < 0 - 1022 { let y2 = y *. mf(243194379878006784)
+      y2 *. float.of_bits((1023 + max(m + 1022 - 53, 0 - 1022)) * 4503599627370496) } else { y *. float.of_bits((1023 + m) * 4503599627370496) }
+  } else { x *. float.of_bits((1023 + n) * 4503599627370496) } }
+}
+
+// x with its high 32 bits replaced by h, an int32 (its low 32 bits as the word).
+fn set_hi(x: Float, h: Int) -> Float { float.of_bits(int.or(int.shl(int.and(h, 4294967295), 32), lo_u(x))) }
+
+// Whether y, for a negative x, is an integer: 0 no, 1 odd, 2 even.
+fn y_is_int(iy: Int, ly: Int) -> Int {
+  if iy >= 1128267776 { 2 } else { if iy >= 1072693248 {
+    let k = int.shr(iy, 20) - 1023
+    if k > 20 {
+      let j = int.shr(ly, 52 - k)
+      if int.shl(j, 52 - k) == ly { 2 - int.and(j, 1) } else { 0 }
+    } else { if ly == 0 {
+      let j = int.shr(iy, 20 - k)
+      if int.shl(j, 20 - k) == iy { 2 - int.and(j, 1) } else { 0 }
+    } else { 0 } }
+  } else { 0 } }
+}
+
+// x to the power y, floats (`pow` is the integers' one).
+pub fn fpow(x: Float, y: Float) -> Float {
+  let hx = hi_s(x)
+  let lx = lo_u(x)
+  let hy = hi_s(y)
+  let ly = lo_u(y)
+  let ix = int.and(hx, 2147483647)
+  let iy = int.and(hy, 2147483647)
+  if int.or(iy, ly) == 0 { 1.0 } else { if hx == 1072693248 && lx == 0 { 1.0 } else {
+    if ix > 2146435072 || ix == 2146435072 && lx != 0 || iy > 2146435072 || iy == 2146435072 && ly != 0 { (x +. 0.0) +. (y +. 0.0) } else {
+      let yisint = if hx < 0 { y_is_int(iy, ly) } else { 0 }
+      pow_special_y(x, y, hx, lx, hy, ly, ix, iy, yisint)
+    }
+  } }
+}
+fn pow_special_y(x: Float, y: Float, hx: Int, lx: Int, hy: Int, ly: Int, ix: Int, iy: Int, yisint: Int) -> Float {
+  let special = ly == 0 && (iy == 2146435072 || iy == 1072693248 || hy == 1073741824 || hy == 1074266112 || hy == 1074790400 || hy == 1071644672 && hx >= 0)
+  if !special { pow_special_x(x, y, hx, lx, hy, ix, iy, yisint) } else {
+    if iy == 2146435072 {
+      if int.or(ix - 1072693248, lx) == 0 { 1.0 } else { if ix >= 1072693248 { if hy >= 0 { y } else { 0.0 } } else { if hy < 0 { neg(y) } else { 0.0 } } }
+    } else { if iy == 1072693248 { if hy < 0 { 1.0 /. x } else { x } } else {
+      if hy == 1073741824 { x *. x } else { if hy == 1074266112 { x *. x *. x } else {
+        if hy == 1074790400 { let u = x *. x
+          u *. u } else { float.sqrt(x) }
+      } }
+    } }
+  }
+}
+fn pow_special_x(x: Float, y: Float, hx: Int, lx: Int, hy: Int, ix: Int, iy: Int, yisint: Int) -> Float {
+  let ax = fabs(x)
+  if lx == 0 && (ix == 2146435072 || ix == 0 || ix == 1072693248) {
+    let z = if hy < 0 { 1.0 /. ax } else { ax }
+    if hx < 0 {
+      if int.or(ix - 1072693248, yisint) == 0 { nan() } else { if yisint == 1 { neg(z) } else { z } }
+    } else { z }
+  } else {
+    let n = if hx < 0 { 0 } else { 0 - 1 }
+    if int.or(n, yisint) == 0 { nan() } else {
+      let s = if int.or(n, yisint - 1) == 0 { -1.0 } else { 1.0 }
+      let inf = 1.0 /. 0.0
+      if iy > 1105199104 {
+        if iy > 1139802112 && ix <= 1072693247 { if hy < 0 { inf } else { 0.0 } } else {
+          if iy > 1139802112 && ix >= 1072693248 { if hy > 0 { inf } else { 0.0 } } else {
+            if ix < 1072693247 { if hy < 0 { s *. inf } else { s *. 0.0 } } else {
+              if ix > 1072693248 { if hy > 0 { s *. inf } else { s *. 0.0 } } else {
+                // |1 - x| is tiny: log2(x) by its series.
+                let t = ax -. 1.0
+                let w = (t *. t) *. (0.5 -. t *. (mf(4599676419421066581) -. t *. 0.25))
+                let u = mf(4609176139934466048) *. t
+                let v = t *. mf(4491406094830001988) -. w *. mf(4609176140021203710)
+                let t1 = lo_cleared(u +. v)
+                pow_exp(y, t1, v -. (t1 -. u), s)
+              }
+            }
+          }
+        }
+      } else { pow_log(ax, ix, y, s) }
+    }
+  }
+}
+// log2(ax) as t1 + t2, ax neither tiny nor huge relative to y.
+fn pow_log(ax0: Float, ix0: Int, y: Float, s: Float) -> Float {
+  let sub = ix0 < 1048576
+  let ax1 = if sub { ax0 *. mf(4845873199050653696) } else { ax0 }
+  let ix1 = if sub { hi_abs(ax1) } else { ix0 }
+  let n1 = (if sub { 0 - 53 } else { 0 }) + int.shr(ix1, 20) - 1023
+  let j = int.and(ix1, 1048575)
+  let k = if j <= 235662 { 0 } else { if j < 767610 { 1 } else { 0 } }
+  let n = if j <= 235662 || j < 767610 { n1 } else { n1 + 1 }
+  let ix = if j <= 235662 || j < 767610 { int.or(j, 1072693248) } else { int.or(j, 1072693248) - 1048576 }
+  let ax = set_hi(ax1, ix)
+  let bp = if k == 0 { 1.0 } else { 1.5 }
+  let u = ax -. bp
+  let v = 1.0 /. (ax +. bp)
+  let ss = u *. v
+  let s_h = lo_cleared(ss)
+  let t_h = float.of_bits(int.shl(int.or(int.shr(ix, 1), 536870912) + 524288 + int.shl(k, 18), 32))
+  let t_l = ax -. (t_h -. bp)
+  let s_l = v *. ((u -. s_h *. t_h) -. s_h *. t_l)
+  let s2 = ss *. ss
+  let r0 = s2 *. s2 *. (mf(4603579539098120963) +. s2 *. (mf(4601392076422097919) +. s2 *. (mf(4599676419357746765) +. s2 *. (mf(4598584653024936193) +. s2 *. (mf(4597478449480325989) +. s2 *. mf(4596625081194860271))))))
+  let r = r0 +. s_l *. (s_h +. ss)
+  let s2h = s_h *. s_h
+  let t_h2 = lo_cleared(3.0 +. s2h +. r)
+  let t_l2 = r -. ((t_h2 -. 3.0) -. s2h)
+  let u2 = s_h *. t_h2
+  let v2 = s_l *. t_h2 +. t_l2 *. ss
+  let p_h = lo_cleared(u2 +. v2)
+  let p_l = v2 -. (p_h -. u2)
+  let z_h = mf(4606838314073325568) *. p_h
+  let dp_h = if k == 0 { 0.0 } else { mf(4603444093224222720) }
+  let dp_l = if k == 0 { 0.0 } else { mf(4489242115478376454) }
+  let z_l = mf(0 - 4738297118486494731) *. p_h +. p_l *. mf(4606838314010018813) +. dp_l
+  let t = float.of_int(n)
+  let t1 = lo_cleared(((z_h +. z_l) +. dp_h) +. t)
+  let t2 = z_l -. (((t1 -. t) -. dp_h) -. z_h)
+  pow_exp(y, t1, t2, s)
+}
+// 2^(y * (t1 + t2)), with the sign s.
+fn pow_exp(y: Float, t1: Float, t2: Float, s: Float) -> Float {
+  let y1 = lo_cleared(y)
+  let p_l = (y -. y1) *. t1 +. y *. t2
+  let p_h = y1 *. t1
+  let z = p_l +. p_h
+  let j = hi_s(z)
+  let i = lo_u(z)
+  let inf = 1.0 /. 0.0
+  if j >= 1083179008 && (int.or(j - 1083179008, i) != 0 || p_l +. mf(4365981760143196926) >. z -. p_h) { s *. inf } else {
+    if int.and(j, 2147483647) >= 1083231232 && (!(j == 0 - 1064252416 && i == 0) || p_l <=. z -. p_h) { s *. 0.0 } else {
+      pow_exp2(p_h, p_l, j, s)
+    }
+  }
+}
+fn pow_exp2(p_h0: Float, p_l: Float, j: Int, s: Float) -> Float {
+  let i = int.and(j, 2147483647)
+  let k = int.shr(i, 20) - 1023
+  let big = i > 1071644672
+  let n0 = if big { j + int.shr(1048576, k + 1) } else { 0 }
+  let k2 = if big { int.shr(int.and(n0, 2147483647), 20) - 1023 } else { k }
+  let tt = if big { float.of_bits(int.shl(int.and(int.and(n0, int.xor(int.shr(1048575, k2), 0 - 1)), 4294967295), 32)) } else { 0.0 }
+  let n1 = if big { int.shr(int.or(int.and(n0, 1048575), 1048576), 20 - k2) } else { 0 }
+  let n = if big && j < 0 { 0 - n1 } else { n1 }
+  let p_h = if big { p_h0 -. tt } else { p_h0 }
+  let t = lo_cleared(p_l +. p_h)
+  let u = t *. mf(4604418534330597376)
+  let v = (p_l -. (t -. p_h)) *. mf(4604418534313441775) +. t *. mf(0 - 4746692435354555335)
+  let z = u +. v
+  let w = v -. (z -. u)
+  let t2 = z *. z
+  let t1 = z -. t2 *. (mf(4595172819793696062) +. t2 *. (mf(0 - 4654820494858601069) +. t2 *. (mf(4544508515198557740) +. t2 *. (mf(0 - 4702957295668925455) +. t2 *. mf(4496342204012209360)))))
+  let r = (z *. t1) /. (t1 -. 2.0) -. (w +. z *. w)
+  let z2 = 1.0 -. (r -. z)
+  let jz = hi_s(z2) + int.shl(n, 20)
+  s *. (if int.shr(jz, 20) <= 0 { scalbn(z2, n) } else { set_hi(z2, jz) })
+}
+
+// ---- expm1, log1p, sinh, cosh, tanh, cbrt (spec 2026-12-12-elya-float-functions
+// F7), fdlibm's (notice above).
+
+// e^x - 1, accurate for x near 0.
+pub fn expm1(x: Float) -> Float {
+  let hu = hi_u(x)
+  let neg_x = int.and(hu, 2147483648) != 0
+  let hx = int.and(hu, 2147483647)
+  if hx >= 1078159482 && hx >= 1082535490 && hx >= 2146435072 {
+    if int.or(int.and(hx, 1048575), lo_u(x)) != 0 { x +. x } else { if neg_x { -1.0 } else { x } }
+  } else { if hx >= 1082535490 && x >. mf(4649454530587146735) { 1.0 /. 0.0 } else {
+    if hx >= 1078159482 && neg_x { -1.0 } else {
+      if hx > 1071001154 {
+        let ln2hi = mf(4604418534311723008)
+        let ln2lo = mf(4461442080421002358)
+        if hx < 1072734898 {
+          let hi = if neg_x { x +. ln2hi } else { x -. ln2hi }
+          let lo = if neg_x { neg(ln2lo) } else { ln2lo }
+          let xr = hi -. lo
+          expm1_poly(xr, (hi -. xr) -. lo, if neg_x { 0 - 1 } else { 1 })
+        } else {
+          let k = float.truncate(mf(4609176140021203710) *. x +. (if neg_x { -0.5 } else { 0.5 }))
+          let t = float.of_int(k)
+          let hi = x -. t *. ln2hi
+          let lo = t *. ln2lo
+          let xr = hi -. lo
+          expm1_poly(xr, (hi -. xr) -. lo, k)
+        }
+      } else { if hx < 1016070144 { x } else { expm1_poly(x, 0.0, 0) } }
+    }
+  } }
+}
+fn expm1_poly(x: Float, c: Float, k: Int) -> Float {
+  let hfx = 0.5 *. x
+  let hxs = x *. hfx
+  let r1 = 1.0 +. hxs *. (mf(0 - 4638407376216452876) +. hxs *. (mf(4564962959435912581) +. hxs *. (mf(0 - 4677887503499600969) +. hxs *. (mf(4526346094260933177) +. hxs *. mf(0 - 4716678695450197203)))))
+  let t = 3.0 -. r1 *. hfx
+  let e0 = hxs *. ((r1 -. t) /. (6.0 -. x *. t))
+  if k == 0 { x -. (x *. e0 -. hxs) } else {
+    let e = (x *. (e0 -. c) -. c) -. hxs
+    if k == 0 - 1 { 0.5 *. (x -. e) -. 0.5 } else { if k == 1 {
+      if x <. -0.25 { -2.0 *. (e -. (x +. 0.5)) } else { 1.0 +. 2.0 *. (x -. e) }
+    } else {
+      let twopk = float.of_bits((1023 + k) * 4503599627370496)
+      if k <= 0 - 2 || k > 56 {
+        let y = 1.0 -. (e -. x)
+        (if k == 1024 { y *. 2.0 *. mf(9214364837600034816) } else { y *. twopk }) -. 1.0
+      } else { if k < 20 {
+        let t2 = float.of_bits(int.shl(1072693248 - int.shr(2097152, k), 32))
+        (t2 -. (e -. x)) *. twopk
+      } else {
+        let t2 = float.of_bits(int.shl(int.shl(1023 - k, 20), 32))
+        ((x -. (e +. t2)) +. 1.0) *. twopk
+      } }
+    } }
+  }
+}
+
+// log(1 + x), accurate for x near 0.
+pub fn log1p(x: Float) -> Float {
+  let hx = hi_s(x)
+  let ax = int.and(hx, 2147483647)
+  if hx < 1071284858 && ax >= 1072693248 {
+    if x == -1.0 { -1.0 /. 0.0 } else { nan() }
+  } else { if hx < 1071284858 && ax < 1042284544 {
+    if ax < 1016070144 { x } else { x -. x *. x *. 0.5 }
+  } else { if hx < 1071284858 && (hx > 0 || hx <= 0 - 1076707644) {
+    log1p_poly(x, 0, 1, 0.0)
+  } else { if hx >= 2146435072 { x +. x } else {
+    let u0 = if hx < 1128267776 { 1.0 +. x } else { x }
+    let hu0 = hi_s(u0)
+    let k0 = int.shr(hu0, 20) - 1023
+    let c0 = if hx < 1128267776 { (if k0 > 0 { 1.0 -. (u0 -. x) } else { x -. (u0 -. 1.0) }) /. u0 } else { 0.0 }
+    let hu = int.and(hu0, 1048575)
+    if hu < 434334 {
+      log1p_poly(set_hi(u0, int.or(hu, 1072693248)) -. 1.0, k0, hu, c0)
+    } else {
+      log1p_poly(set_hi(u0, int.or(hu, 1071644672)) -. 1.0, k0 + 1, int.shr(1048576 - hu, 2), c0)
+    }
+  } } } }
+}
+fn log1p_poly(f: Float, k: Int, hu: Int, c: Float) -> Float {
+  let hfsq = 0.5 *. f *. f
+  let dk = float.of_int(k)
+  let ln2hi = mf(4604418534311723008)
+  let ln2lo = mf(4461442080421002358)
+  if hu == 0 {
+    if f == 0.0 { if k == 0 { 0.0 } else { dk *. ln2hi +. (c +. dk *. ln2lo) } } else {
+      let r = hfsq *. (1.0 -. mf(4604180019048437077) *. f)
+      if k == 0 { f -. r } else { dk *. ln2hi -. ((r -. (dk *. ln2lo +. c)) -. f) }
+    }
+  } else {
+    let s = f /. (2.0 +. f)
+    let z = s *. s
+    let r = z *. (mf(4604180019048437139) +. z *. (mf(4600877379321592324) +. z *. (mf(4598818590951641945) +. z *. (mf(4597174411056806063) +. z *. (mf(4595719342595441630) +. z *. (mf(4594685411790997151) +. z *. mf(4594499633228436036)))))))
+    if k == 0 { f -. (hfsq -. s *. (hfsq +. r)) } else { dk *. ln2hi -. ((hfsq -. (s *. (hfsq +. r) +. (dk *. ln2lo +. c))) -. f) }
+  }
+}
+
+// exp(x) * 2^expt, for x near the overflow threshold (fdlibm's __ldexp_exp).
+fn ldexp_exp(x: Float, expt: Int) -> Float {
+  let ex = exp(x -. mf(4653199055323270564))
+  let hx = hi_u(ex)
+  let e2 = int.shr(hx, 20) - 2046 + 1799 + expt
+  set_hi(ex, int.or(int.and(hx, 1048575), 2145386496)) *. float.of_bits(int.shl(int.shl(1023 + e2, 20), 32))
+}
+
+// The hyperbolic sine.
+pub fn sinh(x: Float) -> Float {
+  let jx = hi_s(x)
+  let ix = int.and(jx, 2147483647)
+  if ix >= 2146435072 { x +. x } else {
+    let h = if jx < 0 { -0.5 } else { 0.5 }
+    if ix < 1077280768 {
+      if ix < 1043333120 { x } else {
+        let t = expm1(fabs(x))
+        if ix < 1072693248 { h *. (2.0 *. t -. t *. t /. (t +. 1.0)) } else { h *. (t +. t /. (t +. 1.0)) }
+      }
+    } else { if ix < 1082535490 { h *. exp(fabs(x)) } else {
+      if ix <= 1082536910 { h *. 2.0 *. ldexp_exp(fabs(x), 0 - 1) } else { x *. 1.0e307 }
+    } }
+  }
+}
+
+// The hyperbolic cosine.
+pub fn cosh(x: Float) -> Float {
+  let ix = hi_abs(x)
+  if ix >= 2146435072 { x *. x } else { if ix < 1071001155 {
+    let t = expm1(fabs(x))
+    let w = 1.0 +. t
+    if ix < 1015021568 { w } else { 1.0 +. (t *. t) /. (w +. w) }
+  } else { if ix < 1077280768 {
+    let t = exp(fabs(x))
+    0.5 *. t +. 0.5 /. t
+  } else { if ix < 1082535490 { 0.5 *. exp(fabs(x)) } else {
+    if ix <= 1082536910 { ldexp_exp(fabs(x), 0 - 1) } else { 1.0 /. 0.0 }
+  } } } }
+}
+
+// The hyperbolic tangent.
+pub fn tanh(x: Float) -> Float {
+  let jx = hi_s(x)
+  let ix = int.and(jx, 2147483647)
+  if ix >= 2146435072 { if jx >= 0 { 1.0 /. x +. 1.0 } else { 1.0 /. x -. 1.0 } } else {
+    let z = if ix < 1077280768 {
+      if ix < 1043333120 { fabs(x) } else { if ix >= 1072693248 {
+        let t = expm1(2.0 *. fabs(x))
+        1.0 -. 2.0 /. (t +. 2.0)
+      } else {
+        let t = expm1(-2.0 *. fabs(x))
+        neg(t) /. (t +. 2.0)
+      } }
+    } else { 1.0 }
+    if jx >= 0 { z } else { neg(z) }
+  }
+}
+
+// The cube root.
+pub fn cbrt(x: Float) -> Float {
+  let hu = hi_u(x)
+  let sign = int.and(hu, 2147483648)
+  let hx = int.xor(hu, sign)
+  if hx >= 2146435072 { x +. x } else { if hx < 1048576 && int.or(hx, lo_u(x)) == 0 { x } else {
+    let t0 = if hx < 1048576 {
+      let t54 = float.of_bits(int.shl(1129316352, 32)) *. x
+      float.of_bits(int.shl(int.or(sign, int.and(hi_u(t54), 2147483647) / 3 + 696219795), 32))
+    } else { float.of_bits(int.shl(int.or(sign, hx / 3 + 715094163), 32)) }
+    let r = (t0 *. t0) *. (t0 /. x)
+    let t1 = t0 *. ((mf(4611127355109402258) +. r *. (mf(0 - 4612204023377812448) +. r *. mf(4609981089455920834))) +. ((r *. r) *. r) *. (mf(0 - 4618365775996562983) +. r *. mf(4594428087489588695)))
+    let t = float.of_bits(int.and(float.to_bits(t1) + 2147483648, 0 - 1073741824))
+    let s = t *. t
+    let r2 = x /. s
+    let w = t +. t
+    t +. t *. ((r2 -. t) /. (w +. r2))
+  } }
+}

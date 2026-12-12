@@ -6,7 +6,12 @@
 // - 32-bit ARM (Rust's `arm_tail`): a `tailcc` signature whose stacked
 //   arguments end 1 to 8 bytes past a multiple of 16 gets one more `i64`
 //   parameter, `poison` at every call, where LLVM 18's two roundings of the
-//   callee-popped area agree;
+//   callee-popped area agree; and every call to a C function is `notail`
+//   (spec 2026-12-12-elya-float-functions F8): LLVM 18 turns `call @f` then
+//   `ret` into a branch to f even in a `tailcc` function whose caller gave it
+//   stacked arguments, and f, a C function, does not pop them, so the stack
+//   is off from then on (`elya/math`'s `fpow` hard-faulted on its
+//   `float.sqrt` path);
 // - 32-bit RISC-V (Rust's `rv_tail`): LLVM 18 has no `tailcc` there, so
 //   every `tailcc` function gets one type, twelve `i32` words in and an
 //   `i64` out under `fastcc`: a pointer one word (`ptrtoint`), a Bool one
@@ -104,7 +109,11 @@ fn line(l: String, board: String, s: BSt) -> BLine {
         if l == "}" { BDone(l, BSt(n, "", "", BSEnd)) } else {
           let c = find(l, "call tailcc ", 0)
           if c >= 0 { call(l, c, board, s) } else {
-            if board == "riscv32" && ret != "" && starts(l, "  ret ") { BDone(ret_line(l, n, mts), BSt(n + 1, pend, ret, mts)) } else { BDone(l, s) }
+            if board != "riscv32" && find(l, " call ", 0) >= 0 && find(l, "musttail ", 0) < 0 && find(l, " notail ", 0) < 0 {
+              let k = find(l, " call ", 0)
+              BDone(string.slice(l, 0, k) <> " notail call " <> string.slice(l, k + 6, string.length(l)), s)
+            } else {
+            if board == "riscv32" && ret != "" && starts(l, "  ret ") { BDone(ret_line(l, n, mts), BSt(n + 1, pend, ret, mts)) } else { BDone(l, s) } }
           }
         }
       }

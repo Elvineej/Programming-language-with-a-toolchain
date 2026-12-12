@@ -52,3 +52,39 @@ at 25 arguments, text and bits) whose expectation comes from the evaluator,
 so `scripts/golden.sh` and the Rust back end's golden test check that
 native code gives the same bits; the same program as a board program,
 compared with the host on both boards (soft floats).
+
+## F5. asin, acos, hypot, log2, log10 (built)
+
+fdlibm's, as F2 (asin's and acos's rational approximation with `float.sqrt`;
+hypot by the high words with scaling at 2^±600 and 2^1022, the subnormal
+case taking the scaled words again as FreeBSD does since; log2 and log10
+from `k_log1p` with the extra-precision sums). Against glibc on 15,586
+inputs: all within one ulp.
+
+## F6. fpow and scalbn (built)
+
+`fpow(x, y)` (`pow` is already the integers'): fdlibm's `e_pow.c`, all its
+special cases (zeros, infinities, NaN, negative bases with integer
+exponents, |y| beyond 2^31 and 2^64, results that overflow or underflow),
+log2(x) in extra precision and 2^z through exp's polynomial. `scalbn(x, n)`
+(musl's: rounded once, by steps that stay normal) for its subnormal
+results. Against glibc on 7,589 pairs: all within one ulp; scalbn equal to
+ldexp on 3,000.
+
+## F7. expm1, log1p, sinh, cosh, tanh, cbrt (built)
+
+fdlibm's (sinh and cosh past log(max double) through `__ldexp_exp`).
+Against glibc on 16,466 inputs: expm1, log1p and tanh within one ulp; sinh
+and cosh within one ulp but four arguments in [709.8, 710.5] at two, where
+high-precision arithmetic (mpmath) shows Elya within one ulp of the truth
+and glibc on the other side; cbrt within one ulp but 121, every one checked
+where glibc is the one off (its errors up to 4e-16, Elya's under 1e-16).
+
+## F8. A back-end fix the board tests found
+
+The F5 program hard-faulted on the Cortex-M3 (pc 0). LLVM 18 turned
+`call @elya_float_sqrt` then `ret`, in a `tailcc` function with stacked
+arguments, into a branch to the C function, which does not pop them: the
+stack was 16 bytes off from then on. The board pass now makes every call to
+a C function `notail` on ARM (`selfhost/board.elya`). Every board program
+agrees again on both boards (76 of 76, the three float programs included).

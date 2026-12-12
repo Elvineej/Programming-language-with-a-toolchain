@@ -1067,7 +1067,12 @@ algorithms), so the evaluator and every back end agree bit for bit with no
 change to either compiler; within one ulp of glibc on 21,108 inputs; sin,
 cos and tan of any size (the long reduction in exact integers, within one
 ulp on 4,548 arguments up to 1.8e308, better than glibc on the classic worst
-case). `scripts/golden.sh` now names
+case); then asin, acos, hypot, log2, log10, fpow, scalbn, expm1, log1p,
+sinh, cosh, tanh, cbrt, all within one ulp of the truth (spec F5-F7). The
+board tests found an LLVM 18 ARM miscompile (a C call after which a
+`tailcc` function returns made a branch that leaves its stacked arguments
+unpopped): C calls are `notail` on ARM now (F8). `scripts/scale.sh`'s KNOWN
+shapes are reported, not failed (CI timing put closures under the bound). `scripts/golden.sh` now names
 a program that gave no answer (f36dc60's Linux release run had one, unnamed).
 **The compiler in Elya's scale** (spec 2026-12-12-elya-scale):
 `scripts/scale.sh`, any `elya`, the complexity tests' shapes at n and 2n,

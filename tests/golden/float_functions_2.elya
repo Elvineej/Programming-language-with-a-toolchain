@@ -1,0 +1,46 @@
+// elya/math's asin, acos, log2, log10, hypot, fpow and scalbn (spec
+// 2026-12-12-elya-float-functions F5, F6): the same bits in the evaluator and natively.
+import elya/math
+fn show(name: String, r: Float) -> Unit {
+  io.println(name <> " = " <> float.to_string(r) <> (if r == r { " " <> int.to_string(float.to_bits(r)) } else { "" }))
+}
+fn one(x: Float) -> Unit {
+  show("asin(" <> float.to_string(x) <> ")", math.asin(x))
+  show("acos(" <> float.to_string(x) <> ")", math.acos(x))
+  show("log2(" <> float.to_string(x) <> ")", math.log2(x))
+  show("log10(" <> float.to_string(x) <> ")", math.log10(x))
+}
+fn two(x: Float, y: Float) -> Unit {
+  show("hypot(" <> float.to_string(x) <> ", " <> float.to_string(y) <> ")", math.hypot(x, y))
+  show("fpow(" <> float.to_string(x) <> ", " <> float.to_string(y) <> ")", math.fpow(x, y))
+}
+pub fn main() {
+  one(float.of_bits(0))
+  one(float.of_bits(-9223372036854775808))
+  one(float.of_bits(4602678819172646912))
+  one(float.of_bits(-4620693217682128896))
+  one(float.of_bits(4607181518080091934))
+  one(float.of_bits(-4616459834032400630))
+  one(float.of_bits(4607182418800017408))
+  one(float.of_bits(-4616189618054758400))
+  one(float.of_bits(4598175219545276416))
+  one(float.of_bits(4472406533629990549))
+  one(float.of_bits(4611686018427387904))
+  one(float.of_bits(4621819117588971520))
+  one(float.of_bits(20240225330731))
+  one(float.of_bits(9094988921128908188))
+  two(float.of_bits(4611686018427387904), float.of_bits(4621819117588971520))
+  two(float.of_bits(4611686018427387904), float.of_bits(-4609434218613702656))
+  two(float.of_bits(4621819117588971520), float.of_bits(4602678819172646912))
+  two(float.of_bits(-4602678819172646912), float.of_bits(4613937818241073152))
+  two(float.of_bits(-4602678819172646912), float.of_bits(4599676419421066581))
+  two(float.of_bits(4607182419250377371), float.of_bits(4741671816366391296))
+  two(float.of_bits(4602678819172646912), float.of_bits(4652440516422533120))
+  two(float.of_bits(4613937818241073152), float.of_bits(4616189618054758400))
+  two(float.of_bits(118622047889322841), float.of_bits(118622047889322841))
+  two(float.of_bits(-4611686018427387904), float.of_bits(-4570929321408987136))
+  two(float.of_bits(4609434218613702656), float.of_bits(4612811918334230528))
+  two(float.of_bits(4619567317775286272), float.of_bits(0))
+  show("scalbn(1.5, -1074)", math.scalbn(1.5, 0 - 1074))
+  show("scalbn(1.0, 1023)", math.scalbn(1.0, 1023))
+}

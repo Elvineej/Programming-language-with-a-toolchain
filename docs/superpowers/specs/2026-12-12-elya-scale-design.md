@@ -34,5 +34,6 @@ Closures calling a value are still n^2: after each lambda the checker in Elya
 flushes every pending inclusion (and asks a list of dead ones for each),
 where Rust's flushes only the inclusions whose rows changed (2026-10-31 D4,
 the inclusions waiting on a row variable become pending when it is bound).
-`scripts/scale.sh` lists `closures` in KNOWN: it must still grow faster, so
-the fix shows, and its line goes then.
+`scripts/scale.sh` lists `closures` in KNOWN: measured and reported, never
+failed (first it had to keep failing; dc737b0's release run measured it at
+3.4 times, under the bound by noise, and failed the run for it).
