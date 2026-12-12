@@ -19,6 +19,59 @@ extern unsigned char __heap_start[], __heap_end[];
 enum { SYS_OPEN = 1, SYS_WRITE = 5, SYS_EXIT_EXTENDED = 0x20 };
 enum { ADP_Stopped_ApplicationExit = 0x20026 };
 
+#ifdef ELYA_BOARD_UART
+/* The MPS2's CMSDK UART0 (QEMU's first serial port): DATA, STATE (bit 0, the
+ * transmitter full), CTRL (bit 0, transmit enable), BAUDDIV (at least 16). */
+#define UART0_DATA (*(volatile uint32_t *)0x40004000)
+#define UART0_STATE (*(volatile uint32_t *)0x40004004)
+#define UART0_CTRL (*(volatile uint32_t *)0x40004008)
+#define UART0_BAUDDIV (*(volatile uint32_t *)0x40004010)
+#define ELYA_BOARD_PARK() __asm__ volatile("wfi")
+
+static void elya_board_uart_put(unsigned char c) {
+    if (!(UART0_CTRL & 1u)) {
+        UART0_BAUDDIV = 16;
+        UART0_CTRL = 1;
+    }
+    while (UART0_STATE & 1u) {
+    }
+    UART0_DATA = c;
+}
+
+/* `elya build --board-io uart` (spec 2026-12-12-elya-bare-metal B1): the
+ * program's bytes go to the serial port and the end is a last line
+ * `elya: exit N`, then the processor parks: no debugger is needed, so it
+ * runs on a chip as it does on QEMU (`-serial stdio`). */
+static void elya_board_uart_text(const char *s) {
+    while (*s) {
+        elya_board_uart_put((unsigned char)*s++);
+    }
+}
+
+void elya_platform_exit(int code) {
+    char digits[12];
+    int i = 11;
+    unsigned u = (unsigned)code;
+    digits[i] = 0;
+    do {
+        digits[--i] = (char)('0' + u % 10);
+        u /= 10;
+    } while (u && i > 0);
+    elya_board_uart_text("elya: exit ");
+    elya_board_uart_text(&digits[i]);
+    elya_board_uart_text("\n");
+    for (;;) {
+        ELYA_BOARD_PARK();
+    }
+}
+
+void elya_platform_write(int stream, const char *p, size_t n) {
+    (void)stream;
+    while (n--) {
+        elya_board_uart_put((unsigned char)*p++);
+    }
+}
+#else
 void elya_platform_exit(int code) {
     const uintptr_t args[] = {ADP_Stopped_ApplicationExit, (uintptr_t)(unsigned)code};
     (void)elya_semihost(SYS_EXIT_EXTENDED, args);
@@ -48,6 +101,7 @@ void elya_platform_write(int stream, const char *p, size_t n) {
         n = left;
     }
 }
+#endif
 
 /* The memory protection unit's guard below the program's stack (link.ld):
  * region 0, the 4 KiB at `__stack_guard`, no access and no execution, and the

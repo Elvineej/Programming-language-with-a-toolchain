@@ -1042,7 +1042,14 @@ file of that name; and the language had no way to remove a file (new
 nothing** (spec 2026-12-12-elya-unit-main, amending main-values D1: hello
 printed `Hello, Elya!` then `0`); 198 golden expectations lost their `0`.
 `build` names its default output `.exe` on Windows, as Rust's does (the CLI
-tests found it on the Windows runner). Next: show the maintainer the
+tests found it on the Windows runner). **Bare metal begun** (spec
+2026-12-12-elya-bare-metal, draft: B1 the UART, B2 `mmio`, B3 the clock
+(both boards had one), B4 interrupts by polling, B5 real chips, which waits
+on the maintainer's hardware): B1 built, `elya build --board-io uart`, the
+program's output on the board's serial port and a last line `elya: exit N`,
+then the processor parks, so it needs no debugger; `scripts/boards.sh` runs
+every board program both ways (44 of 44). New board features go into the
+compiler written in Elya only: Rust's is frozen until it is removed. Next: show the maintainer the
 inventory, retire the covered Rust tests, then remove Rust; then bare metal
 proper. Decided 2026-12-12 (the maintainer): implement a batch of work
 first, then test and fix what fails, where that is faster than testing each

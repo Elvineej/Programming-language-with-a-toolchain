@@ -167,6 +167,12 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   no `io.remove_file`, now added). Against Rust's CLI the 13 that differ
   differ only where Rust's `run` is the evaluator (no `0` after a Unit main;
   `io.exe_path` is `elya` itself) and in the help text's wording.
+- A `Unit` main prints nothing (spec 2026-12-12-elya-unit-main): hello
+  printed a stray `0`; 198 golden expectations lost it. `build`'s default
+  output is `.exe` on Windows (the CLI tests on the Windows runner).
+- Bare metal B1 (spec 2026-12-12-elya-bare-metal): `--board-io uart`; the
+  board programs agree both ways on both boards (44 of 44); control: a
+  semihosting build prints nothing on the serial port.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

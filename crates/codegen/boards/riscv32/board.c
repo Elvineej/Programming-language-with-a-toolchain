@@ -24,6 +24,53 @@ extern unsigned char __stack_guard[], __stack_bottom[], __stack_top[];
 enum { SYS_OPEN = 1, SYS_WRITE = 5, SYS_EXIT_EXTENDED = 0x20 };
 enum { ADP_Stopped_ApplicationExit = 0x20026, GUARD_BYTES = 4096 };
 
+#ifdef ELYA_BOARD_UART
+/* `virt`'s NS16550 (QEMU's first serial port): THR, and LSR's bit 5, the
+ * transmitter holding register empty. */
+#define UART_THR (*(volatile uint8_t *)0x10000000)
+#define UART_LSR (*(volatile uint8_t *)0x10000005)
+#define ELYA_BOARD_PARK() __asm__ volatile("wfi")
+
+static void elya_board_uart_put(unsigned char c) {
+    while (!(UART_LSR & 0x20u)) {
+    }
+    UART_THR = c;
+}
+
+/* `elya build --board-io uart` (spec 2026-12-12-elya-bare-metal B1): the
+ * program's bytes go to the serial port and the end is a last line
+ * `elya: exit N`, then the processor parks: no debugger is needed, so it
+ * runs on a chip as it does on QEMU (`-serial stdio`). */
+static void elya_board_uart_text(const char *s) {
+    while (*s) {
+        elya_board_uart_put((unsigned char)*s++);
+    }
+}
+
+void elya_platform_exit(int code) {
+    char digits[12];
+    int i = 11;
+    unsigned u = (unsigned)code;
+    digits[i] = 0;
+    do {
+        digits[--i] = (char)('0' + u % 10);
+        u /= 10;
+    } while (u && i > 0);
+    elya_board_uart_text("elya: exit ");
+    elya_board_uart_text(&digits[i]);
+    elya_board_uart_text("\n");
+    for (;;) {
+        ELYA_BOARD_PARK();
+    }
+}
+
+void elya_platform_write(int stream, const char *p, size_t n) {
+    (void)stream;
+    while (n--) {
+        elya_board_uart_put((unsigned char)*p++);
+    }
+}
+#else
 void elya_platform_exit(int code) {
     const uintptr_t args[] = {ADP_Stopped_ApplicationExit, (uintptr_t)(unsigned)code};
     (void)elya_semihost(SYS_EXIT_EXTENDED, args);
@@ -57,6 +104,7 @@ void elya_platform_write(int stream, const char *p, size_t n) {
         n = left;
     }
 }
+#endif
 
 /* The guard. Machine mode obeys a PMP entry only when it is locked, and the
  * lowest-numbered entry that matches decides:

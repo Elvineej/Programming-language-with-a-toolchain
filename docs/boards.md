@@ -47,6 +47,21 @@ qemu-system-riscv32 -M virt -bios none -display none -serial none -monitor none 
 makes QEMU's standard output non-blocking, and a write to a full pipe then
 fails (the program stops with status 70).
 
+### Output on the serial port (`--board-io uart`)
+
+Semihosting asks a debugger to write and to stop; on a chip with no
+debugger attached it stops the processor. Built with `--board-io uart`
+(the compiler written in Elya; spec 2026-12-12-elya-bare-metal B1), a
+program writes `io.println` and `io.eprintln` to the board's first serial
+port (the MPS2's CMSDK UART0, `virt`'s NS16550), ends with a last line
+`elya: exit <status>`, and then parks the processor:
+
+```sh
+elya build prog.elya --target riscv32 --board-io uart -o prog-uart.elf
+qemu-system-riscv32 -M virt -bios none -display none -serial stdio -monitor none \
+  -kernel prog-uart.elf          # stop QEMU after the `elya: exit` line
+```
+
 ## What a program sees
 
 - Standard output and standard error, through semihosting; its exit status, as

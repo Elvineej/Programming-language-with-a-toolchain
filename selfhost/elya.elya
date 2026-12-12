@@ -49,6 +49,7 @@ fn usage() -> String {
     "  elya help, elya --help                Print this text.\n\nOptions:\n" <>
     "  -- <args>...       The program's arguments (run only).\n" <>
     "  -o <out>           The built program's path.\n" <>
+    "  --board-io <how>   A board program's output: semihosting (default) or uart.\n" <>
     "  --runtime <dir>    Where runtime.c is (default: beside the compiler).\n" <>
     "  --std <dir>        Where the standard library is (default: beside the compiler).\n" <>
     "  --dump             Diagnostics in the one-line dump form.\n"
@@ -104,7 +105,7 @@ fn flags_ok(i: Int, end: Int, c: String) -> Bool {
   if i >= end { True } else {
     let a = io.arg(i)
     if a == "--dump" { flags_ok(i + 1, end, c) } else {
-      if (a == "--runtime" || a == "--std" || a == "--target" || (c == "build" && a == "-o")) && i + 1 < end { flags_ok(i + 2, end, c) } else { False }
+      if (a == "--runtime" || a == "--std" || a == "--target" || (c == "build" && (a == "-o" || a == "--board-io"))) && i + 1 < end { flags_ok(i + 2, end, c) } else { False }
     }
   }
 }
@@ -323,7 +324,7 @@ fn for_board(ir: String, out: String, runtime: String) -> Made {
       let st = compile_all(Cons2(cc <> "\n-O2\n-w\n-c\n" <> ll <> "\n-o\n" <> out <> ".o",
         Cons2(cc <> c <> runtime <> "/runtime.c\n-o\n" <> out <> ".runtime.o",
         Cons2(cc <> c <> dir <> "/common/mem.c\n-o\n" <> out <> ".mem.o",
-        Cons2(cc <> c <> dir <> "/" <> b <> "/board.c\n-o\n" <> out <> ".board.o",
+        Cons2(cc <> c <> (if board_io() == "uart" { "-DELYA_BOARD_UART\n" } else { "" }) <> dir <> "/" <> b <> "/board.c\n-o\n" <> out <> ".board.o",
         Cons2(cc <> "\n-c\n" <> dir <> "/" <> b <> "/startup.s\n-o\n" <> out <> ".startup.o", End2))))))
       if st != 0 { io.eprintln("elya: build: clang exited " <> int.to_string(st))
         Made(1, "") } else {
@@ -356,6 +357,8 @@ pub fn main() / {IO} {
   } else {
     let file = io.arg(1)
     if !known_target(target()) { io.eprintln("error: unknown target `" <> target() <> "`: the targets are host, cortex-m3, riscv32")
+      2 } else { if board_io() != "semihosting" && (board_io() != "uart" || target() == "host") {
+      io.eprintln("error: `--board-io " <> board_io() <> "`: a board's output is `semihosting` (the default) or `uart`, with --target cortex-m3 or riscv32")
       2 } else { if c != "build" && target() != "host" { io.eprintln("error: `--target " <> target() <> "` builds only: a board program runs under QEMU (docs/boards.md)")
       2 } else {
     if c == "run" { if newline_arg(args_end(0) + 1) { io.eprintln("error: a program argument with a newline in it is not supported yet")
@@ -367,7 +370,7 @@ pub fn main() / {IO} {
     } else {
       match build(Opts(file, flag_value(2, "-o", stem(file) <> (if target() != "host" { ".elf" } else { if io.os() == "windows" { ".exe" } else { "" } })), flag_value(2, "--runtime", default_runtime()), flag_value(2, "--std", default_std())), False, has_flag(2, "--dump")) { Made(status, _) -> status }
     } }
-  } } } } } } })
+  } } } } } } } })
 }
 // `run --record <trace> <file> [-- <args>...]` and `run --replay <trace>
 // <file>`, Rust's words for a wrong one.
@@ -394,3 +397,6 @@ fn traced() -> Int {
   } } } } }
 }
 fn starts_flag(s: String) -> Bool { string.length(s) >= 2 && string.slice(s, 0, 2) == "--" }
+// `--board-io semihosting|uart` (spec 2026-12-12-elya-bare-metal B1): where a
+// board program's output goes.
+fn board_io() -> String { flag_value(2, "--board-io", "semihosting") }

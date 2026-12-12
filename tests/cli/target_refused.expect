@@ -1,5 +1,7 @@
-status 0 stdout 49 stderr 0
+status 0 stdout 134 stderr 0
 status 2 stdout 0 stderr-empty no
 err
 out
 t.elya
+bogus: status 2 stdout 0 stderr-empty no
+no board: status 2 stdout 0 stderr-empty no
