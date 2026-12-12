@@ -1,0 +1,5 @@
+type L { Nil, Cons(Int, L) }
+fn safe(col: Int, xs: L, dist: Int) -> Bool { match xs { Nil -> True  Cons(h, t) -> if col == h || col - h == dist || h - col == dist { False } else { safe(col, t, dist + 1) } } }
+fn positions(row: Int, col: Int, xs: L, acc: Int) -> Int { if col == 7 { acc } else { let a = if safe(col, xs, 1) { solve(row + 1, Cons(col, xs)) } else { 0 }  positions(row, col + 1, xs, acc + a) } }
+fn solve(row: Int, xs: L) -> Int { if row == 7 { 1 } else { positions(row, 0, xs, 0) } }
+pub fn main() -> Int { solve(0, Nil) }

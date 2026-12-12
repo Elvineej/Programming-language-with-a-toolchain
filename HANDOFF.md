@@ -1022,8 +1022,12 @@ stderr (an `io.eprintln`: built, spec 2026-12-12-elya-stderr; the first
 release must be this commit or later, as the driver uses it), `run
 --record`/`--replay` and the `--dump` passes (built, spec
 2026-12-12-elya-driver-parity, with a new `io.set_env`), and `--target
-cortex-m3` and `riscv32` (next, with bare metal: the back end in Elya then
-needs 32-bit targets and the Rust back end's call rewriting for them). Decided 2026-12-12 (the maintainer): implement a batch of work
+cortex-m3` and `riscv32` (built, spec 2026-12-12-elya-board-targets: the
+call rewriting as a pass over the IR's text, `selfhost/board.elya`; the link
+through the board's GCC; `scripts/boards.sh` in the release workflow). With
+these the driver in Elya has everything Rust's `elya` has but `run --value`
+(the evaluator's). Next: retire the Rust tests the golden set covers
+(inventory first), then remove Rust; then bare metal proper. Decided 2026-12-12 (the maintainer): implement a batch of work
 first, then test and fix what fails, where that is faster than testing each
 step; `main` still moves only after CI passes. Also decided 2026-12-11: graphics, the
 maintainer's list (vectors and matrices, the GPU, graphics effect handlers,

@@ -1,0 +1,10 @@
+type L { Nil, Cons(Int, L) }
+fn remainder(x: Int, d: Int) -> Int { x - (x / d) * d }
+fn build(i: Int, seed: Int, acc: L) -> L { if i == 2000 { acc } else { let next = remainder(seed * 48271, 2147483647)  build(i + 1, next, Cons(next, acc)) } }
+fn reverse(xs: L, acc: L) -> L { match xs { Nil -> acc  Cons(h, t) -> reverse(t, Cons(h, acc)) } }
+fn take(n: Int, xs: L, acc: L) -> L { if n == 0 { reverse(acc, Nil) } else { match xs { Nil -> reverse(acc, Nil)  Cons(h, t) -> take(n - 1, t, Cons(h, acc)) } } }
+fn drop(n: Int, xs: L) -> L { if n == 0 { xs } else { match xs { Nil -> Nil  Cons(_, t) -> drop(n - 1, t) } } }
+fn merge(a: L, b: L, acc: L) -> L { match a { Nil -> reverse(acc, b)  Cons(x, at) -> match b { Nil -> reverse(acc, a)  Cons(y, bt) -> if x <= y { merge(at, b, Cons(x, acc)) } else { merge(a, bt, Cons(y, acc)) } } } }
+fn sort(xs: L, n: Int) -> L { if n <= 1 { xs } else { let half = n / 2  let a = sort(take(half, xs, Nil), half)  let b = sort(drop(half, xs), n - half)  merge(a, b, Nil) } }
+fn sorted(xs: L, last: Int, n: Int) -> Int { match xs { Nil -> n  Cons(h, t) -> if last <= h { sorted(t, h, n + 1) } else { 0 - 1 } } }
+pub fn main() -> Int { sorted(sort(build(0, 1, Nil), 2000), 0, 0) }

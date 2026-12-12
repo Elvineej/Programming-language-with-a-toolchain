@@ -1,0 +1,224 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// The back end's IR made for a board (spec 2026-12-12-elya-board-targets
+// B2-B4), over the text the back end in Elya writes, before clang reads it:
+// - every function `nounwind` (a board links no unwinder);
+// - 32-bit ARM (Rust's `arm_tail`): a `tailcc` signature whose stacked
+//   arguments end 1 to 8 bytes past a multiple of 16 gets one more `i64`
+//   parameter, `poison` at every call, where LLVM 18's two roundings of the
+//   callee-popped area agree;
+// - 32-bit RISC-V (Rust's `rv_tail`): LLVM 18 has no `tailcc` there, so
+//   every `tailcc` function gets one type, twelve `i32` words in and an
+//   `i64` out under `fastcc`: a pointer one word (`ptrtoint`), a Bool one
+//   (zero-extended), an `Int` two (low half first), the rest `poison`; the
+//   result a pointer by `ptrtoint`, a Bool zero-extended, an `Int` as it is.
+//   A function needing more than twelve words is refused by name.
+// The back end writes each `define` on one line ending ` {`, `entry:` next,
+// and each call on one line ending with its arguments' `)`.
+
+type BIr { BOk(String), BRefused(String) }
+type BStrs { BSEnd, BSCons(String, BStrs) }
+// A parameter or argument: its type and its value (a name or a constant).
+type BArg { BArg(String, String) }
+type BArgs { BAEnd, BACons(BArg, BArgs) }
+
+// ---- strings ----
+fn starts(s: String, p: String) -> Bool { string.length(s) >= string.length(p) && string.slice(s, 0, string.length(p)) == p }
+fn ends(s: String, p: String) -> Bool { string.length(s) >= string.length(p) && string.slice(s, string.length(s) - string.length(p), string.length(s)) == p }
+// Where `p` first is in `s` from `i`, or -1.
+fn find(s: String, p: String, i: Int) -> Int {
+  if i + string.length(p) > string.length(s) { 0 - 1 } else {
+    if string.slice(s, i, i + string.length(p)) == p { i } else { find(s, p, i + 1) }
+  }
+}
+// The index of the `)` that closes the `(` at `i`.
+fn close_paren(s: String, i: Int, depth: Int) -> Int {
+  if i >= string.length(s) { 0 - 1 } else {
+    let c = string.byte_at(s, i)
+    if c == 40 { close_paren(s, i + 1, depth + 1) } else {
+      if c == 41 { if depth == 1 { i } else { close_paren(s, i + 1, depth - 1) } } else { close_paren(s, i + 1, depth) }
+    }
+  }
+}
+// `t v, t v, ...` (no nesting at the top level but parentheses) as BArgs.
+fn args_of(s: String) -> BArgs { if string.length(s) == 0 { BAEnd } else { split_args(s, 0, 0, 0) } }
+fn split_args(s: String, st: Int, i: Int, depth: Int) -> BArgs {
+  if i >= string.length(s) { BACons(arg_of(string.slice(s, st, i)), BAEnd) } else {
+    let c = string.byte_at(s, i)
+    if c == 40 { split_args(s, st, i + 1, depth + 1) } else {
+      if c == 41 { split_args(s, st, i + 1, depth - 1) } else {
+        if c == 44 && depth == 0 { BACons(arg_of(string.slice(s, st, i)), split_args(s, i + 2, i + 2, 0)) } else { split_args(s, st, i + 1, depth) }
+      }
+    }
+  }
+}
+fn arg_of(s: String) -> BArg {
+  let sp = find(s, " ", 0)
+  if sp < 0 { BArg(s, "") } else { BArg(string.slice(s, 0, sp), string.slice(s, sp + 1, string.length(s))) }
+}
+fn args_text(xs: BArgs) -> String {
+  match xs { BAEnd -> ""  BACons(BArg(t, v), BAEnd) -> t <> " " <> v  BACons(BArg(t, v), rest) -> t <> " " <> v <> ", " <> args_text(rest) }
+}
+
+// ---- ARM: the stacked bytes (`arm_tail::stacked_bytes`) ----
+// `reg` the next of r0-r3 (4 when none is left), `stack` the next offset.
+fn stacked(xs: BArgs, reg: Int, stack: Int) -> Int {
+  match xs {
+    BAEnd -> stack
+    BACons(BArg(t, _), rest) -> if t == "i64" {
+      let r = reg + reg % 2
+      if r + 2 <= 4 { stacked(rest, r + 2, stack) } else { stacked(rest, 4, up(stack, 8) + 8) }
+    } else { if reg < 4 { stacked(rest, reg + 1, stack) } else { stacked(rest, reg, stack + 4) } }
+  }
+}
+fn up(n: Int, m: Int) -> Int { if n % m == 0 { n } else { n + m - n % m } }
+fn needs_pad(xs: BArgs) -> Bool { up(stacked(xs, 0, 0), 8) % 16 == 8 }
+fn with_pad(xs: BArgs, v: String) -> String { if needs_pad(xs) { (match xs { BAEnd -> "i64 " <> v  _ -> args_text(xs) <> ", i64 " <> v }) } else { args_text(xs) } }
+
+// ---- RISC-V: words ----
+fn words(xs: BArgs) -> Int { match xs { BAEnd -> 0  BACons(BArg(t, _), rest) -> (if t == "i64" { 2 } else { 1 }) + words(rest) } }
+
+// The state through one function: fresh names, the next lines to add after
+// `entry:`, the original result type (RISC-V), the musttail results (their
+// `ret` passes the word through).
+type BSt { BSt(Int, String, String, BStrs) }
+
+pub fn for_board(ir: String, board: String) -> BIr { lines(ir, board, 0, 0, BSt(0, "", "", BSEnd), buffer.new()) }
+
+fn lines(ir: String, board: String, st: Int, i: Int, s: BSt, out: Buffer) -> BIr {
+  if i >= string.length(ir) { BOk(buffer.finish(if st < i { buffer.push(out, string.slice(ir, st, i)) } else { out })) } else {
+    if string.byte_at(ir, i) == 10 {
+      match line(string.slice(ir, st, i), board, s) {
+        BDone(text, s2) -> lines(ir, board, i + 1, i + 1, s2, buffer.push(out, text <> "\n"))
+        BRefuse(w) -> BRefused(w)
+      }
+    } else { lines(ir, board, st, i + 1, s, out) }
+  }
+}
+type BLine { BDone(String, BSt), BRefuse(String) }
+
+fn line(l: String, board: String, s: BSt) -> BLine {
+  match s { BSt(n, pend, ret, mts) ->
+    if starts(l, "define ") { define(l, board, n) } else {
+      if l == "entry:" && pend != "" { BDone(l <> "\n" <> string.slice(pend, 0, string.length(pend) - 1), BSt(n, "", ret, mts)) } else {
+        if l == "}" { BDone(l, BSt(n, "", "", BSEnd)) } else {
+          let c = find(l, "call tailcc ", 0)
+          if c >= 0 { call(l, c, board, s) } else {
+            if board == "riscv32" && ret != "" && starts(l, "  ret ") { BDone(ret_line(l, n, mts), BSt(n + 1, pend, ret, mts)) } else { BDone(l, s) }
+          }
+        }
+      }
+    }
+  }
+}
+
+// A `define` line: `nounwind`, and its `tailcc` signature for the board.
+fn define(l: String, board: String, n: Int) -> BLine {
+  let open = find(l, "(", 0)
+  let close = close_paren(l, open, 0)
+  let tc = find(l, " tailcc ", 0)
+  if open < 0 || close < 0 || !ends(l, " {") { BDone(l, BSt(n, "", "", BSEnd)) } else {
+    let head = string.slice(l, 0, open)
+    let params = args_of(string.slice(l, open + 1, close))
+    if tc < 0 || tc > open { BDone(head <> "(" <> args_text(params) <> ") nounwind {", BSt(n, "", "", BSEnd)) } else {
+      if board == "riscv32" {
+        if words(params) > 12 { BRefuse("a function of more than twelve words on riscv32: " <> head) } else {
+          // `define [internal] tailcc RET @name` -> `define [internal] fastcc i64 @name`
+          let at = find(l, " @", 0)
+          let ret = string.slice(l, tc + 8, at)
+          BDone(string.slice(l, 0, tc) <> " fastcc i64" <> string.slice(l, at, open) <> "(" <> word_params(0) <> ") nounwind {",
+            BSt(n, unpack(params, 0), ret, BSEnd))
+        }
+      } else { BDone(head <> "(" <> with_pad(params, "%elya.pad") <> ") nounwind {", BSt(n, "", "", BSEnd)) }
+    }
+  }
+}
+fn word_params(k: Int) -> String { if k == 12 { "" } else { "i32 %brd.w" <> int.to_string(k) <> (if k == 11 { "" } else { ", " }) <> word_params(k + 1) } }
+fn w(k: Int) -> String { "%brd.w" <> int.to_string(k) }
+// The original parameters rebuilt from the words, each line ending `\n`.
+fn unpack(xs: BArgs, k: Int) -> String {
+  match xs {
+    BAEnd -> ""
+    BACons(BArg(t, v), rest) -> if t == "i64" {
+      "  " <> v <> ".lo = zext i32 " <> w(k) <> " to i64\n  " <> v <> ".hi = zext i32 " <> w(k + 1) <> " to i64\n  " <>
+        v <> ".sh = shl i64 " <> v <> ".hi, 32\n  " <> v <> " = or i64 " <> v <> ".sh, " <> v <> ".lo\n" <> unpack(rest, k + 2)
+    } else { if t == "ptr" { "  " <> v <> " = inttoptr i32 " <> w(k) <> " to ptr\n" <> unpack(rest, k + 1) } else {
+      "  " <> v <> " = trunc i32 " <> w(k) <> " to " <> t <> "\n" <> unpack(rest, k + 1)
+    } }
+  }
+}
+
+// A call line: `[%r = ][musttail ]call tailcc RET callee(args)`.
+fn call(l: String, c: Int, board: String, s: BSt) -> BLine {
+  match s { BSt(n, pend, ret, mts) -> {
+    let rest = string.slice(l, c + 12, string.length(l))
+    let sp = find(rest, " ", 0)
+    let rty = string.slice(rest, 0, sp)
+    let open = find(rest, "(", sp)
+    let callee = string.slice(rest, sp + 1, open)
+    let close = close_paren(rest, open, 0)
+    let xs = args_of(string.slice(rest, open + 1, close))
+    let before = string.slice(l, 0, c)
+    if board != "riscv32" {
+      BDone(before <> "call tailcc " <> rty <> " " <> callee <> "(" <> with_pad(xs, "poison") <> ")", s)
+    } else {
+      if words(xs) > 12 { BRefuse("a call of more than twelve words on riscv32") } else {
+        let musttail = find(before, "musttail ", 0) >= 0
+        let eq = find(before, " = ", 0)
+        let name = if eq >= 0 { string.slice(before, find(before, "%", 0), eq) } else { "" }
+        let pack = pack_args(xs, n, 0)
+        let ws = packed_words(xs, n, 0, 0)
+        let n2 = n + 3 * count(xs)
+        let kw = if musttail { "musttail call fastcc i64 " } else { "call fastcc i64 " }
+        if name == "" { BDone(pack <> "  " <> kw <> callee <> "(" <> ws <> ")", BSt(n2, pend, ret, mts)) } else {
+          if musttail || rty == "i64" {
+            BDone(pack <> "  " <> name <> " = " <> kw <> callee <> "(" <> ws <> ")", BSt(n2, pend, ret, if musttail { BSCons(name, mts) } else { mts }))
+          } else {
+            let raw = name <> ".raw"
+            let back = if rty == "ptr" { "inttoptr i64 " <> raw <> " to ptr" } else { "trunc i64 " <> raw <> " to " <> rty }
+            BDone(pack <> "  " <> raw <> " = " <> kw <> callee <> "(" <> ws <> ")\n  " <> name <> " = " <> back, BSt(n2, pend, ret, mts))
+          }
+        }
+      }
+    }
+  } }
+}
+fn count(xs: BArgs) -> Int { match xs { BAEnd -> 0  BACons(_, rest) -> 1 + count(rest) } }
+fn tmp(n: Int, j: Int, k: Int) -> String { "%brd." <> int.to_string(n + 3 * j) <> "." <> int.to_string(k) }
+// The lines packing each argument into words (`n`: the fresh names' base).
+fn pack_args(xs: BArgs, n: Int, j: Int) -> String {
+  match xs {
+    BAEnd -> ""
+    BACons(BArg(t, v), rest) -> (if t == "i64" {
+      "  " <> tmp(n, j, 0) <> " = trunc i64 " <> v <> " to i32\n  " <> tmp(n, j, 1) <> " = lshr i64 " <> v <> ", 32\n  " <>
+        tmp(n, j, 2) <> " = trunc i64 " <> tmp(n, j, 1) <> " to i32\n"
+    } else { if t == "ptr" { "  " <> tmp(n, j, 0) <> " = ptrtoint ptr " <> v <> " to i32\n" } else {
+      "  " <> tmp(n, j, 0) <> " = zext " <> t <> " " <> v <> " to i32\n"
+    } }) <> pack_args(rest, n, j + 1)
+  }
+}
+// The twelve words of a call, `used` so far.
+fn packed_words(xs: BArgs, n: Int, j: Int, used: Int) -> String {
+  match xs {
+    BAEnd -> poison_words(used)
+    BACons(BArg(t, _), rest) -> if t == "i64" {
+      "i32 " <> tmp(n, j, 0) <> ", i32 " <> tmp(n, j, 2) <> sep(used + 2) <> packed_words(rest, n, j + 1, used + 2)
+    } else { "i32 " <> tmp(n, j, 0) <> sep(used + 1) <> packed_words(rest, n, j + 1, used + 1) }
+  }
+}
+fn sep(used: Int) -> String { if used == 12 { "" } else { ", " } }
+fn poison_words(used: Int) -> String { if used >= 12 { "" } else { "i32 poison" <> sep(used + 1) <> poison_words(used + 1) } }
+
+// A `ret` in a RISC-V function: its result as the one `i64` word.
+fn ret_line(l: String, n: Int, mts: BStrs) -> String {
+  let a = arg_of(string.slice(l, 6, string.length(l)))
+  match a { BArg(t, v) ->
+    if t == "i64" || t == "void" { l } else {
+      if has(mts, v) { "  ret i64 " <> v } else {
+        let x = "%brd.r" <> int.to_string(n)
+        (if t == "ptr" { "  " <> x <> " = ptrtoint ptr " <> v <> " to i64\n" } else { "  " <> x <> " = zext " <> t <> " " <> v <> " to i64\n" }) <> "  ret i64 " <> x
+      }
+    }
+  }
+}
+fn has(xs: BStrs, x: String) -> Bool { match xs { BSEnd -> False  BSCons(y, rest) -> y == x || has(rest, x) } }

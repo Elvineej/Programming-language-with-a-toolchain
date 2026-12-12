@@ -63,10 +63,12 @@ fi
 
 # Stage 2, laid out as a release (S1).
 rm -rf "$out/elya"
-mkdir -p "$out/elya/bin" "$out/elya/lib/runtime" "$out/elya/lib/std"
+mkdir -p "$out/elya/bin" "$out/elya/lib/runtime" "$out/elya/lib/std" "$out/elya/lib/boards"
 cp "$out/stage2$ext" "$out/elya/bin/elya$ext"
 cp "$root"/crates/codegen/src/*.c "$out/elya/lib/runtime/"
 cp -R "$root"/src/std/. "$out/elya/lib/std/"
+# The boards' files, for `build --target` (spec 2026-12-12-elya-board-targets).
+cp -R "$root"/crates/codegen/boards/. "$out/elya/lib/boards/"
 # The release runs a program with no flags: it finds its own lib/ (S6).
 mkdir -p "$out/try"
 printf 'pub fn main() / {IO} { io.println("bootstrapped") }\n' > "$out/try/try.elya"

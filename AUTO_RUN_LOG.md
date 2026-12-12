@@ -154,6 +154,10 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   dumps refused by name); `run --record`/`--replay` through a new
   `io.set_env`, the trace the same as Rust's evaluator's. CI found one
   clippy finding in the stderr commit (fixed here).
+- Board targets (spec 2026-12-12-elya-board-targets): `build --target
+  cortex-m3|riscv32` in the driver in Elya; the eleven board programs agree
+  on both boards in QEMU (22 of 22); controls: no ARM padding hard-faults
+  three, no RISC-V rewrite stops clang, no nounwind fails the link.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

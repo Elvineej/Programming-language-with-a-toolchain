@@ -1,0 +1,3 @@
+fn remainder(x: Int, d: Int) -> Int { x - (x / d) * d }
+fn go(i: Int, acc: Int) -> Int { if i == 300000 { acc } else { go(i + 1, acc + remainder(i * i, 7)) } }
+pub fn main() -> Int { go(0, 0) }

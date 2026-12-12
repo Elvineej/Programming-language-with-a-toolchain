@@ -8,9 +8,11 @@ same status.
 
 ## What you need
 
-- An `elya` built with the `boards` feature, which needs an LLVM 18 with the
-  ARM and RISC-V back ends (the official LLVM release has them; a vcpkg LLVM
-  built for x86 alone does not):
+- An `elya`: a release (its `lib/boards` holds the boards' files), or the
+  compiler written in Elya built from this repository; or Rust's, built with
+  the `boards` feature, which needs an LLVM 18 with the ARM and RISC-V back
+  ends (the official LLVM release has them; a vcpkg LLVM built for x86 alone
+  does not):
 
   ```sh
   cargo build -p elya-cli --release --features boards
@@ -23,8 +25,11 @@ same status.
   soft floats.
 - To run the result, `qemu-system-arm` or `qemu-system-riscv32`.
 
-`ELYA_CLANG`, `ELYA_LLD`, `ELYA_ARM_GCC` and `ELYA_RISCV_GCC` name a tool when
-it is not on `PATH` under its usual name. A missing tool is an error naming it.
+With Rust's `elya`, `ELYA_CLANG`, `ELYA_LLD`, `ELYA_ARM_GCC` and
+`ELYA_RISCV_GCC` name a tool when it is not on `PATH` under its usual name; a
+missing tool is an error naming it. The compiler written in Elya uses `clang`
+and links with the board's GCC (`arm-none-eabi-gcc`, `riscv64-unknown-elf-gcc`)
+from `PATH`, which brings its `libgcc` (spec 2026-12-12-elya-board-targets).
 
 ## Build and run
 

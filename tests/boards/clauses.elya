@@ -1,0 +1,3 @@
+effect Mix { fn two(a: Int, b: Int) -> Int  fn three(a: Int, b: Int, c: Int) -> Int }
+fn go(n: Int, acc: Int) -> Int { if n == 0 { acc } else { go(n - 1, acc + two(n, 1) + three(n, 2, 3)) } }
+pub fn main() -> Int { handle { go(1000, 0) } with { Mix.two(a, b) -> resume(a * b)  Mix.three(a, b, c) -> resume(a + b * c)  return(x) -> x } }

@@ -27,6 +27,7 @@ import emit / {IO}
 import render / {IO}
 import affine / {IO}
 import core / {IO}
+import board / {IO}
 
 type Opts { Opts(String, String, String, String) }
 
@@ -39,7 +40,8 @@ fn usage() -> String {
     "  elya run --record <trace> <file.elya> [-- <args>...]\n" <>
     "                                        Run, recording the host's answers.\n" <>
     "  elya run --replay <trace> <file.elya> Run again from a recorded trace.\n" <>
-    "  elya build <file.elya> [-o <out>]     Compile and link a program.\n" <>
+    "  elya build <file.elya> [-o <out>] [--target host|cortex-m3|riscv32]\n" <>
+    "                                        Compile and link a program.\n" <>
     "  elya check <file.elya>                Check a program without building it.\n" <>
     "  elya <pass> --dump <file.elya>        A pass's dump: parse, resolve, check, exhaust,\n" <>
     "                                        affine, core (--dump-full: parse to exhaust).\n" <>
@@ -71,6 +73,9 @@ fn flag_value(i: Int, flag: String, dflt: String) -> String {
 // repository's own, from its root.
 fn default_runtime() -> String { beside("lib/runtime", "runtime.c", "crates/codegen/src") }
 fn default_std() -> String { beside("lib/std", "host.elya", "src/std") }
+// The boards' files (spec 2026-12-12-elya-board-targets B1): a release's
+// `lib/boards`, else the repository's.
+fn default_boards() -> String { beside("lib/boards", "common/mem.c", "crates/codegen/boards") }
 fn beside(sub: String, mark: String, dflt: String) -> String {
   let bin = dir_of(io.exe_path())
   if bin == "" { dflt } else {
@@ -141,7 +146,7 @@ fn made(o: Opts, quiet: Bool, dump: Bool, check: Bool) -> Made {
                   match emit.compile(m, size) {
                     NotBuilt(w) -> { io.eprintln("elya: build: unsupported " <> w)
                       Made(1, "") }
-                    BuiltIr(ir) -> {
+                    BuiltIr(ir) -> if target() != "host" { for_board(ir, out, runtime) } else {
                       let ll = out <> ".ll"
                       io.write_file(ll, ir)
                       let status = io.run("clang\n-w\n-O2\n" <> ll <> "\n" <> runtime <> "/runtime.c\n-o\n" <> out <> link_flags(io.os()))
@@ -279,6 +284,45 @@ fn error_lines(t: String, st: Int, i: Int) -> String {
     } else { error_lines(t, st, i + 1) }
   }
 }
+// `--target`: host (the default), cortex-m3 or riscv32.
+fn target() -> String { flag_value(2, "--target", "host") }
+fn known_target(t: String) -> Bool { t == "host" || t == "cortex-m3" || t == "riscv32" }
+// A board's build (spec 2026-12-12-elya-board-targets B1): the IR made for
+// it, clang for its processor on the IR, the runtime freestanding, `mem.c`,
+// the board's `board.c` and `startup.s`, then its GCC links them with its
+// `link.ld` and `libgcc` (no C library). The runtime's enums are short, as
+// libgcc's are on ARM.
+fn for_board(ir: String, out: String, runtime: String) -> Made {
+  let b = target()
+  match board.for_board(ir, b) {
+    BRefused(w) -> { io.eprintln("elya: build: unsupported " <> w)
+      Made(1, "") }
+    BOk(text) -> {
+      let ll = out <> ".ll"
+      io.write_file(ll, text)
+      let dir = default_boards()
+      let cc = if b == "cortex-m3" { "clang\n--target=thumbv7m-none-eabi\n-mcpu=cortex-m3\n-mfloat-abi=soft" } else { "clang\n--target=riscv32-unknown-elf\n-march=rv32imac\n-mabi=ilp32" }
+      let c = "\n-DELYA_FREESTANDING\n-ffreestanding\n-nostdlib\n-O2\n-fshort-enums\n-w\n-c\n"
+      let st = compile_all(Cons2(cc <> "\n-O2\n-w\n-c\n" <> ll <> "\n-o\n" <> out <> ".o",
+        Cons2(cc <> c <> runtime <> "/runtime.c\n-o\n" <> out <> ".runtime.o",
+        Cons2(cc <> c <> dir <> "/common/mem.c\n-o\n" <> out <> ".mem.o",
+        Cons2(cc <> c <> dir <> "/" <> b <> "/board.c\n-o\n" <> out <> ".board.o",
+        Cons2(cc <> "\n-c\n" <> dir <> "/" <> b <> "/startup.s\n-o\n" <> out <> ".startup.o", End2))))))
+      if st != 0 { io.eprintln("elya: build: clang exited " <> int.to_string(st))
+        Made(1, "") } else {
+        let gcc = if b == "cortex-m3" { "arm-none-eabi-gcc\n-mcpu=cortex-m3\n-mthumb" } else { "riscv64-unknown-elf-gcc\n-march=rv32imac\n-mabi=ilp32" }
+        let status = io.run(gcc <> "\n-nostdlib\n-Wl,-z,noexecstack\n-T\n" <> dir <> "/" <> b <> "/link.ld\n-o\n" <> out <> "\n" <>
+          out <> ".runtime.o\n" <> out <> ".mem.o\n" <> out <> ".board.o\n" <> out <> ".startup.o\n" <> out <> ".o\n-lgcc")
+        if status == 0 { io.println("built " <> out)
+          Made(0, "") } else { io.eprintln("elya: build: the link exited " <> int.to_string(status))
+          Made(1, "") }
+      }
+    }
+  }
+}
+type Cmds { End2, Cons2(String, Cmds) }
+fn compile_all(cs: Cmds) -> Int { match cs { End2 -> 0  Cons2(c, rest) -> { let st = io.run(c)
+  if st != 0 { st } else { compile_all(rest) } } } }
 fn command() -> String { if io.arg_count() == 0 { "" } else { io.arg(0) } }
 pub fn main() / {IO} {
   let c = command()
@@ -294,6 +338,9 @@ pub fn main() / {IO} {
     2
   } else {
     let file = io.arg(1)
+    if !known_target(target()) { io.eprintln("error: unknown target `" <> target() <> "`: the targets are host, cortex-m3, riscv32")
+      2 } else { if c != "build" && target() != "host" { io.eprintln("error: `--target " <> target() <> "` builds only: a board program runs under QEMU (docs/boards.md)")
+      2 } else {
     if c == "run" { if newline_arg(args_end(0) + 1) { io.eprintln("error: a program argument with a newline in it is not supported yet")
       2 } else { run(file) } } else { if c == "check" {
       // Rust's `elya check` on a file it cannot read: status 2.
@@ -301,9 +348,9 @@ pub fn main() / {IO} {
         2 } else {
       match made(Opts(file, "", "", flag_value(2, "--std", default_std())), False, has_flag(2, "--dump"), True) { Made(status, _) -> status } }
     } else {
-      match build(Opts(file, flag_value(2, "-o", stem(file)), flag_value(2, "--runtime", default_runtime()), flag_value(2, "--std", default_std())), False, has_flag(2, "--dump")) { Made(status, _) -> status }
+      match build(Opts(file, flag_value(2, "-o", stem(file) <> (if target() == "host" { "" } else { ".elf" })), flag_value(2, "--runtime", default_runtime()), flag_value(2, "--std", default_std())), False, has_flag(2, "--dump")) { Made(status, _) -> status }
     } }
-  } } } } })
+  } } } } } } })
 }
 // `run --record <trace> <file> [-- <args>...]` and `run --replay <trace>
 // <file>`, Rust's words for a wrong one.

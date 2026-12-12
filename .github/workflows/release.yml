@@ -110,6 +110,12 @@ jobs:
           ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
           sh scripts/golden.sh "$PWD/out/elya/bin/elya$ext"
 
+      - name: The boards, from the release (Linux; spec 2026-12-12-elya-board-targets)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -yq qemu-system-arm qemu-system-misc gcc-arm-none-eabi gcc-riscv64-unknown-elf
+          sh scripts/boards.sh "$PWD/out/elya/bin/elya"
+
       - name: The archive (S1)
         id: archive
         run: |
