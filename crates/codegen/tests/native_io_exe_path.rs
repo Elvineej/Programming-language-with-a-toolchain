@@ -36,7 +36,20 @@ fn run(exe: &Path, env: &[(&str, &Path)]) -> Output {
     for (k, v) in env {
         c.env(k, v);
     }
-    c.output().expect("run the binary")
+    // A binary just written (the copy) can still be open for writing in a
+    // child another test thread forked meanwhile: Linux then refuses to run
+    // it ("Text file busy", ETXTBSY, 26; seen on CI at b099f4f) until that
+    // child execs.
+    let mut tries = 0;
+    loop {
+        match c.output() {
+            Err(e) if cfg!(unix) && e.raw_os_error() == Some(26) && tries < 50 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            r => return r.expect("run the binary"),
+        }
+    }
 }
 
 /// The path as the platform names it (Windows's `canonicalize` adds `\\?\`).
