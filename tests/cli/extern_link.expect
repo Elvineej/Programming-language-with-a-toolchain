@@ -1,14 +1,16 @@
-status 0 stdout 101 stderr 93
+status 0 stdout 109 stderr 93
 clang 0
 6
 6.0
 25
+2.5
 status 0
 status 0
 built use
 6
 6.0
 25
+2.5
 status 0
 without the object: status 1
 status 1

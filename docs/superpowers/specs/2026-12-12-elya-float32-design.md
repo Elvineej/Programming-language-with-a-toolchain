@@ -66,8 +66,9 @@ operator overloading (type classes, later on the roadmap); `parse`.
   checked against Python's single-precision rounding.
 - `tests/golden/elya-only/float32_no_equality.elya`: E0436 for a Float32
   and for data holding one.
-- `tests/golden/elya-only/extern_float32.elya`: `sqrtf` agrees with
-  `float32.sqrt`; `fabsf`.
+- `tests/cli/extern_link.sh`: a C function on `float` (a golden program
+  calling `sqrtf` and `fabsf` failed to link on Windows, where the C
+  library makes them inline functions of its header, not symbols).
 - `tests/golden/elya-only/float32_text.elya`: `to_string`, against the
   double's text: 0.1, 0.1 + 0.2 (`0.3` in single), 1/3, 2^24 and 2^24 + 1,
   1e20, the largest single, the smallest subnormal and normal, a tie, the
