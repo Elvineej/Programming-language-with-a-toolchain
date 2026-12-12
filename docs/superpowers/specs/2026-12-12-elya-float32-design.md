@@ -41,12 +41,22 @@ its result's bits; a board's soft floats come from libgcc (`__addsf3`,
 
 An extern function's parameter or result may be a Float32: C's `float`.
 
-## F5. Not yet
+## F5. Text
 
-`to_string` (the shortest decimal that reads back as the same single):
-print `float.to_string(float32.to_float(x))`, the double's text, until then.
-Arithmetic operators (`+.` on Float32) wait for a decision on operator
-overloading (type classes, later on the roadmap).
+`float32.to_string`: the shortest decimal that reads back as the same
+single, the nearest such when several are as short, ties up (as Rust's and
+`float.to_string`'s), written as `float.to_string` writes a Float (a point
+always, plain notation, `nan`, `inf`, `-inf`). The runtime's Ryu-style
+search (`float_fmt.c`) now takes the value's own neighbours: the double
+path calls the same search unchanged (`fmt_shortest`), the single path
+(`elya_fmt_f32`) gives it the single's grid. Checked in C against glibc's
+`strtof` and `%.*e`: every subnormal, every power of two and its three
+neighbours each side, and every third positive single (713 million): each
+reads back, none is longer than needed, and each is the nearest of its
+length but at exact ties (1.4 million, taken upward).
+
+Not yet: arithmetic operators (`+.` on Float32) wait for a decision on
+operator overloading (type classes, later on the roadmap); `parse`.
 
 ## Tests
 
@@ -58,5 +68,9 @@ overloading (type classes, later on the roadmap).
   and for data holding one.
 - `tests/golden/elya-only/extern_float32.elya`: `sqrtf` agrees with
   `float32.sqrt`; `fabsf`.
-- `tests/boards/float32.elya`: the first program on both boards' soft
+- `tests/golden/elya-only/float32_text.elya`: `to_string`, against the
+  double's text: 0.1, 0.1 + 0.2 (`0.3` in single), 1/3, 2^24 and 2^24 + 1,
+  1e20, the largest single, the smallest subnormal and normal, a tie, the
+  infinities and NaN.
+- `tests/boards/float32.elya` and `float32_text.elya` on both boards' soft
   floats.

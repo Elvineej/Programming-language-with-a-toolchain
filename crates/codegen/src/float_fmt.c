@@ -422,6 +422,8 @@ static uint64_t scaled(uint64_t m, int e, int k, unsigned shift, wide power)
     return n;
 }
 
+static size_t fmt_shortest(uint64_t sig, int e, bool tight, char *out, size_t pos);
+
 size_t elya_fmt_f64(double x, char *out)
 {
     union { double d; uint64_t u; } bits = { x };
@@ -441,8 +443,37 @@ size_t elya_fmt_f64(double x, char *out)
 
     uint64_t sig = exp ? frac + (UINT64_C(1) << 52) : frac;
     int e = (exp ? (int)exp : 1) - 1077;
+    return fmt_shortest(sig, e, frac == 0 && exp > 1, out, pos);
+}
+
+/* A single (spec 2026-12-12-elya-float32 F5): the same search, on the
+ * single's own neighbours, so the digits are the shortest that read back as
+ * the same single (a double's would be the double's). */
+size_t elya_fmt_f32(uint32_t u, char *out)
+{
+    uint32_t frac = u & 0x7fffff;
+    unsigned exp = (u >> 23) & 255;
+    size_t pos = 0;
+    if (exp == 255 && frac) {
+        out[0] = 'N'; out[1] = 'a'; out[2] = 'N'; return 3;
+    }
+    if (u >> 31) out[pos++] = '-';
+    if (exp == 255) {
+        out[pos++] = 'i'; out[pos++] = 'n'; out[pos++] = 'f'; return pos;
+    }
+    if (!exp && !frac) { out[pos++] = '0'; return pos; }
+    uint64_t sig = exp ? (uint64_t)frac + (UINT64_C(1) << 23) : frac;
+    int e = (exp ? (int)exp : 1) - 152;
+    return fmt_shortest(sig, e, frac == 0 && exp > 1, out, pos);
+}
+
+/* The shortest digits for the value `sig * 2^(e+2)`, whose neighbours are
+ * a step of 4 away on the grid `center = sig * 4` (a step of 2 below when
+ * `tight` holds: a power of two whose lower neighbour is closer). */
+static size_t fmt_shortest(uint64_t sig, int e, bool tight, char *out, size_t pos)
+{
     uint64_t center = sig * 4;
-    uint64_t left = center - (frac == 0 && exp > 1 ? 1 : 2);
+    uint64_t left = center - (tight ? 1 : 2);
     uint64_t right = center + 2;
     /* The grid scale lies in [1,100). These fixed-point floors agree
      * with the exact logarithms throughout their respective ranges. */

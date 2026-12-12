@@ -1096,7 +1096,8 @@ records them; Rust's tests read the top level). Guide: docs/guide/c.md. Strings 
 **Float32** (spec 2026-12-12-elya-float32): a base type, `float32.of_float`,
 `to_float`, `of_bits`, `to_bits`, `add`, `sub`, `mul`, `div`, `sqrt`,
 `neg`, `lt`, `le`, `eq`; no `==`; C's `float` for extern functions; soft
-floats on both boards. Not yet: `to_string`, operators. `scripts/scale.sh`'s KNOWN
+floats on both boards; `to_string` (shortest, the runtime's Ryu search
+on the single's grid). Not yet: operators. `scripts/scale.sh`'s KNOWN
 shapes are reported, not failed (CI timing put closures under the bound). `scripts/golden.sh` now names
 a program that gave no answer (f36dc60's Linux release run had one, unnamed).
 **The compiler in Elya's scale** (spec 2026-12-12-elya-scale):

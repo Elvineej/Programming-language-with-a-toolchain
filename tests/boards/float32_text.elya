@@ -1,0 +1,26 @@
+// `float32.to_string` (spec 2026-12-12-elya-float32 F5) on a board: the shortest
+// decimal that reads back as the same single, written as `float.to_string`
+// writes a Float (a point always; ties up, as Rust's).
+fn row(x: Float32) -> Unit {
+  io.println(float32.to_string(x) <> "  (" <> float.to_string(float32.to_float(x)) <> ")")
+}
+pub fn main() {
+  row(float32.of_float(0.1))
+  row(float32.add(float32.of_float(0.1), float32.of_float(0.2)))
+  row(float32.of_float(1.0))
+  row(float32.of_float(-2.5))
+  row(float32.of_float(0.0))
+  row(float32.neg(float32.of_float(0.0)))
+  row(float32.div(float32.of_float(1.0), float32.of_float(3.0)))
+  row(float32.of_float(16777216.0))
+  row(float32.of_float(16777217.0))
+  row(float32.of_float(1.0e20))
+  row(float32.of_bits(2139095039))
+  row(float32.of_bits(1))
+  row(float32.of_bits(8388607))
+  row(float32.of_bits(8388608))
+  row(float32.of_bits(1074085888))
+  row(float32.of_bits(2139095040))
+  row(float32.of_bits(4286578688))
+  io.println(float32.to_string(float32.div(float32.of_float(0.0), float32.of_float(0.0))))
+}

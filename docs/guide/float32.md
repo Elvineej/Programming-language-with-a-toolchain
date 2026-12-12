@@ -13,18 +13,24 @@ pub fn main() {
   let a = float32.of_float(0.1)
   let b = float32.of_float(0.2)
   let c = float32.add(a, b)
+  io.println(float32.to_string(c))
   io.println(float.to_string(float32.to_float(c)))
   io.println(int.to_string(float32.to_bits(c)))
 }
 ```
 
 ```
+0.3
 0.30000001192092896
 1050253722
 ```
 
+`float32.to_string` writes the shortest decimal that reads back as the same
+single, so `0.3` here: in single precision, 0.1 + 0.2 is the single nearest
+0.3. Widened to a `Float` it is exactly 0.30000001192092896.
+
 The operations are functions: `float32.add`, `sub`, `mul`, `div`, `sqrt`,
-`neg`, and the comparisons `lt`, `le` and `eq`. A `Float32` cannot be
+`neg`, `to_string`, and the comparisons `lt`, `le` and `eq`. A `Float32` cannot be
 compared with `==` (its bits are not its value: a NaN is never equal to
 itself, and 0 equals -0); use `float32.eq`.
 

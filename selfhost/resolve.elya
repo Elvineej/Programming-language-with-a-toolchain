@@ -25,8 +25,8 @@ fn builtin_names() -> List(String) {
   Cons("time.now_ms", Cons("time.sleep_ms",
   Cons("mmio.read8", Cons("mmio.read16", Cons("mmio.read32", Cons("mmio.write8", Cons("mmio.write16", Cons("mmio.write32", Cons("irq.enable", Cons("irq.disable", Cons("irq.pending",
   Cons("op.name", Cons("op.show", Cons("op.perform", Cons("op.encode", Cons("op.decode",
-  Cons("float32.of_float", Cons("float32.to_float", Cons("float32.of_bits", Cons("float32.to_bits", Cons("float32.add", Cons("float32.sub", Cons("float32.mul", Cons("float32.div", Cons("float32.sqrt", Cons("float32.neg", Cons("float32.lt", Cons("float32.le", Cons("float32.eq", 
-  Nil)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  Cons("float32.to_string", Cons("float32.of_float", Cons("float32.to_float", Cons("float32.of_bits", Cons("float32.to_bits", Cons("float32.add", Cons("float32.sub", Cons("float32.mul", Cons("float32.div", Cons("float32.sqrt", Cons("float32.neg", Cons("float32.lt", Cons("float32.le", Cons("float32.eq", 
+  Nil))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 }
 // `resolve::INT_BINARY_BUILTINS`.
 fn int_binary_builtins() -> List(String) {

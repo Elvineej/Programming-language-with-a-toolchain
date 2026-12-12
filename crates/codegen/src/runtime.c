@@ -657,6 +657,32 @@ int64_t elya_float_text(int64_t bits, char *out) {
     return n + 2;
 }
 
+/* `float32.to_string` (spec 2026-12-12-elya-float32 F5): as `float.to_string`
+ * writes a Float, the shortest digits that read back as the same single. */
+void *elya_float32_to_string(int64_t tag, int64_t bits) {
+    char out[64];
+    uint32_t u = (uint32_t)bits;
+    int64_t n;
+    if ((u & 0x7f800000u) == 0x7f800000u && (u & 0x7fffffu)) {
+        memcpy(out, "nan", 3);
+        n = 3;
+    } else {
+        n = (int64_t)elya_fmt_f32(u, out);
+        int point = (u & 0x7f800000u) == 0x7f800000u;
+        for (int64_t i = 0; i < n; i++) {
+            if (out[i] == '.') {
+                point = 1;
+            }
+        }
+        if (!point) {
+            out[n] = '.';
+            out[n + 1] = '0';
+            n += 2;
+        }
+    }
+    return elya_str_lit(tag, out, n);
+}
+
 /* `float.to_string` (D5): the literal text, as a fresh string. */
 void *elya_float_to_string(int64_t tag, int64_t bits) {
     char buf[1100];
