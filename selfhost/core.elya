@@ -216,12 +216,12 @@ fn is_builtin(n: String) -> Bool {
   has(Cons("io.println", Cons("io.eprintln", Cons("io.read_file", Cons("io.file_exists", Cons("io.write_file", Cons("io.read_stdin", Cons("io.arg_count", Cons("io.arg", Cons("io.run", Cons("io.exit", Cons("io.os", Cons("io.exe_path", Cons("io.set_env",Cons("io.remove_file", 
   Cons("buffer.new", Cons("buffer.push", Cons("buffer.finish", Cons("buffer.length",
   Cons("array.new", Cons("array.push", Cons("array.set", Cons("array.get", Cons("array.length",
-  Cons("int.to_string", Cons("float.to_string", Cons("float.of_int", Cons("float.truncate", Cons("float.round", Cons("float.parse", Cons("float.to_bits", Cons("float.of_bits",
+  Cons("int.to_string", Cons("float.to_string", Cons("float.of_int", Cons("float.truncate", Cons("float.round", Cons("float.parse", Cons("float.to_bits", Cons("float.of_bits", Cons("float.sqrt",
   Cons("string.length", Cons("string.byte_at", Cons("string.slice",
   Cons("int.wrapping_add", Cons("int.wrapping_sub", Cons("int.wrapping_mul", Cons("int.and", Cons("int.or", Cons("int.xor", Cons("int.shl", Cons("int.shr", Cons("int.ushr",
   Cons("time.now_ms", Cons("time.sleep_ms",
   Cons("mmio.read8", Cons("mmio.read16", Cons("mmio.read32", Cons("mmio.write8", Cons("mmio.write16", Cons("mmio.write32", Cons("irq.enable", Cons("irq.disable", Cons("irq.pending",
-  Cons("op.name", Cons("op.show", Cons("op.perform", Cons("op.encode", Cons("op.decode", Nil))))))))))))))))))))))))))))))))))))))))))))))))))))))))))), n)
+  Cons("op.name", Cons("op.show", Cons("op.perform", Cons("op.encode", Cons("op.decode", Nil)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))), n)
 }
 // `BinOp`'s `Debug` names, by the operator's symbol.
 fn prim_name(op: String) -> String {

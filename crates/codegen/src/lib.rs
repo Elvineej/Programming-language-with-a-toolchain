@@ -598,6 +598,16 @@ pub(crate) fn float_conversion<'ctx>(
         }
         // The bits are the word (spec 2026-11-28-elya-float-in-elya D4).
         "float.to_bits" | "float.of_bits" => Ok(x.into()),
+        // The runtime's correctly rounded square root, on every target alike
+        // (spec 2026-12-12-elya-float-sqrt).
+        "float.sqrt" => b
+            .build_call(lc.float_sqrt, &[x.into()], "sqrt")
+            .map_err(internal)?
+            .try_as_basic_value()
+            .left()
+            .ok_or(CodegenError::Unsupported(
+                "elya_float_sqrt returned no value",
+            )),
         "float.truncate" | "float.round" => {
             let n = name.strip_prefix("float.").unwrap_or(name);
             let mode = i64t.const_int(u64::from(n == "round"), false);
@@ -1008,6 +1018,7 @@ pub(crate) fn builtin_allocates(name: &str) -> bool {
             | "float.parse"
             | "float.to_bits"
             | "float.of_bits"
+            | "float.sqrt"
     )
 }
 
@@ -1048,6 +1059,7 @@ pub(crate) fn is_native_builtin(name: &str) -> bool {
             | "float.parse"
             | "float.to_bits"
             | "float.of_bits"
+            | "float.sqrt"
             | "string.length"
             | "string.byte_at"
             | "string.slice"
@@ -2248,6 +2260,7 @@ fn lower_expr<'ctx>(
                     | "float.round"
                     | "float.to_bits"
                     | "float.of_bits"
+                    | "float.sqrt"
             ) && args.len() == 1 =>
         {
             let x = lower_expr(ctx, func, b, lc, &args[0], env)?.into_int_value();
@@ -2891,6 +2904,7 @@ struct LowerCtx<'a, 'ctx> {
     io_file_exists: FunctionValue<'ctx>,
     io_write_file: FunctionValue<'ctx>,
     io_set_env: FunctionValue<'ctx>,
+    float_sqrt: FunctionValue<'ctx>,
     io_remove_file: FunctionValue<'ctx>,
     io_read_stdin: FunctionValue<'ctx>,
     io_arg_count: FunctionValue<'ctx>,
@@ -3153,6 +3167,8 @@ fn build_module<'ctx>(ctx: &'ctx Context, core: &CoreModule) -> Result<Module<'c
         ctx.void_type().fn_type(&[ptrt.into(), ptrt.into()], false),
         None,
     );
+    let float_sqrt =
+        module.add_function("elya_float_sqrt", i64t.fn_type(&[i64t.into()], false), None);
     let io_remove_file = module.add_function(
         "elya_io_remove_file",
         ctx.void_type().fn_type(&[ptrt.into()], false),
@@ -3378,6 +3394,7 @@ fn build_module<'ctx>(ctx: &'ctx Context, core: &CoreModule) -> Result<Module<'c
         io_write_file,
         io_set_env,
         io_remove_file,
+        float_sqrt,
         io_read_stdin,
         io_arg_count,
         io_arg,

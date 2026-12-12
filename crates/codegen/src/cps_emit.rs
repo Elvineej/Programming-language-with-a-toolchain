@@ -1437,7 +1437,7 @@ impl<'a, 'b, 'ctx> Cx<'a, 'b, 'ctx> {
                 crate::float_parse(self.b, self.lc, vals[0].into_pointer_value())
             }
             "float.of_int" | "float.truncate" | "float.round" | "float.to_bits"
-            | "float.of_bits"
+            | "float.of_bits" | "float.sqrt"
                 if vals.len() == 1 =>
             {
                 crate::float_conversion(self.ctx, self.b, self.lc, name, vals[0].into_int_value())

@@ -546,6 +546,9 @@ pub(crate) fn float_conversion(
         // both ways, exactly; a literal's text to its nearest double.
         ("to_bits", [Value::Float(x)]) => Ok(Value::Int(x.to_bits() as i64)),
         ("of_bits", [Value::Int(n)]) => Ok(Value::Float(f64::from_bits(*n as u64))),
+        // IEEE 754's square root, correctly rounded, as the runtime's
+        // (spec 2026-12-12-elya-float-sqrt).
+        ("sqrt", [Value::Float(x)]) => Ok(Value::Float(x.sqrt())),
         ("parse", [Value::Str(s)]) => float_text_value(s)
             .map(Value::Float)
             .ok_or_else(|| rt(span, format!("float.parse: `{s}` is not a number"))),

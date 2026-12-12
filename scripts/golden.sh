@@ -80,10 +80,10 @@ if [ "${1:-}" = "--one" ]; then
         if [ $known = yes ]; then
             echo "golden: $name: agrees: take it off tests/golden/NOT_SELFHOSTED"
         else
-            echo "agree"
+            echo "agree $name"
         fi
     elif [ $known = yes ]; then
-        echo "known"
+        echo "known $name"
     else
         why="status $got (want $status)"
         cmp -s "$work/said" "$work/want" || why="$why, stdout differs"
@@ -118,13 +118,18 @@ total=$(wc -l < "$scratch/names" | tr -d ' ')
 xargs -I {} -P "${ELYA_GOLDEN_JOBS:-4}" sh "$0" --one "$scratch" "$elya" {} $args \
     < "$scratch/names" > "$scratch/report" 2>&1
 # Only the workers' own lines count, and every program must have one.
-passed=$(grep -cx agree "$scratch/report")
-known=$(grep -cx known "$scratch/report")
+passed=$(grep -c "^agree " "$scratch/report")
+known=$(grep -c "^known " "$scratch/report")
 failed=$(grep -c "^golden: " "$scratch/report")
 grep "^golden: " "$scratch/report" | sort
 missing=$((total - passed - known - failed))
 if [ "$missing" -ne 0 ]; then
-    echo "golden: $missing of $total programs gave no answer"
+    echo "golden: $missing of $total programs gave no answer:"
+    # Each answer names its program: those with none, and what else the
+    # workers said (a shell's word on one that died).
+    sed -n 's/^agree //p; s/^known //p; s/^golden: \([^:]*\): .*/\1/p' "$scratch/report" | sort > "$scratch/answered"
+    sort "$scratch/names" | comm -23 - "$scratch/answered" | sed 's/^/  /'
+    grep -v "^agree \|^known \|^golden: " "$scratch/report" | head -10 | sed 's/^/  /'
 fi
 echo "golden: $passed agree, $failed differ, $known listed in NOT_SELFHOSTED"
 [ "$failed" -eq 0 ] && [ "$missing" -eq 0 ]

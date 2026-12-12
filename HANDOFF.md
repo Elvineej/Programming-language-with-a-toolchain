@@ -1057,6 +1057,13 @@ Elya and the runtime; a register program per board in
 program polls; NVIC on the Cortex-M3, the PLIC and a trap that returns on
 RISC-V), tested with a timer and an RTC alarm in QEMU (56 of 56). Next in
 bare metal: B5, real chips (asked the maintainer which boards, 2026-12-12).
+**Language basics begun** (the long roadmap's step 3, fastest first):
+`float.sqrt` (spec 2026-12-12-elya-float-sqrt), correctly rounded, the
+runtime's in integers alone (no libm, no FPU: the same bits on a host, a
+board and in the evaluator; checked against the hardware on 20 million
+doubles). Next: `sin`, `cos`, `exp`, `log`, which need one shared algorithm
+in the evaluator and the runtime, bit for bit. `scripts/golden.sh` now names
+a program that gave no answer (f36dc60's Linux release run had one, unnamed).
 **The compiler in Elya's scale** (spec 2026-12-12-elya-scale):
 `scripts/scale.sh`, any `elya`, the complexity tests' shapes at n and 2n,
 in the release workflow on Linux. It found the checker in Elya quadratic

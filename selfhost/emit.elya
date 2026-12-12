@@ -49,7 +49,7 @@ type Stage { InStage, Outside(String) }
 fn first(a: Stage, b: Stage) -> Stage { match a { InStage -> b  Outside(w) -> Outside(w) } }
 fn ty_ok(t: Ty) -> Stage { match lt_of(t) { LNone -> Outside("a value of a type outside the stage")  LPtr -> InStage  _ -> InStage } }
 fn builtins() -> List(String) {
-  Cons("io.println", Cons("io.eprintln", Cons("int.to_string", Cons("string.length", Cons("string.byte_at", Cons("string.slice", Cons("int.wrapping_add", Cons("int.wrapping_sub", Cons("int.wrapping_mul", Cons("int.and", Cons("int.or", Cons("int.xor", Cons("int.shl", Cons("int.shr", Cons("int.ushr", Cons("array.new", Cons("array.push", Cons("array.set", Cons("array.get", Cons("array.length", Cons("buffer.new", Cons("buffer.push", Cons("buffer.finish", Cons("buffer.length", Cons("io.read_file", Cons("io.file_exists", Cons("io.write_file", Cons("io.read_stdin", Cons("io.arg_count", Cons("io.arg", Cons("io.run", Cons("io.exit", Cons("io.os", Cons("io.exe_path", Cons("io.set_env", Cons("io.remove_file", Cons("float.to_string", Cons("float.of_int", Cons("float.truncate", Cons("float.round", Cons("float.parse", Cons("float.to_bits", Cons("float.of_bits", Cons("time.now_ms", Cons("time.sleep_ms", Cons("mmio.read8", Cons("mmio.read16", Cons("mmio.read32", Cons("mmio.write8", Cons("mmio.write16", Cons("mmio.write32", Cons("irq.enable", Cons("irq.disable", Cons("irq.pending", Cons("any.show", Cons("any.decode", Cons("any.check", Cons("any.fail", Nil))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  Cons("io.println", Cons("io.eprintln", Cons("int.to_string", Cons("string.length", Cons("string.byte_at", Cons("string.slice", Cons("int.wrapping_add", Cons("int.wrapping_sub", Cons("int.wrapping_mul", Cons("int.and", Cons("int.or", Cons("int.xor", Cons("int.shl", Cons("int.shr", Cons("int.ushr", Cons("array.new", Cons("array.push", Cons("array.set", Cons("array.get", Cons("array.length", Cons("buffer.new", Cons("buffer.push", Cons("buffer.finish", Cons("buffer.length", Cons("io.read_file", Cons("io.file_exists", Cons("io.write_file", Cons("io.read_stdin", Cons("io.arg_count", Cons("io.arg", Cons("io.run", Cons("io.exit", Cons("io.os", Cons("io.exe_path", Cons("io.set_env", Cons("io.remove_file", Cons("float.to_string", Cons("float.of_int", Cons("float.truncate", Cons("float.round", Cons("float.parse", Cons("float.to_bits", Cons("float.of_bits", Cons("float.sqrt", Cons("time.now_ms", Cons("time.sleep_ms", Cons("mmio.read8", Cons("mmio.read16", Cons("mmio.read32", Cons("mmio.write8", Cons("mmio.write16", Cons("mmio.write32", Cons("irq.enable", Cons("irq.disable", Cons("irq.pending", Cons("any.show", Cons("any.decode", Cons("any.check", Cons("any.fail", Nil)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 }
 fn builtin_ok(n: String) -> Stage {
   if has(builtins(), n) { InStage } else { Outside("builtin " <> n) }
@@ -479,7 +479,9 @@ fn float_builtin(cx: ECx, rs: List(String), n: String, a: String, em: Emit) -> G
   if n == "float.truncate" { assign(em, "call i64 @elya_float_to_int(ptr @.name.truncate, i64 " <> a <> ", i64 0)", LI64) } else {
   if n == "float.round" { assign(em, "call i64 @elya_float_to_int(ptr @.name.round, i64 " <> a <> ", i64 1)", LI64) } else {
   if n == "float.parse" { assign(em, "call i64 @elya_float_parse(ptr " <> a <> ")", LI64) } else {
-  if n == "float.to_bits" || n == "float.of_bits" { Gotv(Val(a, LI64), em) } else { unknown(em, n) } } } } } }
+  if n == "float.to_bits" || n == "float.of_bits" { Gotv(Val(a, LI64), em) } else {
+  // The runtime's correctly rounded square root (spec 2026-12-12-elya-float-sqrt).
+  if n == "float.sqrt" { assign(em, "call i64 @elya_float_sqrt(i64 " <> a <> ")", LI64) } else { unknown(em, n) } } } } } } }
 }
 // `with any`'s builtins (E5b, Rust's `any_builtin`): the value as a word,
 // the type's node in the reflection table, the literal texts as C strings.
@@ -1095,6 +1097,7 @@ fn prelude() -> String {
   "declare void @elya_irq_enable(i64)\n" <>
   "declare void @elya_irq_disable(i64)\n" <>
   "declare i64 @elya_irq_pending(i64)\n" <>
+  "declare i64 @elya_float_sqrt(i64)\n" <>
   "declare ptr @elya_io_arg(i64, i64)\n" <>
   "declare i64 @elya_io_run(ptr)\n" <>
   "declare void @elya_io_exit(i64)\n" <>

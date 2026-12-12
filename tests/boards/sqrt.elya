@@ -1,0 +1,21 @@
+// float.sqrt on a board (spec 2026-12-12-elya-float-sqrt): no floating point
+// unit, the same bits as on the host.
+// A NaN's bits are the machine's (x86 makes a negative one), so a NaN shows
+// as itself alone.
+fn show(x: Float) -> Unit {
+  let r = float.sqrt(x)
+  io.println(float.to_string(x) <> " -> " <> float.to_string(r) <> (if r == r { " " <> int.to_string(float.to_bits(r)) } else { "" }))
+}
+pub fn main() {
+  show(2.0)
+  show(4.0)
+  show(0.0)
+  show(0.0 *. -1.0)
+  show(-1.0)
+  show(1.0 /. 0.0)
+  show(1.0e308)
+  show(float.of_bits(1))
+  show(float.of_bits(4503599627370495))
+  show(0.1)
+  show(123456789.0)
+}

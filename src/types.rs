@@ -3558,6 +3558,7 @@ impl Infer {
             let (from, to) = match name {
                 "of_int" | "of_bits" => (Ty::int(), Ty::float()),
                 "parse" => (Ty::str(), Ty::float()),
+                "sqrt" => (Ty::float(), Ty::float()),
                 _ => (Ty::float(), Ty::int()),
             };
             let want = Ty::Fn(vec![from], EffectRow::pure(), Box::new(to.clone()));

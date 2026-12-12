@@ -2317,6 +2317,59 @@ void elya_shift_range(const char *name, int64_t n) {
 /* `float.truncate` (round == 0) and `float.round` (round == 1) (spec
  * 2026-10-24-elya-float-part-2 D4): the evaluator's words on NaN and outside
  * `Int`'s range [-2^63, 2^63), both bounds exact doubles. */
+/* `float.sqrt(x)` (spec 2026-12-12-elya-float-sqrt): IEEE 754's square root,
+ * correctly rounded, in integers alone, so it is the same bits on a host, on
+ * a board with no floating point and in the evaluator (Rust's `f64::sqrt`).
+ * NaN and +inf are themselves, a zero keeps its sign, a negative number is
+ * NaN. Otherwise x = m * 2^(e-52) with e even and m in [2^52, 2^54); Q, the
+ * floor of sqrt(m * 2^54), has 54 bits, found two bits of m * 2^54 at a time;
+ * the result's 53 are Q rounded at its last bit (a square root is never
+ * exactly halfway between two doubles). */
+int64_t elya_float_sqrt(int64_t bits) {
+    uint64_t ix = (uint64_t)bits;
+    uint64_t sign = ix >> 63;
+    int64_t e = (int64_t)((ix >> 52) & 0x7ff);
+    uint64_t m = ix & 0xfffffffffffffull;
+    const uint64_t nan = 0x7ff8000000000000ull;
+    if (e == 0x7ff) {
+        return (int64_t)((m || !sign) ? (m ? ix | 0x8000000000000ull : ix) : nan);
+    }
+    if (e == 0 && m == 0) {
+        return bits;
+    }
+    if (sign) {
+        return (int64_t)nan;
+    }
+    if (e == 0) {
+        while (!(m & (1ull << 52))) {
+            m <<= 1;
+            e--;
+        }
+        e++;
+    } else {
+        m |= 1ull << 52;
+    }
+    e -= 1023;
+    if (e & 1) {
+        m <<= 1;
+    }
+    e >>= 1; /* arithmetic: (e - 1) / 2 for an odd e */
+    uint64_t q = 0, rem = 0;
+    for (int k = 0; k < 54; k++) {
+        uint64_t pair = k < 27 ? (m >> (52 - 2 * k)) & 3u : 0;
+        rem = (rem << 2) | pair;
+        uint64_t t = (q << 2) | 1u;
+        if (rem >= t) {
+            rem -= t;
+            q = (q << 1) | 1u;
+        } else {
+            q <<= 1;
+        }
+    }
+    uint64_t mant = (q >> 1) + (q & 1u);
+    return (int64_t)(((uint64_t)(e + 1023) << 52) + (mant - (1ull << 52)));
+}
+
 int64_t elya_float_to_int(const char *name, int64_t bits, int64_t round_half_away) {
     double x;
     memcpy(&x, &bits, sizeof x);

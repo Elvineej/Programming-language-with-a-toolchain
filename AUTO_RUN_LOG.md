@@ -186,6 +186,12 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
 - Bare metal B4: `irq.*`, interrupts by polling; boards 56 of 56; control:
   a handler that sets no flag, "no tick" and "no alarm". The two E0600
   golden expectations now list `elya/irq` too.
+- `main` -> 54ec051, then cbe8b69 (all three workflows each).
+- `float.sqrt`: golden 1,830 (a new program), boards 60 of 60 (the same
+  program on both boards), the runtime's root bit-exact with the hardware's
+  on 20 million doubles. f36dc60's Linux release run: one golden program
+  gave no answer, unnamed (Windows and local passed); golden.sh names them
+  now.
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 
