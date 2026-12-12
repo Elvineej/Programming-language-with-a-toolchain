@@ -1,0 +1,42 @@
+// Float32 (spec 2026-12-12-elya-float32) on a board, soft floats: rounding from Float to nearest,
+// ties to even; exact widening; IEEE single arithmetic, square root,
+// negation and comparisons; the 32 bits in and out. NaN bits are not printed
+// (they differ by machine).
+fn bits(x: Float32) -> String {
+  let f = float32.to_float(x)
+  if f == f { float.to_string(f) <> " " <> int.to_string(float32.to_bits(x)) } else { "nan" }
+}
+fn row(name: String, x: Float32) -> Unit { io.println(name <> " " <> bits(x)) }
+fn yes(b: Bool) -> String { if b { "yes" } else { "no" } }
+pub fn main() {
+  let a = float32.of_float(0.1)
+  let b = float32.of_float(0.2)
+  let one = float32.of_float(1.0)
+  let three = float32.of_float(3.0)
+  let zero = float32.of_float(0.0)
+  row("0.1", a)
+  row("0.1+0.2", float32.add(a, b))
+  row("0.2-0.1", float32.sub(b, a))
+  row("0.1*0.2", float32.mul(a, b))
+  row("1/3", float32.div(one, three))
+  row("sqrt 2", float32.sqrt(float32.of_float(2.0)))
+  row("sqrt -1", float32.sqrt(float32.of_float(-1.0)))
+  row("neg 0.1", float32.neg(a))
+  row("neg 0", float32.neg(zero))
+  row("1/0", float32.div(one, zero))
+  row("-1/0", float32.div(float32.neg(one), zero))
+  row("0/0", float32.div(zero, zero))
+  // Ties to even: 1 + 2^-24 rounds down, 1 + 3*2^-24 up.
+  row("1+2^-24", float32.of_float(1.000000059604644775390625))
+  row("1+3*2^-24", float32.of_float(1.000000178813934326171875))
+  row("max", float32.of_bits(2139095039))
+  row("max*2", float32.mul(float32.of_bits(2139095039), float32.of_float(2.0)))
+  row("1e39", float32.of_float(1.0e39))
+  row("min subnormal", float32.of_bits(1))
+  row("min subnormal/2", float32.div(float32.of_bits(1), float32.of_float(2.0)))
+  row("1e-46", float32.of_float(1.0e-46))
+  row("high bits dropped", float32.of_bits(4294967296 + 1065353216))
+  io.println("0.1<0.2 " <> yes(float32.lt(a, b)) <> ", 0.2<=0.2 " <> yes(float32.le(b, b)) <> ", 0==-0 " <> yes(float32.eq(zero, float32.neg(zero))))
+  let nan = float32.div(zero, zero)
+  io.println("nan==nan " <> yes(float32.eq(nan, nan)) <> ", nan<1 " <> yes(float32.lt(nan, one)) <> ", nan<=nan " <> yes(float32.le(nan, nan)))
+}

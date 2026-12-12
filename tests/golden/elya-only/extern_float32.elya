@@ -1,0 +1,9 @@
+// An extern function may take and give Float32 as C's `float` (spec
+// 2026-12-12-elya-extern-functions X3, 2026-12-12-elya-float32 F4).
+extern fn sqrtf(x: Float32) -> Float32
+extern fn fabsf(x: Float32) -> Float32
+pub fn main() {
+  let r = sqrtf(float32.of_float(2.0))
+  io.println(int.to_string(float32.to_bits(r)) <> " " <> (if float32.eq(r, float32.sqrt(float32.of_float(2.0))) { "agrees" } else { "differs" }))
+  io.println(float.to_string(float32.to_float(fabsf(float32.of_float(-2.5)))))
+}

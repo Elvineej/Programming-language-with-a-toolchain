@@ -1092,7 +1092,11 @@ sqrt(x: Float) -> Float`, `extern "llabs" fn magnitude(x: Int) -> Int`;
 Int and Float, a Unit result; `IO`; `--link <arg>`; `-lm` linked. The
 compiler in Elya only: Rust's is frozen, and golden programs that use what
 only Elya's has live in `tests/golden/elya-only/` (golden.sh runs and
-records them; Rust's tests read the top level). Guide: docs/guide/c.md. `scripts/scale.sh`'s KNOWN
+records them; Rust's tests read the top level). Guide: docs/guide/c.md. Strings too (X6).
+**Float32** (spec 2026-12-12-elya-float32): a base type, `float32.of_float`,
+`to_float`, `of_bits`, `to_bits`, `add`, `sub`, `mul`, `div`, `sqrt`,
+`neg`, `lt`, `le`, `eq`; no `==`; C's `float` for extern functions; soft
+floats on both boards. Not yet: `to_string`, operators. `scripts/scale.sh`'s KNOWN
 shapes are reported, not failed (CI timing put closures under the bound). `scripts/golden.sh` now names
 a program that gave no answer (f36dc60's Linux release run had one, unnamed).
 **The compiler in Elya's scale** (spec 2026-12-12-elya-scale):

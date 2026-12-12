@@ -1217,3 +1217,4 @@ below is left for the next run except the "computed callee" note.
   descriptor table's text joined once; a chunk remembers runs it lacks).
 - 2026-12-12: extern functions (calling C) in the compiler in Elya, with
   `--link`; tests/golden/elya-only/ for what Rust's frozen compiler lacks.
+- 2026-12-12: extern strings; Float32 (compiler in Elya only), on both boards.

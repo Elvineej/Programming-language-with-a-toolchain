@@ -1,0 +1,9 @@
+// `==` does not take Float32 (spec 2026-12-12-elya-float32 F3), nor data
+// holding one: `float32.eq` compares two as numbers.
+type Point { Point(Float32, Float32) }
+pub fn main() {
+  let a = float32.of_float(1.0)
+  io.println(if a == a { "same" } else { "not" })
+  let p = Point(a, a)
+  io.println(if p == p { "same" } else { "not" })
+}
