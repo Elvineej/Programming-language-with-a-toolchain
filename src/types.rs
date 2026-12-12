@@ -3398,7 +3398,7 @@ impl Infer {
     /// A host builtin's parameters and result: each performs `IO`.
     fn host_signature(module: &str, name: &str) -> Option<(Vec<Ty>, Ty)> {
         Some(match (module, name) {
-            ("io", "println") => (vec![Ty::str()], Ty::unit()),
+            ("io", "println") | ("io", "eprintln") => (vec![Ty::str()], Ty::unit()),
             ("io", "read_file") => (vec![Ty::str()], Ty::str()),
             ("io", "file_exists") => (vec![Ty::str()], Ty::bool()),
             ("io", "write_file") => (vec![Ty::str(), Ty::str()], Ty::unit()),

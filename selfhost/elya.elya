@@ -84,10 +84,13 @@ fn stem(p: String) -> String {
 }
 fn has_flag(i: Int, flag: String) -> Bool { if i >= args_end(0) { False } else { io.arg(i) == flag || has_flag(i + 1, flag) } }
 fn say(s: String) -> Unit { if string.length(s) == 0 { Unit } else { io.println(string.slice(s, 0, string.length(s) - 1)) } }
+// The same on stderr, where diagnostics, warnings and errors go, as Rust's
+// `elya` writes them (spec 2026-12-12-elya-stderr E4).
+fn esay(s: String) -> Unit { if string.length(s) == 0 { Unit } else { io.eprintln(string.slice(s, 0, string.length(s) - 1)) } }
 
 // Diagnostics in the `--dump-full` form, rendered over the program's files
 // (or with `dump`, as they are).
-fn show(t: String, files: RvFiles, dump: Bool) -> Unit { say(shown(t, files, dump)) }
+fn show(t: String, files: RvFiles, dump: Bool) -> Unit { esay(shown(t, files, dump)) }
 fn shown(t: String, files: RvFiles, dump: Bool) -> String {
   if dump || string.length(t) == 0 { t } else {
     let ds = render.read_dump(t)
@@ -127,14 +130,14 @@ fn made(o: Opts, quiet: Bool, dump: Bool, check: Bool) -> Made {
                 if ebad || abad || gbad { Made(1, "") } else { if check { io.println("ok")
                   Made(0, "") } else {
                   match emit.compile(m, size) {
-                    NotBuilt(w) -> { io.println("elya: build: unsupported " <> w)
+                    NotBuilt(w) -> { io.eprintln("elya: build: unsupported " <> w)
                       Made(1, "") }
                     BuiltIr(ir) -> {
                       let ll = out <> ".ll"
                       io.write_file(ll, ir)
                       let status = io.run("clang\n-w\n-O2\n" <> ll <> "\n" <> runtime <> "/runtime.c\n-o\n" <> out <> link_flags(io.os()))
                       if status == 0 { if quiet { Made(0, held) } else { io.println("built " <> out)
-                        Made(0, "") } } else { io.println("elya: build: clang exited " <> int.to_string(status))
+                        Made(0, "") } } else { io.eprintln("elya: build: clang exited " <> int.to_string(status))
                         Made(1, "") }
                     }
                   }
@@ -170,7 +173,7 @@ fn run(file: String) -> Int {
   match build(Opts(file, out, flag_value(2, "--runtime", default_runtime()), flag_value(2, "--std", default_std())), True, has_flag(2, "--dump")) {
     Made(built, held) -> if built != 0 { built } else {
       let status = io.run(out <> program_args(args_end(0) + 1))
-      if status == 0 { say(held) } else { Unit }
+      if status == 0 { esay(held) } else { Unit }
       status
     }
   }
@@ -184,14 +187,14 @@ pub fn main() / {IO} {
     io.println("Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).")
     io.println("Licensed under the PolyForm Strict License 1.0.0.")
     0 } else { if args_end(0) < 2 || (c != "build" && c != "run" && c != "check") || (c != "run" && args_end(0) < io.arg_count()) {
-    say(usage())
+    esay(usage())
     2
   } else {
     let file = io.arg(1)
-    if c == "run" { if newline_arg(args_end(0) + 1) { io.println("error: a program argument with a newline in it is not supported yet")
+    if c == "run" { if newline_arg(args_end(0) + 1) { io.eprintln("error: a program argument with a newline in it is not supported yet")
       2 } else { run(file) } } else { if c == "check" {
       // Rust's `elya check` on a file it cannot read: status 2.
-      if !io.file_exists(file) { io.println("error: cannot read " <> file)
+      if !io.file_exists(file) { io.eprintln("error: cannot read " <> file)
         2 } else {
       match made(Opts(file, "", "", flag_value(2, "--std", default_std())), False, has_flag(2, "--dump"), True) { Made(status, _) -> status } }
     } else {

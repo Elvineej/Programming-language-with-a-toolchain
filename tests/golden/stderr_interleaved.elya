@@ -1,0 +1,8 @@
+pub fn main() / {IO} -> Int {
+  io.println("out 1")
+  io.eprintln("err 1")
+  io.println("out 2")
+  io.eprintln("err 2")
+  io.eprintln("")
+  7
+}

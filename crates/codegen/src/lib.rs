@@ -1030,6 +1030,7 @@ pub(crate) fn is_native_builtin(name: &str) -> bool {
     matches!(
         name,
         "io.println"
+            | "io.eprintln"
             | "int.to_string"
             | "float.to_string"
             | "float.of_int"
@@ -2336,17 +2337,19 @@ fn lower_expr<'ctx>(
         }
         CoreKind::Builtin(builtin, args) => {
             // Refuse by the actual owned Core name before touching any argument.
-            if builtin != "io.println" {
-                return Err(CodegenError::UnsupportedBuiltin(builtin.clone()));
-            }
+            // `io.eprintln` writes stderr (spec 2026-12-12-elya-stderr E3).
+            let target = match builtin.as_str() {
+                "io.println" => lc.println,
+                "io.eprintln" => lc.eprintln,
+                _ => return Err(CodegenError::UnsupportedBuiltin(builtin.clone())),
+            };
             if args.len() != 1 {
                 return Err(CodegenError::Unsupported(
                     "io.println takes exactly one argument",
                 ));
             }
             let s = lower_expr(ctx, func, b, lc, &args[0], env)?.into_pointer_value();
-            b.build_call(lc.println, &[s.into()], "pl")
-                .map_err(internal)?;
+            b.build_call(target, &[s.into()], "pl").map_err(internal)?;
             Ok(ctx.i64_type().const_int(0, false).into())
         }
         // 5b-8 Task 11: `Unit` is the immediate i64 word 0 (`repr_ty`), never
@@ -2897,6 +2900,7 @@ struct LowerCtx<'a, 'ctx> {
     array_get: FunctionValue<'ctx>,
     array_length: FunctionValue<'ctx>,
     println: FunctionValue<'ctx>,
+    eprintln: FunctionValue<'ctx>,
     string_tag: usize,
     /// The first closure tag (closures follow the real constructors), for
     /// `elya_eq`'s stop at a function (2026-10-23).
@@ -3195,6 +3199,7 @@ fn build_module<'ctx>(ctx: &'ctx Context, core: &CoreModule) -> Result<Module<'c
     );
     let println_ty = ctx.void_type().fn_type(&[ptrt.into()], false);
     let println = module.add_function("elya_println", println_ty, None); // ccc
+    let eprintln = module.add_function("elya_eprintln", println_ty, None); // ccc
     let fail_ty = ctx.void_type().fn_type(&[], false);
     let fail = module.add_function("elya_match_fail", fail_ty, None); // ccc
 
@@ -3364,6 +3369,7 @@ fn build_module<'ctx>(ctx: &'ctx Context, core: &CoreModule) -> Result<Module<'c
         array_get,
         array_length,
         println,
+        eprintln,
         string_tag,
         first_closure_tag: n_real_ctors,
         fail,

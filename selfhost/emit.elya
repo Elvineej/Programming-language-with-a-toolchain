@@ -49,7 +49,7 @@ type Stage { InStage, Outside(String) }
 fn first(a: Stage, b: Stage) -> Stage { match a { InStage -> b  Outside(w) -> Outside(w) } }
 fn ty_ok(t: Ty) -> Stage { match lt_of(t) { LNone -> Outside("a value of a type outside the stage")  LPtr -> InStage  _ -> InStage } }
 fn builtins() -> List(String) {
-  Cons("io.println", Cons("int.to_string", Cons("string.length", Cons("string.byte_at", Cons("string.slice", Cons("int.wrapping_add", Cons("int.wrapping_sub", Cons("int.wrapping_mul", Cons("int.and", Cons("int.or", Cons("int.xor", Cons("int.shl", Cons("int.shr", Cons("int.ushr", Cons("array.new", Cons("array.push", Cons("array.set", Cons("array.get", Cons("array.length", Cons("buffer.new", Cons("buffer.push", Cons("buffer.finish", Cons("buffer.length", Cons("io.read_file", Cons("io.file_exists", Cons("io.write_file", Cons("io.read_stdin", Cons("io.arg_count", Cons("io.arg", Cons("io.run", Cons("io.exit", Cons("io.os", Cons("io.exe_path", Cons("float.to_string", Cons("float.of_int", Cons("float.truncate", Cons("float.round", Cons("float.parse", Cons("float.to_bits", Cons("float.of_bits", Cons("time.now_ms", Cons("time.sleep_ms", Cons("any.show", Cons("any.decode", Cons("any.check", Cons("any.fail", Nil))))))))))))))))))))))))))))))))))))))))))))))
+  Cons("io.println", Cons("io.eprintln", Cons("int.to_string", Cons("string.length", Cons("string.byte_at", Cons("string.slice", Cons("int.wrapping_add", Cons("int.wrapping_sub", Cons("int.wrapping_mul", Cons("int.and", Cons("int.or", Cons("int.xor", Cons("int.shl", Cons("int.shr", Cons("int.ushr", Cons("array.new", Cons("array.push", Cons("array.set", Cons("array.get", Cons("array.length", Cons("buffer.new", Cons("buffer.push", Cons("buffer.finish", Cons("buffer.length", Cons("io.read_file", Cons("io.file_exists", Cons("io.write_file", Cons("io.read_stdin", Cons("io.arg_count", Cons("io.arg", Cons("io.run", Cons("io.exit", Cons("io.os", Cons("io.exe_path", Cons("float.to_string", Cons("float.of_int", Cons("float.truncate", Cons("float.round", Cons("float.parse", Cons("float.to_bits", Cons("float.of_bits", Cons("time.now_ms", Cons("time.sleep_ms", Cons("any.show", Cons("any.decode", Cons("any.check", Cons("any.fail", Nil)))))))))))))))))))))))))))))))))))))))))))))))
 }
 fn builtin_ok(n: String) -> Stage {
   if has(builtins(), n) { InStage } else { Outside("builtin " <> n) }
@@ -453,9 +453,10 @@ fn builtin(cx: ECx, env: List(EBind), pend: List(Val), n: String, args: List(CEx
   let rs = roots(env, pend, vs)
   if string.length(n) > 6 && string.slice(n, 0, 6) == "float." { float_builtin(cx, rs, n, a, em) } else {
   if string.slice(n, 0, 4) == "any." { any_builtin(cx, rs, n, args, t, vs, em) } else {
-  if string.slice(n, 0, 3) == "arr" || string.slice(n, 0, 3) == "buf" || string.slice(n, 0, 3) == "tim" || string.slice(n, 0, 3) == "io." && n != "io.println" { io_data(cx, rs, n, args, t, vs, em) } else {
+  if string.slice(n, 0, 3) == "arr" || string.slice(n, 0, 3) == "buf" || string.slice(n, 0, 3) == "tim" || string.slice(n, 0, 3) == "io." && n != "io.println" && n != "io.eprintln" { io_data(cx, rs, n, args, t, vs, em) } else {
   if n == "int.to_string" { rooted(em, roots(env, pend, vs), "call ptr @elya_int_to_string(i64 " <> stag(cx) <> ", i64 " <> a <> ")", LPtr) } else {
   if n == "io.println" { rooted(em, roots(env, pend, vs), "call void @elya_println(ptr " <> a <> ")", LNone) } else {
+  if n == "io.eprintln" { rooted(em, roots(env, pend, vs), "call void @elya_eprintln(ptr " <> a <> ")", LNone) } else {
   if n == "string.length" { assign(em, "call i64 @elya_str_length(ptr " <> a <> ")", LI64) } else {
   if n == "string.byte_at" { assign(em, "call i64 @elya_str_byte_at(ptr " <> a <> ", i64 " <> b <> ")", LI64) } else {
   if n == "string.slice" { rooted(em, roots(env, pend, vs), "call ptr @elya_str_slice(i64 " <> stag(cx) <> ", ptr " <> a <> ", i64 " <> b <> ", i64 " <> vtext(nth(vs, 2)) <> ")", LPtr) } else {
@@ -467,7 +468,7 @@ fn builtin(cx: ECx, env: List(EBind), pend: List(Val), n: String, args: List(CEx
   if n == "int.xor" { assign(em, "xor i64 " <> a <> ", " <> b, LI64) } else {
   if n == "int.shl" { shift(em, "shl", "shl", a, b) } else {
   if n == "int.shr" { shift(em, "shr", "ashr", a, b) } else {
-  if n == "int.ushr" { shift(em, "ushr", "lshr", a, b) } else { unknown(em, n) } } } } } } } } } } } } } } } } }
+  if n == "int.ushr" { shift(em, "ushr", "lshr", a, b) } else { unknown(em, n) } } } } } } } } } } } } } } } } } }
 }
 // `float.*` (spec 2026-11-28-elya-float-in-elya D4), as the Rust back end
 // lowers them: the text and the conversions through the runtime, `of_int` by
@@ -1113,6 +1114,7 @@ fn prelude() -> String {
   "declare i64 @elya_float_to_int(ptr, i64, i64)\n" <>
   "declare i64 @elya_float_parse(ptr)\n" <>
   "declare void @elya_println(ptr)\n" <>
+  "declare void @elya_eprintln(ptr)\n" <>
   "declare void @elya_int_overflow()\n" <>
   "declare void @elya_div_zero()\n" <>
   "declare void @elya_rem_zero()\n" <>

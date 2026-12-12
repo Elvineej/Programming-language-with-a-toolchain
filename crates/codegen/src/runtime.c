@@ -2370,6 +2370,16 @@ void elya_println(void *s) {
     elya_platform_write(1, "\n", 1);
 }
 
+/* `io.eprintln` (spec 2026-12-12-elya-stderr E3): the line on stderr, as
+ * elya_println writes stdout (a board's semihosting has a stderr too). */
+void elya_eprintln(void *s) {
+    int64_t *p = (int64_t *)s;
+    int64_t len = p[1];
+    const char *bytes = (const char *)&p[2];
+    elya_platform_write(2, bytes, (size_t)len);
+    elya_platform_write(2, "\n", 1);
+}
+
 /* Native multi-shot (spec 2026-10-10, D1/D4; copy rule revised by spec
  * 2026-10-22-elya-multi-shot-sharing D2). A resume of a `with multi` handle
  * re-enters the captured chain as a fresh run. Site frames are never written

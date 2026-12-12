@@ -1,0 +1,6 @@
+pub fn main() / {IO} -> Int {
+  io.println("before")
+  io.eprintln("leaving with 3")
+  io.exit(3)
+  0
+}

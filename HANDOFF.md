@@ -1018,8 +1018,12 @@ draft; Claude tags or publishes only when the maintainer says so. Next: retire
 the Rust tests whose programs are golden ones (inventory first, shown to the
 maintainer before anything is deleted). Decided 2026-12-11 (the maintainer):
 the driver in Elya gets, later, what only Rust's has now: diagnostics on
-stderr (an `io.eprintln`), `run --record`/`--replay`, `--target cortex-m3`
-and `riscv32`, and the `--dump` passes. Also decided 2026-12-11: graphics, the
+stderr (an `io.eprintln`: built, spec 2026-12-12-elya-stderr; the first
+release must be this commit or later, as the driver uses it), `run
+--record`/`--replay`, `--target cortex-m3` and `riscv32`, and the `--dump`
+passes. Decided 2026-12-12 (the maintainer): implement a batch of work
+first, then test and fix what fails, where that is faster than testing each
+step; `main` still moves only after CI passes. Also decided 2026-12-11: graphics, the
 maintainer's list (vectors and matrices, the GPU, graphics effect handlers,
 meshes, the camera, web rendering; shaders, scene graph, lighting, animation;
 physics; ray tracing, AI scenes), phased in spec

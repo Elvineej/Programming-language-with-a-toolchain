@@ -309,6 +309,8 @@ pub struct Interp {
     /// What the live host gives besides the clock and the files.
     pub host: Host,
     output: String,
+    /// What the program wrote with `io.eprintln` (spec 2026-12-12-elya-stderr E2).
+    errors: String,
     peak_kont: usize,
     steps: u64,
     kont_work: u64,
@@ -323,6 +325,7 @@ impl Interp {
             world: World::Live,
             host: Host::default(),
             output: String::new(),
+            errors: String::new(),
             peak_kont: 0,
             steps: 0,
             kont_work: 0,
@@ -331,6 +334,10 @@ impl Interp {
     }
     pub fn output(&self) -> &str {
         &self.output
+    }
+    /// The program's standard error: its `io.eprintln` lines.
+    pub fn errors(&self) -> &str {
+        &self.errors
     }
     /// The module's constructors and operations, as [`crate::literal::show`] reads them.
     pub fn types(&self) -> &crate::literal::TypeInfo {
@@ -353,6 +360,10 @@ impl Interp {
     fn println(&mut self, s: &str) {
         self.output.push_str(s);
         self.output.push('\n');
+    }
+    fn eprintln(&mut self, s: &str) {
+        self.errors.push_str(s);
+        self.errors.push('\n');
     }
     fn note_kont_depth(&mut self, d: usize) {
         self.peak_kont = self.peak_kont.max(d);
@@ -864,15 +875,19 @@ pub mod tree {
             }
             Expr::Call { callee, args } => {
                 if let Expr::Qualified { module, name } = &callee.node {
-                    if module == "io" && name == "println" {
+                    if module == "io" && (name == "println" || name == "eprintln") {
                         let mut vals = Vec::new();
                         for a in args.iter() {
                             vals.push(eval_expr(interp, a, env, fns)?);
                         }
                         let [Value::Str(s)] = &vals[..] else {
-                            return Err(rt(span, "io.println expects a single String"));
+                            return Err(rt(span, &format!("io.{name} expects a single String")));
                         };
-                        interp.println(s);
+                        if name == "println" {
+                            interp.println(s);
+                        } else {
+                            interp.eprintln(s);
+                        }
                         return Ok(Value::Unit);
                     }
                     if module == "time" && (name == "now_ms" || name == "sleep_ms") {
@@ -1522,6 +1537,9 @@ pub mod cek {
                     Expr::Qualified { module, name } if module == "io" && name == "println" => {
                         CalleeSlot::Builtin("io.println")
                     }
+                    Expr::Qualified { module, name } if module == "io" && name == "eprintln" => {
+                        CalleeSlot::Builtin("io.eprintln")
+                    }
                     Expr::Qualified { module, name } if module == "int" && name == "to_string" => {
                         CalleeSlot::Builtin("int.to_string")
                     }
@@ -2089,6 +2107,13 @@ pub mod cek {
                     return Err(rt(span, "io.println expects a single String"));
                 };
                 interp.println(s);
+                Ok(State::Return(Value::Unit, k))
+            }
+            CalleeSlot::Builtin("io.eprintln") => {
+                let [Value::Str(s)] = &args[..] else {
+                    return Err(rt(span, "io.eprintln expects a single String"));
+                };
+                interp.eprintln(s);
                 Ok(State::Return(Value::Unit, k))
             }
             CalleeSlot::Builtin(b)

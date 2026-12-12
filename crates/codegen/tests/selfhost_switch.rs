@@ -13,8 +13,9 @@
 //! in Elya splits a module's path there.
 //!
 //! The driver's diagnostics (spec 2026-12-06-elya-renderer-in-elya R3) are
-//! compared byte for byte with `elya check`'s (and `run`'s warnings follow
-//! the program's output, as Rust's `elya run` shows them). Mutants, 17:
+//! compared byte for byte with `elya check`'s, on stderr as Rust's (spec
+//! 2026-12-12-elya-stderr E4; `run`'s warnings follow the program's own
+//! stderr, as Rust's `elya run` shows them). Mutants, 17:
 //! killed 14; the
 //! survivors are a directory ending in `/` (a program at the file system's
 //! root) and the dump line printed where ariadne would panic, twice (the line
@@ -94,12 +95,19 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 /// A golden program's run, stopped after 60 seconds as scripts/golden.sh
-/// stops it: its stdout, and its status (`None` when stopped or killed).
-fn limited(mut child: std::process::Child) -> (String, Option<i32>) {
+/// stops it: its stdout, its stderr, and its status (`None` when stopped or
+/// killed).
+fn limited(mut child: std::process::Child) -> (String, String, Option<i32>) {
     let mut out = child.stdout.take().expect("its stdout");
     let reader = std::thread::spawn(move || {
         let mut s = Vec::new();
         let _ = std::io::Read::read_to_end(&mut out, &mut s);
+        s
+    });
+    let mut err = child.stderr.take().expect("its stderr");
+    let err_reader = std::thread::spawn(move || {
+        let mut s = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut err, &mut s);
         s
     });
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
@@ -112,12 +120,17 @@ fn limited(mut child: std::process::Child) -> (String, Option<i32>) {
             // open: the reader is left behind, not waited for.
             let _ = child.kill();
             let _ = child.wait();
-            return (String::new(), None);
+            return (String::new(), String::new(), None);
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     };
     let said = reader.join().expect("its stdout");
-    (String::from_utf8_lossy(&said).into_owned(), code)
+    let errs = err_reader.join().expect("its stderr");
+    (
+        String::from_utf8_lossy(&said).into_owned(),
+        String::from_utf8_lossy(&errs).into_owned(),
+        code,
+    )
 }
 
 /// What `elya check` prints for `text` at `path`: its diagnostics rendered,
@@ -189,7 +202,7 @@ fn switch() {
             .args(["build", &slashed(&src), "-o", &slashed(&out_exe), "--dump"])
             .output()
             .expect("run a stage");
-        let said = String::from_utf8_lossy(&o.stdout);
+        let said = String::from_utf8_lossy(&o.stderr);
         assert!(
             o.status.code() == Some(1) && said.starts_with(&format!("error {code} ")),
             "stage 2 --dump on a program with {code}: {said}"
@@ -242,7 +255,7 @@ fn switch() {
                 .map(|t| (file.display().to_string(), t))
         });
         assert_eq!(
-            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr),
             elya::diag::render(&diags, &sources),
             "a module's error, the program given as {arg}"
         );
@@ -253,9 +266,10 @@ fn switch() {
     let out_exe = exe(dir, "warned");
     let (built, said) = stage_build(&root, &stage2, &src, &out_exe);
     assert!(built, "a warning stops nothing: {said}");
+    // (`stage_build` gives stdout, `built`, then stderr, the warning.)
     assert_eq!(
         said,
-        format!("{}built {}\n", rendered(&src, warned), slashed(&out_exe)),
+        format!("built {}\n{}", slashed(&out_exe), rendered(&src, warned)),
         "a warning on a program that builds"
     );
     // `run` shows a built program's warnings after its output, as Rust's
@@ -283,12 +297,17 @@ fn switch() {
     assert_eq!(got.status.code(), Some(0));
     assert_eq!(
         String::from_utf8_lossy(&got.stdout),
+        String::from_utf8_lossy(&alone.stdout),
+        "run's stdout is the program's"
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&got.stderr),
         format!(
             "{}{}",
-            String::from_utf8_lossy(&alone.stdout),
+            String::from_utf8_lossy(&alone.stderr),
             rendered(&src, printed)
         ),
-        "run's warnings after the program's output"
+        "run's warnings after the program's own stderr"
     );
     // Every program of the corpus the front end rejects: stage 2 says what
     // `elya check` says, byte for byte.
@@ -322,7 +341,8 @@ fn switch() {
     );
     // The golden programs (spec 2026-12-08-elya-the-golden-programs O2, O4):
     // stage 2's `run`, from the program's own directory, says what each
-    // expects (its stdout, then its diagnostics) and ends with its status.
+    // expects (its stdout; on stderr its diagnostics, after a run-time
+    // failure followed by the failure's message) and ends with its status.
     // Where there is a shell, by scripts/golden.sh, the runner that needs no
     // Rust; on Windows, here.
     if cfg!(windows) {
@@ -355,12 +375,16 @@ fn switch() {
                             &slashed(&root.join("src/std")),
                         ])
                         .stdout(std::process::Stdio::piped())
-                        .stderr(std::process::Stdio::null())
+                        .stderr(std::process::Stdio::piped())
                         .spawn()
                         .expect("run stage 2");
-                    let (said, code) = limited(o);
-                    let wanted = format!("{}{}", want.stdout, want.diagnostics);
-                    let agrees = said == wanted && code == Some(want.status);
+                    let (said, errs, code) = limited(o);
+                    let rejected = want.status == 1
+                        && want.stdout.is_empty()
+                        && want.diagnostics.contains("Error");
+                    let err_ok = errs == want.diagnostics
+                        || (want.status == 1 && !rejected && errs.starts_with(&want.diagnostics));
+                    let agrees = said == want.stdout && err_ok && code == Some(want.status);
                     if known.contains(&name) {
                         if agrees {
                             failures
@@ -370,8 +394,8 @@ fn switch() {
                         }
                     } else if !agrees {
                         failures.lock().unwrap().push(format!(
-                            "{name}: status {:?} (want {}), said {said:?} (want {wanted:?})",
-                            code, want.status
+                            "{name}: status {:?} (want {}), said {said:?} (want {:?}), stderr {errs:?} (want {:?})",
+                            code, want.status, want.stdout, want.diagnostics
                         ));
                     }
                 })

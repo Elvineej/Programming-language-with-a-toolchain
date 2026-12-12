@@ -394,6 +394,7 @@ fn cmd(args: &[String], host: Option<elya::eval::Host>) -> ExitCode {
         // D1: the output a failing run produced is printed before its error.
         let o = elya::run_source_outcome_host(path, &text, &mut files(path), host);
         print!("{}", o.output);
+        eprint!("{}", o.errors);
         if let Some(status) = o.status {
             return ExitCode::from(status as u8);
         }
@@ -439,6 +440,7 @@ fn value_cmd(args: &[String], host: elya::eval::Host) -> ExitCode {
     };
     let o = elya::run_source_outcome_host(path, &text, &mut files(path), host);
     print!("{}", o.output);
+    eprint!("{}", o.errors);
     if let Some(status) = o.status {
         return ExitCode::from(status as u8);
     }
@@ -654,6 +656,7 @@ fn trace_cmd(args: &[String], host: elya::eval::Host) -> ExitCode {
         }
     };
     print!("{}", o.output);
+    eprint!("{}", o.errors);
     if let Some(status) = o.status {
         return ExitCode::from(status as u8);
     }

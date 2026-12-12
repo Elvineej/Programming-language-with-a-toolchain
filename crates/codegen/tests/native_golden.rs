@@ -21,7 +21,7 @@ fn root() -> PathBuf {
 }
 
 /// The program built and run, or why it was not built.
-fn build_and_run(name: &str, text: &str, dir: &Path) -> Result<(String, i32), String> {
+fn build_and_run(name: &str, text: &str, dir: &Path) -> Result<(String, String, i32), String> {
     let (module, diags, _) = elya::front_end_with(name, text, &mut |_| None);
     if diags
         .iter()
@@ -43,6 +43,7 @@ fn build_and_run(name: &str, text: &str, dir: &Path) -> Result<(String, i32), St
         .expect("run a golden program");
     Ok((
         String::from_utf8_lossy(&o.stdout).into_owned(),
+        String::from_utf8_lossy(&o.stderr).into_owned(),
         o.status.code().unwrap_or(-1),
     ))
 }
@@ -81,11 +82,21 @@ fn the_golden_programs_built_natively_agree() {
                         (Ok(_), true) => Some("builds: take it off NOT_NATIVE".to_string()),
                         (Err(_), true) => None,
                         (Err(e), false) => Some(format!("not built: {e}")),
-                        (Ok((stdout, status)), false) => {
-                            (stdout != want.stdout || status != want.status).then(|| {
+                        (Ok((stdout, stderr, status)), false) => {
+                            // The program's stderr (spec 2026-12-12-elya-stderr
+                            // E5): on a normal end what begins the expected
+                            // diagnostics (the warnings that follow are the
+                            // driver's); otherwise the diagnostics then, after a
+                            // failure, its message.
+                            let err_ok = if status == 0 {
+                                want.diagnostics.starts_with(&stderr)
+                            } else {
+                                stderr.starts_with(&want.diagnostics)
+                            };
+                            (stdout != want.stdout || status != want.status || !err_ok).then(|| {
                                 format!(
-                                    "status {status} (want {}), stdout {stdout:?} (want {:?})",
-                                    want.status, want.stdout
+                                    "status {status} (want {}), stdout {stdout:?} (want {:?}), stderr {stderr:?} (want {:?})",
+                                    want.status, want.stdout, want.diagnostics
                                 )
                             })
                         }

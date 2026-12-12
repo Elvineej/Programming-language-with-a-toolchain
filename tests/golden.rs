@@ -21,7 +21,10 @@ use std::path::Path;
 /// its errors and status 1; a program that runs its output, then main's value
 /// line as a native program prints it, then on a normal end its warnings; a
 /// run-time failure or a value that is not data status 1; `io.exit` its
-/// status. A failure's message (on stderr) is not part of it. (`io.exit(0)`
+/// status. The diagnostics are what `elya run` writes on stderr: what the
+/// program wrote there with `io.eprintln` (spec 2026-12-12-elya-stderr E5),
+/// then on a normal end the warnings. A failure's own message is not part of
+/// it. (`io.exit(0)`
 /// after warnings: the driver in Elya prints them, as it cannot tell that end
 /// from a normal one; no golden program does it.)
 fn expected(name: &str, text: &str) -> Expect {
@@ -49,19 +52,23 @@ fn expected(name: &str, text: &str) -> Expect {
         return Expect {
             status,
             stdout: o.output,
-            diagnostics: String::new(),
+            diagnostics: o.errors,
         };
     }
     match (o.error, o.line) {
         (None, Some(Ok(line))) => Expect {
             status: 0,
             stdout: format!("{}{line}\n", o.output),
-            diagnostics: elya::warnings_with(name, text, &mut |_| None).unwrap_or_default(),
+            diagnostics: format!(
+                "{}{}",
+                o.errors,
+                elya::warnings_with(name, text, &mut |_| None).unwrap_or_default()
+            ),
         },
         _ => Expect {
             status: 1,
             stdout: o.output,
-            diagnostics: String::new(),
+            diagnostics: o.errors,
         },
     }
 }

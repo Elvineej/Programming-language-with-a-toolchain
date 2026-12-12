@@ -48,7 +48,9 @@ cargo run -p elya-cli -- check examples/02_arith.elya   # front-end only (parse 
 cargo run -p elya-cli -- run prog.elya -- a "b c"       # the program's arguments follow `--`
 ```
 
-A program reads and writes files, reads standard input and its command line:
+A program writes lines on stdout with `io.println(text)` and on stderr with
+`io.eprintln(text)`; it reads and writes files, reads standard input and its
+command line:
 `io.read_file(path)`, `io.file_exists(path)`, `io.write_file(path, text)`,
 `io.read_stdin()`, `io.arg_count()` and `io.arg(i)` perform `IO`, and a failure
 stops the run by name (`elya: cannot read `a.txt`: no such file or directory`),

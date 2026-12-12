@@ -141,6 +141,13 @@ A run whose top entry says IN PROGRESS and started less than 3 hours ago is stil
   golden.sh now checks it; `--version` 0.1.0, `help`, `run … -- <args>`
   (an argument with a newline refused, status 2). The fixed point holds.
   v0.1.0 moves from 159bd75 to this commit.
+- Standard error (spec 2026-12-12-elya-stderr): `io.eprintln` in both
+  front ends, the evaluator (`RunOutcome.errors`), both of Rust's emitters,
+  the back end in Elya and the runtime; the driver in Elya writes its
+  diagnostics there. golden.sh compares stdout and stderr apart: stage 2
+  agrees on 1,826 (6 listed); controls: the previous driver fails `check`,
+  a runtime writing eprintln to stdout fails the three stderr programs.
+  The Rust side went to CI untested locally (the maintainer's batch way).
 
 ## 2026-11-28 14:10 UTC — IN PROGRESS
 

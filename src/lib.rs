@@ -144,6 +144,9 @@ pub fn run_source(name: &str, text: &str) -> Result<String, String> {
 /// the rendered diagnostic of a front-end or runtime failure.
 pub struct RunOutcome {
     pub output: String,
+    /// What the program wrote on stderr with `io.eprintln`, kept as `output`
+    /// is (spec 2026-12-12-elya-stderr E2).
+    pub errors: String,
     /// main's value as a number, for the callers that compute one: an `Int`, or
     /// `Unit` as `0`; any other type is `Err`. What is printed is [`Self::line`].
     pub value: Option<Result<i64, String>>,
@@ -179,7 +182,13 @@ pub fn run_source_outcome_host(
         return RunOutcome::refused(rendered);
     }
     let (interp, result) = eval::run_module_keeping_host(&module, eval::World::Live, host);
-    RunOutcome::of(interp.output().to_string(), interp.types(), result, &sm)
+    RunOutcome::of(
+        interp.output().to_string(),
+        interp.errors().to_string(),
+        interp.types(),
+        result,
+        &sm,
+    )
 }
 
 impl RunOutcome {
@@ -187,6 +196,7 @@ impl RunOutcome {
     fn refused(error: String) -> RunOutcome {
         RunOutcome {
             output: String::new(),
+            errors: String::new(),
             value: None,
             line: None,
             error: Some(error),
@@ -197,6 +207,7 @@ impl RunOutcome {
     /// A run's outcome: its output, kept whether it succeeded or failed.
     fn of(
         output: String,
+        errors: String,
         types: &literal::TypeInfo,
         result: Result<eval::Value, eval::RuntimeError>,
         sm: &SourceMap,
@@ -204,6 +215,7 @@ impl RunOutcome {
         match result {
             Ok(v) => RunOutcome {
                 output,
+                errors,
                 line: Some(match &v {
                     eval::Value::Int(n) => Ok(n.to_string()),
                     eval::Value::Unit => Ok("0".to_string()),
@@ -222,6 +234,7 @@ impl RunOutcome {
                 exit: Some(status), ..
             }) => RunOutcome {
                 output,
+                errors,
                 value: None,
                 line: None,
                 error: None,
@@ -229,6 +242,7 @@ impl RunOutcome {
             },
             Err(e) => RunOutcome {
                 output,
+                errors,
                 value: None,
                 line: None,
                 error: Some(render(&[e.diag], sm)),
@@ -283,7 +297,13 @@ pub fn record_source_host(
     let output = interp.output().to_string();
     (
         Some(trace),
-        RunOutcome::of(output, interp.types(), result, &sm),
+        RunOutcome::of(
+            output,
+            interp.errors().to_string(),
+            interp.types(),
+            result,
+            &sm,
+        ),
     )
 }
 
@@ -376,7 +396,13 @@ pub fn replay_source_with(
     }
     let (interp, result) =
         eval::run_module_keeping(&module, eval::World::Replay { entries, next: 0 });
-    RunOutcome::of(interp.output().to_string(), interp.types(), result, &sm)
+    RunOutcome::of(
+        interp.output().to_string(),
+        interp.errors().to_string(),
+        interp.types(),
+        result,
+        &sm,
+    )
 }
 
 /// [`replay_source`] as `Ok(output)` or `Err(diagnostics)` (the output of a

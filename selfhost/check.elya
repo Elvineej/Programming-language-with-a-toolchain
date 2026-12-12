@@ -2673,7 +2673,7 @@ fn pure_builtin(m: String, n: String) -> Sig {
 }
 fn host_signature(m: String, n: String) -> Sig {
   if m == "io" {
-    if n == "println" { Sig(Cons(TB(3), Nil), TB(4)) } else {
+    if n == "println" || n == "eprintln" { Sig(Cons(TB(3), Nil), TB(4)) } else {
       if n == "read_file" { Sig(Cons(TB(3), Nil), TB(3)) } else {
         if n == "file_exists" { Sig(Cons(TB(3), Nil), TB(2)) } else {
           if n == "write_file" { Sig(Cons(TB(3), Cons(TB(3), Nil)), TB(4)) } else {

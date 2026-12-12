@@ -84,6 +84,8 @@ pub fn builtin_arity(full: &str) -> usize {
 pub fn builtins() -> &'static [&'static str] {
     &[
         "io.println",
+        // Standard error (spec 2026-12-12-elya-stderr E1).
+        "io.eprintln",
         // Files, standard input and arguments (2026-11-14, spec
         // 2026-11-14-elya-files-and-arguments D1).
         "io.read_file",

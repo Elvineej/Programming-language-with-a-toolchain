@@ -1392,7 +1392,8 @@ impl<'a, 'b, 'ctx> Cx<'a, 'b, 'ctx> {
                 gc_unroot(self.b, self.lc, roots)?;
                 Ok(v)
             }
-            "io.println" => self.println(vals),
+            "io.println" => self.println(self.lc.println, vals),
+            "io.eprintln" => self.println(self.lc.eprintln, vals),
             "time.now_ms" | "time.sleep_ms" => {
                 crate::time_builtin(self.ctx, self.b, self.lc, name, vals)
             }
@@ -1467,14 +1468,20 @@ impl<'a, 'b, 'ctx> Cx<'a, 'b, 'ctx> {
         }
     }
 
-    fn println(&self, vals: &[BasicValueEnum<'ctx>]) -> R<BasicValueEnum<'ctx>> {
+    /// `io.println`, or `io.eprintln` with `elya_eprintln` (spec
+    /// 2026-12-12-elya-stderr E3).
+    fn println(
+        &self,
+        target: inkwell::values::FunctionValue<'ctx>,
+        vals: &[BasicValueEnum<'ctx>],
+    ) -> R<BasicValueEnum<'ctx>> {
         if vals.len() != 1 {
             return Err(CodegenError::Unsupported(
                 "io.println takes exactly one argument",
             ));
         }
         self.b
-            .build_call(self.lc.println, &[vals[0].into()], "pl")
+            .build_call(target, &[vals[0].into()], "pl")
             .map_err(internal)?;
         Ok(self.i64t().const_int(0, false).into())
     }
