@@ -1,4 +1,4 @@
-# Single-precision floats
+# Smaller floats
 
 `Float` is a 64-bit float. `Float32` is a 32-bit one, half the size, as
 graphics, GPUs and large arrays of numbers often want. This is the compiler
@@ -38,4 +38,27 @@ An extern function may take or give a `Float32`, as C's `float`:
 
 ```elya
 extern fn sqrtf(x: Float32) -> Float32
+```
+
+## Half and bfloat16
+
+`Float16` (IEEE half precision) and `BFloat16` (a float's range at a third
+of its precision, common in machine learning) work the same way, through
+`float16.*` and `bfloat16.*`: `of_float`, `to_float`, `of_bits`,
+`to_bits`, `add`, `sub`, `mul`, `div`, `sqrt`, `neg`, `lt`, `le`, `eq` and
+`to_string`.
+
+```elya
+pub fn main() {
+  let x = float16.of_float(65519.0)
+  io.println(float16.to_string(x))
+  io.println(float16.to_string(float16.of_float(65520.0)))
+  io.println(bfloat16.to_string(bfloat16.of_float(1.0e10)))
+}
+```
+
+```
+65500.0
+inf
+10000000000.0
 ```

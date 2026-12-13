@@ -1097,7 +1097,12 @@ records them; Rust's tests read the top level). Guide: docs/guide/c.md. Strings 
 `to_float`, `of_bits`, `to_bits`, `add`, `sub`, `mul`, `div`, `sqrt`,
 `neg`, `lt`, `le`, `eq`; no `==`; C's `float` for extern functions; soft
 floats on both boards; `to_string` (shortest, the runtime's Ryu search
-on the single's grid). Not yet: operators. `scripts/scale.sh`'s KNOWN
+on the single's grid). Not yet: operators. **Float16 and BFloat16** (spec
+2026-12-12-elya-small-floats): the same operations, conversions in the
+runtime's integers. Elya-only board programs live in
+`tests/boards/elya-only/`; the Rust tests' corpus skips `elya-only`
+directories and the resolver's builtin table compared with Rust's leaves
+out Elya-only builtins (8a209b0's gates failed on both). `scripts/scale.sh`'s KNOWN
 shapes are reported, not failed (CI timing put closures under the bound). `scripts/golden.sh` now names
 a program that gave no answer (f36dc60's Linux release run had one, unnamed).
 **The compiler in Elya's scale** (spec 2026-12-12-elya-scale):

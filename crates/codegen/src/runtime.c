@@ -683,6 +683,101 @@ void *elya_float32_to_string(int64_t tag, int64_t bits) {
     return elya_str_lit(tag, out, n);
 }
 
+/* Float16 and BFloat16 (spec 2026-12-12-elya-small-floats): conversions in
+ * integers alone, so a host, a board and every C library agree bit for bit.
+ * A format of `mant` fraction bits and `expbits` exponent bits. */
+static int64_t small_of_f64(int64_t bits, int mant, int expbits) {
+    uint64_t d = (uint64_t)bits;
+    uint64_t sign = (d >> 63) << (mant + expbits);
+    unsigned de = (unsigned)(d >> 52) & 2047;
+    uint64_t df = d & UINT64_C(0xfffffffffffff);
+    int64_t emask = (INT64_C(1) << expbits) - 1, bias = emask >> 1;
+    if (de == 2047) {
+        /* an infinity, or a quiet NaN */
+        return (int64_t)(sign | ((uint64_t)emask << mant) | (df ? (UINT64_C(1) << (mant - 1)) : 0));
+    }
+    if (de == 0) {
+        return (int64_t)sign; /* a double this small rounds to zero in both formats */
+    }
+    int64_t ue = (int64_t)de - 1023;
+    uint64_t sig = df | (UINT64_C(1) << 52);
+    int64_t drop = 52 - mant;
+    int sub = ue < 1 - bias;
+    if (sub) {
+        drop += (1 - bias) - ue;
+    }
+    if (drop >= 63) {
+        return (int64_t)sign;
+    }
+    uint64_t q = sig >> drop, rem = sig & ((UINT64_C(1) << drop) - 1), half = UINT64_C(1) << (drop - 1);
+    if (rem > half || (rem == half && (q & 1))) {
+        q++;
+    }
+    uint64_t out;
+    if (sub) {
+        out = q; /* a carry to 1 << mant is the least normal, as it should be */
+    } else {
+        out = ((uint64_t)(ue + bias) << mant) + q - (UINT64_C(1) << mant);
+        if ((out >> mant) >= (uint64_t)emask) {
+            out = (uint64_t)emask << mant; /* overflow: infinity */
+        }
+    }
+    return (int64_t)(sign | out);
+}
+
+static int64_t f64_of_small(int64_t v, int mant, int expbits) {
+    uint64_t u = (uint64_t)v;
+    uint64_t sign = ((u >> (mant + expbits)) & 1) << 63;
+    uint64_t emask = (UINT64_C(1) << expbits) - 1, bias = emask >> 1;
+    uint64_t e = (u >> mant) & emask, f = u & ((UINT64_C(1) << mant) - 1);
+    if (e == emask) {
+        return (int64_t)(sign | (UINT64_C(2047) << 52) | (f << (52 - mant)));
+    }
+    if (e == 0) {
+        if (f == 0) {
+            return (int64_t)sign;
+        }
+        /* subnormal: normalise */
+        int64_t ex = 1 - (int64_t)bias;
+        while (!(f & (UINT64_C(1) << mant))) {
+            f <<= 1;
+            ex--;
+        }
+        f &= (UINT64_C(1) << mant) - 1;
+        return (int64_t)(sign | ((uint64_t)(ex + 1023) << 52) | (f << (52 - mant)));
+    }
+    return (int64_t)(sign | ((e - bias + 1023) << 52) | (f << (52 - mant)));
+}
+
+int64_t elya_f16_of_float(int64_t bits) { return small_of_f64(bits, 10, 5); }
+int64_t elya_float_of_f16(int64_t v) { return f64_of_small(v, 10, 5); }
+int64_t elya_bf16_of_float(int64_t bits) { return small_of_f64(bits, 7, 8); }
+int64_t elya_float_of_bf16(int64_t v) { return f64_of_small(v, 7, 8); }
+
+static void *small_text(int64_t tag, int64_t v, int mant, int expbits) {
+    char out[64];
+    uint32_t u = (uint32_t)v;
+    int64_t n = (int64_t)elya_fmt_small(u, mant, expbits, out);
+    if (n == 3 && out[0] == 'N') {
+        memcpy(out, "nan", 3);
+    } else {
+        int point = 0;
+        for (int64_t i = 0; i < n; i++) {
+            if (out[i] == '.' || out[i] == 'i') {
+                point = 1;
+            }
+        }
+        if (!point) {
+            out[n] = '.';
+            out[n + 1] = '0';
+            n += 2;
+        }
+    }
+    return elya_str_lit(tag, out, n);
+}
+void *elya_f16_to_string(int64_t tag, int64_t v) { return small_text(tag, v, 10, 5); }
+void *elya_bf16_to_string(int64_t tag, int64_t v) { return small_text(tag, v, 7, 8); }
+
 /* `float.to_string` (D5): the literal text, as a fresh string. */
 void *elya_float_to_string(int64_t tag, int64_t bits) {
     char buf[1100];

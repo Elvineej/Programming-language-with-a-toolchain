@@ -1218,3 +1218,6 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-12: extern functions (calling C) in the compiler in Elya, with
   `--link`; tests/golden/elya-only/ for what Rust's frozen compiler lacks.
 - 2026-12-12: extern strings; Float32 (compiler in Elya only), on both boards.
+- 2026-12-13: the Rust twin tests skip what only the compiler in Elya has;
+  Float16 and BFloat16 (redone after a container restart wiped the
+  uncommitted work).

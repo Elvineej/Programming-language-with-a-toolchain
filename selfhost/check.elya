@@ -329,6 +329,8 @@ fn shape_not_data(adts: List(Adt), t: Ty, ps: List(Int), seen: List(String)) -> 
   match t {
     TFn(_, _, _) -> Why("a function type", seen)
     TB(6) -> Why("a `Float32`", seen)
+    TB(7) -> Why("a `Float16`", seen)
+    TB(8) -> Why("a `BFloat16`", seen)
     TVar(v) -> Why(if has_int(ps, v) { "" } else { "a type not known to be data" }, seen)
     TCon(n, args) -> match shapes_not_data(adts, args, ps, seen) {
       Why(w, seen2) -> if w != "" { Why(w, seen2) } else { decl_not_data(adts, n, seen2) }
@@ -751,6 +753,8 @@ fn eq_resolved(s: St, t: Ty, o: Span2) -> R(String) {
     TFn(_, _, _) -> R("functions", s)
     // Spec 2026-12-12-elya-float32 F3: compared by `float32.eq`.
     TB(6) -> R("`Float32` numbers (compare them with `float32.eq`)", s)
+    TB(7) -> R("`Float16` numbers (compare them with `float16.eq`)", s)
+    TB(8) -> R("`BFloat16` numbers (compare them with `bfloat16.eq`)", s)
     // An operation caught by `with any` is data; its answer type is an
     // index, not a field.
     TCon("$Op", _) -> R("", s)
@@ -1838,7 +1842,7 @@ fn is_lower(name: String) -> Bool {
 fn base_ty(b: Int) -> Ty { if b == 5 { TCon("Buffer", Nil) } else { TB(b) } }
 fn base_code(name: String) -> Int {
   if name == "Int" { 0 } else { if name == "Float" { 1 } else { if name == "Bool" { 2 } else {
-    if name == "String" { 3 } else { if name == "Unit" { 4 } else { if name == "Buffer" { 5 } else { if name == "Float32" { 6 } else { 0 - 1 } } } } } } }
+    if name == "String" { 3 } else { if name == "Unit" { 4 } else { if name == "Buffer" { 5 } else { if name == "Float32" { 6 } else { if name == "Float16" { 7 } else { if name == "BFloat16" { 8 } else { 0 - 1 } } } } } } } } }
 }
 fn ann_vars(s: St) -> R(List(Named)) {
   match get_cx(s) { R(Ctx(vs, _, _, _, _, _), s2) -> R(vs, s2) }
@@ -2699,7 +2703,7 @@ fn infer_args(s: St, args: List(Sp(Expr)), env: List(Entry), acc: List(Ty), amb:
 // arms), or no parameters and an error for the others.
 type Sig { Sig(List(Ty), Ty), NoSig }
 fn pure_builtin(m: String, n: String) -> Sig {
-  if m == "float32" { float32_sig(n) } else {
+  if m == "float32" { float32_sig(n, TB(6)) } else { if m == "float16" { float32_sig(n, TB(7)) } else { if m == "bfloat16" { float32_sig(n, TB(8)) } else {
   if (m == "int" || m == "float") && n == "to_string" { Sig(Cons(if m == "int" { TB(0) } else { TB(1) }, Nil), TB(3)) } else {
     if m == "float" && (n == "of_int" || n == "of_bits") { Sig(Cons(TB(0), Nil), TB(1)) } else {
     if m == "float" && n == "parse" { Sig(Cons(TB(3), Nil), TB(1)) } else {
@@ -2717,11 +2721,12 @@ fn pure_builtin(m: String, n: String) -> Sig {
       }
     }
   } }
-  }
+  } } }
 }
 // `float32.*` (spec 2026-12-12-elya-float32 F2), pure.
-fn float32_sig(n: String) -> Sig {
-  let f = TB(6)
+// `float16.*` and `bfloat16.*` the same on their types (spec
+// 2026-12-12-elya-small-floats).
+fn float32_sig(n: String, f: Ty) -> Sig {
   if n == "of_float" { Sig(Cons(TB(1), Nil), f) } else { if n == "to_float" { Sig(Cons(f, Nil), TB(1)) } else {
   if n == "of_bits" { Sig(Cons(TB(0), Nil), f) } else { if n == "to_bits" { Sig(Cons(f, Nil), TB(0)) } else {
   if n == "sqrt" || n == "neg" { Sig(Cons(f, Nil), f) } else {
@@ -4546,7 +4551,7 @@ fn show_labs(ls: List(Lab), acc: String) -> String {
 fn show(t: Ty, names: Names) -> Shown {
   match t {
     TVar(v) -> name_of(names, v)
-    TB(c) -> Shown(if c == 0 { "Int" } else { if c == 1 { "Float" } else { if c == 2 { "Bool" } else { if c == 3 { "String" } else { if c == 6 { "Float32" } else { "Unit" } } } } }, names)
+    TB(c) -> Shown(if c == 0 { "Int" } else { if c == 1 { "Float" } else { if c == 2 { "Bool" } else { if c == 3 { "String" } else { if c == 6 { "Float32" } else { if c == 7 { "Float16" } else { if c == 8 { "BFloat16" } else { "Unit" } } } } } } }, names)
     // A row argument is its row: `Task({Log | a})`, not its phantom.
     TFn(Nil, rw, TCon("$Row", Nil)) -> write_row(rw, names)
     // A `with any` clause's operation: `Op(t / {E})`.

@@ -126,7 +126,7 @@ type MR(a) { MR(a, MState) }
 // value is laid out: the key of an instance, of a type or of a function.
 pub fn key_of(t: Ty) -> String {
   match t {
-    TB(c) -> if c == 0 { "Int" } else { if c == 1 { "Float" } else { if c == 2 { "Bool" } else { if c == 3 { "String" } else { if c == 6 { "Float32" } else { "Unit" } } } } }
+    TB(c) -> if c == 0 { "Int" } else { if c == 1 { "Float" } else { if c == 2 { "Bool" } else { if c == 3 { "String" } else { if c == 6 { "Float32" } else { if c == 7 { "Float16" } else { if c == 8 { "BFloat16" } else { "Unit" } } } } } } }
     TFn(ps, _, r) -> "fn(" <> keys(ps) <> ") -> " <> key_of(r)
     TCon(n, Nil) -> n
     TCon(n, args) -> n <> "(" <> keys(args) <> ")"

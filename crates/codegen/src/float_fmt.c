@@ -467,6 +467,29 @@ size_t elya_fmt_f32(uint32_t u, char *out)
     return fmt_shortest(sig, e, frac == 0 && exp > 1, out, pos);
 }
 
+/* A half (`Float16`) or a bfloat16 (`BFloat16`) (spec
+ * 2026-12-12-elya-small-floats S3): `mant` stored fraction bits, `expbits`
+ * exponent bits, the exponent field all ones meaning infinity or NaN. */
+size_t elya_fmt_small(uint32_t u, int mant, int expbits, char *out)
+{
+    uint32_t frac = u & ((1u << mant) - 1);
+    unsigned emask = (1u << expbits) - 1;
+    unsigned exp = (u >> mant) & emask;
+    int bias = (int)(emask >> 1);
+    size_t pos = 0;
+    if (exp == emask && frac) {
+        out[0] = 'N'; out[1] = 'a'; out[2] = 'N'; return 3;
+    }
+    if ((u >> (mant + expbits)) & 1) out[pos++] = '-';
+    if (exp == emask) {
+        out[pos++] = 'i'; out[pos++] = 'n'; out[pos++] = 'f'; return pos;
+    }
+    if (!exp && !frac) { out[pos++] = '0'; return pos; }
+    uint64_t sig = exp ? (uint64_t)frac + (UINT64_C(1) << mant) : frac;
+    int e = (exp ? (int)exp : 1) - bias - mant - 2;
+    return fmt_shortest(sig, e, frac == 0 && exp > 1, out, pos);
+}
+
 /* The shortest digits for the value `sig * 2^(e+2)`, whose neighbours are
  * a step of 4 away on the grid `center = sig * 4` (a step of 2 below when
  * `tight` holds: a power of two whose lower neighbour is closer). */
