@@ -40,7 +40,7 @@ fn usage() -> String {
     "  elya run --record <trace> <file.elya> [-- <args>...]\n" <>
     "                                        Run, recording the host's answers.\n" <>
     "  elya run --replay <trace> <file.elya> Run again from a recorded trace.\n" <>
-    "  elya build <file.elya> [-o <out>] [--target host|cortex-m3|riscv32]\n" <>
+    "  elya build <file.elya> [-o <out>] [--target host|cortex-m3|riscv32|wasm32]\n" <>
     "                                        Compile and link a program.\n" <>
     "  elya check <file.elya>                Check a program without building it.\n" <>
     "  elya <pass> --dump <file.elya>        A pass's dump: parse, resolve, check, exhaust,\n" <>
@@ -309,9 +309,31 @@ fn error_lines(t: String, st: Int, i: Int) -> String {
     } else { error_lines(t, st, i + 1) }
   }
 }
-// `--target`: host (the default), cortex-m3 or riscv32.
+// `--target`: host (the default), cortex-m3, riscv32 or wasm32.
 fn target() -> String { flag_value(2, "--target", "host") }
-fn known_target(t: String) -> Bool { t == "host" || t == "cortex-m3" || t == "riscv32" }
+// WebAssembly (spec 2026-12-13-elya-webassembly W1): clang for wasm32 with
+// tail calls, the runtime freestanding, `mem.c` and the platform's
+// `board.c`, linked by wasm-ld with a 256 MiB stack; run it with node and
+// `run.mjs` beside the board file.
+fn for_wasm(text: String, out: String, runtime: String) -> Made {
+  let ll = out <> ".ll"
+  io.write_file(ll, text)
+  let dir = default_boards()
+  let cc = "clang\n--target=wasm32-unknown-unknown\n-mtail-call\n-O2\n-w\n-c\n"
+  let c = "-DELYA_FREESTANDING\n-ffreestanding\n-nostdlib\n-fshort-enums\n"
+  let st = compile_all(Cons2(cc <> ll <> "\n-o\n" <> out <> ".o",
+    Cons2(cc <> c <> runtime <> "/runtime.c\n-o\n" <> out <> ".runtime.o",
+    Cons2(cc <> c <> dir <> "/common/mem.c\n-o\n" <> out <> ".mem.o",
+    Cons2(cc <> c <> dir <> "/wasm32/board.c\n-o\n" <> out <> ".board.o", End2)))))
+  if st != 0 { io.eprintln("elya: build: clang exited " <> int.to_string(st))
+    Made(1, "") } else {
+    let status = io.run("wasm-ld\n--no-entry\n-z\nstack-size=268435456\n-o\n" <> out <> "\n" <> out <> ".o\n" <> out <> ".runtime.o\n" <> out <> ".mem.o\n" <> out <> ".board.o" <> link_args(2))
+    if status == 0 { io.println("built " <> out)
+      Made(0, "") } else { io.eprintln("elya: build: the link exited " <> int.to_string(status))
+      Made(1, "") }
+  }
+}
+fn known_target(t: String) -> Bool { t == "host" || t == "cortex-m3" || t == "riscv32" || t == "wasm32" }
 // A board's build (spec 2026-12-12-elya-board-targets B1): the IR made for
 // it, clang for its processor on the IR, the runtime freestanding, `mem.c`,
 // the board's `board.c` and `startup.s`, then its GCC links them with its
@@ -322,7 +344,7 @@ fn for_board(ir: String, out: String, runtime: String) -> Made {
   match board.for_board(ir, b) {
     BRefused(w) -> { io.eprintln("elya: build: unsupported " <> w)
       Made(1, "") }
-    BOk(text) -> {
+    BOk(text) -> if b == "wasm32" { for_wasm(text, out, runtime) } else {
       let ll = out <> ".ll"
       io.write_file(ll, text)
       let dir = default_boards()
@@ -375,7 +397,7 @@ pub fn main() / {IO} {
         2 } else {
       match made(Opts(file, "", "", flag_value(2, "--std", default_std())), False, has_flag(2, "--dump"), True) { Made(status, _) -> status } }
     } else {
-      match build(Opts(file, flag_value(2, "-o", stem(file) <> (if target() != "host" { ".elf" } else { if io.os() == "windows" { ".exe" } else { "" } })), flag_value(2, "--runtime", default_runtime()), flag_value(2, "--std", default_std())), False, has_flag(2, "--dump")) { Made(status, _) -> status }
+      match build(Opts(file, flag_value(2, "-o", stem(file) <> (if target() == "wasm32" { ".wasm" } else { if target() != "host" { ".elf" } else { if io.os() == "windows" { ".exe" } else { "" } } })), flag_value(2, "--runtime", default_runtime()), flag_value(2, "--std", default_std())), False, has_flag(2, "--dump")) { Made(status, _) -> status }
     } }
   } } } } } } } })
 }

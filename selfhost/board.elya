@@ -88,7 +88,29 @@ fn words(xs: BArgs) -> Int { match xs { BAEnd -> 0  BACons(BArg(t, _), rest) -> 
 // `ret` passes the word through).
 type BSt { BSt(Int, String, String, BStrs) }
 
-pub fn for_board(ir: String, board: String) -> BIr { lines(ir, board, 0, 0, BSt(0, "", "", BSEnd), buffer.new()) }
+pub fn for_board(ir: String, board: String) -> BIr { if board == "wasm32" { BOk(for_wasm(ir)) } else { lines(ir, board, 0, 0, BSt(0, "", "", BSEnd), buffer.new()) } }
+
+// WebAssembly (spec 2026-12-13-elya-webassembly W1): its back end has no
+// `tailcc`, but with tail calls on (`-mtail-call`) a call marked `tail` in
+// tail position is a `return_call`, whatever the two signatures, since a
+// WebAssembly call needs no stack of the caller's to be popped. So every
+// `tailcc` goes, and `musttail` (which LLVM checks for matching
+// signatures) becomes `tail`. Every function `nounwind`, as on a board.
+fn for_wasm(ir: String) -> String { buffer.finish(wasm_scan(ir, 0, 0, buffer.new())) }
+fn wasm_scan(ir: String, st: Int, i: Int, out: Buffer) -> Buffer {
+  if i >= string.length(ir) { if st < i { buffer.push(out, wasm_line(string.slice(ir, st, i))) } else { out } } else {
+    if string.byte_at(ir, i) == 10 { wasm_scan(ir, i + 1, i + 1, buffer.push(out, wasm_line(string.slice(ir, st, i)) <> "\n")) } else { wasm_scan(ir, st, i + 1, out) }
+  }
+}
+fn wasm_line(l: String) -> String {
+  let a = replace(replace(replace(l, "musttail call tailcc ", "tail call "), "call tailcc ", "call "), " tailcc ", " ")
+  if starts(a, "define ") && ends(a, " {") && find(a, " nounwind", 0) < 0 { string.slice(a, 0, string.length(a) - 2) <> " nounwind {" } else { a }
+}
+// Each `p` in `s` replaced by `r`.
+fn replace(s: String, p: String, r: String) -> String {
+  let k = find(s, p, 0)
+  if k < 0 { s } else { string.slice(s, 0, k) <> r <> replace(string.slice(s, k + string.length(p), string.length(s)), p, r) }
+}
 
 fn lines(ir: String, board: String, st: Int, i: Int, s: BSt, out: Buffer) -> BIr {
   if i >= string.length(ir) { BOk(buffer.finish(if st < i { buffer.push(out, string.slice(ir, st, i)) } else { out })) } else {

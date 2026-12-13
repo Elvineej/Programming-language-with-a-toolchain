@@ -1,0 +1,6 @@
+status 0 stdout 54 stderr 15
+status 0
+built w.wasm
+hello from WebAssembly
+status 3
+and its stderr

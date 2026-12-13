@@ -22,8 +22,9 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq llvm-18-dev libpolly-18-dev clang-18 libzstd-dev zlib1g-dev \
-            qemu-system-arm qemu-system-misc gcc-arm-none-eabi gcc-riscv64-unknown-elf
+            qemu-system-arm qemu-system-misc gcc-arm-none-eabi gcc-riscv64-unknown-elf lld-18
           sudo ln -sf /usr/bin/clang-18 /usr/local/bin/clang
+          sudo ln -sf /usr/lib/llvm-18/bin/wasm-ld /usr/local/bin/wasm-ld
           echo "LLVM_SYS_180_PREFIX=/usr/lib/llvm-18" >> "$GITHUB_ENV"
           /usr/lib/llvm-18/bin/llvm-config --version
           clang --version

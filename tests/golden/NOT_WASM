@@ -1,0 +1,10 @@
+# Golden programs the WebAssembly build gets wrong or refuses (spec
+# 2026-12-13-elya-webassembly W4): each must still differ, so the list
+# only shrinks. The six NOT_SELFHOSTED programs, which the back end in Elya
+# refuses by name:
+any_handler-18276.elya
+codegen_native_any-18643.elya
+codegen_native_std_async-5639.elya
+captured-88504ba42a3b506b.elya
+captured-4c9e855c28d5f65c.elya
+captured-0f401c3f9638024c.elya

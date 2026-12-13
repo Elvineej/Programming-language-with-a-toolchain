@@ -1102,7 +1102,11 @@ on the single's grid). Not yet: operators. **Float16 and BFloat16** (spec
 runtime's integers. Elya-only board programs live in
 `tests/boards/elya-only/`; the Rust tests' corpus skips `elya-only`
 directories and the resolver's builtin table compared with Rust's leaves
-out Elya-only builtins (8a209b0's gates failed on both). `scripts/scale.sh`'s KNOWN
+out Elya-only builtins (8a209b0's gates failed on both). **WebAssembly** (spec
+2026-12-13-elya-webassembly): `build --target wasm32` (clang, wasm-ld, the
+board pass with no `tailcc` and `tail` for `musttail`), a platform file and
+`run.mjs` for node; `scripts/wasm.sh` runs the golden programs that need no
+host: 1,192 agree, the six NOT_SELFHOSTED ones in `tests/golden/NOT_WASM`. `scripts/scale.sh`'s KNOWN
 shapes are reported, not failed (CI timing put closures under the bound). `scripts/golden.sh` now names
 a program that gave no answer (f36dc60's Linux release run had one, unnamed).
 **The compiler in Elya's scale** (spec 2026-12-12-elya-scale):

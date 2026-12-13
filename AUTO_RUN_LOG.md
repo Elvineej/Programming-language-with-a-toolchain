@@ -1221,3 +1221,5 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-13: the Rust twin tests skip what only the compiler in Elya has;
   Float16 and BFloat16 (redone after a container restart wiped the
   uncommitted work).
+- 2026-12-13: WebAssembly target (wasm32), scripts/wasm.sh, 1,192 golden
+  programs agree under node.
