@@ -77,3 +77,10 @@ zero byte reaches C cut there. C's own output (`puts`) is buffered apart
 from Elya's `io.println`, so the two may interleave out of order.
 `tests/golden/elya-only/extern_strings.elya`: `strlen`, `strstr` (found,
 not found), `strchr`, a concatenated argument.
+
+Board programs that use what only the compiler in Elya has live in
+`tests/boards/elya-only/` (`scripts/boards.sh` runs them with the rest). The
+Rust tests' corpus of programs, which checks the compiler in Elya's front
+end against Rust's, skips any `elya-only` directory, and the resolver's
+builtin table compared with Rust's leaves out the builtins only this
+compiler has (8a209b0's gates failed both comparisons on Float32).

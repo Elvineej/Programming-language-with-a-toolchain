@@ -115,6 +115,11 @@ fn sources(dir: &Path, extension: &str, recurse: bool, out: &mut Vec<PathBuf>) {
         if path.ends_with("tests/golden") {
             continue;
         }
+        // What only the compiler in Elya has: Rust's front end, frozen, has
+        // no twin to agree with (spec 2026-12-12-elya-extern-functions X5).
+        if path.file_name().is_some_and(|n| n == "elya-only") {
+            continue;
+        }
         if recurse && path.is_dir() {
             sources(&path, extension, true, out);
         } else if path.extension().is_some_and(|ext| ext == extension) {

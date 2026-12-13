@@ -1382,9 +1382,19 @@ pub fn resolved_full(file: String, std: String, full: Bool) -> Resolved {
 }
 
 // `--tables`: the builtin tables, one a line, for their Rust twins' test.
+// The builtins Rust's resolver has too: the ones only this compiler has
+// (Float32 and the small floats, spec 2026-12-12-elya-float32) are left out
+// of the tables compared with Rust's, which is frozen.
+fn rust_twins(xs: List(String)) -> List(String) {
+  match xs {
+    Nil -> Nil
+    Cons(x, rest) -> if starts(x, "float32.") || starts(x, "float16.") || starts(x, "bfloat16.") { rust_twins(rest) } else { Cons(x, rust_twins(rest)) }
+  }
+}
+fn starts(s: String, p: String) -> Bool { string.length(s) >= string.length(p) && string.slice(s, 0, string.length(p)) == p }
 fn table_line(name: String, xs: List(String)) -> String { name <> ":" <> join(xs, " ") <> "\n" }
 fn tables() -> String {
-  table_line("builtins", builtin_names()) <> table_line("INT_BINARY_BUILTINS", int_binary_builtins()) <>
+  table_line("builtins", rust_twins(builtin_names())) <> table_line("INT_BINARY_BUILTINS", int_binary_builtins()) <>
   table_line("FLOAT_CONVERSIONS", float_conversions()) <> table_line("STRING_BUILTINS", string_builtins()) <>
   table_line("BUFFER_BUILTINS", buffer_builtins()) <> table_line("ARRAY_BUILTINS", array_builtins()) <>
   table_line("IO_BUILTINS", io_builtins()) <> table_line("BUILTIN_MODULES", builtin_modules()) <>

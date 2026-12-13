@@ -20,7 +20,7 @@ case $elya in /*) ;; *) elya="$PWD/$elya" ;; esac
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 failed=0 agreed=0
-for src in "$root"/tests/boards/*.elya; do
+for src in "$root"/tests/boards/*.elya "$root"/tests/boards/elya-only/*.elya; do
     name=$(basename "$src" .elya)
     work="$scratch/$name"
     mkdir "$work"

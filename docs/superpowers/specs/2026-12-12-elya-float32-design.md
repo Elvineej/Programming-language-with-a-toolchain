@@ -73,5 +73,5 @@ operator overloading (type classes, later on the roadmap); `parse`.
   double's text: 0.1, 0.1 + 0.2 (`0.3` in single), 1/3, 2^24 and 2^24 + 1,
   1e20, the largest single, the smallest subnormal and normal, a tie, the
   infinities and NaN.
-- `tests/boards/float32.elya` and `float32_text.elya` on both boards' soft
+- `tests/boards/elya-only/float32.elya` and `float32_text.elya` on both boards' soft
   floats.
