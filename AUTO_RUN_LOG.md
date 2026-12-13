@@ -1223,3 +1223,4 @@ below is left for the next run except the "computed callee" note.
   uncommitted work).
 - 2026-12-13: WebAssembly target (wasm32), scripts/wasm.sh, 1,192 golden
   programs agree under node.
+- 2026-12-13: constants (`const`), worked out while compiling.

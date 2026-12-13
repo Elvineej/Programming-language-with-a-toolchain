@@ -1,0 +1,10 @@
+// What a constant may not be (spec 2026-12-13-elya-constants): defined
+// through itself, overflowing, of another type than written, worked out at
+// run time, or named as a function is. Each is reported once, where defined.
+const a = b + 1
+const b = a
+const big = 9223372036854775807 + 1
+const ratio: Float = 3
+const args = io.arg_count()
+const main = 1
+pub fn main() { io.println(int.to_string(a + big)) }

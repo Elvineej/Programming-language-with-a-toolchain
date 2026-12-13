@@ -233,6 +233,8 @@ fn starts_decl(borrow ts: Array(Token), src: String, i: Int) -> Bool {
   let k = tk(ts, src, i)
   k == 3 || k == 6 || k == 9 || k == 10 || k == 13 || (k == 4 && tk(ts, src, i + 1) == 24) || at_extern(ts, src, i)
 }
+// (`const` is not a place recovery stops at, as Rust's parser, frozen, has
+// none: after an error, a constant's declaration is skipped with the rest.)
 // `extern fn` or `extern "name" fn` (spec 2026-12-12-elya-extern-functions):
 // `extern` is a word only there, so a program may still name a value so.
 fn at_extern(borrow ts: Array(Token), src: String, i: Int) -> Bool {
@@ -1167,7 +1169,7 @@ fn module_continue(borrow ts: Array(Token), src: String, s: State, before: Int, 
 }
 fn parse_module(borrow ts: Array(Token), src: String, s: State, imports: List(Sp(Import)), decls: List(Sp(Decl))) -> Read(Module) {
   let k = peek(ts, src, s)
-  if k < 0 { Read(Module(rev(imports), rev(decls)), s) } else {
+  if k < 0 { constants(Module(rev(imports), rev(decls)), src, s) } else {
     let before = state_pos(s)
     let s = set_decl(s, before)
     let reported = state_raised(s)
@@ -1177,6 +1179,14 @@ fn parse_module(borrow ts: Array(Token), src: String, s: State, imports: List(Sp
         Failed(s) -> module_continue(ts, src, module_failed(ts, src, s, reported), before, imports, decls)
       }
     } else {
+      if k == 20 || (k == 3 && tk(ts, src, before + 1) == 20) {
+        let s2 = if k == 3 { bump(ts, src, s) } else { s }
+        let r = if k == 3 { err(ts, src, s, "a constant belongs to its file: `pub const` is not there yet") } else { parse_const(ts, src, s2) }
+        match r {
+          Read(d, s) -> module_continue(ts, src, s, before, imports, Cons(d, decls))
+          Failed(s) -> module_continue(ts, src, module_failed(ts, src, s, reported), before, imports, decls)
+        }
+      } else {
       if at_extern(ts, src, before) || (k == 3 && at_extern(ts, src, before + 1)) {
         let fs = if k == 3 { bump(ts, src, s) } else { s }
         match parse_extern(ts, src, fs, k == 3, start_at(ts, src, s)) {
@@ -1211,8 +1221,249 @@ fn parse_module(borrow ts: Array(Token), src: String, s: State, imports: List(Sp
         }
       }
       }
+      }
     }
   }
+}
+
+// ---- Constants (spec 2026-12-13-elya-constants) -----------------------------
+// `const name [: T] = expr` at the top level: worked out while compiling, and
+// each use of the name (not hidden by a local of that name) replaced by the
+// value, so nothing after the parser sees a constant. Held meanwhile as a
+// function named `$const:name` whose body is the expression.
+fn parse_const(borrow ts: Array(Token), src: String, s: State) -> Read(Sp(Decl)) {
+  let start = start_at(ts, src, s)
+  match decl_lower(ts, src, bump(ts, src, s), "expected constant name") {
+    Failed(s) -> Failed(s)
+    Read(name, s) -> {
+      let ann = if peek(ts, src, s) == 58 {
+        match parse_type(ts, src, bump(ts, src, s)) { Read(t, s) -> Read(Yes(t), s) Failed(s) -> Failed(s) }
+      } else { Read(No, s) }
+      match ann {
+        Failed(s) -> Failed(s)
+        Read(ann, s) -> if peek(ts, src, s) != 51 { err(ts, src, s, "expected `=` in a constant") } else {
+          match parse_expr(ts, src, bump(ts, src, s), 0, True) {
+            Failed(s) -> Failed(s)
+            Read(value, s) -> Read(Sp(DFn(False, "$const:" <> sp_node(name), Nil, No, ann, Sp(Block(Nil, Yes(value)), sp_start(value), sp_end(value))), start, sp_end(value)), s)
+          }
+        }
+      }
+    }
+  }
+}
+// A string as the source writes it between its quotes (escapes as written).
+type CVal { CInt(Int), CFloat(Int), CStr(String), CBool(Bool), CUnit, CFailed }
+type CDef { CDef(String, Maybe(Sp(TypeAnn)), Sp(Expr), Int, Int) }
+type CRes { COk(CVal), CErr(String, Int, Int) }
+type CNamed { CNamed(String, CVal) }
+fn is_const_name(n: String) -> Bool { string.length(n) > 7 && string.slice(n, 0, 7) == "$const:" }
+fn const_defs(ds: List(Sp(Decl)), acc: List(CDef)) -> List(CDef) {
+  match ds {
+    Nil -> rev(acc)
+    Cons(Sp(DFn(_, n, _, _, ann, Sp(Block(_, Yes(e)), _, _)), a, b), rest) -> if is_const_name(n) { const_defs(rest, Cons(CDef(string.slice(n, 7, string.length(n)), ann, e, a, b), acc)) } else { const_defs(rest, acc) }
+    Cons(_, rest) -> const_defs(rest, acc)
+  }
+}
+fn other_decls(ds: List(Sp(Decl))) -> List(Sp(Decl)) {
+  match ds {
+    Nil -> Nil
+    Cons(d, rest) -> match d { Sp(DFn(_, n, _, _, _, _), _, _) -> if is_const_name(n) { other_decls(rest) } else { Cons(d, other_decls(rest)) }  _ -> Cons(d, other_decls(rest)) }
+  }
+}
+fn fn_names(ds: List(Sp(Decl))) -> List(String) {
+  match ds { Nil -> Nil  Cons(Sp(DFn(_, n, _, _, _, _), _, _), rest) -> Cons(n, fn_names(rest))  Cons(_, rest) -> fn_names(rest) }
+}
+fn cdef_names(cs: List(CDef)) -> List(String) { match cs { Nil -> Nil  Cons(CDef(n, _, _, _, _), rest) -> Cons(n, cdef_names(rest)) } }
+fn str_in(xs: List(String), x: String) -> Bool { match xs { Nil -> False  Cons(y, rest) -> y == x || str_in(rest, x) } }
+// The module with each constant worked out and put in place, or the
+// constants' errors (E0110) and the module without them.
+fn constants(m: Module, src: String, s: State) -> Read(Module) {
+  match m {
+    Module(imps, ds) -> {
+      let cs = const_defs(ds, Nil)
+      match cs {
+        Nil -> Read(m, s)
+        _ -> {
+          let rest = other_decls(ds)
+          match const_values(cs, cs, fn_names(rest), Nil, s, src) {
+            CVals(vals, s2) -> Read(Module(imps, subst_decls(rest, vals)), s2)
+          }
+        }
+      }
+    }
+  }
+}
+type CVals { CVals(List(CNamed), State) }
+fn const_values(all: List(CDef), cs: List(CDef), fns: List(String), vals: List(CNamed), s: State, src: String) -> CVals {
+  match cs {
+    Nil -> CVals(vals, s)
+    Cons(CDef(n, ann, e, a, b), rest) -> {
+      let s1 = if str_in(fns, n) { push_diag(s, src, "E0110", a, b, "`" <> n <> "` is both a constant and a function") } else {
+        if count_name(cdef_names(all), n) > 1 && first_def(all, n) != a { push_diag(s, src, "E0110", a, b, "the constant `" <> n <> "` is declared twice") } else { s }
+      }
+      match const_eval(all, e, Cons(n, Nil)) {
+        CErr(why, ea, eb) -> const_values(all, rest, fns, Cons(CNamed(n, CFailed), vals), push_diag(s1, src, "E0110", ea, eb, why), src)
+        COk(v) -> match ann {
+          Yes(Sp(TypeAnn(t, _, _), ta, tb)) -> if cval_type(v) == t { const_values(all, rest, fns, Cons(CNamed(n, v), vals), s1, src) } else {
+            const_values(all, rest, fns, Cons(CNamed(n, CFailed), vals), push_diag(s1, src, "E0110", ta, tb, "the constant `" <> n <> "` is " <> article(cval_type(v)) <> ", not " <> t), src)
+          }
+          No -> const_values(all, rest, fns, Cons(CNamed(n, v), vals), s1, src)
+        }
+      }
+    }
+  }
+}
+fn count_name(xs: List(String), n: String) -> Int { match xs { Nil -> 0  Cons(x, rest) -> (if x == n { 1 } else { 0 }) + count_name(rest, n) } }
+fn first_def(cs: List(CDef), n: String) -> Int { match cs { Nil -> 0 - 1  Cons(CDef(m, _, _, a, _), rest) -> if m == n { a } else { first_def(rest, n) } } }
+fn cval_type(v: CVal) -> String { match v { CInt(_) -> "Int"  CFloat(_) -> "Float"  CStr(_) -> "String"  CBool(_) -> "Bool"  CUnit -> "Unit"  CFailed -> "?" } }
+fn article(t: String) -> String { if t == "Int" { "an Int" } else { "a " <> t } }
+fn find_def(cs: List(CDef), n: String) -> Maybe(CDef) { match cs { Nil -> No  Cons(CDef(m, ann, e, a, b), rest) -> if m == n { Yes(CDef(m, ann, e, a, b)) } else { find_def(rest, n) } } }
+// An expression worked out: literals, other constants (`visiting` the ones
+// on the way, for a cycle), the operators, `if`, and a block of one value.
+fn const_eval(cs: List(CDef), e: Sp(Expr), visiting: List(String)) -> CRes {
+  match e {
+    Sp(x, a, b) -> match x {
+      EInt(n) -> COk(CInt(n))
+      EFloat(f) -> COk(CFloat(f))
+      EStr(t) -> COk(CStr(string.slice(t, 1, string.length(t) - 1)))
+      EBool(v) -> COk(CBool(v))
+      EUnit -> COk(CUnit)
+      EVar(n) -> if str_in(visiting, n) { CErr("the constant `" <> n <> "` is defined through itself", a, b) } else {
+        match find_def(cs, n) {
+          No -> CErr("`" <> n <> "` is not a constant: a constant is worked out while compiling, from literals and other constants", a, b)
+          Yes(CDef(_, _, ce, _, _)) -> const_eval(cs, ce, Cons(n, visiting))
+        }
+      }
+      EBlock(Block(Nil, Yes(inner))) -> const_eval(cs, inner, visiting)
+      EUnary(op, v) -> match const_eval(cs, v, visiting) { CErr(w, ea, eb) -> CErr(w, ea, eb)  COk(cv) -> c_unary(op, cv, a, b) }
+      EBinary(op, l, r) -> if op == "&&" || op == "||" {
+        match const_eval(cs, l, visiting) {
+          CErr(w, ea, eb) -> CErr(w, ea, eb)
+          COk(CBool(lv)) -> if (op == "&&" && !lv) || (op == "||" && lv) { COk(CBool(lv)) } else { match const_eval(cs, r, visiting) { COk(CBool(rv)) -> COk(CBool(rv))  CErr(w, ea, eb) -> CErr(w, ea, eb)  _ -> CErr("`" <> op <> "` takes Bools", a, b) } }
+          _ -> CErr("`" <> op <> "` takes Bools", a, b)
+        }
+      } else {
+        match const_eval(cs, l, visiting) {
+          CErr(w, ea, eb) -> CErr(w, ea, eb)
+          COk(lv) -> match const_eval(cs, r, visiting) { CErr(w, ea, eb) -> CErr(w, ea, eb)  COk(rv) -> c_binary(op, lv, rv, a, b) }
+        }
+      }
+      EIf(c, Sp(Block(Nil, Yes(t)), _, _), Sp(Block(Nil, Yes(f)), _, _)) -> match const_eval(cs, c, visiting) {
+        CErr(w, ea, eb) -> CErr(w, ea, eb)
+        COk(CBool(v)) -> const_eval(cs, if v { t } else { f }, visiting)
+        _ -> CErr("an `if` takes a Bool", a, b)
+      }
+      _ -> CErr("a constant is worked out while compiling: only literals, other constants, operators and `if` here", a, b)
+    }
+  }
+}
+fn i_max() -> Int { 9223372036854775807 }
+fn i_min() -> Int { 0 - 9223372036854775807 - 1 }
+fn c_unary(op: String, v: CVal, a: Int, b: Int) -> CRes {
+  match v {
+    CInt(n) -> if op == "-" { if n == i_min() { CErr("this overflows an Int", a, b) } else { COk(CInt(0 - n)) } } else { CErr("`" <> op <> "` does not take an Int", a, b) }
+    CFloat(f) -> if op == "-" { COk(CFloat(int.xor(f, i_min()))) } else { CErr("`" <> op <> "` does not take a Float", a, b) }
+    CBool(x) -> if op == "!" { COk(CBool(!x)) } else { CErr("`" <> op <> "` does not take a Bool", a, b) }
+    _ -> CErr("`" <> op <> "` does not take this value", a, b)
+  }
+}
+fn add_over(x: Int, y: Int) -> Bool { (y > 0 && x > i_max() - y) || (y < 0 && x < i_min() - y) }
+fn sub_over(x: Int, y: Int) -> Bool { (y < 0 && x > i_max() + y) || (y > 0 && x < i_min() + y) }
+fn mul_over(x: Int, y: Int) -> Bool {
+  if x > 0 { if y > 0 { x > i_max() / y } else { y < i_min() / x } } else {
+    if y > 0 { x < i_min() / y } else { x != 0 && y < i_max() / x }
+  }
+}
+fn c_binary(op: String, l: CVal, r: CVal, a: Int, b: Int) -> CRes {
+  match l {
+    CInt(x) -> match r {
+      CInt(y) -> if op == "+" { if add_over(x, y) { CErr("this overflows an Int", a, b) } else { COk(CInt(x + y)) } } else {
+        if op == "-" { if sub_over(x, y) { CErr("this overflows an Int", a, b) } else { COk(CInt(x - y)) } } else {
+        if op == "*" { if mul_over(x, y) { CErr("this overflows an Int", a, b) } else { COk(CInt(x * y)) } } else {
+        if op == "/" || op == "%" { if y == 0 { CErr("a division by zero", a, b) } else { if x == i_min() && y == 0 - 1 { CErr("this overflows an Int", a, b) } else { COk(CInt(if op == "/" { x / y } else { x % y })) } } } else {
+        if op == "<" { COk(CBool(x < y)) } else { if op == "<=" { COk(CBool(x <= y)) } else { if op == ">" { COk(CBool(x > y)) } else { if op == ">=" { COk(CBool(x >= y)) } else {
+        if op == "==" { COk(CBool(x == y)) } else { if op == "!=" { COk(CBool(x != y)) } else { CErr("`" <> op <> "` does not take Ints", a, b) } } } } } } } } }
+      }
+      _ -> CErr("`" <> op <> "` takes two values of one type", a, b)
+    }
+    CFloat(x) -> match r {
+      CFloat(y) -> {
+        let fx = float.of_bits(x)
+        let fy = float.of_bits(y)
+        if op == "+." { COk(CFloat(float.to_bits(fx +. fy))) } else { if op == "-." { COk(CFloat(float.to_bits(fx -. fy))) } else {
+        if op == "*." { COk(CFloat(float.to_bits(fx *. fy))) } else { if op == "/." { COk(CFloat(float.to_bits(fx /. fy))) } else {
+        if op == "<." { COk(CBool(fx <. fy)) } else { if op == "<=." { COk(CBool(fx <=. fy)) } else { if op == ">." { COk(CBool(fx >. fy)) } else { if op == ">=." { COk(CBool(fx >=. fy)) } else {
+        if op == "==" { COk(CBool(fx == fy)) } else { if op == "!=" { COk(CBool(fx != fy)) } else { CErr("`" <> op <> "` does not take Floats", a, b) } } } } } } } } } }
+      }
+      _ -> CErr("`" <> op <> "` takes two values of one type", a, b)
+    }
+    CStr(x) -> match r {
+      CStr(y) -> if op == "<>" { COk(CStr(x <> y)) } else { if op == "==" { COk(CBool(x == y)) } else { if op == "!=" { COk(CBool(x != y)) } else { CErr("`" <> op <> "` does not take Strings", a, b) } } }
+      _ -> CErr("`" <> op <> "` takes two values of one type", a, b)
+    }
+    CBool(x) -> match r {
+      CBool(y) -> if op == "==" { COk(CBool(x == y)) } else { if op == "!=" { COk(CBool(x != y)) } else { CErr("`" <> op <> "` does not take Bools", a, b) } }
+      _ -> CErr("`" <> op <> "` takes two values of one type", a, b)
+    }
+    CUnit -> match r {
+      CUnit -> if op == "==" { COk(CBool(True)) } else { if op == "!=" { COk(CBool(False)) } else { CErr("`" <> op <> "` does not take Unit", a, b) } }
+      _ -> CErr("`" <> op <> "` takes two values of one type", a, b)
+    }
+    CFailed -> CErr("", a, b)
+  }
+}
+// Each use of a constant, not hidden by a local of its name, made its value.
+fn cnamed_get(vs: List(CNamed), n: String) -> Maybe(CVal) { match vs { Nil -> No  Cons(CNamed(m, v), rest) -> if m == n { Yes(v) } else { cnamed_get(rest, n) } } }
+// A constant that failed is an `EError` where it is used: its error is
+// reported once, at its definition.
+fn cval_expr(v: CVal) -> Expr { match v { CInt(n) -> EInt(n)  CFloat(f) -> EFloat(f)  CStr(t) -> EStr("\"" <> t <> "\"")  CBool(x) -> EBool(x)  CUnit -> EUnit  CFailed -> EError } }
+fn subst_decls(ds: List(Sp(Decl)), vs: List(CNamed)) -> List(Sp(Decl)) {
+  match ds {
+    Nil -> Nil
+    Cons(Sp(DFn(p, n, ps, row, ret, body), a, b), rest) -> Cons(Sp(DFn(p, n, ps, row, ret, sub_sblock(body, vs, sub_params(ps, Nil))), a, b), subst_decls(rest, vs))
+    Cons(d, rest) -> Cons(d, subst_decls(rest, vs))
+  }
+}
+fn sub_params(ps: List(Sp(Param)), bound: List(String)) -> List(String) { match ps { Nil -> bound  Cons(Sp(Param(n, _, _), _, _), rest) -> sub_params(rest, Cons(n, bound)) } }
+fn sub_sblock(b: Sp(Block), vs: List(CNamed), bound: List(String)) -> Sp(Block) { match b { Sp(blk, x, y) -> Sp(sub_block(blk, vs, bound), x, y) } }
+fn sub_block(b: Block, vs: List(CNamed), bound: List(String)) -> Block {
+  match b { Block(stmts, tail) -> match sub_stmts(stmts, vs, bound, Nil) { SubStmts(st2, bound2) -> Block(st2, match tail { No -> No  Yes(t) -> Yes(sub_expr(t, vs, bound2)) }) } }
+}
+type SubStmts { SubStmts(List(Sp(Stmt)), List(String)) }
+fn sub_stmts(ss: List(Sp(Stmt)), vs: List(CNamed), bound: List(String), acc: List(Sp(Stmt))) -> SubStmts {
+  match ss {
+    Nil -> SubStmts(rev(acc), bound)
+    Cons(Sp(SLet(n, ann, v), a, b), rest) -> sub_stmts(rest, vs, Cons(n, bound), Cons(Sp(SLet(n, ann, sub_expr(v, vs, bound)), a, b), acc))
+    Cons(Sp(SExpr(e), a, b), rest) -> sub_stmts(rest, vs, bound, Cons(Sp(SExpr(sub_expr(e, vs, bound)), a, b), acc))
+  }
+}
+fn sub_exprs(es: List(Sp(Expr)), vs: List(CNamed), bound: List(String)) -> List(Sp(Expr)) { match es { Nil -> Nil  Cons(e, rest) -> Cons(sub_expr(e, vs, bound), sub_exprs(rest, vs, bound)) } }
+fn pat_names(p: Sp(Pattern), bound: List(String)) -> List(String) {
+  match p { Sp(PVar(n), _, _) -> Cons(n, bound)  Sp(PCtor(_, args), _, _) -> pats_names(args, bound)  _ -> bound }
+}
+fn pats_names(ps: List(Sp(Pattern)), bound: List(String)) -> List(String) { match ps { Nil -> bound  Cons(p, rest) -> pats_names(rest, pat_names(p, bound)) } }
+fn sub_expr(e: Sp(Expr), vs: List(CNamed), bound: List(String)) -> Sp(Expr) {
+  match e {
+    Sp(x, a, b) -> Sp(match x {
+      EVar(n) -> if str_in(bound, n) { x } else { match cnamed_get(vs, n) { Yes(v) -> cval_expr(v)  No -> x } }
+      ECall(c, args) -> ECall(sub_expr(c, vs, bound), sub_exprs(args, vs, bound))
+      EUnary(op, v) -> EUnary(op, sub_expr(v, vs, bound))
+      EBinary(op, l, r) -> EBinary(op, sub_expr(l, vs, bound), sub_expr(r, vs, bound))
+      EIf(c, t, f) -> EIf(sub_expr(c, vs, bound), sub_sblock(t, vs, bound), sub_sblock(f, vs, bound))
+      EBlock(blk) -> EBlock(sub_block(blk, vs, bound))
+      EHandle(body, Handler(m, any, cs, ret)) -> EHandle(sub_expr(body, vs, bound), Handler(m, any, sub_clauses(cs, vs, bound), match ret { No -> No  Yes(ReturnClause(bn, rb)) -> Yes(ReturnClause(bn, sub_expr(rb, vs, Cons(bn, bound)))) }))
+      EResume(v) -> EResume(sub_expr(v, vs, bound))
+      EMatch(sc, arms) -> EMatch(sub_expr(sc, vs, bound), sub_arms(arms, vs, bound))
+      ELambda(ps, body) -> ELambda(ps, sub_sblock(body, vs, sub_params(ps, bound)))
+      _ -> x
+    }, a, b)
+  }
+}
+fn sub_clauses(cs: List(Sp(OpClause)), vs: List(CNamed), bound: List(String)) -> List(Sp(OpClause)) {
+  match cs { Nil -> Nil  Cons(Sp(OpClause(q, op, ps, body), a, b), rest) -> Cons(Sp(OpClause(q, op, ps, sub_expr(body, vs, sub_params(ps, bound))), a, b), sub_clauses(rest, vs, bound)) }
+}
+fn sub_arms(arms: List(Sp(MatchArm)), vs: List(CNamed), bound: List(String)) -> List(Sp(MatchArm)) {
+  match arms { Nil -> Nil  Cons(Sp(MatchArm(p, body), a, b), rest) -> Cons(Sp(MatchArm(p, sub_expr(body, vs, pat_names(p, bound))), a, b), sub_arms(rest, vs, bound)) }
 }
 // `extern ["c_name"] fn name(p: T, ..) [-> R]`, no body: a function whose
 // body calls the C function `c_name` (its own name when none is given) with

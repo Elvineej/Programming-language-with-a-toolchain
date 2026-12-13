@@ -1,0 +1,7 @@
+status 1 stdout 0 diagnostics 433
+[31m[E0110] Error:[0m the constant `a` is defined through itself
+[31m[E0110] Error:[0m the constant `b` is defined through itself
+[31m[E0110] Error:[0m this overflows an Int
+[31m[E0110] Error:[0m the constant `ratio` is an Int, not Float
+[31m[E0110] Error:[0m a constant is worked out while compiling: only literals, other constants, operators and `if` here
+[31m[E0110] Error:[0m `main` is both a constant and a function

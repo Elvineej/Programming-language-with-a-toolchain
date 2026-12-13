@@ -1,0 +1,25 @@
+// Constants (spec 2026-12-13-elya-constants): worked out while compiling,
+// in any order, from literals, other constants, the operators and `if`;
+// each use replaced by the value; a local of the same name hides one.
+const pixels = width * height
+const width = 640
+const height = 480
+const pi = 3.141592653589793
+const tau = 2.0 *. pi
+const title = "Elya " <> "constants\t!"
+const big = pixels > 100000 && !(width == 0)
+const label: String = if big { "big" } else { "small" }
+const neg = -width
+const third = 1.0 /. 3.0
+const nothing = Unit
+fn area(width: Int) -> Int { width * height }
+pub fn main() {
+  io.println(int.to_string(pixels) <> " " <> float.to_string(tau) <> " " <> title <> " " <> label <> " " <> int.to_string(neg))
+  io.println(int.to_string(area(10)) <> " " <> float.to_string(third))
+  let height = 2
+  io.println(int.to_string(height))
+  let f = fn(pi) { pi + 1 }
+  io.println(int.to_string(f(41)))
+  match 7 { width -> io.println(int.to_string(width)) }
+  io.println(if nothing == Unit { "unit" } else { "?" })
+}
