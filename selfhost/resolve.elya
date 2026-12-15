@@ -983,7 +983,7 @@ fn check_var(borrow r: Array(MapSlot(RV)), n: String, a: Int, b: Int, sc: List(L
 fn check_builtin(md: String, n: String, a: Int, b: Int, called: Bool, ds: List(ParseDiag)) -> List(ParseDiag) {
   let full = md <> "." <> n
   // An extern function's body (spec 2026-12-12-elya-extern-functions).
-  if md == "$extern" { ds } else {
+  if md == "$extern" || md == "$class" { ds } else {
   if !has_str(builtin_names(), full) { Cons(ParseDiag("E0201", a, b, "unknown builtin `" <> full <> "`", PLab(a, b, "no such function", PXEnd)), ds) } else {
     if called { ds } else {
       let ps = wrapper_params(0, builtin_arity(md, n), "")

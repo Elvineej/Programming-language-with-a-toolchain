@@ -172,7 +172,27 @@ fn ext_clauses(cs: List(CClause), acc: List(String)) -> List(String) { match cs 
 fn ext_arms(arms: List(CArm), acc: List(String)) -> List(String) { match arms { Nil -> acc  Cons(CArm(_, b), rest) -> ext_arms(rest, ext_expr(b, acc)) } }
 
 fn builtin_ok(n: String) -> Stage {
-  if has(builtins(), n) { InStage } else { Outside("builtin " <> n) }
+  if has(builtins(), n) { InStage } else { class_refusal(n) }
+}
+// A class method used at a type with no instance, or with one whose method
+// does not have the class's type (spec 2026-12-15-elya-type-classes).
+fn class_refusal(n: String) -> Stage {
+  if string.length(n) > 8 && string.slice(n, 0, 8) == "$noinst." { Outside(class_what(string.slice(n, 8, string.length(n)), "no instance ")) } else {
+    if string.length(n) > 9 && string.slice(n, 0, 9) == "$badinst." { Outside(class_what(string.slice(n, 9, string.length(n)), "a method of another type in instance ")) } else { Outside("builtin " <> n) }
+  }
+}
+// `Class.Type.method` as "class method `method`: <why>Class(Type)"; Type
+// may hold dots, the method does not.
+fn class_what(r: String, why: String) -> String { class_what_at(r, why, 0) }
+fn class_what_at(r: String, why: String, i: Int) -> String {
+  if i >= string.length(r) { r } else {
+    if string.byte_at(r, i) == 46 { class_rest(string.slice(r, 0, i), string.slice(r, i + 1, string.length(r)), why, string.length(r) - i - 2) } else { class_what_at(r, why, i + 1) }
+  }
+}
+fn class_rest(c: String, r: String, why: String, j: Int) -> String {
+  if j < 0 { c <> "(" <> r <> ")" } else {
+    if string.byte_at(r, j) == 46 { "class method `" <> string.slice(r, j + 1, string.length(r)) <> "`: " <> why <> c <> "(" <> string.slice(r, 0, j) <> ")" } else { class_rest(c, r, why, j - 1) }
+  }
 }
 fn prim_ok(op: String) -> Stage {
   if op == "Add" || op == "Sub" || op == "Mul" || op == "Div" || op == "Rem" || op == "Eq" || op == "Ne" || op == "Lt" || op == "Le" || op == "Gt" || op == "Ge" || op == "Concat" || op == "AddF" || op == "SubF" || op == "MulF" || op == "DivF" || op == "LtF" || op == "LeF" || op == "GtF" || op == "GeF" { InStage } else { Outside("operator " <> op) }

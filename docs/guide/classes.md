@@ -1,0 +1,91 @@
+# Type classes
+
+A *class* names some functions that many types can have; an *instance*
+gives them for one type. A function written against the class works for
+every type that has an instance. Only the compiler in Elya has classes.
+
+```elya
+type List(a) { Nil, Cons(a, List(a)) }
+
+class Num(a) {
+  fn add(x: a, y: a) -> a
+  fn zero() -> a
+}
+
+instance Num(Int) {
+  fn add(x, y) { x + y }
+  fn zero() { 0 }
+}
+
+instance Num(Float) {
+  fn add(x, y) { x +. y }
+  fn zero() { 0.0 }
+}
+
+fn sum(xs: List(a)) -> a {
+  match xs { Nil -> zero()  Cons(x, rest) -> add(x, sum(rest)) }
+}
+
+pub fn main() {
+  io.println(int.to_string(sum(Cons(1, Cons(2, Cons(3, Nil))))))
+  io.println(float.to_string(sum(Cons(1.5, Cons(2.25, Nil)))))
+}
+```
+
+```
+6
+3.75
+```
+
+## Classes
+
+`class Name(a) { … }` has one type variable and lists its methods, each
+written like an effect's operation: parameters with their types, and a
+result. Each method must take the class's type itself as a parameter, or
+give it as its result (`zero() -> a`): that is where the instance is found.
+
+A method is called like any function: `add(x, y)`. It is a function of the
+file that declares the class, so another file calls it `m.add(x, y)`
+(with `pub class`); a method can also be passed as a value.
+
+## Instances
+
+`instance Name(T) { fn … }` gives the class's methods for `T`, which is a
+type's name, with or without arguments: `instance Show(Int)`,
+`instance Show(Point)`, `instance Show(List(a))`. An instance's methods may
+leave their types out; they are pure unless they say otherwise.
+
+An instance for a generic type may use the class at its argument, as
+`show` for a list shows each item:
+
+```elya
+class Show(a) { fn show(x: a) -> String }
+instance Show(Int) { fn show(x) { int.to_string(x) } }
+instance Show(List(a)) { fn show(xs) { "[" <> items(xs) <> "]" } }
+
+fn items(xs: List(a)) -> String {
+  match xs { Nil -> ""  Cons(x, Nil) -> show(x)  Cons(x, rest) -> show(x) <> ", " <> items(rest) }
+}
+```
+
+`show(Cons(Cons(1, Nil), Cons(Cons(2, Cons(3, Nil)), Nil)))` is
+`[[1], [2, 3]]`.
+
+## When an instance is missing
+
+Instances are found when the program is built, once every type is known,
+so `elya build` and `elya run` refuse a method used at a type with no
+instance, by name:
+
+```
+elya: build: unsupported class method `show`: no instance Show(String)
+```
+
+`elya check` does not see this yet. An instance whose method has another
+type than the class says is refused the same way.
+
+## Not yet
+
+Constraints written in signatures (`where Num(a)`), classes with more than
+one type, superclasses, default methods, and operators (`+`) through a
+class.

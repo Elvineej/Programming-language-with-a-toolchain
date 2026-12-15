@@ -1,0 +1,7 @@
+status 0 stdout 30 stderr 165
+status 1
+status 1
+42
+status 0
+elya: build: unsupported class method `show`: no instance Show(String)
+elya: build: unsupported class method `add`: a method of another type in instance Num(String)

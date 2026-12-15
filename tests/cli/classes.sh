@@ -1,0 +1,12 @@
+# Type classes refused when built (spec 2026-12-15-elya-type-classes): a
+# method used at a type with no instance, and an instance whose method has
+# another type, each refused by name; `class` and `instance` still names.
+printf 'class Show(a) { fn show(x: a) -> String }\ninstance Show(Int) { fn show(x) { int.to_string(x) } }\npub fn main() { io.println(show("hi")) }\n' > none.elya
+"$ELYA" run none.elya
+echo "status $?"
+printf 'class Num(a) { fn add(x: a, y: a) -> a }\ninstance Num(String) { fn add(x, y) { 1 } }\npub fn main() { io.println(add("a", "b")) }\n' > wrong.elya
+"$ELYA" run wrong.elya
+echo "status $?"
+printf 'fn instance(class: Int) -> Int { class + 1 }\npub fn main() {\n  let class = 41\n  io.println(int.to_string(instance(class)))\n}\n' > words.elya
+"$ELYA" run words.elya
+echo "status $?"

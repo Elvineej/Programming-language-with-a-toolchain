@@ -2819,6 +2819,12 @@ fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: In
         }
       }
     }
+    // A class method's body: the instance's call, picked after
+    // monomorphisation, its types the method's annotations' (spec
+    // 2026-12-15-elya-type-classes); pure.
+    Sp(EQualified("$class", _), cs, ce) -> match infer_args(s, args, env, Nil, amb) {
+      R(ts, s2) -> match fresh(s2) { R(ret, s3) -> R(ret, record(s3, cs, ce, TFn(ts, Row(Nil, RClosed), ret))) }
+    }
     Sp(EQualified(m, n), cs, ce) -> if m == "array" && (n == "new" || n == "push" || n == "set" || n == "get" || n == "length") { array_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "buffer" && (n == "new" || n == "push" || n == "finish" || n == "length") { buffer_call(s, n, args, cs, ce, start, end, env, amb) } else { match host_signature(m, n) {
       // The host's builtins perform `IO` (`type_builtin_call`).
       Sig(params, ret) -> match infer_args(s, args, env, Nil, amb) {

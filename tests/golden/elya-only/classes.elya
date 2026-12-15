@@ -1,0 +1,45 @@
+// Type classes (spec 2026-12-15-elya-type-classes): a class, instances for
+// base types, a data type and a generic one, a generic function over the
+// class, and a method passed as a value.
+type List(a) { Nil, Cons(a, List(a)) }
+class Num(a) {
+  fn add(x: a, y: a) -> a
+  fn zero() -> a
+}
+instance Num(Int) {
+  fn add(x, y) { x + y }
+  fn zero() { 0 }
+}
+instance Num(Float) {
+  fn add(x, y) { x +. y }
+  fn zero() { 0.0 }
+}
+instance Num(Float32) {
+  fn add(x, y) { float32.add(x, y) }
+  fn zero() { float32.of_float(0.0) }
+}
+class Show(a) {
+  fn show(x: a) -> String
+}
+instance Show(Int) { fn show(x) { int.to_string(x) } }
+instance Show(Bool) { fn show(b) { if b { "yes" } else { "no" } } }
+instance Show(String) { fn show(s) { "\"" <> s <> "\"" } }
+instance Show(List(a)) {
+  fn show(xs) { "[" <> items(xs) <> "]" }
+}
+fn items(xs: List(a)) -> String {
+  match xs { Nil -> ""  Cons(x, Nil) -> show(x)  Cons(x, rest) -> show(x) <> ", " <> items(rest) }
+}
+fn sum(xs: List(a)) -> a { match xs { Nil -> zero()  Cons(x, rest) -> add(x, sum(rest)) } }
+fn map(xs: List(a), f: fn(a) -> b) -> List(b) { match xs { Nil -> Nil  Cons(x, rest) -> Cons(f(x), map(rest, f)) } }
+type Pt { Pt(Int, Int) }
+instance Show(Pt) { fn show(p) { match p { Pt(x, y) -> "(" <> show(x) <> ", " <> show(y) <> ")" } } }
+pub fn main() {
+  io.println(int.to_string(sum(Cons(1, Cons(2, Cons(3, Nil))))))
+  io.println(float.to_string(sum(Cons(1.5, Cons(2.25, Nil)))))
+  io.println(float32.to_string(sum(Cons(float32.of_float(0.5), Nil))))
+  io.println(show(Cons(Cons(1, Nil), Cons(Cons(2, Cons(3, Nil)), Nil))))
+  io.println(show(Cons(True, Cons(False, Nil))))
+  io.println(show(map(Cons(1, Cons(2, Nil)), fn(n) { Pt(n, n * n) })))
+  io.println(show(map(Cons(Pt(1, 2), Nil), show)))
+}

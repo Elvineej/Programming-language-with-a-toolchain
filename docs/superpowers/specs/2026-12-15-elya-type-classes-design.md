@@ -1,0 +1,65 @@
+# Elya: type classes, first slice
+
+Date: 2026-12-15. Roadmap: the type-system list's first item, "type
+classes: generic mathematical interfaces". Compiler in Elya only.
+
+## C1 Syntax
+
+```
+[pub] class Name(a) { fn m(x: a, …) -> T  … }
+instance Name(T) { fn m(x, …) { … }  … }
+```
+
+`class` and `instance` are words only at the top level and followed by a
+type's name, so programs may still name values so. A class's methods are
+written as an effect's operations (typed parameters, a result).
+
+## C2 Desugaring, in the parser
+
+- A class's method `m` becomes an ordinary generic function `m`, typed by
+  its signature, pure, whose body is `$class.Name.m.w(params)`. `w` is the
+  position of the first parameter whose type is the class's variable, or
+  `r` when only the result is; neither is refused (E0100).
+- An instance's method `m` becomes the function `inst$Name$Head$m` (`Head`
+  the instance type's name without arguments or module), public, pure
+  unless it declares a row.
+
+So resolution, type checking and inference are unchanged: a method is a
+generic function, its uses are checked against its signature, and each
+instance's functions are checked on their own (pure, so an instance cannot
+perform effects the class's signature hides).
+
+## C3 Instances are picked by the monomorphiser
+
+When a generic function is made at ground types, `$class.Name.m.w(args)`
+is ground too: the type at `w` names `Head`, and the call becomes a call of
+`inst$Name$Head$m` (found in any module) at the argument and result types,
+made like any generic function's instance. So an instance for `List(a)`
+using `show` at `a` works, each use resolved where `a` is known, and a
+method passed as a value works (its use is an instance of the method's
+function).
+
+No such function: the call becomes `$noinst.Name.Type.m`; an instance whose
+function does not fit those types: `$badinst.…`. The back end's check
+(the one that refuses unsupported programs) names either:
+`class method `show`: no instance Show(String)`.
+
+This is checking at instantiation, as C++ templates do: a missing instance
+is found when the program is built, not by `elya check`, and is reported
+without a source position. A later slice adds constraints to schemes
+(`where Num(a)`), checked by the type checker.
+
+## Checks
+
+`tests/golden/elya-only/classes.elya`: Num at Int, Float and Float32 through
+one generic `sum`; Show at Int, Bool, String, a data type, and `List(a)`
+nested; a method passed to `map`. `classes_refused.elya`: a method without
+the class's type. `tests/cli/classes.sh`: no instance, a wrong instance,
+and `class`/`instance` as ordinary names. A class in one file with
+instances in two files was tried by hand.
+
+## Later
+
+Constraints and their checking; classes over type constructors (`Functor`,
+needs higher-kinded types); superclasses; default methods; operators
+through `Num`; instances found by `elya check`.

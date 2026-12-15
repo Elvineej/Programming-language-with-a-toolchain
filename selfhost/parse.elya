@@ -240,6 +240,12 @@ fn starts_decl(borrow ts: Array(Token), src: String, i: Int) -> Bool {
 fn at_extern(borrow ts: Array(Token), src: String, i: Int) -> Bool {
   tk(ts, src, i) == 24 && payload(ts, src, i) == "extern" && (tk(ts, src, i + 1) == 4 || (tk(ts, src, i + 1) == 2 && tk(ts, src, i + 2) == 4))
 }
+// `class Name(a) { … }` and `instance Name(T) { … }` (spec
+// 2026-12-15-elya-type-classes): words only there, followed by a type's
+// name, so a program may still name a value `class`.
+fn at_word(borrow ts: Array(Token), src: String, i: Int, w: String) -> Bool {
+  tk(ts, src, i) == 24 && payload(ts, src, i) == w && tk(ts, src, i + 1) == 25
+}
 fn brace_delta(k: Int) -> Int { if k == 61 { 1 } else { if k == 62 { -1 } else { 0 } } }
 fn count_braces(borrow ts: Array(Token), src: String, i: Int, end: Int, n: Int) -> Int {
   if i >= end { n } else { count_braces(ts, src, i + 1, end, n + brace_delta(tk(ts, src, i))) }
@@ -1187,6 +1193,19 @@ fn parse_module(borrow ts: Array(Token), src: String, s: State, imports: List(Sp
           Failed(s) -> module_continue(ts, src, module_failed(ts, src, s, reported), before, imports, decls)
         }
       } else {
+      if at_word(ts, src, before, "class") || (k == 3 && at_word(ts, src, before + 1, "class")) {
+        let cs = if k == 3 { bump(ts, src, s) } else { s }
+        match parse_class(ts, src, cs, k == 3, start_at(ts, src, s)) {
+          Read(ds, s) -> module_continue(ts, src, s, before, imports, reverse_into(ds, decls))
+          Failed(s) -> module_continue(ts, src, module_failed(ts, src, s, reported), before, imports, decls)
+        }
+      } else {
+      if at_word(ts, src, before, "instance") {
+        match parse_instance(ts, src, s) {
+          Read(ds, s) -> module_continue(ts, src, s, before, imports, reverse_into(ds, decls))
+          Failed(s) -> module_continue(ts, src, module_failed(ts, src, s, reported), before, imports, decls)
+        }
+      } else {
       if at_extern(ts, src, before) || (k == 3 && at_extern(ts, src, before + 1)) {
         let fs = if k == 3 { bump(ts, src, s) } else { s }
         match parse_extern(ts, src, fs, k == 3, start_at(ts, src, s)) {
@@ -1219,6 +1238,8 @@ fn parse_module(borrow ts: Array(Token), src: String, s: State, imports: List(Sp
           Read(d, s) -> module_continue(ts, src, s, before, imports, Cons(d, decls))
           Failed(s) -> module_continue(ts, src, module_failed(ts, src, s, reported), before, imports, decls)
         }
+      }
+      }
       }
       }
       }
@@ -1603,6 +1624,96 @@ fn parse_names(borrow ts: Array(Token), src: String, s: State, names: List(Strin
     }
   }
 }
+// ---- Type classes (spec 2026-12-15-elya-type-classes) ----------------------
+// A class is its methods' signatures, written as an effect's operations; it
+// becomes one generic function per method, pure, whose body is
+// `$class.Class.method.w(params)`: `w` is the position of the first
+// parameter whose type is the class's variable, or `r` when only the result
+// is; after monomorphisation the type there picks the instance. An
+// instance's methods become functions `inst$Class$Head$method`, pure unless
+// they say otherwise.
+fn is_var_ann(t: Sp(TypeAnn), v: String) -> Bool { match t { Sp(TypeAnn(n, Nil, No), _, _) -> n == v  _ -> False } }
+fn witness(ps: List(Sp(Param)), tys: List(Sp(TypeAnn)), ret: Sp(TypeAnn), v: String, i: Int) -> String {
+  match tys {
+    Nil -> if is_var_ann(ret, v) { "r" } else { "" }
+    Cons(t, rest) -> if is_var_ann(t, v) { int.to_string(i) } else { witness(ps, rest, ret, v, i + 1) }
+  }
+}
+fn typed_params(ps: List(Sp(Param)), tys: List(Sp(TypeAnn))) -> List(Sp(Param)) {
+  match ps {
+    Nil -> Nil
+    Cons(Sp(Param(n, _, b), x, y), rest) -> match tys { Cons(t, trest) -> Cons(Sp(Param(n, Yes(t), b), x, y), typed_params(rest, trest))  Nil -> Nil }
+  }
+}
+fn pure_row() -> Maybe(RowAnn) { Yes(RowAnn(Nil, No)) }
+fn class_methods(src: String, s: State, cname: String, v: String, is_pub: Bool, ops: List(Sp(OpSig)), acc: List(Sp(Decl))) -> Read(List(Sp(Decl))) {
+  match ops {
+    Nil -> Read(rev(acc), s)
+    Cons(Sp(OpSig(m, ps, tys, ret), a, b), rest) -> {
+      let w = witness(ps, tys, ret, v, 0)
+      if w == "" { err_at(s, src, a, b, "a class's method must take or give the class's type `" <> v <> "` itself") } else {
+        let call = Sp(ECall(Sp(EQualified("$class", cname <> "." <> m <> "." <> w), a, b), param_vars(ps)), a, b)
+        let d = Sp(DFn(is_pub, m, typed_params(ps, tys), pure_row(), Yes(ret), Sp(Block(Nil, Yes(call)), a, b)), a, b)
+        class_methods(src, s, cname, v, is_pub, rest, Cons(d, acc))
+      }
+    }
+  }
+}
+fn parse_class(borrow ts: Array(Token), src: String, s: State, is_pub: Bool, start: Int) -> Read(List(Sp(Decl))) {
+  let s = bump(ts, src, s)
+  match decl_upper(ts, src, s, "expected the class's name (uppercase)") {
+    Failed(s) -> Failed(s)
+    Read(name, s) -> match decl_names(ts, src, s) {
+      Failed(s) -> Failed(s)
+      Read(params, s) -> match params {
+        Cons(v, Nil) -> match decl_expect(ts, src, s, 61, "expected `{`") {
+          Failed(s) -> Failed(s)
+          Read(_, s) -> match parse_ops(ts, src, s, Nil) {
+            Failed(s) -> Failed(s)
+            Read(ops, s) -> match close_brace(ts, src, s) {
+              Failed(s) -> Failed(s)
+              Read(_, s) -> class_methods(src, s, sp_node(name), v, is_pub, ops, Nil)
+            }
+          }
+        }
+        _ -> err_at(s, src, start, sp_end(name), "a class has one type variable: `class " <> sp_node(name) <> "(a)`")
+      }
+    }
+  }
+}
+fn ann_head(t: Sp(TypeAnn)) -> String {
+  match t { Sp(TypeAnn(n, _, _), _, _) -> last_part(n, string.length(n) - 1) }
+}
+fn last_part(n: String, i: Int) -> String {
+  if i < 0 { n } else { if string.byte_at(n, i) == 46 { string.slice(n, i + 1, string.length(n)) } else { last_part(n, i - 1) } }
+}
+fn instance_fns(borrow ts: Array(Token), src: String, s: State, prefix: String, acc: List(Sp(Decl))) -> Read(List(Sp(Decl))) {
+  if peek(ts, src, s) != 4 { Read(rev(acc), s) } else {
+    match parse_fn(ts, src, s, True) {
+      Failed(s) -> Failed(s)
+      Read(Sp(DFn(_, m, ps, row, ret, body), a, b), s) -> instance_fns(ts, src, s, prefix, Cons(Sp(DFn(True, prefix <> m, ps, match row { No -> pure_row()  Yes(r) -> Yes(r) }, ret, body), a, b), acc))
+      Read(d, s) -> instance_fns(ts, src, s, prefix, Cons(d, acc))
+    }
+  }
+}
+fn parse_instance(borrow ts: Array(Token), src: String, s: State) -> Read(List(Sp(Decl))) {
+  let start = start_at(ts, src, s)
+  let s = bump(ts, src, s)
+  match parse_type(ts, src, s) {
+    Failed(s) -> Failed(s)
+    Read(Sp(TypeAnn(cname, args, _), a, b), s) -> match args {
+      Cons(t, Nil) -> match decl_expect(ts, src, s, 61, "expected `{`") {
+        Failed(s) -> Failed(s)
+        Read(_, s) -> match instance_fns(ts, src, s, "inst$" <> cname <> "$" <> ann_head(t) <> "$", Nil) {
+          Failed(s) -> Failed(s)
+          Read(ds, s) -> match close_brace(ts, src, s) { Failed(s) -> Failed(s)  Read(_, s) -> Read(ds, s) }
+        }
+      }
+      _ -> err_at(s, src, start, b, "an instance names its class and one type: `instance " <> cname <> "(Int)`")
+    }
+  }
+}
+
 fn parse_effect_decl(borrow ts: Array(Token), src: String, s: State) -> Read(Sp(Decl)) {
   let start = start_at(ts, src, s)
   let s = bump(ts, src, s)

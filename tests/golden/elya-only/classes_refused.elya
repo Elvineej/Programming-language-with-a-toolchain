@@ -1,0 +1,3 @@
+// A class method must take or give the class's type itself.
+class Bad(a) { fn make(n: Int) -> Int }
+pub fn main() { io.println("x") }

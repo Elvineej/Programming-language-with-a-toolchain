@@ -193,7 +193,7 @@ fn mexpr(st: MState, ss: List(MSub), locals: List(String), e: CExpr) -> MR(CExpr
       match k {
         KVar(n) -> if has(locals, n) { MR(CExpr(a, b, t, k), st) } else { match instance(st, n, t) { MR(m, st2) -> MR(CExpr(a, b, t, KVar(m)), st2) } }
         KApp(f, args) -> match mexpr(st, ss, locals, f) { MR(f2, st2) -> match mexprs(st2, ss, locals, args) { MR(xs, st3) -> MR(CExpr(a, b, t, KApp(f2, xs)), st3) } }
-        KBuiltin(n, args) -> match mexprs(st, ss, locals, args) { MR(xs, st2) -> MR(CExpr(a, b, t, KBuiltin(n, xs)), st2) }
+        KBuiltin(n, args) -> match mexprs(st, ss, locals, args) { MR(xs, st2) -> if is_class_call(n) { class_call(st2, a, b, t, n, xs) } else { MR(CExpr(a, b, t, KBuiltin(n, xs)), st2) } }
         KCtor(n, args) -> match mexprs(st, ss, locals, args) { MR(xs, st2) -> MR(CExpr(a, b, t, KCtor(n, xs)), st2) }
         KPrim(op, args) -> match mexprs(st, ss, locals, args) { MR(xs, st2) -> MR(CExpr(a, b, t, KPrim(op, xs)), st2) }
         KLambda(ps, body) -> match mexpr(st, ss, names(ps, locals), body) { MR(b2, st2) -> MR(CExpr(a, b, t, KLambda(mparams(ss, ps), b2)), st2) }
@@ -226,6 +226,59 @@ fn mexpr(st: MState, ss: List(MSub), locals: List(String), e: CExpr) -> MR(CExpr
     }
   }
 }
+// ---- Type classes (spec 2026-12-15-elya-type-classes) ----------------------
+// `$class.Class.method.w(args)`, ground now: the type at `w` (an argument's
+// position, or `r` for the result) names the instance, whose function
+// `inst$Class$Head$method` is called, made at these types like any other
+// generic function. No such function: `$noinst.Class.Head.method`, which the
+// back end's check refuses by name; one whose type does not fit:
+// `$badinst.…`, the same.
+fn is_class_call(n: String) -> Bool { string.length(n) > 7 && string.slice(n, 0, 7) == "$class." }
+fn dot_parts(n: String, i: Int, from: Int, acc: List(String)) -> List(String) {
+  if i == string.length(n) { rev(Cons(string.slice(n, from, i), acc)) } else {
+    if string.byte_at(n, i) == 46 { dot_parts(n, i + 1, i + 1, Cons(string.slice(n, from, i), acc)) } else { dot_parts(n, i + 1, from, acc) }
+  }
+}
+fn nth_str(xs: List(String), i: Int) -> String { match xs { Nil -> ""  Cons(x, rest) -> if i == 0 { x } else { nth_str(rest, i - 1) } } }
+fn nth_ty(xs: List(CExpr), i: Int) -> Ty { match xs { Nil -> TNone  Cons(x, rest) -> if i == 0 { expr_ty(x) } else { nth_ty(rest, i - 1) } } }
+fn head_of(t: Ty) -> String {
+  match t {
+    TCon(n, _) -> match dot_parts(n, 0, 0, Nil) { ps -> last_str(ps) }
+    TFn(_, _, _) -> "fn"
+    _ -> key_of(t)
+  }
+}
+fn last_str(xs: List(String)) -> String { match xs { Nil -> ""  Cons(x, Nil) -> x  Cons(_, rest) -> last_str(rest) } }
+fn arg_tys(xs: List(CExpr)) -> List(Ty) { match xs { Nil -> Nil  Cons(x, rest) -> Cons(expr_ty(x), arg_tys(rest)) } }
+// The module's function named `n`, or `<module>.n`.
+fn find_suffix(fs: List(CFn), n: String) -> Maybe(CFn) {
+  match fs {
+    Nil -> No
+    Cons(CFn(m, ps, b), rest) -> if m == n || (string.length(m) > string.length(n) && string.slice(m, string.length(m) - string.length(n) - 1, string.length(m)) == "." <> n) { Yes(CFn(m, ps, b)) } else { find_suffix(rest, n) }
+  }
+}
+fn class_call(st: MState, a: Int, b: Int, t: Ty, n: String, xs: List(CExpr)) -> MR(CExpr) {
+  let parts = dot_parts(n, 0, 0, Nil)
+  let cname = nth_str(parts, 1)
+  let m = nth_str(parts, 2)
+  let w = nth_str(parts, 3)
+  let wt = if w == "r" { t } else { nth_ty(xs, string_to_int(w)) }
+  let head = head_of(wt)
+  let ft = TFn(arg_tys(xs), Row(Nil, RClosed), t)
+  match st {
+    MSt(fs, _, _, _) -> match find_suffix(fs, "inst$" <> cname <> "$" <> head <> "$" <> m) {
+      No -> MR(CExpr(a, b, t, KBuiltin("$noinst." <> cname <> "." <> key_of(wt) <> "." <> m, xs)), st)
+      Yes(CFn(g, gps, gb)) -> if key_of(ground(sub_ty(match_ty(sig(CFn(g, gps, gb)), ft, Nil), sig(CFn(g, gps, gb))))) != key_of(ft) {
+        MR(CExpr(a, b, t, KBuiltin("$badinst." <> cname <> "." <> key_of(wt) <> "." <> m, xs)), st)
+      } else {
+        match instance(st, g, ft) { MR(fname, st2) -> MR(CExpr(a, b, t, KApp(CExpr(a, b, ft, KVar(fname)), xs)), st2) }
+      }
+    }
+  }
+}
+fn string_to_int(s: String) -> Int { digits(s, 0, 0) }
+fn digits(s: String, i: Int, acc: Int) -> Int { if i == string.length(s) { acc } else { digits(s, i + 1, acc * 10 + string.byte_at(s, i) - 48) } }
+
 fn mclauses(st: MState, ss: List(MSub), locals: List(String), cs: List(CClause)) -> MR(List(CClause)) {
   match cs {
     Nil -> MR(Nil, st)
