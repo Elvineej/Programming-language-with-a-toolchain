@@ -1122,7 +1122,9 @@ slice there: several results returned without a constructor. **Arrays to C**
 is a pointer to its elements, not copied; `borrow` lends it, an array result
 is the first owned array written by C. **Packed arrays** (spec
 2026-12-15-elya-packed-arrays): Float32 arrays 4 bytes an element, Float16 and
-BFloat16 2; an `Array(Float32)` is C's `float *`. `scripts/scale.sh`'s KNOWN
+BFloat16 2; an `Array(Float32)` is C's `float *`. **In a browser** (spec
+2026-12-15-elya-web-loader): `boards/wasm32/web.mjs`'s `run` runs a module in a
+worker; `node scripts/web.mjs <elya>` checks it in Chromium (local, not CI). `scripts/scale.sh`'s KNOWN
 shapes are reported, not failed (CI timing put closures under the bound). `scripts/golden.sh` now names
 a program that gave no answer (f36dc60's Linux release run had one, unnamed).
 **The compiler in Elya's scale** (spec 2026-12-12-elya-scale):

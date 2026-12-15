@@ -1,8 +1,8 @@
 # WebAssembly
 
 The compiler in Elya (`elya` from a release, or `scripts/bootstrap.sh`) can
-build a program as a WebAssembly module, which runs in node (and, with a
-small loader, in a browser). You need `clang`, `wasm-ld` (LLVM's linker)
+build a program as a WebAssembly module, which runs in node and in a
+browser. You need `clang`, `wasm-ld` (LLVM's linker)
 and `node`.
 
 ```sh
@@ -23,3 +23,31 @@ A module asks its host for three functions, from the import module `elya`:
 are in the module's `memory`), `exit(code)`, which must not return (throw
 from it), and `now_ms()`, the clock. It exports `memory` and `_start`,
 which runs the program. `run.mjs` is a complete example.
+
+## In a browser
+
+`web.mjs`, beside `run.mjs`, runs a module in a page. Serve it and the
+`.wasm` from the same place (a browser will not load modules from a
+`file://` page), then:
+
+```html
+<pre id="out"></pre>
+<script type="module">
+  import { run } from "./web.mjs";
+  const out = document.getElementById("out");
+  const code = await run("hello.wasm", { stdout: (s) => { out.textContent += s; } });
+  console.log("exit status", code);
+</script>
+```
+
+`run(module, options)` takes the module's URL (or its bytes) and resolves
+to its exit status. `stdout` and `stderr` get the output as text, a piece at
+a time (the console, if not given). The program runs in a worker, so the
+page stays responsive; `worker: false` runs it on the page's own thread.
+
+A browser's stack is smaller than node's, and a page cannot make it
+larger: a program that recurses tens of thousands of calls deep without a
+tail call (a handler resumed inside a deep recursion, say) stops with
+"Maximum call stack size exceeded". Loops written as tail calls are not
+limited.
+
