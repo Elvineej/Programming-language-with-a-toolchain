@@ -1,0 +1,28 @@
+// Default methods and typed instances (spec 2026-12-15-elya-type-classes
+// C5, C6): a default used by an instance without the method, replaced by
+// one with it, defaults calling other methods, an instance of defaults only.
+type List(a) { Nil, Cons(a, List(a)) }
+class Eq(a) {
+  fn eq(x: a, y: a) -> Bool
+  fn ne(x: a, y: a) -> Bool { !eq(x, y) }
+}
+instance Eq(Int) { fn eq(x, y) { x == y } }
+instance Eq(Bool) {
+  fn eq(x, y) { x == y }
+  fn ne(x, y) { x != y }
+}
+class Describe(a) {
+  fn name(x: a) -> String { "a thing" }
+  fn twice(x: a) -> String { name(x) <> ", " <> name(x) }
+}
+type Cat { Cat }
+type Dog { Dog }
+instance Describe(Cat) { fn name(c) { "a cat" } }
+instance Describe(Dog) { }
+fn count(xs: List(a), x: a) -> Int { match xs { Nil -> 0  Cons(y, rest) -> (if eq(x, y) { 1 } else { 0 }) + count(rest, x) } }
+pub fn main() {
+  io.println(if ne(1, 2) && !ne(3, 3) { "int ok" } else { "bad" })
+  io.println(if ne(True, False) { "bool ok" } else { "bad" })
+  io.println(twice(Cat) <> " / " <> twice(Dog))
+  io.println(int.to_string(count(Cons(1, Cons(2, Cons(1, Nil))), 1)))
+}

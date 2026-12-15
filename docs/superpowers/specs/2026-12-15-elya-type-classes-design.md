@@ -60,6 +60,25 @@ whose type there still has a variable (inside a generic function) is left
 to C3. A program without a class is not walked, so its diagnostics are
 unchanged.
 
+## C5 Defaults
+
+A class's method may be followed by a block: its default, the generic pure
+function `default$Class$method` (its span its block's, apart from the
+method's). Each instance also declares a marker, `inst$Class$Head$(it: T) ->
+Int`, saying it exists. In C3, no instance function for the method, but the
+marker and a default: the default is called, made at the call's types (so
+its own calls of the class's methods resolve at that type). C4 accepts the
+same. The class method's `$class` callee has a one-byte span of its own, so
+its function type and the call's result type are recorded apart.
+
+## C6 Typed instances
+
+After parsing a file, each instance method whose class is in the same file
+takes the types it leaves out from the class's signature, the class's
+variable (the annotation at `w`) replaced by the instance's type (the
+marker's parameter). So a method of the wrong type is an ordinary type
+error (E0400) there; across files, C3 still refuses it by name.
+
 ## Checks
 
 `tests/golden/elya-only/classes.elya`: Num at Int, Float and Float32 through
@@ -72,5 +91,4 @@ instances in two files was tried by hand.
 ## Later
 
 Constraints and their checking; classes over type constructors (`Functor`,
-needs higher-kinded types); superclasses; default methods; operators
-through `Num`; instances found by `elya check`.
+needs higher-kinded types); superclasses; operators through `Num`.

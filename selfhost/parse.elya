@@ -1175,7 +1175,7 @@ fn module_continue(borrow ts: Array(Token), src: String, s: State, before: Int, 
 }
 fn parse_module(borrow ts: Array(Token), src: String, s: State, imports: List(Sp(Import)), decls: List(Sp(Decl))) -> Read(Module) {
   let k = peek(ts, src, s)
-  if k < 0 { constants(Module(rev(imports), rev(decls)), src, s) } else {
+  if k < 0 { constants(typed_instances(Module(rev(imports), rev(decls))), src, s) } else {
     let before = state_pos(s)
     let s = set_decl(s, before)
     let reported = state_raised(s)
@@ -1646,15 +1646,29 @@ fn typed_params(ps: List(Sp(Param)), tys: List(Sp(TypeAnn))) -> List(Sp(Param)) 
   }
 }
 fn pure_row() -> Maybe(RowAnn) { Yes(RowAnn(Nil, No)) }
-fn class_methods(src: String, s: State, cname: String, v: String, is_pub: Bool, ops: List(Sp(OpSig)), acc: List(Sp(Decl))) -> Read(List(Sp(Decl))) {
-  match ops {
-    Nil -> Read(rev(acc), s)
-    Cons(Sp(OpSig(m, ps, tys, ret), a, b), rest) -> {
-      let w = witness(ps, tys, ret, v, 0)
-      if w == "" { err_at(s, src, a, b, "a class's method must take or give the class's type `" <> v <> "` itself") } else {
-        let call = Sp(ECall(Sp(EQualified("$class", cname <> "." <> m <> "." <> w), a, b), param_vars(ps)), a, b)
-        let d = Sp(DFn(is_pub, m, typed_params(ps, tys), pure_row(), Yes(ret), Sp(Block(Nil, Yes(call)), a, b)), a, b)
-        class_methods(src, s, cname, v, is_pub, rest, Cons(d, acc))
+// Each member: a method's signature, then optionally a block, its default
+// (spec 2026-12-15-elya-type-classes C5): the function
+// `default$Class$method`, generic and pure like the method, used by an
+// instance that does not give the method.
+fn class_members(borrow ts: Array(Token), src: String, s: State, cname: String, v: String, is_pub: Bool, acc: List(Sp(Decl))) -> Read(List(Sp(Decl))) {
+  if peek(ts, src, s) != 4 { Read(rev(acc), s) } else {
+    match parse_op(ts, src, s) {
+      Failed(s) -> Failed(s)
+      Read(Sp(OpSig(m, ps, tys, ret), a, b), s) -> {
+        let w = witness(ps, tys, ret, v, 0)
+        if w == "" { err_at(s, src, a, b, "a class's method must take or give the class's type `" <> v <> "` itself") } else {
+          // The callee's span is its own (one byte), so its function type and
+          // the call's result type are recorded apart.
+          let call = Sp(ECall(Sp(EQualified("$class", cname <> "." <> m <> "." <> w), a, a + 1), param_vars(ps)), a, b)
+          let d = Sp(DFn(is_pub, m, typed_params(ps, tys), pure_row(), Yes(ret), Sp(Block(Nil, Yes(call)), a, b)), a, b)
+          if peek(ts, src, s) != 61 { class_members(ts, src, s, cname, v, is_pub, Cons(d, acc)) } else {
+            match parse_block(ts, src, s) {
+              Failed(s) -> Failed(s)
+              // The default's span is its block's, apart from the method's.
+          Read(body, s) -> class_members(ts, src, s, cname, v, is_pub, Cons(Sp(DFn(True, "default$" <> cname <> "$" <> m, typed_params(ps, tys), pure_row(), Yes(ret), body), sp_start(body), sp_end(body)), Cons(d, acc)))
+            }
+          }
+        }
       }
     }
   }
@@ -1668,16 +1682,88 @@ fn parse_class(borrow ts: Array(Token), src: String, s: State, is_pub: Bool, sta
       Read(params, s) -> match params {
         Cons(v, Nil) -> match decl_expect(ts, src, s, 61, "expected `{`") {
           Failed(s) -> Failed(s)
-          Read(_, s) -> match parse_ops(ts, src, s, Nil) {
+          Read(_, s) -> match class_members(ts, src, s, sp_node(name), v, is_pub, Nil) {
             Failed(s) -> Failed(s)
-            Read(ops, s) -> match close_brace(ts, src, s) {
+            Read(ds, s) -> match close_brace(ts, src, s) {
               Failed(s) -> Failed(s)
-              Read(_, s) -> class_methods(src, s, sp_node(name), v, is_pub, ops, Nil)
+              Read(_, s) -> Read(ds, s)
             }
           }
         }
         _ -> err_at(s, src, start, sp_end(name), "a class has one type variable: `class " <> sp_node(name) <> "(a)`")
       }
+    }
+  }
+}
+// An instance's methods take their types from the class's signature, the
+// class's variable replaced by the instance's type, where they leave them
+// out (C6), when the class is in the same file; the marker's parameter holds
+// the instance's type.
+fn typed_instances(m: Module) -> Module {
+  match m { Module(imps, ds) -> Module(imps, type_insts(ds, ds)) }
+}
+fn type_insts(all: List(Sp(Decl)), ds: List(Sp(Decl))) -> List(Sp(Decl)) {
+  match ds {
+    Nil -> Nil
+    Cons(Sp(DFn(p, n, ps, row, ret, body), a, b), rest) -> Cons(Sp(type_inst(all, DFn(p, n, ps, row, ret, body)), a, b), type_insts(all, rest))
+    Cons(d, rest) -> Cons(d, type_insts(all, rest))
+  }
+}
+fn dollar_parts(n: String, i: Int, from: Int, acc: List(String)) -> List(String) {
+  if i == string.length(n) { rev(Cons(string.slice(n, from, i), acc)) } else {
+    if string.byte_at(n, i) == 36 { dollar_parts(n, i + 1, i + 1, Cons(string.slice(n, from, i), acc)) } else { dollar_parts(n, i + 1, from, acc) }
+  }
+}
+fn type_inst(all: List(Sp(Decl)), d: Decl) -> Decl {
+  match d {
+    DFn(p, n, ps, row, ret, body) -> match dollar_parts(n, 0, 0, Nil) {
+      Cons("inst", Cons(c, Cons(h, Cons(m, Nil)))) -> if m == "" { d } else {
+        match find_decl(all, "inst$" <> c <> "$" <> h <> "$") {
+          Yes(DFn(_, _, Cons(Sp(Param(_, Yes(it), _), _, _), Nil), _, _, _)) -> match class_sig(all, c, m) {
+            Yes(DFn(_, _, cps, _, Yes(cret), Sp(Block(_, Yes(Sp(ECall(Sp(EQualified(_, t), _, _), _), _, _))), _, _))) -> {
+              let w = last_dot(t, string.length(t) - 1)
+              let v = if w == "r" { ann_name(cret) } else { param_ann_name(cps, digits_of(w, 0, 0)) }
+              DFn(p, n, fill_params(ps, cps, v, it), row, match ret { No -> Yes(subst_ann(cret, v, it))  Yes(r) -> Yes(r) }, body)
+            }
+            _ -> d
+          }
+          _ -> d
+        }
+      }
+      _ -> d
+    }
+    _ -> d
+  }
+}
+fn find_decl(ds: List(Sp(Decl)), n: String) -> Maybe(Decl) {
+  match ds { Nil -> No  Cons(Sp(DFn(p, m, ps, r, t, b), _, _), rest) -> if m == n { Yes(DFn(p, m, ps, r, t, b)) } else { find_decl(rest, n) }  Cons(_, rest) -> find_decl(rest, n) }
+}
+// The class `c`'s method `m`: a function `m` whose body is `$class.c.m.w`.
+fn class_sig(ds: List(Sp(Decl)), c: String, m: String) -> Maybe(Decl) {
+  match ds {
+    Nil -> No
+    Cons(Sp(DFn(p, n, ps, r, t, Sp(Block(Nil, Yes(Sp(ECall(Sp(EQualified("$class", q), x1, y1), args), x2, y2))), x3, y3)), _, _), rest) ->
+      if n == m && string.length(q) > string.length(c) + string.length(m) + 2 && string.slice(q, 0, string.length(c) + string.length(m) + 2) == c <> "." <> m <> "." { Yes(DFn(p, n, ps, r, t, Sp(Block(Nil, Yes(Sp(ECall(Sp(EQualified("$class", q), x1, y1), args), x2, y2))), x3, y3))) } else { class_sig(rest, c, m) }
+    Cons(_, rest) -> class_sig(rest, c, m)
+  }
+}
+fn last_dot(t: String, i: Int) -> String { if i < 0 { t } else { if string.byte_at(t, i) == 46 { string.slice(t, i + 1, string.length(t)) } else { last_dot(t, i - 1) } } }
+fn digits_of(w: String, i: Int, acc: Int) -> Int { if i == string.length(w) { acc } else { digits_of(w, i + 1, acc * 10 + string.byte_at(w, i) - 48) } }
+fn param_ann_name(ps: List(Sp(Param)), i: Int) -> String {
+  match ps { Nil -> ""  Cons(Sp(Param(_, t, _), _, _), rest) -> if i == 0 { match t { Yes(a) -> ann_name(a)  No -> "" } } else { param_ann_name(rest, i - 1) } }
+}
+fn subst_ann(t: Sp(TypeAnn), v: String, it: Sp(TypeAnn)) -> Sp(TypeAnn) {
+  match t { Sp(TypeAnn(n, args, r), a, b) -> match args { Nil -> if n == v { it } else { t }  _ -> Sp(TypeAnn(n, subst_anns(args, v, it), r), a, b) } }
+}
+fn subst_anns(ts: List(Sp(TypeAnn)), v: String, it: Sp(TypeAnn)) -> List(Sp(TypeAnn)) {
+  match ts { Nil -> Nil  Cons(t, rest) -> Cons(subst_ann(t, v, it), subst_anns(rest, v, it)) }
+}
+fn fill_params(ps: List(Sp(Param)), cps: List(Sp(Param)), v: String, it: Sp(TypeAnn)) -> List(Sp(Param)) {
+  match ps {
+    Nil -> Nil
+    Cons(Sp(Param(n, t, bw), a, b), rest) -> match cps {
+      Nil -> ps
+      Cons(Sp(Param(_, ct, _), _, _), crest) -> Cons(Sp(Param(n, match t { Yes(x) -> Yes(x)  No -> match ct { Yes(c) -> Yes(subst_ann(c, v, it))  No -> No } }, bw), a, b), fill_params(rest, crest, v, it))
     }
   }
 }
@@ -1704,7 +1790,9 @@ fn parse_instance(borrow ts: Array(Token), src: String, s: State) -> Read(List(S
     Read(Sp(TypeAnn(cname, args, _), a, b), s) -> match args {
       Cons(t, Nil) -> match decl_expect(ts, src, s, 61, "expected `{`") {
         Failed(s) -> Failed(s)
-        Read(_, s) -> match instance_fns(ts, src, s, "inst$" <> cname <> "$" <> ann_head(t) <> "$", Nil) {
+        // The instance itself: `inst$Class$Head$`, a function of no use but
+        // to say the instance exists when every method is a default (C5).
+        Read(_, s) -> match instance_fns(ts, src, s, "inst$" <> cname <> "$" <> ann_head(t) <> "$", Cons(Sp(DFn(True, "inst$" <> cname <> "$" <> ann_head(t) <> "$", Cons(Sp(Param("it", Yes(t), False), a, b), Nil), pure_row(), No, Sp(Block(Nil, Yes(Sp(EInt(0), a, b))), a, b)), a, b), Nil)) {
           Failed(s) -> Failed(s)
           Read(ds, s) -> match close_brace(ts, src, s) { Failed(s) -> Failed(s)  Read(_, s) -> Read(ds, s) }
         }

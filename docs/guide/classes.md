@@ -55,6 +55,27 @@ type's name, with or without arguments: `instance Show(Int)`,
 `instance Show(Point)`, `instance Show(List(a))`. An instance's methods may
 leave their types out; they are pure unless they say otherwise.
 
+When the class is in the same file, an instance's method takes its types
+from the class's signature (the class's variable replaced by the
+instance's type), so a method of the wrong type is an ordinary type error.
+
+## Defaults
+
+A method in a class may have a body: its *default*, used by an instance
+that does not give the method. A default may call the class's other
+methods:
+
+```elya
+class Eq(a) {
+  fn eq(x: a, y: a) -> Bool
+  fn ne(x: a, y: a) -> Bool { !eq(x, y) }
+}
+instance Eq(Int) { fn eq(x, y) { x == y } }
+```
+
+`ne(1, 2)` is `True`, through the default. An instance may give every
+method, some, or none (`instance Describe(Dog) { }`, all defaults).
+
 An instance for a generic type may use the class at its argument, as
 `show` for a list shows each item:
 
@@ -94,5 +115,4 @@ when built the same way.
 ## Not yet
 
 Constraints written in signatures (`where Num(a)`), classes with more than
-one type, superclasses, default methods, and operators (`+`) through a
-class.
+one type, superclasses, and operators (`+`) through a class.

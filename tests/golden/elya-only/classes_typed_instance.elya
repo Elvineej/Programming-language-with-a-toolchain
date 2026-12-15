@@ -1,0 +1,5 @@
+// An instance whose method does not have the class's type is a type error
+// when the class is in the same file (spec 2026-12-15-elya-type-classes C6).
+class Num(a) { fn add(x: a, y: a) -> a }
+instance Num(String) { fn add(x, y) { 1 } }
+pub fn main() { io.println(add("a", "b")) }

@@ -267,7 +267,12 @@ fn class_call(st: MState, a: Int, b: Int, t: Ty, n: String, xs: List(CExpr)) -> 
   let ft = TFn(arg_tys(xs), Row(Nil, RClosed), t)
   match st {
     MSt(fs, _, _, _) -> match find_suffix(fs, "inst$" <> cname <> "$" <> head <> "$" <> m) {
-      No -> MR(CExpr(a, b, t, KBuiltin("$noinst." <> cname <> "." <> key_of(wt) <> "." <> m, xs)), st)
+      // No method in the instance: the class's default, if the instance
+      // exists (its marker) and the class has one (C5).
+      No -> match (match find_suffix(fs, "inst$" <> cname <> "$" <> head <> "$") { No -> No  Yes(_) -> find_suffix(fs, "default$" <> cname <> "$" <> m) }) {
+        No -> MR(CExpr(a, b, t, KBuiltin("$noinst." <> cname <> "." <> key_of(wt) <> "." <> m, xs)), st)
+        Yes(CFn(g, _, _)) -> match instance(st, g, ft) { MR(fname, st2) -> MR(CExpr(a, b, t, KApp(CExpr(a, b, ft, KVar(fname)), xs)), st2) }
+      }
       Yes(CFn(g, gps, gb)) -> if key_of(ground(sub_ty(match_ty(sig(CFn(g, gps, gb)), ft, Nil), sig(CFn(g, gps, gb))))) != key_of(ft) {
         MR(CExpr(a, b, t, KBuiltin("$badinst." <> cname <> "." <> key_of(wt) <> "." <> m, xs)), st)
       } else {

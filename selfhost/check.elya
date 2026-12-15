@@ -4863,7 +4863,7 @@ fn class_texts(ds: List(Sp(Decl)), acc: List(String)) -> List(String) {
 fn inst_names(ds: List(Sp(Decl)), acc: List(String)) -> List(String) {
   match ds {
     Nil -> acc
-    Cons(Sp(DFn(_, n, _, _, _, _), _, _), rest) -> inst_names(rest, if string.length(n) > 5 && string.slice(n, 0, 5) == "inst$" { Cons(n, acc) } else { acc })
+    Cons(Sp(DFn(_, n, _, _, _, _), _, _), rest) -> inst_names(rest, if (string.length(n) > 5 && string.slice(n, 0, 5) == "inst$") || (string.length(n) > 8 && string.slice(n, 0, 8) == "default$") { Cons(n, acc) } else { acc })
     Cons(_, rest) -> inst_names(rest, acc)
   }
 }
@@ -4919,7 +4919,7 @@ fn cc_use(c: CC, s: St, n: String, a: Int, b: Int) -> St {
         if !ground_ty(wt) { s } else {
           let head = ct_head(wt)
           let cname = ct_nth(parts, 0)
-          if has_inst(is, "inst$" <> cname <> "$" <> head <> "$" <> n) { s } else {
+          if has_inst(is, "inst$" <> cname <> "$" <> head <> "$" <> n) || (has_inst(is, "inst$" <> cname <> "$" <> head <> "$") && has_inst(is, "default$" <> cname <> "$" <> n)) { s } else {
             diag_l(s, "E0440", "no instance " <> cname <> "(" <> head <> ") for `" <> n <> "`", a, b, "used at `" <> head <> "` here")
           }
         }

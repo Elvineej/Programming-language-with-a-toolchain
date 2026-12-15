@@ -1,7 +1,8 @@
-status 0 stdout 51 stderr 163
+status 0 stdout 60 stderr 163
 status 1
 ok
 status 0
+status 1
 status 1
 status 1
 42
