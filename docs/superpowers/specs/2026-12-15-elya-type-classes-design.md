@@ -44,17 +44,28 @@ function does not fit those types: `$badinst.…`. The back end's check
 (the one that refuses unsupported programs) names either:
 `class method `show`: no instance Show(String)`.
 
-This is checking at instantiation, as C++ templates do: a missing instance
-is found when the program is built, not by `elya check`, and is reported
-without a source position. A later slice adds constraints to schemes
+This is checking at instantiation, as C++ templates do: inside a generic
+function a missing instance is found when the program is built, without a
+source position (C4 finds the others). A later slice adds constraints to schemes
 (`where Num(a)`), checked by the type checker.
+
+## C4 Missing instances found by the checker
+
+After inference without errors, in a program with a class, each use of a
+method (a name, or `m.name`) is looked up in the recorded types: when the
+type at the method's `w` is ground, and no function
+`inst$Class$Head$method` exists in the program, E0440 at the use ("no
+instance Show(String) for `show`", label "used at `String` here"). A use
+whose type there still has a variable (inside a generic function) is left
+to C3. A program without a class is not walked, so its diagnostics are
+unchanged.
 
 ## Checks
 
 `tests/golden/elya-only/classes.elya`: Num at Int, Float and Float32 through
 one generic `sum`; Show at Int, Bool, String, a data type, and `List(a)`
 nested; a method passed to `map`. `classes_refused.elya`: a method without
-the class's type. `tests/cli/classes.sh`: no instance, a wrong instance,
+the class's type. `classes_no_instance.elya`: E0440. `tests/cli/classes.sh`: no instance, a wrong instance,
 and `class`/`instance` as ordinary names. A class in one file with
 instances in two files was tried by hand.
 

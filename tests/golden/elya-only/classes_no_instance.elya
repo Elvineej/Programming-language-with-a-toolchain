@@ -1,0 +1,5 @@
+// A class method used where its instance's type is known, with no
+// instance there: E0440 at the use (spec 2026-12-15-elya-type-classes C4).
+class Show(a) { fn show(x: a) -> String }
+instance Show(Int) { fn show(x) { int.to_string(x) } }
+pub fn main() { io.println(show(1) <> show("hi")) }

@@ -4824,7 +4824,7 @@ pub fn check_parts(m: Module, size: Int, grants: F6Grants) -> Parts { check_part
 // With `full`, each diagnostic's labels and helps too, for the renderer.
 pub fn check_parts_full(m: Module, size: Int, grants: F6Grants, full: Bool) -> Parts {
   match infer_module(m, size) {
-    Ran(_, env, s0) -> match f6_pass(m, s0, env, grants) {
+    Ran(_, env, s0) -> match f6_pass(m, class_check(m, s0), env, grants) {
       F6Diags(gds, s) -> match s {
         St(_, _, _, ds0, _, _, _, _, _, Hx(_, _, _, _, _, _, _, _, Af(_, _, _, _, _, ad, _))) -> {
           let ibad = any_error(ds0)
@@ -4837,6 +4837,139 @@ pub fn check_parts_full(m: Module, size: Int, grants: F6Grants, full: Bool) -> P
   }
 }
 pub fn no_names() -> Names { Names(Nil, 0) }
+
+// ---- Type classes' instances (spec 2026-12-15-elya-type-classes C4) ---------
+// A class method used where the type that picks its instance is known
+// (ground, no variable left) and no instance gives it: E0440 at the use.
+// Uses inside generic functions, at a variable, are left to the
+// monomorphiser, which refuses them when the program is built.
+// A class method's `$class` text, `Class.method.w`, for each method.
+fn class_texts(ds: List(Sp(Decl)), acc: List(String)) -> List(String) {
+  match ds {
+    Nil -> acc
+    Cons(Sp(DFn(_, _, _, _, _, Sp(Block(Nil, Yes(Sp(ECall(Sp(EQualified("$class", t), _, _), _), _, _))), _, _)), _, _), rest) -> class_texts(rest, Cons(t, acc))
+    Cons(_, rest) -> class_texts(rest, acc)
+  }
+}
+fn inst_names(ds: List(Sp(Decl)), acc: List(String)) -> List(String) {
+  match ds {
+    Nil -> acc
+    Cons(Sp(DFn(_, n, _, _, _, _), _, _), rest) -> inst_names(rest, if string.length(n) > 5 && string.slice(n, 0, 5) == "inst$" { Cons(n, acc) } else { acc })
+    Cons(_, rest) -> inst_names(rest, acc)
+  }
+}
+fn ct_parts(t: String, i: Int, from: Int, acc: List(String)) -> List(String) {
+  if i == string.length(t) { rev(Cons(string.slice(t, from, i), acc)) } else {
+    if string.byte_at(t, i) == 46 { ct_parts(t, i + 1, i + 1, Cons(string.slice(t, from, i), acc)) } else { ct_parts(t, i + 1, from, acc) }
+  }
+}
+fn ct_int(w: String, i: Int, acc: Int) -> Int { if i == string.length(w) { acc } else { ct_int(w, i + 1, acc * 10 + string.byte_at(w, i) - 48) } }
+fn ct_nth(xs: List(String), i: Int) -> String { match xs { Nil -> ""  Cons(x, rest) -> if i == 0 { x } else { ct_nth(rest, i - 1) } } }
+// The class text whose method is `n`, or "".
+fn ct_find(cts: List(String), n: String) -> String {
+  match cts { Nil -> ""  Cons(t, rest) -> if ct_nth(ct_parts(t, 0, 0, Nil), 1) == n { t } else { ct_find(rest, n) } }
+}
+fn ground_ty(t: Ty) -> Bool {
+  match t {
+    TVar(_) -> False
+    TFn(ps, _, r) -> ground_tys(ps) && ground_ty(r)
+    TCon(_, args) -> ground_tys(args)
+    TErr -> False
+    _ -> True
+  }
+}
+fn ground_tys(ts: List(Ty)) -> Bool { match ts { Nil -> True  Cons(t, rest) -> ground_ty(t) && ground_tys(rest) } }
+fn ct_head(t: Ty) -> String {
+  match t {
+    TB(c) -> ct_nth(Cons("Int", Cons("Float", Cons("Bool", Cons("String", Cons("Unit", Cons("Buffer", Cons("Float32", Cons("Float16", Cons("BFloat16", Nil))))))))), c)
+    TCon(n, _) -> { let ps = ct_parts(n, 0, 0, Nil)  ct_nth(ps, count_strs(ps, 0) - 1) }
+    TFn(_, _, _) -> "fn"
+    _ -> ""
+  }
+}
+fn count_strs(xs: List(String), n: Int) -> Int { match xs { Nil -> n  Cons(_, rest) -> count_strs(rest, n + 1) } }
+fn nth_ty(ts: List(Ty), i: Int) -> Ty { match ts { Nil -> TErr  Cons(t, rest) -> if i == 0 { t } else { nth_ty(rest, i - 1) } } }
+fn rec_at(rs: List(Rec), a: Int, b: Int) -> Ty {
+  match rs { Nil -> TErr  Cons(Rec(x, y, t), rest) -> if x == a && y == b { t } else { rec_at(rest, a, b) } }
+}
+fn has_inst(is: List(String), n: String) -> Bool {
+  match is { Nil -> False  Cons(i, rest) -> i == n || (string.length(i) > string.length(n) && string.slice(i, string.length(i) - string.length(n) - 1, string.length(i)) == "." <> n) || has_inst(rest, n) }
+}
+type CC { CC(List(String), List(String), List(Rec)) }
+fn cc_use(c: CC, s: St, n: String, a: Int, b: Int) -> St {
+  match c {
+    CC(cts, is, rs) -> {
+      let t = ct_find(cts, n)
+      if t == "" { s } else {
+        let parts = ct_parts(t, 0, 0, Nil)
+        let w = ct_nth(parts, 2)
+        let wt = match rec_at(rs, a, b) {
+          TFn(ps, _, r) -> if w == "r" { r } else { nth_ty(ps, ct_int(w, 0, 0)) }
+          _ -> TErr
+        }
+        if !ground_ty(wt) { s } else {
+          let head = ct_head(wt)
+          let cname = ct_nth(parts, 0)
+          if has_inst(is, "inst$" <> cname <> "$" <> head <> "$" <> n) { s } else {
+            diag_l(s, "E0440", "no instance " <> cname <> "(" <> head <> ") for `" <> n <> "`", a, b, "used at `" <> head <> "` here")
+          }
+        }
+      }
+    }
+  }
+}
+fn cc_expr(c: CC, s: St, e: Sp(Expr)) -> St {
+  match e {
+    Sp(EVar(n), a, b) -> cc_use(c, s, n, a, b)
+    Sp(EQualified(_, n), a, b) -> cc_use(c, s, n, a, b)
+    Sp(ECall(f, args), _, _) -> cc_exprs(c, cc_expr(c, s, f), args)
+    Sp(EUnary(_, x), _, _) -> cc_expr(c, s, x)
+    Sp(EBinary(_, x, y), _, _) -> cc_expr(c, cc_expr(c, s, x), y)
+    Sp(EIf(x, Sp(t, _, _), Sp(f, _, _)), _, _) -> cc_block(c, cc_block(c, cc_expr(c, s, x), t), f)
+    Sp(EBlock(bl), _, _) -> cc_block(c, s, bl)
+    Sp(EHandle(x, Handler(_, _, cls, ret)), _, _) -> cc_ret(c, cc_cls(c, cc_expr(c, s, x), cls), ret)
+    Sp(EResume(x), _, _) -> cc_expr(c, s, x)
+    Sp(EMatch(x, arms), _, _) -> cc_arms(c, cc_expr(c, s, x), arms)
+    Sp(ELambda(_, Sp(bl, _, _)), _, _) -> cc_block(c, s, bl)
+    _ -> s
+  }
+}
+fn cc_exprs(c: CC, s: St, xs: List(Sp(Expr))) -> St { match xs { Nil -> s  Cons(x, rest) -> cc_exprs(c, cc_expr(c, s, x), rest) } }
+fn cc_block(c: CC, s: St, bl: Block) -> St {
+  match bl { Block(stmts, tail) -> { let s2 = cc_stmts(c, s, stmts)  match tail { No -> s2  Yes(x) -> cc_expr(c, s2, x) } } }
+}
+fn cc_stmts(c: CC, s: St, ss: List(Sp(Stmt))) -> St {
+  match ss { Nil -> s  Cons(Sp(SLet(_, _, x), _, _), rest) -> cc_stmts(c, cc_expr(c, s, x), rest)  Cons(Sp(SExpr(x), _, _), rest) -> cc_stmts(c, cc_expr(c, s, x), rest) }
+}
+fn cc_arms(c: CC, s: St, arms: List(Sp(MatchArm))) -> St { match arms { Nil -> s  Cons(Sp(MatchArm(_, x), _, _), rest) -> cc_arms(c, cc_expr(c, s, x), rest) } }
+fn cc_cls(c: CC, s: St, cls: List(Sp(OpClause))) -> St { match cls { Nil -> s  Cons(Sp(OpClause(_, _, _, x), _, _), rest) -> cc_cls(c, cc_expr(c, s, x), rest) } }
+fn cc_ret(c: CC, s: St, r: Maybe(ReturnClause)) -> St { match r { No -> s  Yes(ReturnClause(_, x)) -> cc_expr(c, s, x) } }
+fn cc_decls(c: CC, s: St, ds: List(Sp(Decl))) -> St {
+  match ds { Nil -> s  Cons(Sp(DFn(_, _, _, _, _, Sp(bl, _, _)), _, _), rest) -> cc_decls(c, cc_block(c, s, bl), rest)  Cons(_, rest) -> cc_decls(c, s, rest) }
+}
+type KeptRecs { KeptRecs(List(Rec), St) }
+fn resolve_keep(s: St, rs: List(Rec), acc: List(Rec)) -> KeptRecs {
+  match rs {
+    Nil -> KeptRecs(rev(acc), s)
+    Cons(Rec(a, b, t), rest) -> match resolve(s, t) { R(rt, s2) -> resolve_keep(s2, rest, Cons(Rec(a, b, rt), acc)) }
+  }
+}
+// Only when inference found no error, and the program has a class.
+fn class_check(m: Module, s: St) -> St {
+  match m {
+    Module(_, ds) -> {
+      let cts = class_texts(ds, Nil)
+      match s {
+        St(sub, lv, cur, ds0, rs, cx, rw, gx, eq, hx) -> if any_error(ds0) || class_none(cts) { St(sub, lv, cur, ds0, rs, cx, rw, gx, eq, hx) } else {
+          match resolve_keep(St(sub, lv, cur, Nil, Nil, cx, rw, gx, eq, hx), last_per_span(sort_by(rs, rec_le), 0 - 1, 0 - 1, Nil), Nil) {
+            KeptRecs(recs, St(sub2, lv2, cur2, _, _, cx2, rw2, gx2, eq2, hx2)) -> cc_decls(CC(cts, inst_names(ds, Nil), recs), St(sub2, lv2, cur2, ds0, rs, cx2, rw2, gx2, eq2, hx2), ds)
+          }
+        }
+      }
+    }
+  }
+}
+fn class_none(cts: List(String)) -> Bool { match cts { Nil -> True  _ -> False } }
 
 // One file, parsed alone; or with the standard modules' directory as the
 // second argument, a program of modules through the resolver (F6). A first

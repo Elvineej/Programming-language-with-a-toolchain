@@ -73,16 +73,23 @@ fn items(xs: List(a)) -> String {
 
 ## When an instance is missing
 
-Instances are found when the program is built, once every type is known,
-so `elya build` and `elya run` refuse a method used at a type with no
-instance, by name:
+A method used where the type that picks its instance is known, with no
+instance for that type, is an error (`elya check` too):
 
 ```
-elya: build: unsupported class method `show`: no instance Show(String)
+[E0440] Error: no instance Show(String) for `show`
 ```
 
-`elya check` does not see this yet. An instance whose method has another
-type than the class says is refused the same way.
+Inside a generic function the type is not known until the function is
+used, so there the instance is found when the program is built, and a
+missing one is refused by name:
+
+```
+elya: build: unsupported class method `show`: no instance Show(Bool)
+```
+
+An instance whose method has another type than the class says is refused
+when built the same way.
 
 ## Not yet
 
