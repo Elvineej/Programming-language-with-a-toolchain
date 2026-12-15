@@ -1117,7 +1117,10 @@ monomorphic types of its own. **Inlining and known constructors** (spec
 passes, small top-level functions are inlined one level deep and a `match`
 on a constructor built in place binds its fields, so the constructor is
 never allocated (a pair-returning helper in a loop: 0.79 s to 0.33 s). Next
-slice there: several results returned without a constructor. `scripts/scale.sh`'s KNOWN
+slice there: several results returned without a constructor. **Arrays to C**
+(spec 2026-12-15-elya-arrays-to-c): an extern's `Array(Int)`/`Array(Float)`
+is a pointer to its elements, not copied; `borrow` lends it, an array result
+is the first owned array written by C. `scripts/scale.sh`'s KNOWN
 shapes are reported, not failed (CI timing put closures under the bound). `scripts/golden.sh` now names
 a program that gave no answer (f36dc60's Linux release run had one, unnamed).
 **The compiler in Elya's scale** (spec 2026-12-12-elya-scale):

@@ -1,0 +1,10 @@
+status 0 stdout 88 stderr 116
+clang 0
+7.5
+15.0
+8.0
+4999950000
+status 0
+a borrowed array given back: status 1
+status 1
+elya: build: unsupported extern function `bad`'s parameter: Int, Float, Float32, String, Array(Int) or Array(Float)

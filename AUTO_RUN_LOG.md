@@ -1226,3 +1226,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-13: constants (`const`), worked out while compiling.
 - 2026-12-15: inlining and known constructors (escape analysis's first
   slice): a constructor matched where it is built is not allocated.
+- 2026-12-15: arrays to C: Array(Int) and Array(Float) passed as pointers.

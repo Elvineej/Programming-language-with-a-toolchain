@@ -1496,7 +1496,7 @@ fn parse_extern(borrow ts: Array(Token), src: String, s: State, is_pub: Bool, st
             } else { Read(Sp(TypeAnn("Unit", Nil, No), sp_start(name), sp_end(name)), s) }
             match ret {
               Failed(s) -> Failed(s)
-              Read(ret, s) -> {
+              Read(ret, s) -> if ann_name(ret) == "Array" && !owns_first_array(params) { err_at(s, src, sp_start(ret), sp_end(ret), "an extern function that gives an array back gives the first array it is given, written by C: that parameter must be an owned (not `borrow`) array") } else {
                 let end = sp_end(ret)
                 let c = if link == "" { sp_node(name) } else { link }
                 // Spans of their own, as the checker records a type by span:
@@ -1511,6 +1511,15 @@ fn parse_extern(borrow ts: Array(Token), src: String, s: State, is_pub: Bool, st
         }
       }
     }
+  }
+}
+fn ann_name(t: Sp(TypeAnn)) -> String { match t { Sp(TypeAnn(n, _, _), _, _) -> n } }
+// The first parameter that is an array, owned (spec 2026-12-15-elya-arrays-to-c).
+fn owns_first_array(ps: List(Sp(Param))) -> Bool {
+  match ps {
+    Nil -> False
+    Cons(Sp(Param(_, Yes(t), b), _, _), rest) -> if ann_name(t) == "Array" { !b } else { owns_first_array(rest) }
+    Cons(_, rest) -> owns_first_array(rest)
   }
 }
 fn all_typed(ps: List(Sp(Param))) -> Bool {

@@ -42,8 +42,9 @@ extern fn getenv(name: String) -> String
 
 A string goes to C as a copy, freed when the call returns; a string C
 returns is copied into a new Elya string (a null pointer is `""`), and C
-keeps its own. Other types (arrays, data) are refused when the program is
-built, for now. Mind C's own integer types: `int` and `long` are not 64 bits on
+keeps its own. An `Array(Int)` or `Array(Float)` goes as a pointer to its
+first element (section 6). Other types (data, closures, other arrays) are
+refused when the program is built, for now. Mind C's own integer types: `int` and `long` are not 64 bits on
 every system, so declare `llabs` (a `long long`), not `labs`.
 
 ## 3. A name of its own
@@ -99,3 +100,42 @@ elya run use.elya --link mine.o
 
 `--link` may be given more than once, and takes anything the linker does:
 `-lfoo`, `-L/some/dir`, `foo.o`.
+
+## 6. Arrays
+
+An `Array(Float)` is C's `double *` and an `Array(Int)` its `int64_t *`,
+pointing at the array's own elements: nothing is copied, however long the
+array. Give C the length too; it is not passed for you.
+
+A `borrow` array is lent: C may read it, and the caller keeps it. An array
+result means C writes into the first array it is given, which must be owned
+(no `borrow`), and returns nothing (`void`); that array, written, is the
+result:
+
+```c
+#include <stdint.h>
+double sum(const double *xs, int64_t n) { double s = 0; for (int64_t i = 0; i < n; i++) s += xs[i]; return s; }
+void scale(double *xs, int64_t n, double k) { for (int64_t i = 0; i < n; i++) xs[i] *= k; }
+```
+
+```elya
+extern fn sum(borrow xs: Array(Float), n: Int) -> Float
+extern fn scale(xs: Array(Float), n: Int, k: Float) -> Array(Float)
+
+pub fn main() {
+  let xs: Array(Float) = array.new()
+  let xs = array.push(array.push(array.push(xs, 1.5), 2.0), 4.0)
+  io.println(float.to_string(sum(xs, array.length(xs))))
+  let xs = scale(xs, array.length(xs), 2.0)
+  io.println(float.to_string(sum(xs, array.length(xs))))
+}
+```
+
+```
+7.5
+15.0
+```
+
+C must not keep the pointer after it returns: the array may move then. It
+must not write past the length, nor into a `borrow` array.
+

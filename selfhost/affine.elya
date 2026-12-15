@@ -280,13 +280,16 @@ fn mode_get(ms: List(Mode), name: String) -> Maybe(List(Bool)) {
 // the module by name (a local name is a value: its modes are not known).
 fn positions(ms: List(Mode), callee: Sp(Expr), borrow occ: Array(List(KV))) -> List(Bool) {
   match callee {
-    Sp(EQualified(m, n), _, _) -> if m == "array" && n == "get" { Cons(True, Cons(False, Nil)) } else {
+    // An extern function's call reads its arguments (an array is lent to C,
+    // spec 2026-12-15-elya-arrays-to-c); the declaration's modes say who keeps it.
+    Sp(EQualified(m, n), _, _) -> if m == "$extern" { trues(16) } else { if m == "array" && n == "get" { Cons(True, Cons(False, Nil)) } else {
       if (m == "array" || m == "buffer") && n == "length" { Cons(True, Nil) } else { Nil }
-    }
+    } }
     Sp(EVar(name), a, b) -> if tab_get(occ, key(a, b)) >= 0 { Nil } else { match mode_get(ms, name) { Yes(v) -> v  No -> Nil } }
     _ -> Nil
   }
 }
+fn trues(n: Int) -> List(Bool) { if n == 0 { Nil } else { Cons(True, trues(n - 1)) } }
 fn nth_bool(xs: List(Bool), i: Int) -> Bool {
   match xs { Nil -> False  Cons(x, rest) -> if i == 0 { x } else { nth_bool(rest, i - 1) } }
 }
