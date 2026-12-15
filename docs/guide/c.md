@@ -43,7 +43,7 @@ extern fn getenv(name: String) -> String
 A string goes to C as a copy, freed when the call returns; a string C
 returns is copied into a new Elya string (a null pointer is `""`), and C
 keeps its own. An `Array(Int)` or `Array(Float)` goes as a pointer to its
-first element (section 6). Other types (data, closures, other arrays) are
+first element (section 6), and so is an `Array(Float32)`. Other types (data, closures, other arrays) are
 refused when the program is built, for now. Mind C's own integer types: `int` and `long` are not 64 bits on
 every system, so declare `llabs` (a `long long`), not `labs`.
 
@@ -103,7 +103,8 @@ elya run use.elya --link mine.o
 
 ## 6. Arrays
 
-An `Array(Float)` is C's `double *` and an `Array(Int)` its `int64_t *`,
+An `Array(Float)` is C's `double *`, an `Array(Int)` its `int64_t *` and an
+`Array(Float32)` its `float *`,
 pointing at the array's own elements: nothing is copied, however long the
 array. Give C the length too; it is not passed for you.
 

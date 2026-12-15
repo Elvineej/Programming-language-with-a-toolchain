@@ -62,3 +62,12 @@ pub fn main() {
 inf
 10000000000.0
 ```
+
+## Arrays
+
+An `Array(Float32)` holds its elements packed, 4 bytes each, half an
+`Array(Float)`'s memory; an `Array(Float16)` or `Array(BFloat16)` 2 bytes
+each. They are used like any array (`array.push`, `get`, `set`, `length`),
+and an `Array(Float32)` goes to C as a `float *` (see the
+[C guide](c.md#6-arrays)).
+

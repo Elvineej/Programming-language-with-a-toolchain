@@ -1,4 +1,4 @@
-status 0 stdout 109 stderr 119
+status 0 stdout 109 stderr 135
 clang 0
 6
 6.0
@@ -14,4 +14,4 @@ built use
 status 0
 without the object: status 1
 status 1
-elya: build: unsupported extern function `isatty`'s parameter: Int, Float, Float32, String, Array(Int) or Array(Float)
+elya: build: unsupported extern function `isatty`'s parameter: Int, Float, Float32, String, Array(Int), Array(Float) or Array(Float32)

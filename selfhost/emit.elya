@@ -68,7 +68,7 @@ fn c_ty(t: Ty) -> String {
 // (`int64_t *`, `double *`), not copied: its words are C's layout, and the
 // collector does not run during the call (spec 2026-12-15-elya-arrays-to-c).
 fn c_arr(t: Ty) -> Bool {
-  match t { TCon("Array", Cons(TB(0), Nil)) -> True  TCon("Array", Cons(TB(1), Nil)) -> True  _ -> False }
+  match t { TCon("Array", Cons(TB(0), Nil)) -> True  TCon("Array", Cons(TB(1), Nil)) -> True  TCon("Array", Cons(TB(6), Nil)) -> True  _ -> False }
 }
 // An array result: C returns nothing and wrote into the first array it was
 // given, which is the result.
@@ -80,12 +80,12 @@ fn first_arr(args: List(CExpr), vs: List(Val)) -> Val {
   }
 }
 fn extern_ok(n: String, args: List(CExpr), t: Ty) -> Stage {
-  if c_ty(t) == "" { Outside("extern function `" <> extern_name(n) <> "`'s result: Int, Float, Float32, String, Unit, Array(Int) or Array(Float)") } else { extern_args_ok(n, args) }
+  if c_ty(t) == "" { Outside("extern function `" <> extern_name(n) <> "`'s result: Int, Float, Float32, String, Unit, Array(Int), Array(Float) or Array(Float32)") } else { extern_args_ok(n, args) }
 }
 fn extern_args_ok(n: String, args: List(CExpr)) -> Stage {
   match args {
     Nil -> InStage
-    Cons(CExpr(_, _, t, _), rest) -> if c_ty(t) == "" || c_ty(t) == "void" { Outside("extern function `" <> extern_name(n) <> "`'s parameter: Int, Float, Float32, String, Array(Int) or Array(Float)") } else { extern_args_ok(n, rest) }
+    Cons(CExpr(_, _, t, _), rest) -> if c_ty(t) == "" || c_ty(t) == "void" { Outside("extern function `" <> extern_name(n) <> "`'s parameter: Int, Float, Float32, String, Array(Int), Array(Float) or Array(Float32)") } else { extern_args_ok(n, rest) }
   }
 }
 // The call: each Float argument's bits made a double, each String copied
@@ -586,6 +586,8 @@ fn prim(cx: ECx, env: List(EBind), pend: List(Val), op: String, is_str: Bool, is
 // An array's words: a traced array (its own tag, after the string's) when
 // its elements are heap values, else the string's tag, traced nowhere.
 fn elem_of(t: Ty) -> Ty { match t { TCon("Array", Cons(e, _)) -> e  _ -> TB(0) } }
+// A packed array's element size in bytes (spec 2026-12-15-elya-packed-arrays).
+fn packed_w(e: Ty) -> Int { match e { TB(6) -> 4  TB(7) -> 2  TB(8) -> 2  _ -> 8 } }
 fn array_tag(cx: ECx, t: Ty) -> String { match cx { ECx(_, _, st, _, _) -> int.to_string(if lt_of(elem_of(t)) == LPtr { st + 1 } else { st }) } }
 fn builtin(cx: ECx, env: List(EBind), pend: List(Val), n: String, args: List(CExpr), t: Ty, vs: List(Val), em: Emit) -> Gotv {
   let a = vtext(nth(vs, 0))
@@ -746,10 +748,10 @@ fn io_data(cx: ECx, rs: List(String), n: String, args: List(CExpr), t: Ty, vs: L
   let a = vtext(nth(vs, 0))
   let b = vtext(nth(vs, 1))
   let st = stag(cx)
-  if n == "array.new" { rooted(em, rs, "call ptr @elya_array_new(i64 " <> array_tag(cx, t) <> ")", LPtr) } else {
-  if n == "array.push" { match to_word(em, nth(vs, 1)) { Gotv(Val(w, _), em2) -> rooted(em2, rs, "call ptr @elya_array_push(ptr " <> a <> ", i64 " <> w <> ")", LPtr) } } else {
-  if n == "array.set" { match to_word(em, nth(vs, 2)) { Gotv(Val(w, _), em2) -> rooted(em2, rs, "call ptr @elya_array_set(ptr " <> a <> ", i64 " <> b <> ", i64 " <> w <> ")", LPtr) } } else {
-  if n == "array.get" { match assign(em, "call i64 @elya_array_get(ptr " <> a <> ", i64 " <> b <> ")", LI64) { Gotv(Val(w, _), em2) -> from_word(em2, w, lt_of(t)) } } else {
+  if n == "array.new" { rooted(em, rs, if packed_w(elem_of(t)) == 8 { "call ptr @elya_array_new(i64 " <> array_tag(cx, t) <> ")" } else { "call ptr @elya_array_new_w(i64 " <> array_tag(cx, t) <> ", i64 " <> int.to_string(packed_w(elem_of(t))) <> ")" }, LPtr) } else {
+  if n == "array.push" { match to_word(em, nth(vs, 1)) { Gotv(Val(w, _), em2) -> rooted(em2, rs, if packed_w(elem_of(arg_ty(args))) == 8 { "call ptr @elya_array_push(ptr " <> a <> ", i64 " <> w <> ")" } else { "call ptr @elya_array_push_w(ptr " <> a <> ", i64 " <> w <> ", i64 " <> int.to_string(packed_w(elem_of(arg_ty(args)))) <> ")" }, LPtr) } } else {
+  if n == "array.set" { match to_word(em, nth(vs, 2)) { Gotv(Val(w, _), em2) -> rooted(em2, rs, if packed_w(elem_of(arg_ty(args))) == 8 { "call ptr @elya_array_set(ptr " <> a <> ", i64 " <> b <> ", i64 " <> w <> ")" } else { "call ptr @elya_array_set_w(ptr " <> a <> ", i64 " <> b <> ", i64 " <> w <> ", i64 " <> int.to_string(packed_w(elem_of(arg_ty(args)))) <> ")" }, LPtr) } } else {
+  if n == "array.get" { match assign(em, if packed_w(elem_of(arg_ty(args))) == 8 { "call i64 @elya_array_get(ptr " <> a <> ", i64 " <> b <> ")" } else { "call i64 @elya_array_get_w(ptr " <> a <> ", i64 " <> b <> ", i64 " <> int.to_string(packed_w(elem_of(arg_ty(args)))) <> ")" }, LI64) { Gotv(Val(w, _), em2) -> from_word(em2, w, lt_of(t)) } } else {
   if n == "array.length" || n == "buffer.length" { assign(em, "call i64 @elya_array_length(ptr " <> a <> ")", LI64) } else {
   if n == "buffer.new" { rooted(em, rs, "call ptr @elya_buffer_new(i64 " <> st <> ")", LPtr) } else {
   if n == "buffer.push" { rooted(em, rs, "call ptr @elya_buffer_push(i64 " <> st <> ", ptr " <> a <> ", ptr " <> b <> ")", LPtr) } else {
@@ -1283,6 +1285,10 @@ fn prelude() -> String {
   "declare ptr @elya_array_set(ptr, i64, i64)\n" <>
   "declare i64 @elya_array_get(ptr, i64)\n" <>
   "declare i64 @elya_array_length(ptr)\n" <>
+  "declare ptr @elya_array_new_w(i64, i64)\n" <>
+  "declare ptr @elya_array_push_w(ptr, i64, i64)\n" <>
+  "declare ptr @elya_array_set_w(ptr, i64, i64, i64)\n" <>
+  "declare i64 @elya_array_get_w(ptr, i64, i64)\n" <>
   "declare ptr @elya_buffer_new(i64)\n" <>
   "declare ptr @elya_buffer_push(i64, ptr, ptr)\n" <>
   "declare ptr @elya_buffer_finish(i64, ptr)\n" <>

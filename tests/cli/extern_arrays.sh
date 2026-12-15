@@ -7,6 +7,7 @@ cat > arr.c <<'C'
 double sum(const double *xs, int64_t n) { double s = 0; for (int64_t i = 0; i < n; i++) s += xs[i]; return s; }
 void scale(double *xs, int64_t n, double k) { for (int64_t i = 0; i < n; i++) xs[i] *= k; }
 int64_t isum(const int64_t *xs, int64_t n) { int64_t s = 0; for (int64_t i = 0; i < n; i++) s += xs[i]; return s; }
+float fsum(const float *xs, int64_t n) { float s = 0; for (int64_t i = 0; i < n; i++) s += xs[i]; return s; }
 C
 clang -c arr.c -o arr.o
 echo "clang $?"
@@ -14,6 +15,7 @@ cat > use.elya <<'E'
 extern fn sum(borrow xs: Array(Float), n: Int) -> Float
 extern fn scale(xs: Array(Float), n: Int, k: Float) -> Array(Float)
 extern fn isum(borrow xs: Array(Int), n: Int) -> Int
+extern fn fsum(borrow xs: Array(Float32), n: Int) -> Float32
 fn fill(xs: Array(Int), i: Int, n: Int) -> Array(Int) { if i == n { xs } else { fill(array.push(xs, i), i + 1, n) } }
 pub fn main() {
   let xs: Array(Float) = array.new()
@@ -24,6 +26,8 @@ pub fn main() {
   io.println(float.to_string(array.get(xs, 2)))
   let ys = fill(array.new(), 0, 100000)
   io.println(int.to_string(isum(ys, array.length(ys))))
+  let zs: Array(Float32) = array.push(array.push(array.new(), float32.of_float(0.5)), float32.of_float(2.25))
+  io.println(float32.to_string(fsum(zs, array.length(zs))))
 }
 E
 "$ELYA" run use.elya --link arr.o
@@ -31,6 +35,6 @@ echo "status $?"
 printf 'extern fn bad(borrow xs: Array(Float)) -> Array(Float)\npub fn main() { io.println("x") }\n' > lent.elya
 "$ELYA" check lent.elya > /dev/null 2>&1
 echo "a borrowed array given back: status $?"
-printf 'extern fn bad(xs: Array(Float32)) -> Int\npub fn main() { let a: Array(Float32) = array.new()\n  io.println(int.to_string(bad(a))) }\n' > f32.elya
-"$ELYA" run f32.elya
+printf 'extern fn bad(xs: Array(Float16)) -> Int\npub fn main() { let a: Array(Float16) = array.new()\n  io.println(int.to_string(bad(a))) }\n' > f16.elya
+"$ELYA" run f16.elya
 echo "status $?"

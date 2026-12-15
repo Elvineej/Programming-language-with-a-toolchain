@@ -418,6 +418,78 @@ int64_t elya_array_get(void *array, int64_t i) {
     return a[3 + i];
 }
 
+/* Packed arrays (spec 2026-12-15-elya-packed-arrays): a Float32's elements
+ * are 4 bytes, a Float16's or BFloat16's 2, after the same three words, the
+ * capacity still counted in elements. Their elements are never heap values,
+ * so the tag is the string's (nothing traced); the collector sizes an object
+ * by its slot, not its header. A packed element is the low bits of its word. */
+static int64_t *packed_alloc(int64_t tag, int64_t cap, int64_t w) {
+    int64_t *p = (int64_t *)elya_alloc(3 + (cap * w + 7) / 8);
+    p[0] = tag;
+    p[1] = 0;
+    p[2] = cap;
+    return p;
+}
+
+void *elya_array_new_w(int64_t tag, int64_t w) { return packed_alloc(tag, ELYA_ARRAY_FIRST, w); }
+
+static void packed_put(int64_t *a, int64_t i, int64_t x, int64_t w) {
+    unsigned char *d = (unsigned char *)&a[3];
+    if (w == 4) {
+        uint32_t v = (uint32_t)x;
+        memcpy(d + 4 * i, &v, 4);
+    } else {
+        uint16_t v = (uint16_t)x;
+        memcpy(d + 2 * i, &v, 2);
+    }
+}
+
+void *elya_array_push_w(void *array, int64_t x, int64_t w) {
+    int64_t *a = (int64_t *)array;
+    int64_t len = a[1];
+    if (len < a[2]) {
+        packed_put(a, len, x, w);
+        a[1] = len + 1;
+        return a;
+    }
+    int64_t cap = a[2] > INT64_MAX / 16 ? INT64_MAX / 8 : 2 * a[2];
+    if (cap < ELYA_ARRAY_FIRST) {
+        cap = ELYA_ARRAY_FIRST;
+    }
+    elya_gc_push(array);
+    int64_t *grown = packed_alloc(a[0], cap, w);
+    elya_gc_pop();
+    memcpy(&grown[3], &a[3], (size_t)(len * w));
+    packed_put(grown, len, x, w);
+    grown[1] = len + 1;
+    return grown;
+}
+
+void *elya_array_set_w(void *array, int64_t i, int64_t x, int64_t w) {
+    int64_t *a = (int64_t *)array;
+    if (i < 0 || i >= a[1]) {
+        array_out_of_range(i, a[1]);
+    }
+    packed_put(a, i, x, w);
+    return a;
+}
+
+int64_t elya_array_get_w(void *array, int64_t i, int64_t w) {
+    int64_t *a = (int64_t *)array;
+    if (i < 0 || i >= a[1]) {
+        array_out_of_range(i, a[1]);
+    }
+    const unsigned char *d = (const unsigned char *)&a[3];
+    if (w == 4) {
+        uint32_t v;
+        memcpy(&v, d + 4 * i, 4);
+        return (int64_t)v;
+    }
+    uint16_t v;
+    memcpy(&v, d + 2 * i, 2);
+    return (int64_t)v;
+}
+
 /* An array's length; a buffer's too (the same word of the same shape). */
 int64_t elya_array_length(void *array) { return ((const int64_t *)array)[1]; }
 

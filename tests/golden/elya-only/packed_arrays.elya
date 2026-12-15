@@ -1,0 +1,28 @@
+// Packed arrays (spec 2026-12-15-elya-packed-arrays): a Float32's elements 4
+// bytes, a Float16's and BFloat16's 2; growth, get, set and length agree with
+// the word-per-element arrays they replace (this file's expectation).
+fn fill(xs: Array(Float32), i: Int, n: Int) -> Array(Float32) {
+  if i == n { xs } else { fill(array.push(xs, float32.of_float(float.of_int(i) /. 4.0)), i + 1, n) }
+}
+fn total(borrow xs: Array(Float32), i: Int, acc: Float) -> Float {
+  if i == array.length(xs) { acc } else { total(xs, i + 1, acc +. float32.to_float(array.get(xs, i))) }
+}
+fn halves(xs: Array(Float16), i: Int, n: Int) -> Array(Float16) {
+  if i == n { xs } else { halves(array.push(xs, float16.of_float(float.of_int(i) *. 0.5)), i + 1, n) }
+}
+fn bees(xs: Array(BFloat16), i: Int, n: Int) -> Array(BFloat16) {
+  if i == n { xs } else { bees(array.push(xs, bfloat16.of_float(float.of_int(i) +. 0.25)), i + 1, n) }
+}
+pub fn main() {
+  let xs = fill(array.new(), 0, 1000)
+  io.println(float.to_string(total(xs, 0, 0.0)))
+  io.println(float32.to_string(array.get(xs, 999)))
+  let xs = array.set(xs, 3, float32.of_float(-2.5))
+  io.println(float32.to_string(array.get(xs, 3)) <> " " <> float32.to_string(array.get(xs, 4)) <> " " <> int.to_string(array.length(xs)))
+  let hs = halves(array.new(), 0, 37)
+  io.println(float16.to_string(array.get(hs, 36)) <> " " <> float16.to_string(array.get(hs, 1)) <> " " <> int.to_string(array.length(hs)))
+  let hs = array.set(hs, 0, float16.of_float(65504.0))
+  io.println(float16.to_string(array.get(hs, 0)) <> " " <> float16.to_string(array.get(hs, 2)))
+  let bs = bees(array.new(), 0, 20)
+  io.println(bfloat16.to_string(array.get(bs, 19)) <> " " <> bfloat16.to_string(array.get(bs, 0)))
+}

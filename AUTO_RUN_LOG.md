@@ -1227,3 +1227,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-15: inlining and known constructors (escape analysis's first
   slice): a constructor matched where it is built is not allocated.
 - 2026-12-15: arrays to C: Array(Int) and Array(Float) passed as pointers.
+- 2026-12-15: packed arrays of Float32, Float16 and BFloat16.
