@@ -92,6 +92,23 @@ fn items(xs: List(a)) -> String {
 `show(Cons(Cons(1, Nil), Cons(Cons(2, Cons(3, Nil)), Nil)))` is
 `[[1], [2, 3]]`.
 
+## Superclasses
+
+A class may need another for the same type: `class Ord(a) : Eq(a)` says
+every instance of `Ord` comes with one of `Eq`, so `Ord`'s defaults can use
+`eq`:
+
+```elya
+class Eq(a) { fn eq(x: a, y: a) -> Bool }
+class Ord(a) : Eq(a) {
+  fn lt(x: a, y: a) -> Bool
+  fn le(x: a, y: a) -> Bool { lt(x, y) || eq(x, y) }
+}
+```
+
+An `instance Ord(T)` without an `instance Eq(T)` is an error (E0441). A
+class may name several superclasses: `class Num(a) : Eq(a), Show(a)`.
+
 ## Constraints
 
 A function may say which classes its type variables need, after its
@@ -138,5 +155,5 @@ when built the same way.
 ## Not yet
 
 Constraints that are required (a class method used at a type variable
-without one is accepted), classes with more than one type, superclasses,
-and operators (`+`) through a class.
+without one is accepted), classes with more than one type, and operators
+(`+`) through a class.

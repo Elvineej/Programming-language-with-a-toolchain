@@ -1,0 +1,5 @@
+// An instance of a class without its superclass's instance: E0441.
+class Eq(a) { fn eq(x: a, y: a) -> Bool }
+class Ord(a) : Eq(a) { fn lt(x: a, y: a) -> Bool }
+instance Ord(Bool) { fn lt(x, y) { !x && y } }
+pub fn main() { io.println(if lt(False, True) { "y" } else { "n" }) }

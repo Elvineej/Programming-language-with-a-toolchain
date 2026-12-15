@@ -1733,15 +1733,18 @@ fn parse_class(borrow ts: Array(Token), src: String, s: State, is_pub: Bool, sta
     Read(name, s) -> match decl_names(ts, src, s) {
       Failed(s) -> Failed(s)
       Read(params, s) -> match params {
-        Cons(v, Nil) -> match decl_expect(ts, src, s, 61, "expected `{`") {
+        Cons(v, Nil) -> match parse_supers(ts, src, s, sp_node(name), v, Nil) {
+         Failed(s) -> Failed(s)
+         Read(sups, s) -> match decl_expect(ts, src, s, 61, "expected `{`") {
           Failed(s) -> Failed(s)
-          Read(_, s) -> match class_members(ts, src, s, sp_node(name), v, is_pub, Nil) {
+          Read(_, s) -> match class_members(ts, src, s, sp_node(name), v, is_pub, sups) {
             Failed(s) -> Failed(s)
             Read(ds, s) -> match close_brace(ts, src, s) {
               Failed(s) -> Failed(s)
               Read(_, s) -> Read(ds, s)
             }
           }
+         }
         }
         _ -> err_at(s, src, start, sp_end(name), "a class has one type variable: `class " <> sp_node(name) <> "(a)`")
       }
@@ -1820,6 +1823,31 @@ fn fill_params(ps: List(Sp(Param)), cps: List(Sp(Param)), v: String, it: Sp(Type
     }
   }
 }
+// `class Ord(a) : Eq(a), Show(a) { … }` (C8): each superclass a marker
+// `super$Ord$Eq`; the checker wants an instance of each where Ord has one.
+fn parse_supers(borrow ts: Array(Token), src: String, s: State, c: String, v: String, acc: List(Sp(Decl))) -> Read(List(Sp(Decl))) {
+  if peek(ts, src, s) != 58 && peek(ts, src, s) != 57 { Read(acc, s) } else {
+    if peek(ts, src, s) == 57 && no_decls(acc) { Read(acc, s) } else {
+      let s = bump(ts, src, s)
+      match decl_upper(ts, src, s, "expected a superclass's name") {
+        Failed(s) -> Failed(s)
+        Read(sc, s) -> match decl_expect(ts, src, s, 59, "expected `(`") {
+          Failed(s) -> Failed(s)
+          Read(_, s) -> match decl_lower(ts, src, s, "expected the class's type variable") {
+            Failed(s) -> Failed(s)
+            Read(w, s) -> if sp_node(w) != v { err_at(s, src, sp_start(w), sp_end(w), "a superclass takes the class's own type variable `" <> v <> "`") } else {
+              match decl_expect(ts, src, s, 60, "expected `)`") {
+                Failed(s) -> Failed(s)
+                Read(_, s) -> parse_supers(ts, src, s, c, v, Cons(Sp(DFn(True, "super$" <> c <> "$" <> sp_node(sc), Nil, pure_row(), No, Sp(Block(Nil, Yes(Sp(EInt(0), sp_start(sc), sp_end(sc)))), sp_start(sc), sp_end(sc))), sp_start(sc), sp_end(sc)), acc))
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+fn no_decls(xs: List(Sp(Decl))) -> Bool { match xs { Nil -> True  _ -> False } }
 fn ann_head(t: Sp(TypeAnn)) -> String {
   match t { Sp(TypeAnn(n, _, _), _, _) -> last_part(n, string.length(n) - 1) }
 }

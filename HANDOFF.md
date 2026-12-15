@@ -1132,7 +1132,7 @@ from the checker, inside a generic function a build refusal. **Float operators o
 small floats** (spec 2026-12-15-elya-small-float-operators): `+.` and the rest on
 Float32/Float16/BFloat16 when the left operand's type is known. Classes also have
 default methods, instances typed from the class's signature, and optional
-`where Num(a)` constraints checked at each use (C5 to C7). `scripts/scale.sh`'s KNOWN
+`where Num(a)` constraints checked at each use, and superclasses (C5 to C8). `scripts/scale.sh`'s KNOWN
 shapes are reported, not failed (CI timing put closures under the bound). `scripts/golden.sh` now names
 a program that gave no answer (f36dc60's Linux release run had one, unnamed).
 **The compiler in Elya's scale** (spec 2026-12-12-elya-scale):

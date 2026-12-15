@@ -5030,6 +5030,24 @@ fn resolve_keep(s: St, rs: List(Rec), acc: List(Rec)) -> KeptRecs {
   }
 }
 // Only when inference found no error, and the program has a class.
+// C8: each instance (its marker `inst$C$H$`) of a class with a superclass
+// (`super$C$S`) needs an instance of the superclass for the same type.
+fn super_check(ds: List(Sp(Decl)), all: List(Sp(Decl)), is: List(String), s: St) -> St {
+  match ds {
+    Nil -> s
+    Cons(Sp(DFn(_, n, _, _, _, _), a, b), rest) -> match dollar_split(n, 0, 0, Nil) {
+      Cons("inst", Cons(c, Cons(h, Cons("", Nil)))) -> super_check(rest, all, is, supers_need(wheres_of(all, "super$" <> c <> "$"), is, c, h, a, b, s))
+      _ -> super_check(rest, all, is, s)
+    }
+    Cons(_, rest) -> super_check(rest, all, is, s)
+  }
+}
+fn supers_need(sups: List(String), is: List(String), c: String, h: String, a: Int, b: Int, s: St) -> St {
+  match sups {
+    Nil -> s
+    Cons(sc, rest) -> supers_need(rest, is, c, h, a, b, if has_inst(is, "inst$" <> sc <> "$" <> h <> "$") { s } else { diag_l(s, "E0441", "instance " <> c <> "(" <> h <> ") needs an instance " <> sc <> "(" <> h <> ")", a, b, c <> "'s superclass " <> sc) })
+  }
+}
 fn class_check(m: Module, s: St) -> St {
   match m {
     Module(_, ds) -> {
@@ -5037,7 +5055,7 @@ fn class_check(m: Module, s: St) -> St {
       match s {
         St(sub, lv, cur, ds0, rs, cx, rw, gx, eq, hx) -> if any_error(ds0) || class_none(cts) { St(sub, lv, cur, ds0, rs, cx, rw, gx, eq, hx) } else {
           match resolve_keep(St(sub, lv, cur, Nil, Nil, cx, rw, gx, eq, hx), last_per_span(sort_by(rs, rec_le), 0 - 1, 0 - 1, Nil), Nil) {
-            KeptRecs(recs, St(sub2, lv2, cur2, _, _, cx2, rw2, gx2, eq2, hx2)) -> cc_decls(CC(cts, inst_names(ds, Nil), recs, ds), St(sub2, lv2, cur2, ds0, rs, cx2, rw2, gx2, eq2, hx2), ds)
+            KeptRecs(recs, St(sub2, lv2, cur2, _, _, cx2, rw2, gx2, eq2, hx2)) -> super_check(ds, ds, inst_names(ds, Nil), cc_decls(CC(cts, inst_names(ds, Nil), recs, ds), St(sub2, lv2, cur2, ds0, rs, cx2, rw2, gx2, eq2, hx2), ds))
           }
         }
       }

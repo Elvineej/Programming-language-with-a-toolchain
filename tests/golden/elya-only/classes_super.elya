@@ -1,0 +1,11 @@
+// Superclasses (spec 2026-12-15-elya-type-classes C8): a default using the
+// superclass's method, a constraint on the subclass.
+class Eq(a) { fn eq(x: a, y: a) -> Bool }
+class Ord(a) : Eq(a) {
+  fn lt(x: a, y: a) -> Bool
+  fn le(x: a, y: a) -> Bool { lt(x, y) || eq(x, y) }
+}
+instance Eq(Int) { fn eq(x, y) { x == y } }
+instance Ord(Int) { fn lt(x, y) { x < y } }
+fn max(x: a, y: a) -> a where Ord(a) { if le(x, y) { y } else { x } }
+pub fn main() { io.println(int.to_string(max(3, 9) + max(4, 4))) }

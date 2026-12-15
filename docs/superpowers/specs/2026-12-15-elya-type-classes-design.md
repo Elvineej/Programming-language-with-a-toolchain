@@ -93,6 +93,15 @@ the use. Constraints are optional: none is required for a class method used
 at a variable (the monomorphiser still checks those), and nothing is
 checked inside the constrained function.
 
+## C8 Superclasses
+
+`class C(a) : S(a), T(a) { ... }`: each superclass is a marker `super$C$S`
+(the variable must be the class's own). After C4, each instance marker
+`inst$C$H$` of a class with superclasses needs `inst$S$H$` for each, or
+E0441 at the instance's type ("instance Ord(Bool) needs an instance
+Eq(Bool)"). The superclass's methods are usable in the class's defaults
+as they always were (resolved at the instance's type when made).
+
 ## Checks
 
 `tests/golden/elya-only/classes.elya`: Num at Int, Float and Float32 through
@@ -105,4 +114,4 @@ instances in two files was tried by hand.
 ## Later
 
 Required constraints; classes over type constructors (`Functor`,
-needs higher-kinded types); superclasses; operators through `Num`.
+needs higher-kinded types); operators through `Num`.
