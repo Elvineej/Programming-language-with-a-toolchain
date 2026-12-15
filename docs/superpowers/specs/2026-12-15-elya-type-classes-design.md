@@ -79,6 +79,20 @@ variable (the annotation at `w`) replaced by the instance's type (the
 marker's parameter). So a method of the wrong type is an ordinary type
 error (E0400) there; across files, C3 still refuses it by name.
 
+## C7 `where` constraints
+
+`fn f(...) -> T where Class(v), ... { ... }` (`where` a word only there).
+parse_fn carries each constraint out as a first statement `$where.Class.v()`
+of the body; the module's loop takes them out again and declares a marker
+`where$f$Class$v` (a function returning 0) for each. In C4, a use of `f`
+(a name or `m.f`) is checked against each marker: `v`'s first place in
+`f`'s written parameter types, then its result, is followed into the use's
+recorded function type; when that type is ground and the instance's marker
+(C5) is missing, E0440 "no instance Num(String): `sum` needs Num(a)" at
+the use. Constraints are optional: none is required for a class method used
+at a variable (the monomorphiser still checks those), and nothing is
+checked inside the constrained function.
+
 ## Checks
 
 `tests/golden/elya-only/classes.elya`: Num at Int, Float and Float32 through
@@ -90,5 +104,5 @@ instances in two files was tried by hand.
 
 ## Later
 
-Constraints and their checking; classes over type constructors (`Functor`,
+Required constraints; classes over type constructors (`Functor`,
 needs higher-kinded types); superclasses; operators through `Num`.

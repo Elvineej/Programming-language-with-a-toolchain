@@ -1220,7 +1220,7 @@ fn parse_module(borrow ts: Array(Token), src: String, s: State, imports: List(Sp
         let ni = state_pos(fs) + 1
         let known = tk(ts, src, state_pos(fs)) == 4 && tk(ts, src, ni) == 24
         match parse_fn(ts, src, fs, is_pub) {
-          Read(d, s) -> module_continue(ts, src, s, before, imports, Cons(d, decls))
+          Read(d, s) -> module_continue(ts, src, s, before, imports, where_markers(d, Cons(without_where(d), decls)))
           Failed(s) -> {
             let decls = if known {
               let end = ts_end(ts, src, ni)
@@ -1572,9 +1572,12 @@ fn parse_fn(borrow ts: Array(Token), src: String, s: State, is_pub: Bool) -> Rea
                 } else { Read(No, s) }
                 match ret {
                   Failed(s) -> Failed(s)
-                  Read(ret, s) -> match parse_block(ts, src, s) {
+                  Read(ret, s) -> match parse_where(ts, src, s, Nil) {
                     Failed(s) -> Failed(s)
-                    Read(body, s) -> Read(Sp(DFn(is_pub, sp_node(name), params, row, ret, body), start, sp_end(body)), s)
+                    Read(cs, s) -> match parse_block(ts, src, s) {
+                      Failed(s) -> Failed(s)
+                      Read(body, s) -> Read(Sp(DFn(is_pub, sp_node(name), params, row, ret, with_where(cs, body)), start, sp_end(body)), s)
+                    }
                   }
                 }
               }
@@ -1584,6 +1587,56 @@ fn parse_fn(borrow ts: Array(Token), src: String, s: State, is_pub: Bool) -> Rea
       }
     }
   }
+}
+// ---- `where` constraints (spec 2026-12-15-elya-type-classes C7) ----------
+// `fn f(...) -> T where Num(a), Show(b) { … }`: each constraint is carried
+// out of parse_fn as a first statement `$where.Num.a()` of the body, then
+// taken out again in the module's loop and declared as the marker
+// `where$f$Num$a`, a function of no use but to record it. The checker's
+// instance check (C4) reads the markers at each use of `f`.
+fn parse_where(borrow ts: Array(Token), src: String, s: State, acc: List(Sp(Stmt))) -> Read(List(Sp(Stmt))) {
+  if no_stmts(acc) && !(peek(ts, src, s) == 24 && text_at(ts, src, s) == "where") { Read(Nil, s) } else {
+    let s = bump(ts, src, s)
+    match decl_upper(ts, src, s, "expected a class's name after `where`") {
+      Failed(s) -> Failed(s)
+      Read(c, s) -> match decl_expect(ts, src, s, 59, "expected `(`") {
+        Failed(s) -> Failed(s)
+        Read(_, s) -> match decl_lower(ts, src, s, "expected a type variable") {
+          Failed(s) -> Failed(s)
+          Read(v, s) -> match decl_expect(ts, src, s, 60, "expected `)`") {
+            Failed(s) -> Failed(s)
+            Read(_, s) -> {
+              let st = Sp(SExpr(Sp(ECall(Sp(EQualified("$where", sp_node(c) <> "." <> sp_node(v)), sp_start(c), sp_end(v)), Nil), sp_start(c), sp_end(v))), sp_start(c), sp_end(v))
+              if peek(ts, src, s) == 57 { parse_where(ts, src, s, Cons(st, acc)) } else { Read(rev(Cons(st, acc)), s) }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+fn no_stmts(xs: List(Sp(Stmt))) -> Bool { match xs { Nil -> True  _ -> False } }
+fn with_where(cs: List(Sp(Stmt)), body: Sp(Block)) -> Sp(Block) {
+  match cs { Nil -> body  _ -> match body { Sp(Block(ss, t), a, b) -> Sp(Block(append_stmts(cs, ss), t), a, b) } }
+}
+fn append_stmts(xs: List(Sp(Stmt)), ys: List(Sp(Stmt))) -> List(Sp(Stmt)) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, append_stmts(rest, ys)) } }
+fn is_where(st: Sp(Stmt)) -> Bool { match st { Sp(SExpr(Sp(ECall(Sp(EQualified("$where", _), _, _), Nil), _, _)), _, _) -> True  _ -> False } }
+fn drop_where(ss: List(Sp(Stmt))) -> List(Sp(Stmt)) { match ss { Cons(x, rest) -> if is_where(x) { drop_where(rest) } else { ss }  Nil -> Nil } }
+fn without_where(d: Sp(Decl)) -> Sp(Decl) {
+  match d { Sp(DFn(p, n, ps, r, t, Sp(Block(ss, tl), a, b)), x, y) -> Sp(DFn(p, n, ps, r, t, Sp(Block(drop_where(ss), tl), a, b)), x, y)  _ -> d }
+}
+fn where_markers(d: Sp(Decl), acc: List(Sp(Decl))) -> List(Sp(Decl)) {
+  match d { Sp(DFn(_, n, _, _, _, Sp(Block(ss, _), _, _)), _, _) -> markers_of(n, ss, acc)  _ -> acc }
+}
+fn markers_of(f: String, ss: List(Sp(Stmt)), acc: List(Sp(Decl))) -> List(Sp(Decl)) {
+  match ss {
+    Cons(Sp(SExpr(Sp(ECall(Sp(EQualified("$where", cv), a, b), Nil), _, _)), _, _), rest) -> markers_of(f, rest, Cons(Sp(DFn(True, "where$" <> f <> "$" <> dot_to_dollar(cv), Nil, pure_row(), No, Sp(Block(Nil, Yes(Sp(EInt(0), a, b))), a, b)), a, b), acc))
+    _ -> acc
+  }
+}
+fn dot_to_dollar(t: String) -> String { dot_swap(t, 0) }
+fn dot_swap(t: String, i: Int) -> String {
+  if i >= string.length(t) { t } else { if string.byte_at(t, i) == 46 { string.slice(t, 0, i) <> "$" <> string.slice(t, i + 1, string.length(t)) } else { dot_swap(t, i + 1) } }
 }
 fn parse_params(borrow ts: Array(Token), src: String, s: State) -> Read(List(Sp(Param))) {
   if peek(ts, src, s) == 60 { Read(Nil, bump(ts, src, s)) } else { param_items(ts, src, s, Nil) }

@@ -92,6 +92,29 @@ fn items(xs: List(a)) -> String {
 `show(Cons(Cons(1, Nil), Cons(Cons(2, Cons(3, Nil)), Nil)))` is
 `[[1], [2, 3]]`.
 
+## Constraints
+
+A function may say which classes its type variables need, after its
+result type:
+
+```elya
+fn sum(xs: List(a)) -> a where Num(a) {
+  match xs { Nil -> zero()  Cons(x, rest) -> add(x, sum(rest)) }
+}
+fn report(x: a, xs: List(b)) -> String where Show(a), Num(b) { show(x) }
+```
+
+Then a use of the function at a type with no instance is an error where it
+is used, by `elya check` too:
+
+```
+[E0440] Error: no instance Num(String): `sum` needs Num(a)
+```
+
+A constraint is optional: a function without one still works at every type
+that has the instances it uses, found when the program is built. Each
+constraint names one class and one of the function's type variables.
+
 ## When an instance is missing
 
 A method used where the type that picks its instance is known, with no
@@ -114,5 +137,6 @@ when built the same way.
 
 ## Not yet
 
-Constraints written in signatures (`where Num(a)`), classes with more than
-one type, superclasses, and operators (`+`) through a class.
+Constraints that are required (a class method used at a type variable
+without one is accepted), classes with more than one type, superclasses,
+and operators (`+`) through a class.

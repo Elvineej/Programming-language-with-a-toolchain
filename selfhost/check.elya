@@ -4904,12 +4904,12 @@ fn rec_at(rs: List(Rec), a: Int, b: Int) -> Ty {
 fn has_inst(is: List(String), n: String) -> Bool {
   match is { Nil -> False  Cons(i, rest) -> i == n || (string.length(i) > string.length(n) && string.slice(i, string.length(i) - string.length(n) - 1, string.length(i)) == "." <> n) || has_inst(rest, n) }
 }
-type CC { CC(List(String), List(String), List(Rec)) }
+type CC { CC(List(String), List(String), List(Rec), List(Sp(Decl))) }
 fn cc_use(c: CC, s: St, n: String, a: Int, b: Int) -> St {
   match c {
-    CC(cts, is, rs) -> {
+    CC(cts, is, rs, ds) -> {
       let t = ct_find(cts, n)
-      if t == "" { s } else {
+      if t == "" { where_check(ds, is, rs, s, n, a, b, wheres_of(ds, "where$" <> n <> "$")) } else {
         let parts = ct_parts(t, 0, 0, Nil)
         let w = ct_nth(parts, 2)
         let wt = match rec_at(rs, a, b) {
@@ -4926,6 +4926,72 @@ fn cc_use(c: CC, s: St, n: String, a: Int, b: Int) -> St {
       }
     }
   }
+}
+// C7: a use of a function with `where` constraints, at a type where the
+// constrained variable is ground: its instance must exist.
+fn wheres_of(ds: List(Sp(Decl)), pre: String) -> List(String) {
+  match ds {
+    Nil -> Nil
+    Cons(Sp(DFn(_, n, _, _, _, _), _, _), rest) -> if string.length(n) > string.length(pre) && string.slice(n, 0, string.length(pre)) == pre { Cons(string.slice(n, string.length(pre), string.length(n)), wheres_of(rest, pre)) } else { wheres_of(rest, pre) }
+    Cons(_, rest) -> wheres_of(rest, pre)
+  }
+}
+fn where_check(ds: List(Sp(Decl)), is: List(String), rs: List(Rec), s: St, n: String, a: Int, b: Int, ws: List(String)) -> St {
+  match ws {
+    Nil -> s
+    Cons(w, rest) -> {
+      let parts = dollar_split(w, 0, 0, Nil)
+      let cname = ct_nth(parts, 0)
+      let v = ct_nth(parts, 1)
+      let wt = match rec_at(rs, a, b) { TFn(ps, _, r) -> follow(ps, r, fn_path(ds, n, v))  _ -> TErr }
+      let s2 = if !ground_ty(wt) { s } else {
+        let head = ct_head(wt)
+        if has_inst(is, "inst$" <> cname <> "$" <> head <> "$") { s } else {
+          diag_l(s, "E0440", "no instance " <> cname <> "(" <> head <> "): `" <> n <> "` needs " <> cname <> "(" <> v <> ")", a, b, "used at `" <> head <> "` here")
+        }
+      }
+      where_check(ds, is, rs, s2, n, a, b, rest)
+    }
+  }
+}
+fn dollar_split(t: String, i: Int, from: Int, acc: List(String)) -> List(String) {
+  if i == string.length(t) { rev(Cons(string.slice(t, from, i), acc)) } else {
+    if string.byte_at(t, i) == 36 { dollar_split(t, i + 1, i + 1, Cons(string.slice(t, from, i), acc)) } else { dollar_split(t, i + 1, from, acc) }
+  }
+}
+// Where `v` first appears in `f`'s written parameter types, then its
+// result: the parameter's position (the result's is the count of
+// parameters), then each argument's; `-1` when it does not appear.
+fn fn_path(ds: List(Sp(Decl)), f: String, v: String) -> List(Int) {
+  match ds {
+    Nil -> Cons(0 - 1, Nil)
+    Cons(Sp(DFn(_, n, ps, _, ret, _), _, _), rest) -> if n == f { params_path(ps, ret, v, 0) } else { fn_path(rest, f, v) }
+    Cons(_, rest) -> fn_path(rest, f, v)
+  }
+}
+fn params_path(ps: List(Sp(Param)), ret: Maybe(Sp(TypeAnn)), v: String, i: Int) -> List(Int) {
+  match ps {
+    Nil -> match ret { Yes(t) -> match ann_path(t, v) { Cons(-1, Nil) -> Cons(0 - 1, Nil)  p -> Cons(i, p) }  No -> Cons(0 - 1, Nil) }
+    Cons(Sp(Param(_, Yes(t), _), _, _), rest) -> match ann_path(t, v) { Cons(-1, Nil) -> params_path(rest, ret, v, i + 1)  p -> Cons(i, p) }
+    Cons(_, rest) -> params_path(rest, ret, v, i + 1)
+  }
+}
+fn ann_path(t: Sp(TypeAnn), v: String) -> List(Int) {
+  match t { Sp(TypeAnn(n, args, _), _, _) -> match args { Nil -> if n == v { Nil } else { Cons(0 - 1, Nil) }  _ -> args_path(args, v, 0) } }
+}
+fn args_path(ts: List(Sp(TypeAnn)), v: String, i: Int) -> List(Int) {
+  match ts { Nil -> Cons(0 - 1, Nil)  Cons(t, rest) -> match ann_path(t, v) { Cons(-1, Nil) -> args_path(rest, v, i + 1)  p -> Cons(i, p) } }
+}
+fn follow(ps: List(Ty), r: Ty, path: List(Int)) -> Ty {
+  match path {
+    Cons(-1, Nil) -> TErr
+    Cons(i, rest) -> follow_in(if i == count_tys(ps, 0) { r } else { nth_ty(ps, i) }, rest)
+    Nil -> TErr
+  }
+}
+fn count_tys(ts: List(Ty), n: Int) -> Int { match ts { Nil -> n  Cons(_, rest) -> count_tys(rest, n + 1) } }
+fn follow_in(t: Ty, path: List(Int)) -> Ty {
+  match path { Nil -> t  Cons(i, rest) -> match t { TCon(_, args) -> follow_in(nth_ty(args, i), rest)  _ -> TErr } }
 }
 fn cc_expr(c: CC, s: St, e: Sp(Expr)) -> St {
   match e {
@@ -4971,7 +5037,7 @@ fn class_check(m: Module, s: St) -> St {
       match s {
         St(sub, lv, cur, ds0, rs, cx, rw, gx, eq, hx) -> if any_error(ds0) || class_none(cts) { St(sub, lv, cur, ds0, rs, cx, rw, gx, eq, hx) } else {
           match resolve_keep(St(sub, lv, cur, Nil, Nil, cx, rw, gx, eq, hx), last_per_span(sort_by(rs, rec_le), 0 - 1, 0 - 1, Nil), Nil) {
-            KeptRecs(recs, St(sub2, lv2, cur2, _, _, cx2, rw2, gx2, eq2, hx2)) -> cc_decls(CC(cts, inst_names(ds, Nil), recs), St(sub2, lv2, cur2, ds0, rs, cx2, rw2, gx2, eq2, hx2), ds)
+            KeptRecs(recs, St(sub2, lv2, cur2, _, _, cx2, rw2, gx2, eq2, hx2)) -> cc_decls(CC(cts, inst_names(ds, Nil), recs, ds), St(sub2, lv2, cur2, ds0, rs, cx2, rw2, gx2, eq2, hx2), ds)
           }
         }
       }

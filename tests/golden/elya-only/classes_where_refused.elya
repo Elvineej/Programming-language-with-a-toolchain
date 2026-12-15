@@ -1,0 +1,18 @@
+// A use of a constrained function at a type without the instance: E0440 at
+// the use (spec 2026-12-15-elya-type-classes C7).
+type List(a) { Nil, Cons(a, List(a)) }
+class Num(a) {
+  fn add(x: a, y: a) -> a
+  fn zero() -> a
+}
+instance Num(Int) { fn add(x, y) { x + y }  fn zero() { 0 } }
+class Show(a) { fn show(x: a) -> String }
+instance Show(Int) { fn show(x) { int.to_string(x) } }
+fn sum(xs: List(a)) -> a where Num(a) { match xs { Nil -> zero()  Cons(x, rest) -> add(x, sum(rest)) } }
+fn report(x: a, xs: List(b)) -> String where Show(a), Num(b) { show(x) }
+pub fn main() {
+  io.println(int.to_string(sum(Cons(1, Cons(2, Nil)))))
+  io.println(report(7, Cons(1, Nil)))
+  io.println(sum(Cons("a", Nil)))
+  io.println(report(True, Cons(1, Nil)))
+}

@@ -1231,3 +1231,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-15: a browser loader for WebAssembly (web.mjs), checked in Chromium.
 - 2026-12-15: type classes, first slice (class, instance, picked at monomorphisation).
 - 2026-12-15: E0440 (missing instance) from the checker; float operators on small floats.
+- 2026-12-15: type classes: defaults, typed instances, `where` constraints.
