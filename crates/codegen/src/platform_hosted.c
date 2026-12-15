@@ -417,7 +417,15 @@ int elya_platform_path_remove(const char *path) {
     if (!wide) {
         return 0;
     }
+    /* A program that has just exited can keep its file locked for a moment
+     * (its image unmapped late, or a virus scanner reading it): "permission
+     * denied" is tried again for up to two seconds before it is the answer
+     * (`elya run` removes the program it ran right after it ends). */
     int ok = _wremove(wide) == 0;
+    for (int tries = 0; !ok && errno == EACCES && tries < 40; tries++) {
+        Sleep(50);
+        ok = _wremove(wide) == 0;
+    }
     int saved = errno;
     free(wide);
     errno = saved;
