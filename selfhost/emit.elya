@@ -2489,7 +2489,7 @@ fn prepared(effs: CEffs, m: CModule) -> ZSpecialized {
   }
 }
 pub fn emit_module(m0: CModule) -> String {
-  match spill(m0) {
+  match spill(inline_module(m0)) {
     CModule(ts, gs, fs0) -> {
       let fs = multi_marks_fns(anf_fns(mark_fns(ops_fns(fs0, False, Nil), fs0)))
       let sigs = sigs_of(fs)
@@ -2511,6 +2511,162 @@ pub fn emit_module(m0: CModule) -> String {
 
 // A resolved program as IR text, or why it is outside the back end's stage.
 type EBuilt { BuiltIr(String), NotBuilt(String) }
+// ---- Inlining and known constructors (spec 2026-12-15-elya-inlining) ------
+// Before the CPS passes, on the specialised module. A call to a small
+// top-level function (I1) is replaced by its body, its arguments bound to
+// temporaries first, in order, then its parameters to those; one level
+// deep, the inlined body is not inlined into again. A `match` on a
+// constructor built in place picks its arm, its fields bound the same way
+// (I2), so the constructor is never allocated; an `if` on a literal picks
+// its branch (I3).
+//
+// I1's candidates: not `main`, not calling themselves, at most 24 nodes,
+// and no lambda, handle, resume, perform or internal (`$`) builtin.
+fn inl_limit() -> Int { 8 }
+fn inl_size(e: CExpr, n: Int) -> Int {
+  if n > inl_limit() { n } else {
+    match e {
+      CExpr(_, _, _, k) -> match k {
+        KLambda(_, _) -> 1000
+        KHandle(_, _, _, _) -> 1000
+        KResume(_) -> 1000
+        KPerform(_, _, _, _) -> 1000
+        KBuiltin(b, xs) -> if string.length(b) > 0 && string.byte_at(b, 0) == 36 { 1000 } else { inl_sizes(xs, n + 1) }
+        _ -> inl_sizes(children(e), n + 1)
+      }
+    }
+  }
+}
+fn inl_sizes(xs: List(CExpr), n: Int) -> Int { match xs { Nil -> n  Cons(x, rest) -> inl_sizes(rest, inl_size(x, n)) } }
+fn inl_cands(fs: List(CFn), acc: List(CFn)) -> List(CFn) {
+  match fs {
+    Nil -> acc
+    Cons(CFn(n, ps, b), rest) -> inl_cands(rest, if n != "main" && inl_size(b, 0) <= inl_limit() && !has(free_vars(b, param_names(ps, Nil), Nil), n) { Cons(CFn(n, ps, b), acc) } else { acc })
+  }
+}
+fn inl_find(cs: List(CFn), n: String) -> List(CFn) {
+  match cs { Nil -> Nil  Cons(CFn(m, ps, b), rest) -> if m == n { Cons(CFn(m, ps, b), Nil) } else { inl_find(rest, n) } }
+}
+// A name the body reads that the call's scope rebinds would be captured.
+fn inl_clash(fv: List(String), env: List(String)) -> Bool {
+  match fv { Nil -> False  Cons(n, rest) -> has(env, n) || inl_clash(rest, env) }
+}
+fn inl_tmp(i: Int) -> String { "inl$" <> int.to_string(i) }
+// A variable or a literal needs no temporary: reading it later reads the
+// same value, unless the variable is one of the names bound after it.
+fn inl_trivial(x: CExpr, names: List(String)) -> Bool {
+  match x { CExpr(_, _, _, KLit(_)) -> True  CExpr(_, _, _, KVar(n)) -> !has(names, n)  _ -> False }
+}
+fn inl_nth(xs: List(CExpr), i: Int) -> CExpr {
+  match xs { Cons(x, rest) -> if i == 0 { x } else { inl_nth(rest, i - 1) }  Nil -> CExpr(0, 0, TB(4), KLit(LUnit)) }
+}
+// `let inl$i = x_i` for each value that is not trivial, then `rest`.
+fn inl_temps(a: Int, b: Int, t: Ty, xs: List(CExpr), names: List(String), i: Int, rest: CExpr) -> CExpr {
+  match xs { Nil -> rest  Cons(x, more) -> if inl_trivial(x, names) { inl_temps(a, b, t, more, names, i + 1, rest) } else { CExpr(a, b, t, KLet(inl_tmp(i), x, inl_temps(a, b, t, more, names, i + 1, rest))) } }
+}
+fn inl_val(x: CExpr, names: List(String), i: Int) -> CExpr {
+  if inl_trivial(x, names) { x } else { match x { CExpr(a, b, t, _) -> CExpr(a, b, t, KVar(inl_tmp(i))) } }
+}
+// `let p_i = inl$i` for each parameter.
+fn inl_params(a: Int, b: Int, t: Ty, ps: List(CParam), xs: List(CExpr), names: List(String), i: Int, body: CExpr) -> CExpr {
+  match ps {
+    Nil -> body
+    Cons(CParam(n, _), more) -> CExpr(a, b, t, KLet(n, inl_val(inl_nth(xs, i), names, i), inl_params(a, b, t, more, xs, names, i + 1, body)))
+  }
+}
+// The same for a pattern's fields: a variable bound, a wildcard not.
+fn inl_fields(a: Int, b: Int, t: Ty, ps: List(CPat), xs: List(CExpr), names: List(String), i: Int, body: CExpr) -> CExpr {
+  match ps {
+    Nil -> body
+    Cons(p, more) -> match xs {
+      Nil -> body
+      Cons(x, xr) -> match p {
+        QVar(n) -> CExpr(a, b, t, KLet(n, inl_val(x, names, i), inl_fields(a, b, t, more, xr, names, i + 1, body)))
+        _ -> inl_fields(a, b, t, more, xr, names, i + 1, body)
+      }
+    }
+  }
+}
+fn inl_simple(ps: List(CPat)) -> Bool {
+  match ps { Nil -> True  Cons(p, rest) -> match p { QVar(_) -> inl_simple(rest)  QWild -> inl_simple(rest)  _ -> False } }
+}
+fn inl_has_ctor(arms: List(CArm), c: String) -> Bool {
+  match arms { Nil -> False  Cons(CArm(QCtor(d, _), _), rest) -> d == c || inl_has_ctor(rest, c)  Cons(_, rest) -> inl_has_ctor(rest, c) }
+}
+// I2. Lets around the scrutinee move out when the arms do not read their
+// names; a constructor picks the first arm it matches, when every arm up to
+// it is a wildcard, a variable or a constructor pattern of variables, and
+// some arm names that constructor.
+fn inl_match(a: Int, b: Int, t: Ty, sc: CExpr, arms: List(CArm)) -> CExpr {
+  match sc {
+    CExpr(sa, sb, st, KLet(x, v, body)) -> if has(free_arms(arms, Nil, Nil), x) { CExpr(a, b, t, KMatch(sc, arms)) } else { CExpr(a, b, t, KLet(x, v, inl_match(a, b, t, body, arms))) }
+    CExpr(_, _, _, KCtor(c, xs)) -> if inl_has_ctor(arms, c) { inl_pick(a, b, t, sc, c, xs, arms, arms) } else { CExpr(a, b, t, KMatch(sc, arms)) }
+    _ -> CExpr(a, b, t, KMatch(sc, arms))
+  }
+}
+fn inl_pick(a: Int, b: Int, t: Ty, sc: CExpr, c: String, xs: List(CExpr), arms: List(CArm), all: List(CArm)) -> CExpr {
+  match arms {
+    Nil -> CExpr(a, b, t, KMatch(sc, all))
+    Cons(CArm(p, body), rest) -> match p {
+      QWild -> inl_temps(a, b, t, xs, Nil, 0, body)
+      QVar(n) -> CExpr(a, b, t, KLet(n, sc, body))
+      QCtor(d, ps) -> if !inl_simple(ps) { CExpr(a, b, t, KMatch(sc, all)) } else {
+        if d == c { inl_temps(a, b, t, xs, pats_names(ps, Nil), 0, inl_fields(a, b, t, ps, xs, pats_names(ps, Nil), 0, body)) } else { inl_pick(a, b, t, sc, c, xs, rest, all) }
+      }
+      _ -> CExpr(a, b, t, KMatch(sc, all))
+    }
+  }
+}
+fn inl(cs: List(CFn), env: List(String), e: CExpr) -> CExpr {
+  match e {
+    CExpr(a, b, t, k) -> match k {
+      KApp(f, xs) -> {
+        let f2 = inl(cs, env, f)
+        let xs2 = inl_list(cs, env, xs)
+        match f2 {
+          CExpr(_, _, _, KVar(g)) -> if has(env, g) { CExpr(a, b, t, KApp(f2, xs2)) } else {
+            match inl_find(cs, g) {
+              Cons(CFn(_, ps, body), _) -> if len_params(ps, 0) == len_exprs(xs2, 0) && !inl_clash(free_vars(body, param_names(ps, Nil), Nil), env) { inl_temps(a, b, t, xs2, param_names(ps, Nil), 0, inl_params(a, b, t, ps, xs2, param_names(ps, Nil), 0, inl(Nil, param_names(ps, Nil), body))) } else { CExpr(a, b, t, KApp(f2, xs2)) }
+              Nil -> CExpr(a, b, t, KApp(f2, xs2))
+            }
+          }
+          _ -> CExpr(a, b, t, KApp(f2, xs2))
+        }
+      }
+      KBuiltin(n, xs) -> CExpr(a, b, t, KBuiltin(n, inl_list(cs, env, xs)))
+      KCtor(n, xs) -> CExpr(a, b, t, KCtor(n, inl_list(cs, env, xs)))
+      KPrim(n, xs) -> CExpr(a, b, t, KPrim(n, inl_list(cs, env, xs)))
+      KPerform(x, o, ot, xs) -> CExpr(a, b, t, KPerform(x, o, ot, inl_list(cs, env, xs)))
+      KLambda(ps, body) -> CExpr(a, b, t, KLambda(ps, inl(cs, param_names(ps, env), body)))
+      KLet(n, v, body) -> CExpr(a, b, t, KLet(n, inl(cs, env, v), inl(cs, Cons(n, env), body)))
+      KIf(c, x, y) -> match inl(cs, env, c) {
+        CExpr(_, _, _, KLit(LBool(True))) -> inl(cs, env, x)
+        CExpr(_, _, _, KLit(LBool(False))) -> inl(cs, env, y)
+        c2 -> CExpr(a, b, t, KIf(c2, inl(cs, env, x), inl(cs, env, y)))
+      }
+      KMatch(sc, arms) -> inl_match(a, b, t, inl(cs, env, sc), inl_arms(cs, env, arms))
+      KResume(v) -> CExpr(a, b, t, KResume(inl(cs, env, v)))
+      KHandle(body, i, cls, ret) -> CExpr(a, b, t, KHandle(inl(cs, env, body), i, inl_clauses(cs, env, cls), match ret { No -> No  Yes(CRet(n, rb)) -> Yes(CRet(n, inl(cs, Cons(n, env), rb))) }))
+      _ -> e
+    }
+  }
+}
+fn inl_list(cs: List(CFn), env: List(String), xs: List(CExpr)) -> List(CExpr) {
+  match xs { Nil -> Nil  Cons(x, rest) -> Cons(inl(cs, env, x), inl_list(cs, env, rest)) }
+}
+fn inl_arms(cs: List(CFn), env: List(String), arms: List(CArm)) -> List(CArm) {
+  match arms { Nil -> Nil  Cons(CArm(p, body), rest) -> Cons(CArm(p, inl(cs, pat_names(p, env), body)), inl_arms(cs, env, rest)) }
+}
+fn inl_clauses(cs: List(CFn), env: List(String), cls: List(CClause)) -> List(CClause) {
+  match cls { Nil -> Nil  Cons(CClause(x, o, ps, body), rest) -> Cons(CClause(x, o, ps, inl(cs, Cons("$cont", param_names(ps, env)), body)), inl_clauses(cs, env, rest)) }
+}
+fn inl_fns(cs: List(CFn), fs: List(CFn)) -> List(CFn) {
+  match fs { Nil -> Nil  Cons(CFn(n, ps, body), rest) -> Cons(CFn(n, ps, inl(cs, param_names(ps, Nil), body)), inl_fns(cs, rest)) }
+}
+fn inline_module(m: CModule) -> CModule {
+  match m { CModule(ts, gs, fs) -> CModule(ts, gs, inl_fns(inl_cands(fs, Nil), fs)) }
+}
+
 pub fn compile(m: Module, size: Int) -> EBuilt {
   match core.lower_built(m, size) {
     Refused(w) -> NotBuilt(w)

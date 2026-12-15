@@ -1,0 +1,39 @@
+// Inlining and known constructors (spec 2026-12-15-elya-inlining): each
+// case must print what the unoptimised program prints.
+type P { P(Int, Int) }
+type S { A(Int), B(Int, Int), C }
+
+fn mk(x: Int) -> P { P(x, x + 1) }
+fn swap(p: P) -> P { match p { P(a, b) -> P(b, a) } }
+fn first(p: P) -> Int { match p { P(a, _) -> a } }
+fn tag(s: S) -> Int { match s { A(_) -> 1  B(_, _) -> 2  C -> 3 } }
+fn twice(x: Int) -> Int { x + x }
+fn say(s: String) / {IO} -> Int { io.println(s)
+  1 }
+fn pick(a: Int, b: Int) -> Int { b }
+
+pub fn main() / {IO} {
+  // A known constructor, its fields bound.
+  match P(3, 4) { P(a, b) -> io.println(int.to_string(a * 10 + b)) }
+  // Through an inlined call.
+  match mk(5) { P(a, b) -> io.println(int.to_string(a * 10 + b)) }
+  io.println(int.to_string(first(swap(mk(7)))))
+  // A wildcard arm and a variable arm.
+  match B(1, 2) { A(_) -> io.println("a")  _ -> io.println("other") }
+  match C { A(n) -> io.println(int.to_string(n))  s -> io.println(int.to_string(tag(s))) }
+  // A nested pattern is left alone.
+  match P(1, 2) { P(1, b) -> io.println("one " <> int.to_string(b))  P(_, _) -> io.println("no") }
+  // Arguments run once, in order, even when the parameter is unused.
+  io.println(int.to_string(pick(say("left"), say("right"))))
+  // A caller's local named like the callee's parameter.
+  let x = 20
+  let twice = 1
+  io.println(int.to_string(pick(x, twice) + twice))
+  // Shadowing: the argument reads the caller's `a` before the callee's `a`.
+  let a = 6
+  let b = 9
+  io.println(int.to_string(pick(b, a)))
+  match P(a, b) { P(b, a) -> io.println(int.to_string(a * 10 + b)) }
+  // An `if` on a literal.
+  io.println(if True { "yes" } else { "no" })
+}

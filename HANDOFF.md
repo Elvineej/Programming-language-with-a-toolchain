@@ -1112,7 +1112,12 @@ host: 1,192 agree, the six NOT_SELFHOSTED ones in `tests/golden/NOT_WASM`. **Con
 Rust's back end, which builds the first seed, allows 256 instances of
 generic types, and the compiler in Elya is near it: bb4fe30's constants
 crossed it (new `List(..)`/`Maybe(..)` instances); new selfhost code uses
-monomorphic types of its own. `scripts/scale.sh`'s KNOWN
+monomorphic types of its own. **Inlining and known constructors** (spec
+2026-12-15-elya-inlining, escape analysis's first slice): before the CPS
+passes, small top-level functions are inlined one level deep and a `match`
+on a constructor built in place binds its fields, so the constructor is
+never allocated (a pair-returning helper in a loop: 0.79 s to 0.33 s). Next
+slice there: several results returned without a constructor. `scripts/scale.sh`'s KNOWN
 shapes are reported, not failed (CI timing put closures under the bound). `scripts/golden.sh` now names
 a program that gave no answer (f36dc60's Linux release run had one, unnamed).
 **The compiler in Elya's scale** (spec 2026-12-12-elya-scale):
