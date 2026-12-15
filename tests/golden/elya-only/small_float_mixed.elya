@@ -1,0 +1,5 @@
+// A Float32 and a Float do not mix: the left operand picks the type.
+pub fn main() {
+  let a = float32.of_float(1.0)
+  io.println(float32.to_string(a +. 2.0))
+}

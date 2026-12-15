@@ -2549,6 +2549,14 @@ fn infer_expr(s: St, e: Sp(Expr), env: List(Entry), amb: Int) -> R(Ty) {
   }
 }
 
+// The float operators work on a Float32, Float16 or BFloat16 too when the
+// left operand is already known to be one (spec
+// 2026-12-15-elya-small-float-operators); otherwise on Float, as before.
+fn is_float_op(op: String) -> Bool { op == "+." || op == "-." || op == "*." || op == "/." || op == "<." || op == "<=." || op == ">." || op == ">=." }
+fn is_cmp_op(op: String) -> Bool { op == "<." || op == "<=." || op == ">." || op == ">=." }
+fn float_want(s: St, t: Ty) -> R(Ty) {
+  match resolve(s, t) { R(rt, s2) -> match rt { TB(c) -> if c >= 6 && c <= 8 { R(TB(c), s2) } else { R(TB(1), s2) }  _ -> R(TB(1), s2) } }
+}
 fn binop_left(op: String) -> Ty {
   if op == "+." || op == "-." || op == "*." || op == "/." || op == "<." || op == "<=." || op == ">." || op == ">=." { TB(1) } else {
     if op == "<>" { TB(3) } else { if op == "&&" || op == "||" { TB(2) } else { TB(0) } }
@@ -2574,8 +2582,8 @@ fn infer_inner(s: St, node: Expr, start: Int, end: Int, env: List(Entry), amb: I
     }
     EQualified(_, _) -> R(TErr, s)
     EUnary(op, x) -> match infer_expr(s, x, env, amb) {
-      R(t, s2) -> {
-        let want = if op == "!" { TB(2) } else { if op == "-." { TB(1) } else { TB(0) } }
+      R(t, s2) -> if op == "-." { match float_want(s2, t) { R(want, s3) -> R(want, unify(s3, t, want, start, end)) } } else {
+        let want = if op == "!" { TB(2) } else { TB(0) }
         R(want, unify(s2, t, want, start, end))
       }
     }
@@ -2584,8 +2592,9 @@ fn infer_inner(s: St, node: Expr, start: Int, end: Int, env: List(Entry), amb: I
         R(rt, s3) -> if op == "==" || op == "!=" {
           R(TB(2), require_data(unify(s3, lt, rt, start, end), lt, start, end, Span2(start, end), False))
         } else {
-          let want = binop_left(op)
-          R(binop_result(op), unify(unify(s3, lt, want, start, end), rt, want, start, end))
+          match (if is_float_op(op) { float_want(s3, lt) } else { R(binop_left(op), s3) }) {
+            R(want, s4) -> R(if is_float_op(op) && !is_cmp_op(op) { want } else { binop_result(op) }, unify(unify(s4, lt, want, start, end), rt, want, start, end))
+          }
         }
       }
     }

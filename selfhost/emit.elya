@@ -2678,7 +2678,7 @@ fn inl(cs: List(CFn), env: List(String), e: CExpr) -> CExpr {
       }
       KBuiltin(n, xs) -> CExpr(a, b, t, KBuiltin(n, inl_list(cs, env, xs)))
       KCtor(n, xs) -> CExpr(a, b, t, KCtor(n, inl_list(cs, env, xs)))
-      KPrim(n, xs) -> CExpr(a, b, t, KPrim(n, inl_list(cs, env, xs)))
+      KPrim(n, xs) -> small_prim(a, b, t, n, inl_list(cs, env, xs))
       KPerform(x, o, ot, xs) -> CExpr(a, b, t, KPerform(x, o, ot, inl_list(cs, env, xs)))
       KLambda(ps, body) -> CExpr(a, b, t, KLambda(ps, inl(cs, param_names(ps, env), body)))
       KLet(n, v, body) -> CExpr(a, b, t, KLet(n, inl(cs, env, v), inl(cs, Cons(n, env), body)))
@@ -2692,6 +2692,27 @@ fn inl(cs: List(CFn), env: List(String), e: CExpr) -> CExpr {
       KHandle(body, i, cls, ret) -> CExpr(a, b, t, KHandle(inl(cs, env, body), i, inl_clauses(cs, env, cls), match ret { No -> No  Yes(CRet(n, rb)) -> Yes(CRet(n, inl(cs, Cons(n, env), rb))) }))
       _ -> e
     }
+  }
+}
+// A float operator on a Float32, Float16 or BFloat16 (spec
+// 2026-12-15-elya-small-float-operators) is that type's builtin: `+.` its
+// `add`, `<.` its `lt` (Core's `AddF`, `LtF`); `>.` and `>=.` take their operands the other way,
+// bound first so they still run in order.
+fn small_name(t: Ty) -> String { match t { TB(6) -> "float32"  TB(7) -> "float16"  TB(8) -> "bfloat16"  _ -> "" } }
+fn small_prim(a: Int, b: Int, t: Ty, n: String, xs: List(CExpr)) -> CExpr {
+  match xs {
+    // `-. x` is Core's `SubF(-0.0, x)`, the zero a Float.
+    Cons(CExpr(_, _, _, KLit(LNegZero)), Cons(y, Nil)) -> if n == "SubF" && small_name(ty_of(y)) != "" { CExpr(a, b, t, KBuiltin(small_name(ty_of(y)) <> ".neg", Cons(y, Nil))) } else { CExpr(a, b, t, KPrim(n, xs)) }
+    Cons(x, Cons(y, Nil)) -> {
+      let m = small_name(ty_of(x))
+      let one = if n == "AddF" { "add" } else { if n == "SubF" { "sub" } else { if n == "MulF" { "mul" } else { if n == "DivF" { "div" } else { if n == "LtF" || n == "GtF" { "lt" } else { if n == "LeF" || n == "GeF" { "le" } else { "" } } } } } }
+      if m == "" || one == "" { CExpr(a, b, t, KPrim(n, xs)) } else {
+        if n == "GtF" || n == "GeF" {
+          CExpr(a, b, t, KLet("sml$0", x, CExpr(a, b, t, KLet("sml$1", y, CExpr(a, b, t, KBuiltin(m <> "." <> one, Cons(CExpr(a, b, ty_of(y), KVar("sml$1")), Cons(CExpr(a, b, ty_of(x), KVar("sml$0")), Nil))))))))
+        } else { CExpr(a, b, t, KBuiltin(m <> "." <> one, xs)) }
+      }
+    }
+    _ -> CExpr(a, b, t, KPrim(n, xs))
   }
 }
 fn inl_list(cs: List(CFn), env: List(String), xs: List(CExpr)) -> List(CExpr) {

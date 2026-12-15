@@ -1,0 +1,23 @@
+// The float operators on Float32, Float16 and BFloat16 (spec
+// 2026-12-15-elya-small-float-operators); this file's expectation was
+// recorded from the same program written with the types' builtins.
+fn f32(x: Float) -> Float32 { float32.of_float(x) }
+fn h(x: Float) -> Float16 { float16.of_float(x) }
+fn bf(x: Float) -> BFloat16 { bfloat16.of_float(x) }
+fn say(s: String, x: Float32) / {IO} -> Float32 { io.println(s)
+  x }
+fn norm(x: Float32, y: Float32) -> Float32 { float32.sqrt(x *. x +. y *. y) }
+pub fn main() {
+  let a = f32(1.5)
+  let b = f32(0.25)
+  io.println(float32.to_string(a +. b) <> " " <> float32.to_string(a -. b) <> " " <> float32.to_string(a *. b) <> " " <> float32.to_string(a /. b) <> " " <> float32.to_string(-. a))
+  io.println(float32.to_string(norm(f32(3.0), f32(4.0))))
+  io.println(float32.to_string(f32(0.1) +. f32(0.2)))
+  let c = h(1.0) /. h(3.0)
+  io.println(float16.to_string(c) <> " " <> float16.to_string(h(65504.0) +. h(32.0)))
+  io.println(bfloat16.to_string(bf(1.0) +. bf(0.001)))
+  io.println(if a >. b { "gt" } else { "le" })
+  io.println(if a >=. a && a <=. a && b <. a { "ok" } else { "bad" })
+  io.println(if say("left", a) >. say("right", b) { "ordered" } else { "?" })
+  io.println(float.to_string(1.5 +. 2.0))
+}

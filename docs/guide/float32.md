@@ -71,3 +71,21 @@ each. They are used like any array (`array.push`, `get`, `set`, `length`),
 and an `Array(Float32)` goes to C as a `float *` (see the
 [C guide](c.md#6-arrays)).
 
+## Operators
+
+The float operators work on a Float32, a Float16 and a BFloat16 too:
+`+.`, `-.`, `*.`, `/.`, unary `-.`, and the comparisons `<.`, `<=.`, `>.`,
+`>=.`. They give the same results as the types' functions (`float32.add`
+and the rest), correctly rounded to the type.
+
+```elya
+fn norm(x: Float32, y: Float32) -> Float32 { float32.sqrt(x *. x +. y *. y) }
+```
+
+The operator takes its type from its left operand, when that is already
+known to be one of these: a parameter or a value with its type written
+does. Otherwise, as before, the operator is a Float's. The two sides must
+be the same type; `float32.of_float(1.0) +. 2.0` is a type error (write
+`float32.of_float(2.0)`). `==` is still refused on these types (use
+`float32.eq`).
+

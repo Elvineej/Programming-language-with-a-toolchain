@@ -1128,7 +1128,9 @@ worker; `node scripts/web.mjs <elya>` checks it in Chromium (local, not CI). **T
 (spec 2026-12-15-elya-type-classes, guide classes.md): `class`/`instance`,
 desugared in the parser, instances picked by the monomorphiser; no
 constraints in signatures yet; a missing instance at a known type is E0440
-from the checker, inside a generic function a build refusal. `scripts/scale.sh`'s KNOWN
+from the checker, inside a generic function a build refusal. **Float operators on
+small floats** (spec 2026-12-15-elya-small-float-operators): `+.` and the rest on
+Float32/Float16/BFloat16 when the left operand's type is known. `scripts/scale.sh`'s KNOWN
 shapes are reported, not failed (CI timing put closures under the bound). `scripts/golden.sh` now names
 a program that gave no answer (f36dc60's Linux release run had one, unnamed).
 **The compiler in Elya's scale** (spec 2026-12-12-elya-scale):
