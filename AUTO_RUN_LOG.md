@@ -1237,3 +1237,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-19: ESP8266 target: tail calls patched into Espressif's Xtensa LLVM, the board, flash files by esptool.
 - 2026-12-19: arenas (elya/arena): bump allocation, result copied out, pages freed at once; about 30% faster on a churn loop.
 - 2026-12-19: higher-kinded type classes (Functor over List and Maybe); an ESP8266 LED blink example.
+- 2026-12-19: the runtime compiled once and reused (runtime-<hash>.o): hello 1.7 s to 0.06 s, the golden run about 40 min to 2 min.

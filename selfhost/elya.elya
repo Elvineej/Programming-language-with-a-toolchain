@@ -163,7 +163,8 @@ fn made(o: Opts, quiet: Bool, dump: Bool, check: Bool) -> Made {
                     BuiltIr(ir) -> if target() != "host" { for_board(ir, out, runtime) } else {
                       let ll = out <> ".ll"
                       io.write_file(ll, ir)
-                      let status = io.run("clang\n-w\n-O2\n" <> ll <> "\n" <> runtime <> "/runtime.c\n-o\n" <> out <> link_flags(io.os()))
+                      let rt = runtime_object(runtime)
+                      let status = io.run("clang\n-w\n-O2\n" <> ll <> "\n" <> (if rt == "" { runtime <> "/runtime.c" } else { rt }) <> "\n-o\n" <> out <> link_flags(io.os()))
                       if status == 0 { if quiet { Made(0, held) } else { io.println("built " <> out)
                         Made(0, "") } } else { io.eprintln("elya: build: clang exited " <> int.to_string(status))
                         Made(1, "") }
@@ -185,6 +186,31 @@ fn made(o: Opts, quiet: Bool, dump: Bool, check: Bool) -> Made {
 // The math library too, for extern functions such as `sin` (spec
 // 2026-12-12-elya-extern-functions); then each `--link <arg>`, given to the
 // linker as it is (`-lfoo`, `foo.o`, `-L/dir`).
+// The runtime compiled once (spec 2026-12-19-elya-runtime-cache): its
+// object beside its source, `runtime-<hash>.o`, the hash (FNV-1a, 64 bits)
+// of the runtime's files, the platform and the flags, so a changed runtime
+// is a new object. Reused while it exists: a program's build is then its own
+// IR and a link (1.7 s to 0.2 s for hello). Where the folder will not take
+// it, "" and the runtime's source as before.
+fn runtime_object(runtime: String) -> String {
+  let key = "-w -O2 -c " <> io.os() <> "\n" <> files_text(runtime, Cons("runtime.c", Cons("gc.c", Cons("float_fmt.c", Cons("float_parse.c", Cons("float128.c", Cons("platform_hosted.c", Nil)))))))
+  let o = runtime <> "/runtime-" <> hex16(fnv(key, 0, 0 - 3750763034362895579)) <> ".o"
+  if io.file_exists(o) { o } else {
+    if io.run("clang\n-w\n-O2\n-c\n" <> runtime <> "/runtime.c\n-o\n" <> o) == 0 { o } else { "" }
+  }
+}
+fn files_text(dir: String, names: List(String)) -> String {
+  match names { Nil -> ""  Cons(n, rest) -> (if io.file_exists(dir <> "/" <> n) { io.read_file(dir <> "/" <> n) } else { "" }) <> "\n" <> files_text(dir, rest) }
+}
+// FNV-1a over the bytes of `s` from `i` (offset basis 0xcbf29ce484222325,
+// prime 0x100000001b3), wrapping.
+fn fnv(s: String, i: Int, h: Int) -> Int {
+  if i >= string.length(s) { h } else { fnv(s, i + 1, int.wrapping_mul(int.xor(h, string.byte_at(s, i)), 1099511628211)) }
+}
+fn hex16(h: Int) -> String { hex_digits(h, 16, "") }
+fn hex_digits(h: Int, k: Int, acc: String) -> String {
+  if k == 0 { acc } else { hex_digits(int.ushr(h, 4), k - 1, string.slice("0123456789abcdef", int.and(h, 15), int.and(h, 15) + 1) <> acc) }
+}
 fn link_flags(os: String) -> String {
   (if os == "linux" { "\n-no-pie\n-pthread\n-lm" } else { if os == "windows" { "" } else { "\n-pthread\n-lm" } }) <> link_args(2)
 }
