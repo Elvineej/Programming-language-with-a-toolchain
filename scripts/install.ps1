@@ -3,7 +3,7 @@
 #   irm https://raw.githubusercontent.com/Elvineej/Programming-language-with-a-toolchain/main/scripts/install.ps1 | iex
 #
 # Options (environment variables):
-#   ELYA_VERSION=v0.1.0   a given release (default: the latest published one)
+#   ELYA_VERSION=v0.2.0   a given release (default: the latest published one)
 #   ELYA_HOME=...         where to install (default: %LOCALAPPDATA%\elya)
 #   ELYA_ARCHIVE=path     install from a local archive instead (its .sha256
 #                         must sit beside it); for testing and offline use

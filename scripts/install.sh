@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/Elvineej/Programming-language-with-a-toolchain/main/scripts/install.sh | sh
 #
 # Options (environment variables):
-#   ELYA_VERSION=v0.1.0   a given release (default: the latest published one)
+#   ELYA_VERSION=v0.2.0   a given release (default: the latest published one)
 #   ELYA_HOME=~/.elya     where to install (default: $HOME/.elya)
 #   ELYA_ARCHIVE=path     install from a local archive instead (its .sha256
 #                         must sit beside it); for testing and offline use
