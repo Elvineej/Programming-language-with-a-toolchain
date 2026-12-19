@@ -1,0 +1,40 @@
+{
+  "name": "elya",
+  "displayName": "Elya",
+  "description": "The Elya language: syntax colours, brackets and comments, and `elya check` errors in the Problems panel.",
+  "version": "0.1.1",
+  "publisher": "elvineej",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "repository": { "type": "git", "url": "https://github.com/Elvineej/Programming-language-with-a-toolchain" },
+  "engines": { "vscode": "^1.75.0" },
+  "categories": ["Programming Languages", "Linters"],
+  "main": "./extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "languages": [{
+      "id": "elya",
+      "aliases": ["Elya", "elya"],
+      "extensions": [".elya"],
+      "configuration": "./language-configuration.json"
+    }],
+    "grammars": [{
+      "language": "elya",
+      "scopeName": "source.elya",
+      "path": "./syntaxes/elya.tmLanguage.json"
+    }],
+    "commands": [
+      { "command": "elya.run", "title": "Elya: Run this file", "icon": "$(play)" },
+      { "command": "elya.check", "title": "Elya: Check this file" }
+    ],
+    "menus": {
+      "editor/title/run": [{ "command": "elya.run", "when": "resourceLangId == elya" }]
+    },
+    "configuration": {
+      "title": "Elya",
+      "properties": {
+        "elya.path": { "type": "string", "default": "elya", "description": "The elya compiler to run (a path, or a name on the PATH)." },
+        "elya.checkOnSave": { "type": "boolean", "default": true, "description": "Run `elya check` when an Elya file is opened or saved, and show its errors in the Problems panel." }
+      }
+    }
+  }
+}

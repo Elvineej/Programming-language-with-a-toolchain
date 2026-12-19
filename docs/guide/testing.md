@@ -359,7 +359,7 @@ Strings use quoted, escaped literals. Answers are decoded at their
 operation's answer type.
 
 The host recorder records `time.now_ms`, `time.sleep_ms`, `io.read_file`,
-`io.file_exists`, `io.write_file`, `io.read_stdin`, `io.arg_count`, `io.arg`,
+`io.file_exists`, `io.write_file`, `io.read_stdin`, `io.read_line`, `io.arg_count`, `io.arg`,
 `io.run` and `io.os` when they return successfully. It does not record
 `io.println` or `io.exit`.
 

@@ -35,6 +35,15 @@ Both download the latest release, check its SHA-256 and unpack it;
 `ELYA_VERSION=v0.1.0` picks a given release. Or download the archive from the
 Releases page and unzip it yourself.
 
+### In VS Code
+
+`editors/vscode` is an extension for `.elya` files: syntax colours, brackets
+and comments, `elya check`'s errors in the Problems panel when a file is
+opened or saved, and a ▷ button that runs the file. Package it with
+`sh scripts/vscode.sh` and install it with
+`code --install-extension elya-0.1.0.vsix` (or Extensions → … → Install from
+VSIX).
+
 ## Use
 
 ```sh
@@ -54,6 +63,9 @@ command line:
 `io.read_file(path)`, `io.file_exists(path)`, `io.write_file(path, text)`,
 `io.read_stdin()`, `io.arg_count()` and `io.arg(i)` perform `IO`, and a failure
 stops the run by name (`elya: cannot read `a.txt`: no such file or directory`).
+`io.read_line()` reads one line of input at a time, as Python's `input`
+does but with its newline kept, and answers `""` at the end of the input, so
+a program can prompt and answer interactively.
 `io.run(command)` runs a program (the command's lines are the program and its
 arguments) and answers its exit status; `io.exit(status)` ends the program
 with a status of its own, 0 to 255; `io.os()` names the platform (`linux`,

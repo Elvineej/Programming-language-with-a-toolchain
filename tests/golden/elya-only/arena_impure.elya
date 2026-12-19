@@ -1,0 +1,3 @@
+// An arena's function must be pure (spec 2026-12-19-elya-arenas A1).
+import elya/arena
+pub fn main() / {IO} { let n = arena.run(fn() { io.println("x")  1 })  io.println(int.to_string(n)) }

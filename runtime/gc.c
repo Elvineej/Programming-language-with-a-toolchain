@@ -133,6 +133,7 @@ enum {
     PAGE_SMALL = 1, /* slots of one class */
     PAGE_LARGE = 2, /* the head of a run holding one large object */
     PAGE_TAIL = 3,  /* a later page of a run (or one being taken) */
+    PAGE_ARENA = 4, /* an arena's (spec 2026-12-19-elya-arenas A2) */
 };
 
 #define GC_MAX_SLOTS (ELYA_PAGE_BYTES / 8)
@@ -219,7 +220,20 @@ static Page *gc_page_of(void *ptr) {
         i -= c->back[i];
     }
     uint8_t k = c->kinds[i];
-    return k == PAGE_SMALL || k == PAGE_LARGE ? chunk_page(c, i) : NULL;
+    return k == PAGE_SMALL || k == PAGE_LARGE || k == PAGE_ARENA ? chunk_page(c, i) : NULL;
+}
+
+/* The kind of the page holding `p` (its run's head's), or PAGE_FREE. */
+static uint8_t gc_kind_of(const void *ptr) {
+    Chunk *c = gc_chunk_of(ptr);
+    if (!c) {
+        return PAGE_FREE;
+    }
+    size_t i = chunk_index(c, ptr);
+    if (c->kinds[i] == PAGE_TAIL) {
+        i -= c->back[i];
+    }
+    return c->kinds[i];
 }
 
 /* Take a region as a chunk: its side table first, then its whole pages. */
@@ -525,6 +539,29 @@ static int64_t *gc_scratch_held = NULL;
 /* Set while a working block is allocated: its caller's values may be on no
  * root, so nothing is collected under it. */
 static int gc_no_collect = 0;
+
+/* ---- arenas (spec 2026-12-19-elya-arenas) ----
+ *
+ * `arena.run(f)` runs a pure `f` with every allocation bumped into pages of
+ * its own (A2), then copies what `f` returns out to the region around it
+ * (the heap, or the arena it is nested in) and gives all the arena's pages
+ * back at once (A3). An arena object has one word before it, its size in
+ * words; a collection while the arena is open marks and scans its objects
+ * (their mark bits are by word in their page) but frees none of them. A
+ * value stored into an array outside the arena is copied out first (A4), so
+ * nothing outside ever names an arena object. Depth 0 is the heap. */
+#ifndef ELYA_MAX_ARENAS
+#define ELYA_MAX_ARENAS 64
+#endif
+typedef struct {
+    Page *pages;   /* every page run taken, through `next` */
+    Page *cur;     /* the page being bumped into */
+    void *handler; /* elya_current_handler at the start */
+} Arena;
+static Arena gc_arenas[ELYA_MAX_ARENAS];
+static int64_t gc_arena_depth = 0;
+/* Copying out: allocate in the heap even with an arena open. */
+static int gc_heap_only = 0;
 /* What an allocation that finds no memory names (the shadow stack's growth
  * names itself). */
 static const char *gc_oom_what = "elya: out of memory\n";
@@ -637,6 +674,9 @@ static inline int gc_field_is_heap(int64_t tag, int64_t f) {
  * elya_cont_copy (D8). */
 int64_t elya_gc_words(void *p) {
     Page *pg = gc_page_of(p);
+    if (pg && gc_kind_of(p) == PAGE_ARENA) {
+        return ((int64_t *)p)[-1];
+    }
     return pg ? (int64_t)pg->slot_words : 0;
 }
 
@@ -649,8 +689,9 @@ static void gc_gray_push(void *p) {
     if (!pg) {
         return; /* not the heap's: a static block (D3) */
     }
-    uint32_t i = pg->large ? 0 : gc_slot_index(pg, p);
-    if (gc_stress > 0 && bit_get(pg->dead, i)) {
+    int arena = gc_kind_of(p) == PAGE_ARENA;
+    uint32_t i = arena ? (uint32_t)((int64_t *)p - page_slots(pg)) : pg->large ? 0 : gc_slot_index(pg, p);
+    if (!arena && gc_stress > 0 && bit_get(pg->dead, i)) {
         /* Stress mode (spec 2026-10-31-elya-scalability D13): nothing
          * reachable is an object a collection freed. */
         elya_platform_fail("elya: gc stress: a reachable value names a freed block\n");
@@ -659,7 +700,7 @@ static void gc_gray_push(void *p) {
         return; /* shared structure and cycles terminate */
     }
     bit_set(pg->marks, i);
-    gc_live += pg->slot_words;
+    gc_live += arena ? ((int64_t *)p)[-1] : (int64_t)pg->slot_words;
     if (gc_gray_top == ELYA_MARK_STACK) {
         /* Left gray: its page is scanned again (D5), only its page. */
         gc_overflow = 1;
@@ -712,6 +753,19 @@ static void gc_rescan(void) {
         Page *pg = gc_rescan_pages;
         gc_rescan_pages = pg->rescan_next;
         pg->rescan = 0;
+        if (gc_kind_of(pg) == PAGE_ARENA) {
+            /* Its objects in a row, each after its size word, to
+             * `slot_words` words used. */
+            int64_t *h = page_slots(pg), *end = page_slots(pg) + pg->slot_words;
+            while (h < end) {
+                if (bit_get(pg->marks, (uint32_t)(h + 1 - page_slots(pg)))) {
+                    gc_scan(h + 1);
+                    gc_drain();
+                }
+                h += h[0] + 1;
+            }
+            continue;
+        }
         if (pg->large) {
             gc_scan(page_slots(pg));
             gc_drain();
@@ -802,6 +856,12 @@ static void gc_collect(void) {
     }
     gc_mark();
     gc_sweep_large();
+    /* An open arena frees nothing: its marks only kept the marking finite. */
+    for (int64_t d = 0; d < gc_arena_depth; d++) {
+        for (Page *pg = gc_arenas[d].pages; pg; pg = pg->next) {
+            memset(pg->marks, 0, sizeof pg->marks);
+        }
+    }
     /* Every class's pages wait to be swept, lazily (D6); its current page's
      * free list is dropped: its unmarked slots are found again by its sweep. */
     for (int k = 0; k < gc_n_classes; k++) {
@@ -941,7 +1001,12 @@ static inline int64_t gc_budget(void) {
 }
 
 /* `words` 8-byte words, zeroed: the contract the constructor code relies on. */
+static void *gc_arena_alloc(int64_t depth, int64_t words);
+
 void *elya_alloc(int64_t words) {
+    if (gc_arena_depth > 0 && !gc_no_collect && !gc_heap_only) {
+        return gc_arena_alloc(gc_arena_depth, words < 1 ? 1 : words);
+    }
     /* Roots for a collection triggered here are already on the shadow stack;
      * the new object is not yet a mark target. */
     if (gc_no_collect) {
@@ -1081,3 +1146,193 @@ void *elya_gc_scratch(void *p, size_t bytes) {
     }
     return fresh ? (void *)(fresh + 3) : NULL;
 }
+
+/* ---- arenas (spec 2026-12-19-elya-arenas) ---- */
+
+/* `n` pages for an arena: free ones, or after a collection (unless one may
+ * not run: copying out), or the platform's (hosted). */
+static Page *gc_arena_pages(size_t n) {
+    Page *pg = gc_take_run(n);
+    if (!pg && !gc_no_collect) {
+        gc_collect();
+        gc_finish_sweeping();
+        pg = gc_take_run(n);
+    }
+    if (!pg && gc_grow(n * ELYA_PAGE_BYTES)) {
+        pg = gc_take_run(n);
+    }
+    if (!pg) {
+        elya_platform_fail(gc_oom_what);
+    }
+    return pg;
+}
+
+/* `words` zeroed words in the arena at `depth`, after their size word (A2). */
+static void *gc_arena_alloc(int64_t depth, int64_t words) {
+    Arena *a = &gc_arenas[depth - 1];
+    const int64_t room = (int64_t)((ELYA_PAGE_BYTES - GC_PAGE_HEADER) / 8);
+    int64_t need = words + 1;
+    Page *pg = a->cur;
+    if (need > room) {
+        /* A run of its own, the one object in it. */
+        size_t n = ((size_t)need * 8 + GC_PAGE_HEADER + ELYA_PAGE_BYTES - 1) / ELYA_PAGE_BYTES;
+        pg = gc_arena_pages(n);
+        memset(pg, 0, sizeof(Page));
+        pg->npages = (uint32_t)n;
+        pg->cls = (uint32_t)depth;
+        gc_set_kind(pg, PAGE_ARENA);
+        pg->next = a->pages;
+        a->pages = pg;
+    } else if (!pg || room - (int64_t)pg->slot_words < need) {
+        pg = gc_arena_pages(1);
+        memset(pg, 0, sizeof(Page));
+        pg->npages = 1;
+        pg->cls = (uint32_t)depth;
+        gc_set_kind(pg, PAGE_ARENA);
+        pg->next = a->pages;
+        a->pages = pg;
+        a->cur = pg;
+    }
+    int64_t *h = page_slots(pg) + pg->slot_words;
+    pg->slot_words += (uint32_t)need;
+    h[0] = words;
+    for (int64_t i = 1; i <= words; i++) {
+        h[i] = 0;
+    }
+    return h + 1;
+}
+
+/* The region a word names: an arena's depth, or 0 (the heap, a static block,
+ * or not a pointer at all). */
+static int64_t gc_region_of(int64_t w) {
+    void *p = (void *)(intptr_t)w;
+    if (!w || gc_kind_of(p) != PAGE_ARENA) {
+        return 0;
+    }
+    return (int64_t)gc_page_of(p)->cls;
+}
+
+/* Copying out (A3): every object reachable from `w` in an arena deeper than
+ * `to` is copied into region `to`, sharing kept (a copied object's size word
+ * names its copy until the copy is done, then is put back), no collection
+ * meanwhile. The copies wait in `todo` to have their own fields copied. */
+static int64_t *gc_copy_todo = NULL;
+static size_t gc_copy_n = 0, gc_copy_cap = 0;
+static int64_t *gc_copy_done = NULL; /* the originals and their sizes, to restore */
+static size_t gc_done_n = 0, gc_done_cap = 0;
+
+static int64_t gc_forward(int64_t w, int64_t to) {
+    if (gc_region_of(w) <= to) {
+        return w;
+    }
+    int64_t *p = (int64_t *)(intptr_t)w;
+    if (p[-1] < 0) {
+        return ~p[-1];
+    }
+    int64_t words = p[-1];
+    int64_t *q = to == 0 ? (gc_heap_only = 1, (int64_t *)elya_alloc(words)) : (int64_t *)gc_arena_alloc(to, words);
+    gc_heap_only = 0;
+    memcpy(q, p, (size_t)words * 8);
+    if (gc_done_n + 2 > gc_done_cap) {
+        gc_done_cap = gc_done_cap ? 2 * gc_done_cap : 128;
+        gc_copy_done = (int64_t *)elya_gc_scratch(gc_copy_done, gc_done_cap * sizeof(int64_t));
+        gc_no_collect = 1; /* elya_gc_scratch clears it */
+    }
+    gc_copy_done[gc_done_n++] = ELYA_WORD(p);
+    gc_copy_done[gc_done_n++] = words;
+    p[-1] = ~ELYA_WORD(q);
+    if (gc_copy_n == gc_copy_cap) {
+        gc_copy_cap = gc_copy_cap ? 2 * gc_copy_cap : 64;
+        gc_copy_todo = (int64_t *)elya_gc_scratch(gc_copy_todo, gc_copy_cap * sizeof(int64_t));
+        gc_no_collect = 1;
+    }
+    gc_copy_todo[gc_copy_n++] = ELYA_WORD(q);
+    return ELYA_WORD(q);
+}
+
+static int64_t gc_copy_out(int64_t w, int64_t to) {
+    int held = gc_no_collect;
+    gc_no_collect = 1;
+    int64_t r = gc_forward(w, to);
+    while (gc_copy_n > 0) {
+        int64_t *q = (int64_t *)(intptr_t)gc_copy_todo[--gc_copy_n];
+        int64_t tag = q[0];
+        if (tag < 0 || tag >= gc_n_ctors) {
+            continue;
+        }
+        int64_t arity = gc_descriptors[2 * tag];
+        if (arity < 0) {
+            for (int64_t i = 0; i < q[1]; i++) {
+                q[3 + i] = gc_forward(q[3 + i], to);
+            }
+            continue;
+        }
+        for (int64_t f = 0; f < arity; f++) {
+            if (gc_field_is_heap(tag, f)) {
+                q[1 + f] = gc_forward(q[1 + f], to);
+            }
+        }
+    }
+    /* The originals' size words back: their arena may go on (A4). */
+    for (size_t i = 0; i < gc_done_n; i += 2) {
+        ((int64_t *)(intptr_t)gc_copy_done[i])[-1] = gc_copy_done[i + 1];
+    }
+    gc_done_n = 0;
+    gc_copy_todo = (int64_t *)elya_gc_scratch(gc_copy_todo, 0);
+    gc_copy_cap = 0;
+    gc_copy_done = (int64_t *)elya_gc_scratch(gc_copy_done, 0);
+    gc_done_cap = 0;
+    gc_no_collect = held;
+    return r;
+}
+
+int64_t elya_arena_begin(void) {
+    if (gc_arena_depth == ELYA_MAX_ARENAS) {
+        elya_platform_fail("elya: arena: more than 64 open at once\n");
+    }
+    Arena *a = &gc_arenas[gc_arena_depth];
+    a->pages = NULL;
+    a->cur = NULL;
+    a->handler = elya_current_handler;
+    return ++gc_arena_depth;
+}
+
+/* The arena's end (A3): the result copied out if it is a heap value, then
+ * every page given back. A collection first, with the result a root, so the
+ * copy finds the room the heap's garbage held. */
+int64_t elya_arena_finish(int64_t token, int64_t w, int64_t is_ptr) {
+    if (token != gc_arena_depth || token <= 0) {
+        elya_platform_fail("elya: arena: finished out of order\n");
+    }
+    Arena *a = &gc_arenas[token - 1];
+    if (a->handler != elya_current_handler) {
+        elya_platform_fail("elya: arena: a handler outlived its arena\n");
+    }
+    if (is_ptr && gc_region_of(w) >= token) {
+        elya_gc_push((void *)(intptr_t)w);
+        gc_collect();
+        gc_finish_sweeping();
+        w = ELYA_WORD(gc_shadow[gc_shadow_top - 1]);
+        elya_gc_pop();
+        w = gc_copy_out(w, token - 1);
+    }
+    for (Page *pg = a->pages; pg;) {
+        Page *next = pg->next;
+        gc_release_pages(pg, pg->npages);
+        pg = next;
+    }
+    a->pages = NULL;
+    a->cur = NULL;
+    gc_arena_depth--;
+    return w;
+}
+
+/* A heap value `x` stored into `holder` (an array, in place: A4): copied out
+ * first if it is in an arena deeper than the holder's region. */
+int64_t elya_arena_store(void *holder, int64_t x) {
+    int64_t to = gc_region_of(ELYA_WORD(holder));
+    return gc_region_of(x) > to ? gc_copy_out(x, to) : x;
+}
+
+/* Whether an arena is open (the runtime's barrier asks first, cheaply). */
+int elya_arena_open(void) { return gc_arena_depth > 0; }

@@ -200,7 +200,10 @@ fn program(file: String) -> String {
   let p = stem(file) <> "-elya-run" <> (if io.os() == "windows" { ".exe" } else { "" })
   if has_slash(p, 0) { p } else { "./" <> p }
 }
-fn has_slash(p: String, i: Int) -> Bool { if i >= string.length(p) { False } else { string.byte_at(p, i) == 47 || has_slash(p, i + 1) } }
+// A `/`, or Windows' `\`: a path with either is used as it is (a Windows
+// path such as `C:\a\b.elya` took `./` before it, and its run failed:
+// "cannot write `./C:\...`").
+fn has_slash(p: String, i: Int) -> Bool { if i >= string.length(p) { False } else { string.byte_at(p, i) == 47 || string.byte_at(p, i) == 92 || has_slash(p, i + 1) } }
 // The warnings after the program's output, when it ends with 0 (Rust shows
 // none after a failure or `io.exit`; a native program's `io.exit(0)` cannot
 // be told apart, so there the two differ).

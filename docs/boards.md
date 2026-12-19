@@ -114,7 +114,8 @@ Goldfish RTC's alarm) in `tests/boards/mmio/` run both in QEMU.
   on it.
 - No files, no arguments, no input, no environment variables, no settings
   (`ELYA_GC_STRESS` and the like are a host's): `io.file_exists` answers
-  `False`, `io.arg_count()` 0, `io.read_stdin()` the empty string, and
+  `False`, `io.arg_count()` 0, `io.read_stdin()` and `io.read_line()` the
+  empty string (on the ESP8266, `io.read_line()` reads the serial port), and
   `io.read_file` and `io.write_file` stop with
   `elya: cannot read `<path>`: this platform has no files`, status 1.
   `io.run` stops with `elya: cannot run `<program>`: this platform cannot
@@ -184,6 +185,9 @@ board's reset button: the program's output follows the ROM's lines, then
 | In RAM, in order | constants, data, zeroed data, heap, stack |
 | Stack | 12 KiB (`--link -Wl,--defsym,ELYA_STACK_BYTES=n`) |
 | Heap | what the rest leaves (about 40 KiB) |
+
+Input: `io.read_line()` reads a line typed in the serial monitor (Enter
+ends it; what is typed is echoed).
 
 Limits: as on RISC-V, twelve 32-bit words of arguments per function; no
 interrupts yet; no stack guard (a recursion deeper than the stack resets

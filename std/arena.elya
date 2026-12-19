@@ -1,0 +1,15 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/arena: memory freed all at once (spec 2026-12-19-elya-arenas).
+//
+// `arena.run(f)` runs `f` with everything it allocates in an arena of its
+// own, then copies `f`'s result out and gives the whole arena back at once:
+// what `f` made and dropped never waits for a collection. `f` must be pure
+// (`/ {}`): nothing it made can be kept anywhere but in its result. Arenas
+// nest.
+
+pub fn run(f: fn() / {} -> a) / {} -> a {
+  let t = region.begin()
+  let r = f()
+  region.finish(t, r)
+}

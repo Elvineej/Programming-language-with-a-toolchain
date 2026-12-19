@@ -6,7 +6,8 @@
  * bytes out of UART0 (TX, GPIO1: the board's USB serial port) at the baud
  * rate the ROM left (74880 with the usual 26 MHz crystal, the rate of the
  * ROM's own boot lines), a clock from the processor's cycle counter, the
- * collector's region, then `main`. At the end a last line `elya: exit N`
+ * collector's region, then `main`. Input (`io.read_line`) from UART0 RX,
+ * echoed. At the end a last line `elya: exit N`
  * and the processor waits. No interrupts yet: `elya_platform_irq` says
  * none (-1). */
 #include <stddef.h>
@@ -37,6 +38,28 @@ static void elya_board_put(unsigned char c) {
     while (((REG(UART0_STATUS) >> 16) & 0xFFu) >= 126u) {
     }
     REG(UART0_FIFO) = c;
+}
+
+/* Input from UART0 RX (spec 2026-12-19-elya-read-line): one byte, waiting
+ * for it; a terminal's Enter (CR) is a newline, and each byte is echoed, so
+ * what is typed shows. Never the end of the input. */
+#define UART0_RXFIFO_CNT(st) ((st) & 0xFFu)
+int64_t elya_platform_stdin_read(char *into, int64_t n) {
+    if (n <= 0) {
+        return 0;
+    }
+    while (UART0_RXFIFO_CNT(REG(UART0_STATUS)) == 0u) {
+    }
+    char c = (char)(REG(UART0_FIFO) & 0xFFu);
+    if (c == '\r') {
+        c = '\n';
+    }
+    if (c == '\n') {
+        elya_board_put('\r');
+    }
+    elya_board_put((unsigned char)c);
+    into[0] = c;
+    return 1;
 }
 
 static void elya_board_text(const char *s) {

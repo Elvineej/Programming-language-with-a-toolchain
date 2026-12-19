@@ -1,0 +1,36 @@
+// Arenas (spec 2026-12-19-elya-arenas): memory freed all at once, results
+// copied out; closures, arrays, handlers, a Float128, shared structure, nesting.
+import elya/arena
+effect Ask { fn ask() -> Int }
+fn asked(k: Int, acc: Int) / {Ask} -> Int { if k == 0 { acc } else { asked(k - 1, acc + ask()) } }
+type L { Nil, Cons(Int, L) }
+fn build(n: Int, acc: L) -> L { if n == 0 { acc } else { build(n - 1, Cons(n, acc)) } }
+fn sum(xs: L, acc: Int) -> Int { match xs { Nil -> acc  Cons(x, rest) -> sum(rest, acc + x) } }
+fn evens(xs: L) -> L { match xs { Nil -> Nil  Cons(x, rest) -> if x % 2 == 0 { Cons(x, evens(rest)) } else { evens(rest) } } }
+fn step(k: Int, total: Int) -> Int {
+  if k == 0 { total } else { step(k - 1, total + arena.run(fn() { sum(build(1000, Nil), 0) })) }
+}
+pub fn main() / {IO} {
+  io.println(int.to_string(step(300, 0)))
+  let kept = arena.run(fn() { evens(build(20, Nil)) })
+  io.println(int.to_string(sum(kept, 0)))
+  let s = arena.run(fn() { "made " <> int.to_string(42) <> " inside" })
+  io.println(s)
+  let nested = arena.run(fn() { sum(arena.run(fn() { build(10, Nil) }), 0) })
+  io.println(int.to_string(nested))
+  // a closure made inside, called outside
+  let add = arena.run(fn() { let base = sum(build(4, Nil), 0)  fn(x: Int) { x + base } })
+  io.println(int.to_string(add(100)))
+  // an array made inside
+  let xs = arena.run(fn() { array.push(array.push(array.new(), "one"), "two " <> int.to_string(2)) })
+  io.println(array.get(xs, 1))
+  // a handler inside: pure from outside
+  let h = arena.run(fn() { handle { asked(1000, 0) } with { Ask.ask() -> resume(3)  return(v) -> v } })
+  io.println(int.to_string(h))
+  // floats and a Float128
+  let q = arena.run(fn() { float128.div(float128.of_int(1), float128.of_int(3)) })
+  io.println(float128.to_string(q))
+  // shared structure stays shared, deep lists copied
+  let pair = arena.run(fn() { let t = build(3, Nil)  Cons(sum(t, 0), t) })
+  io.println(int.to_string(sum(pair, 0)))
+}

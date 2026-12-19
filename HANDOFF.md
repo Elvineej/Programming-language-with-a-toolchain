@@ -29,6 +29,10 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   CI (the LLVM build takes 1.5 hours); all 24 board programs build for it.
   Run on the maintainer's ESP8266EX on 2026-12-19: the demo's output
   matched the PC's exactly (no emulator exists; the chip is the check).
+- **Arenas** (spec 2026-12-19-elya-arenas): `import elya/arena`,
+  `arena.run(f)` with `f` pure; allocation bumped into the arena's pages,
+  the result copied out, the pages given back at once (runtime/gc.c's end).
+  The builtins under it are `region.begin` / `region.finish`.
 
 - **Work lands on `main` directly** (the maintainer, 2026-10-30: "Commit in the main
   tho"). `main` has everything: #24 (2026-10-24), then `auto/elya`'s 15 commits since,

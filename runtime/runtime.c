@@ -376,6 +376,11 @@ void *elya_array_push(void *array, int64_t x) {
     int64_t *a = (int64_t *)array;
     int64_t len = a[1];
     if (len < a[2]) {
+        /* In place: a value of an arena inside the array's region is copied
+         * out to it first (spec 2026-12-19-elya-arenas A4). */
+        if (elya_arena_open() && gc_descriptors[2 * a[0]] < 0) {
+            x = elya_arena_store(a, x);
+        }
         a[3 + len] = x;
         a[1] = len + 1;
         return a;
@@ -405,6 +410,9 @@ void *elya_array_set(void *array, int64_t i, int64_t x) {
     int64_t *a = (int64_t *)array;
     if (i < 0 || i >= a[1]) {
         array_out_of_range(i, a[1]);
+    }
+    if (elya_arena_open() && gc_descriptors[2 * a[0]] < 0) {
+        x = elya_arena_store(a, x);
     }
     a[3 + i] = x;
     return a;
@@ -2330,6 +2338,57 @@ int64_t elya_io_run(void *command) {
     }
     elya_platform_scratch(q.p, 0);
     elya_gc_pop();
+    return r;
+}
+
+/* One line of standard input (spec 2026-12-19-elya-read-line): its bytes
+ * through the newline, the newline kept; "" at the end of the input, so a
+ * blank line ("\n") and the end differ. What the program wrote before is
+ * flushed first, so a prompt shows. Recorded and replayed as io.read_stdin. */
+void *elya_io_read_line(int64_t tag) {
+    static const char q[] = "io.read_line()";
+    if (elya_trace_mode == TRACE_REPLAY) {
+        return trace_string(tag, trace_answer(q));
+    }
+    elya_platform_flush();
+    AnyBuf data = {0};
+    for (;;) {
+        char c;
+        data.p = (char *)any_grow(data.p, &data.cap, data.len + 2, 1);
+        int64_t got = elya_platform_stdin_read(&c, 1);
+        if (got < 0) {
+            elya_platform_flush();
+            rt_printf(2, "elya: cannot read standard input: %s\n", elya_platform_error());
+            elya_platform_exit(1);
+        }
+        if (got == 0) {
+            break;
+        }
+        data.p[data.len++] = c;
+        if (c == '\n') {
+            /* A Windows console's "\r\n" is a newline as anywhere else. */
+            if (data.len >= 2 && data.p[data.len - 2] == '\r') {
+                data.p[data.len - 2] = '\n';
+                data.len--;
+            }
+            break;
+        }
+    }
+    if (!trace_utf8((const unsigned char *)data.p, data.len)) {
+        elya_platform_flush();
+        rt_puts(2, "elya: standard input is not UTF-8\n");
+        elya_platform_exit(1);
+    }
+    void *r = elya_str_lit(tag, data.p ? data.p : "", data.len);
+    if (elya_trace_mode == TRACE_RECORD) {
+        AnyBuf line = {0};
+        elya_gc_push(r);
+        any_puts(&line, q);
+        io_record(&line, data.p ? data.p : "", data.len, 1);
+        elya_gc_pop();
+        elya_platform_scratch(line.p, 0);
+    }
+    elya_platform_scratch(data.p, 0);
     return r;
 }
 

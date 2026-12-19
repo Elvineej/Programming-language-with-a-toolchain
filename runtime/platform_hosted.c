@@ -78,6 +78,11 @@ void elya_platform_init(void) {
     /* Standard input as Rust reads a pipe: bytes, `\r\n` kept (spec
      * 2026-11-14-elya-files-and-arguments D5). */
     _setmode(_fileno(stdin), _O_BINARY);
+    /* A console shows the program's bytes as UTF-8, as every other terminal
+     * does: the box drawing of a diagnostic, any non-ASCII text (a console
+     * on its legacy code page showed "ÔöÇ" for "─"). No effect on a pipe. */
+    SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
 #endif
 }
 

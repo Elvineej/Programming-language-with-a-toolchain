@@ -1235,3 +1235,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-19: Rust retired: runtime/ and std/ moved out, the Rust code deleted, CI seeds from the v0.1.0 release.
 - 2026-12-19: Float128 (binary128 in software), checked against libquadmath.
 - 2026-12-19: ESP8266 target: tail calls patched into Espressif's Xtensa LLVM, the board, flash files by esptool.
+- 2026-12-19: arenas (elya/arena): bump allocation, result copied out, pages freed at once; about 30% faster on a churn loop.

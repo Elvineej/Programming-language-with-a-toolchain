@@ -1,0 +1,5 @@
+// io.read_line at the end of the input: "" (spec 2026-12-19-elya-read-line).
+pub fn main() / {IO} {
+  let l = io.read_line()
+  io.println("[" <> l <> "] " <> int.to_string(string.length(l)))
+}

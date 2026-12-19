@@ -1,0 +1,22 @@
+status 0 stdout 142 stderr 0
+first: one
+
+0 [two
+]
+1 [
+]
+2 [last]
+lines: 3
+rest: []
+status 0
+first: 
+lines: 0
+rest: []
+status 0
+first: a
+
+0 [b
+]
+lines: 1
+rest: []
+status 0

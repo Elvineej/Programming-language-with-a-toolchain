@@ -1,0 +1,66 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Elya",
+  "scopeName": "source.elya",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#string" },
+    { "include": "#number" },
+    { "include": "#declaration" },
+    { "include": "#keyword" },
+    { "include": "#constant" },
+    { "include": "#effect-row" },
+    { "include": "#type" },
+    { "include": "#builtin" },
+    { "include": "#call" },
+    { "include": "#operator" }
+  ],
+  "repository": {
+    "comment": { "name": "comment.line.double-slash.elya", "match": "//.*$" },
+    "string": {
+      "name": "string.quoted.double.elya",
+      "begin": "\"", "end": "\"",
+      "patterns": [{ "name": "constant.character.escape.elya", "match": "\\\\(u\\{[0-9A-Fa-f]+\\}|.)" }]
+    },
+    "number": {
+      "patterns": [
+        { "name": "constant.numeric.hex.elya", "match": "\\b0x[0-9A-Fa-f_]+\\b" },
+        { "name": "constant.numeric.binary.elya", "match": "\\b0b[01_]+\\b" },
+        { "name": "constant.numeric.float.elya", "match": "\\b[0-9][0-9_]*\\.[0-9][0-9_]*([eE][+-]?[0-9]+)?\\b" },
+        { "name": "constant.numeric.integer.elya", "match": "\\b[0-9][0-9_]*\\b" }
+      ]
+    },
+    "declaration": {
+      "patterns": [
+        { "match": "\\b(fn)\\s+([a-z_][A-Za-z0-9_]*)", "captures": { "1": { "name": "keyword.declaration.function.elya" }, "2": { "name": "entity.name.function.elya" } } },
+        { "match": "\\b(type|effect|class)\\s+([A-Z][A-Za-z0-9_]*)", "captures": { "1": { "name": "keyword.declaration.type.elya" }, "2": { "name": "entity.name.type.elya" } } },
+        { "match": "\\b(const)\\s+([a-z_][A-Za-z0-9_]*)", "captures": { "1": { "name": "keyword.declaration.elya" }, "2": { "name": "variable.other.constant.elya" } } },
+        { "match": "\\b(import)\\s+([A-Za-z0-9_/]+)", "captures": { "1": { "name": "keyword.control.import.elya" }, "2": { "name": "entity.name.namespace.elya" } } }
+      ]
+    },
+    "keyword": {
+      "patterns": [
+        { "name": "keyword.control.elya", "match": "\\b(if|else|match|case|handle|with|return|resume|multi)\\b" },
+        { "name": "keyword.other.elya", "match": "\\b(pub|fn|let|type|linear|effect|trait|impl|const|import|class|instance|where|borrow)\\b" }
+      ]
+    },
+    "constant": { "name": "constant.language.elya", "match": "\\b(True|False|Unit)\\b" },
+    "effect-row": {
+      "match": "/\\s*\\{([^}]*)\\}",
+      "captures": { "1": { "name": "entity.name.type.effect.elya" } }
+    },
+    "type": { "name": "entity.name.type.elya", "match": "\\b[A-Z][A-Za-z0-9_]*\\b" },
+    "builtin": {
+      "match": "\\b(io|int|float|float32|float16|bfloat16|float128|string|array|buffer|time|mmio|irq|op|any|arena)\\.([a-z_][A-Za-z0-9_]*)",
+      "captures": { "1": { "name": "support.namespace.elya" }, "2": { "name": "support.function.builtin.elya" } }
+    },
+    "call": { "match": "\\b([a-z_][A-Za-z0-9_]*)\\s*(?=\\()", "captures": { "1": { "name": "entity.name.function.call.elya" } } },
+    "operator": {
+      "patterns": [
+        { "name": "keyword.operator.arrow.elya", "match": "->" },
+        { "name": "keyword.operator.float.elya", "match": "(\\+\\.|-\\.|\\*\\.|/\\.|<=\\.|>=\\.|<\\.|>\\.)" },
+        { "name": "keyword.operator.elya", "match": "(<>|==|!=|<=|>=|&&|\\|\\||[-+*/%<>=!|])" }
+      ]
+    }
+  }
+}

@@ -2759,7 +2759,7 @@ fn host_signature(m: String, n: String) -> Sig {
       if n == "read_file" { Sig(Cons(TB(3), Nil), TB(3)) } else {
         if n == "file_exists" { Sig(Cons(TB(3), Nil), TB(2)) } else {
           if n == "write_file" { Sig(Cons(TB(3), Cons(TB(3), Nil)), TB(4)) } else {
-            if n == "read_stdin" { Sig(Nil, TB(3)) } else {
+            if n == "read_stdin" || n == "read_line" { Sig(Nil, TB(3)) } else {
               if n == "arg_count" { Sig(Nil, TB(0)) } else { if n == "arg" { Sig(Cons(TB(0), Nil), TB(3)) } else { if n == "run" { Sig(Cons(TB(3), Nil), TB(0)) } else { if n == "exit" { Sig(Cons(TB(0), Nil), TB(4)) } else { if n == "os" { Sig(Nil, TB(3)) } else { if n == "exe_path" { Sig(Nil, TB(3)) } else { if n == "set_env" { Sig(Cons(TB(3), Cons(TB(3), Nil)), TB(4)) } else { if n == "remove_file" { Sig(Cons(TB(3), Nil), TB(4)) } else { NoSig } } } } } } } }
             }
           }
@@ -2790,6 +2790,21 @@ fn array_call(s: St, n: String, args: List(Sp(Expr)), cs: Int, ce: Int, start: I
         let s3 = unify(s2, want, TFn(ts, pure_row(), ret), start, end)
         let s4 = if n == "new" { require_dup(s3, a, Mark("", start, end, KElement, 0 - 1, 0 - 1), Nil) } else { s3 }
         R(ret, record(s4, cs, ce, want))
+      }
+    }
+  }
+}
+// `region.begin() -> Int` and `region.finish(Int, a) -> a` (spec
+// 2026-12-19-elya-arenas A1), pure: `elya/arena`'s `run` brackets a pure
+// function with them.
+fn arena_call(s: St, n: String, args: List(Sp(Expr)), cs: Int, ce: Int, start: Int, end: Int, env: List(Entry), amb: Int) -> R(Ty) {
+  match infer_args(s, args, env, Nil, amb) {
+    R(ts, s1) -> match fresh(s1) {
+      R(a, s2) -> {
+        let params = if n == "begin" { Nil } else { Cons(TB(0), Cons(a, Nil)) }
+        let ret = if n == "begin" { TB(0) } else { a }
+        let want = TFn(params, pure_row(), ret)
+        R(ret, record(unify(s2, want, TFn(ts, pure_row(), ret), start, end), cs, ce, want))
       }
     }
   }
@@ -2844,7 +2859,7 @@ fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: In
     Sp(EQualified("$class", _), cs, ce) -> match infer_args(s, args, env, Nil, amb) {
       R(ts, s2) -> match fresh(s2) { R(ret, s3) -> R(ret, record(s3, cs, ce, TFn(ts, Row(Nil, RClosed), ret))) }
     }
-    Sp(EQualified(m, n), cs, ce) -> if m == "array" && (n == "new" || n == "push" || n == "set" || n == "get" || n == "length") { array_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "buffer" && (n == "new" || n == "push" || n == "finish" || n == "length") { buffer_call(s, n, args, cs, ce, start, end, env, amb) } else { match host_signature(m, n) {
+    Sp(EQualified(m, n), cs, ce) -> if m == "array" && (n == "new" || n == "push" || n == "set" || n == "get" || n == "length") { array_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "region" && (n == "begin" || n == "finish") { arena_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "buffer" && (n == "new" || n == "push" || n == "finish" || n == "length") { buffer_call(s, n, args, cs, ce, start, end, env, amb) } else { match host_signature(m, n) {
       // The host's builtins perform `IO` (`type_builtin_call`).
       Sig(params, ret) -> match infer_args(s, args, env, Nil, amb) {
         R(ts, s2) -> {
@@ -2862,7 +2877,7 @@ fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: In
           }
         }
       } }
-    } } }
+    } } } }
     Sp(EVar(name), cs, ce) -> match ctor_arity(s, name) {
       R(k, s1) -> if k >= 0 {
         match infer_args(s1, args, env, Nil, amb) { R(ts, s2) -> ctor_call(s2, name, k, ts, start, end, env) }
