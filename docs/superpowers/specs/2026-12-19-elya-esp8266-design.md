@@ -94,3 +94,11 @@ esptool 5.3.1): the board test printed `hello from C` and `elya: exit 0`;
 the demo (`hello`, a million tail calls, 200 lists of 500 built and summed
 through the collector, a float printed) printed exactly what it prints on
 the PC, then `elya: exit 0`.
+
+All the board programs on the chip (2026-12-19, `test-all.ps1` on the
+maintainer's PC): 22 of 23 print exactly what they print on the PC. The
+23rd, `sort` (a merge sort of a 2,000-element list), stops with `elya: out
+of memory` and status 1: it needs more than the ESP8266's 58 KiB of heap.
+The same program on QEMU's RISC-V board with a 56 KiB or 96 KiB heap stops
+the same way and passes with 128 KiB, so this is the chip's memory, and the
+runtime saying so cleanly is the right behaviour.
