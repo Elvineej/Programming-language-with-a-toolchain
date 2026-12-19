@@ -35,7 +35,7 @@ if [ "${1:-}" = "--one" ]; then
     for t in timeout gtimeout; do
         if command -v $t > /dev/null 2>&1; then limit="$t ${ELYA_WASM_SECONDS:-120}"; break; fi
     done
-    (cd "$work" && $limit node "$root/crates/codegen/boards/wasm32/run.mjs" p.wasm < /dev/null > said 2> err) 2> /dev/null
+    (cd "$work" && $limit node "$root/runtime/boards/wasm32/run.mjs" p.wasm < /dev/null > said 2> err) 2> /dev/null
     got=$?
     if [ "$got" = "$status" ] && cmp -s "$work/said" "$work/want"; then
         if [ $known = yes ]; then echo "wasm: $name: agrees: take it off tests/golden/NOT_WASM"; else echo "agree $name"; fi

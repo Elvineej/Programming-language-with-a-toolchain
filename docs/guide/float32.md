@@ -1,9 +1,7 @@
 # Smaller floats
 
 `Float` is a 64-bit float. `Float32` is a 32-bit one, half the size, as
-graphics, GPUs and large arrays of numbers often want. This is the compiler
-in Elya's (`elya` from a release, or `scripts/bootstrap.sh`); Rust's
-compiler, which is being retired, does not have it.
+graphics, GPUs and large arrays of numbers often want.
 
 A `Float32` is made from a `Float` (rounded to the nearest single) or from
 its 32 bits, and turned back into a `Float` exactly:

@@ -1,6 +1,0 @@
----
-source: tests/core_lowering.rs
-expression: "pretty_typed(&core, &mut TyPrinter::new())"
----
-(type Tok (Tok))
-(fn lin () (let t (ctor Tok : Tok) (var t : Tok) : Tok))

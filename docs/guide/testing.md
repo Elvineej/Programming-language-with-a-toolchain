@@ -15,7 +15,7 @@ Every program below is a complete file in [`testing/`](testing/). Run one
 from the repository root with
 
 ```sh
-cargo run -p elya-cli -- run docs/guide/testing/01_test_double.elya
+elya run docs/guide/testing/01_test_double.elya
 ```
 
 or `elya run docs/guide/testing/01_test_double.elya` with the `elya` binary.
@@ -568,14 +568,11 @@ The repository's larger examples:
 [operation-generic recording](../../examples/09_record_any.elya).
 
 The standard modules
-[`elya/replay`](../../src/std/replay.elya),
-[`elya/clock`](../../src/std/clock.elya),
-[`elya/console`](../../src/std/console.elya) and
-[`elya/host`](../../src/std/host.elya) are themselves written in Elya.
+[`elya/replay`](../../std/replay.elya),
+[`elya/clock`](../../std/clock.elya),
+[`elya/console`](../../std/console.elya) and
+[`elya/host`](../../std/host.elya) are themselves written in Elya.
 
-The repository's tests include
-[handler-based replay](../../tests/replay.rs),
-[host traces](../../tests/trace.rs),
-[standard replay](../../tests/std_replay.rs),
-[standard capabilities](../../tests/std_capabilities.rs) and
-[checker dumps](../../tests/check_dump.rs).
+The repository's golden programs ([`tests/golden/`](../../tests/golden/))
+include handler-based replay, host traces, the standard replay and
+capabilities, and checker dumps, each with what it must print.

@@ -1,7 +1,7 @@
 // Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
 // SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
 // `with any` handlers by expansion, the back end in Elya's E5b (Rust's
-// `crates/codegen/src/any.rs`, spec
+// the retired Rust back end's `any.rs`, spec
 // docs/superpowers/specs/2026-10-17-elya-native-any-handlers-design.md and
 // 2026-10-23-elya-operation-values-natively-design.md). Run on the prepared
 // module (monomorphized, rows specialized).

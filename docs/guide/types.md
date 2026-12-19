@@ -13,7 +13,7 @@ Every program below is a complete file in [`types/`](types/). Run one
 from the repository root with
 
 ```sh
-cargo run -p elya-cli -- run docs/guide/types/01_primitives.elya
+elya run docs/guide/types/01_primitives.elya
 ```
 
 or `elya run docs/guide/types/01_primitives.elya` with the `elya` binary.
@@ -593,7 +593,7 @@ one-shot continuations and multi-shot handlers. The
 [modules guide](modules.md) explains how type declarations
 and constructors cross module boundaries.
 
-The standard library's [`map`](../../src/std/map.elya) builds
+The standard library's [`map`](../../std/map.elya) builds
 a hash map over linear arrays, and
-[`math`](../../src/std/math.elya) builds numerical operations
+[`math`](../../std/math.elya) builds numerical operations
 from the primitive arithmetic and float builtins.

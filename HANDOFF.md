@@ -3,7 +3,21 @@
 Written 2026-10-05 for whichever agent picks this up next. Read this, then `CLAUDE.md`,
 then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house style.
 
-## State at handoff (updated 2026-12-11, an interactive session on `main`)
+## State at handoff (updated 2026-12-19, an interactive session on `main`)
+
+- **Rust is retired (2026-12-19, spec 2026-12-19-elya-no-rust; the maintainer:
+  "i dont want use it in rust i want it self host it like a normal laugage like
+  python and rust", and yes to deleting all the Rust code).** The repository is
+  Elya: `selfhost/` (the compiler), `runtime/` (its C runtime, the boards'
+  files in `runtime/boards/`), `std/` (the standard library). The first release,
+  **v0.1.0** (0b5e8cc, tagged by the maintainer on 2026-12-15), is the seed: CI
+  (`.github/workflows/release.yml`, the only workflow) bootstraps from the latest
+  published release (before v0.1.0 is published, its draft), then runs every
+  check with the result on Linux and Windows. Each later release is built by the
+  one before. The Rust compiler, its evaluator, the Rust tests, the benchmark
+  suite (it timed the evaluator) and the Rust gate scripts are gone, in git
+  history before this commit. Rules below that name cargo, check.sh or the
+  Windows gate describe that time; the gate now is release.yml, green.
 
 - **Work lands on `main` directly** (the maintainer, 2026-10-30: "Commit in the main
   tho"). `main` has everything: #24 (2026-10-24), then `auto/elya`'s 15 commits since,
@@ -109,9 +123,10 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
 4. **Negative controls:** break each rule on purpose, observe a *distinct* failure,
    revert, and confirm `git diff --quiet`. Record them in the test file's header. A
    control that fails nothing is a finding (5c-2's K3 produced a type test that way).
-5. **Gate:** `sh scripts/check.sh`, exit 0, with the *predicted* pass count. Root-crate
-   tests count **twice** (both gate configurations); native tests once. If cargo stops
-   early, the counts are partial, so use `--no-fail-fast` when diagnosing.
+5. **Gate (since 2026-12-19):** locally, `scripts/bootstrap.sh` (the fixed point) and
+   `scripts/golden.sh`, `cli.sh`, `boards.sh`, `wasm.sh` with the result; then CI's
+   one workflow, `release.yml`, green on Linux and Windows. (Until then:
+   `sh scripts/check.sh` with the predicted pass count, and three workflows.)
 6. **An independent review agent** reads every slice's diff before the final commit. Fix
    its findings test-first.
 7. **Commits:**
@@ -136,7 +151,7 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
       then that run's `/annotations` (a `notice` carries `passed=N failed=M`; failures
       carry the log tail).
 11. **Commit to `main`, gated** (the maintainer, 2026-10-30). Push `main` only with
-    `sh scripts/check.sh` green at the predicted count, as a fast-forward (never a
+    `release.yml` green for that commit on both platforms, as a fast-forward (never a
     force-push). The agent still cannot mark PRs ready or merge them through GitHub
     (blocked by the permission system); a branch reaches `main` by a local merge and a
     push, as `auto/elya` did at 731ce70.

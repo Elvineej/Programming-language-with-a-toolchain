@@ -1,25 +1,25 @@
 # Elya
 
 An effects-first, statically-typed, natively-compiled language (in progress).
-Elya is a **Hindley–Milner type-checked** language with **row-polymorphic
-algebraic effects**, running on a **CEK abstract machine**. Tail calls execute
-in **bounded continuation depth** (a measured guarantee). An **affine resource**
-discipline turns "don't use this twice" from a best-effort lint into a
-type-checked guarantee. The current frontier is the **native back end**, grown
-to meet the evaluator feature by feature under a differential test that runs
-every program both ways and compares them.
+Elya is **Hindley–Milner type-checked**, with **row-polymorphic algebraic
+effects**, an **affine resource** discipline, **type classes**, guaranteed
+**tail calls**, and native code through LLVM: for Linux, Windows and macOS,
+for microcontrollers (Cortex-M3, RISC-V) and for WebAssembly.
+
+Elya is **self-hosting**: its compiler is written in Elya
+([`selfhost/`](selfhost/)) and builds itself. Each release is built by the
+previous release's compiler; nothing else is needed but clang.
 
 The language is grown in reviewed vertical slices: brainstorm → spec → plan →
 implement. Design specs and implementation plans live under
-`docs/superpowers/specs/` and `docs/superpowers/plans/` — start with the
-language design (`.../2026-08-05-elya-language-design.md`).
+`docs/superpowers/specs/` and `docs/superpowers/plans/`; the
+[guide](docs/guide/) explains the language.
 
-## Install (no Rust needed)
+## Install
 
-Each release ships the compiler written in Elya, built from the previous
-release's compiler by `scripts/bootstrap.sh`. Elya compiles to native code
-through clang, so install LLVM first (`winget install LLVM.LLVM` on Windows,
-`apt install clang` on Debian/Ubuntu), then:
+Elya compiles to native code through clang, so install LLVM first
+(`winget install LLVM.LLVM` on Windows, `apt install clang lld` on
+Debian/Ubuntu), then:
 
 ```sh
 # Linux x86_64: installs to ~/.elya
@@ -32,20 +32,20 @@ irm https://raw.githubusercontent.com/Elvineej/Programming-language-with-a-toolc
 ```
 
 Both download the latest release, check its SHA-256 and unpack it;
-`ELYA_VERSION=v0.1.0` picks a given release. Then `elya run hello.elya`.
-Or download the archive from the Releases page and unzip it yourself.
+`ELYA_VERSION=v0.1.0` picks a given release. Or download the archive from the
+Releases page and unzip it yourself.
 
-## Build & run (from source, with Rust)
-
-The repository is a Cargo workspace: `elya` (the front end, deliberately
-LLVM-free), `elya-codegen` (Core → LLVM → native object; the only crate that
-links `llvm_sys`), and `elya-cli` (the `elya` binary).
+## Use
 
 ```sh
-cargo build -p elya-cli                                 # the compiler; no LLVM in this graph
-cargo run -p elya-cli -- run examples/01_hello.elya     # prints: Hello, Elya!
-cargo run -p elya-cli -- check examples/02_arith.elya   # front-end only (parse + resolve + type-check)
-cargo run -p elya-cli -- run prog.elya -- a "b c"       # the program's arguments follow `--`
+elya run examples/01_hello.elya          # build and run: prints Hello, Elya!
+elya run prog.elya -- a "b c"            # the program's arguments follow `--`
+elya check prog.elya                     # parse, resolve and type-check only
+elya build prog.elya                     # -> prog(.exe), a native executable
+elya build prog.elya --target wasm32     # -> prog.wasm (docs/guide/webassembly.md)
+elya build prog.elya --target cortex-m3  # -> an ELF for the board (docs/boards.md)
+elya run --record trace prog.elya        # record its effects; --replay trace replays them
+elya help
 ```
 
 A program writes lines on stdout with `io.println(text)` and on stderr with
@@ -53,74 +53,56 @@ A program writes lines on stdout with `io.println(text)` and on stderr with
 command line:
 `io.read_file(path)`, `io.file_exists(path)`, `io.write_file(path, text)`,
 `io.read_stdin()`, `io.arg_count()` and `io.arg(i)` perform `IO`, and a failure
-stops the run by name (`elya: cannot read `a.txt`: no such file or directory`),
-the same words natively. A compiled binary takes its own arguments and input.
+stops the run by name (`elya: cannot read `a.txt`: no such file or directory`).
 `io.run(command)` runs a program (the command's lines are the program and its
 arguments) and answers its exit status; `io.exit(status)` ends the program
 with a status of its own, 0 to 255; `io.os()` names the platform (`linux`,
 `macos`, `windows`, `unix`) and `io.exe_path()` the running executable. A
 dependency is written against `elya/files` (a `Files` effect) and granted that,
 never `IO`; `elya/host`'s `files` gives it the host's files, and `elya/files`
-has handlers in memory, read-only and under a directory.
+has handlers in memory, read-only and under a directory. C functions are
+called through `extern fn` ([guide](docs/guide/c.md)).
 
-Native compilation is opt-in behind `--features codegen`, so a default build
-needs no LLVM at all. With it, `elya build` compiles a program to a real native
-executable (LLVM object + `clang` link):
+## Build from source
 
-```sh
-cargo run -p elya-cli --features codegen -- build prog.elya   # -> prog(.exe)
-./prog                                                        # runs natively
-```
-
-Output defaults to the input stem plus the platform executable suffix; `-o <out>`
-overrides it. As of Slice 5b-7 the backend covers arithmetic, control flow,
-top-level functions, algebraic data types with `match`, closures, and text
-(`Int`, `Bool`, `String` and `Unit`; `let`, `+ - *`, unary `-` and `!`, the six comparisons, strict
-`&&`/`||`, `if`/`else`, calls to named functions of up to five parameters,
-monomorphic ADTs constructed then matched to extract an `Int`, non-recursive
-lambdas of up to four parameters that capture their enclosing locals, and string
-literals written to stdout by `io.println`), so anything outside it is rejected by
-name rather than mis-compiled — the tree-walking `elya run` remains the full
-language. Strings are native too: `<>` concatenates, `==` and `!=` compare bytes,
-string literals can be matched, and `int.to_string(n)` turns a number into text, so
-a compiled program can print what it computes. `Int` arithmetic is checked (overflow
-fails by name); `int.wrapping_add`/`wrapping_sub`/`wrapping_mul`, `int.and`/`or`/`xor`
-and `int.shl`/`shr`/`ushr` are the explicit wrapping and bit operations, for hashes
-and generators.
-Tail calls are eliminated under a guarantee the LLVM verifier enforces, so
-mutually recursive functions recur to any depth in a compiled binary just as
-they do under `elya run` — and that holds through a closure call, which jumps
-through a loaded code pointer rather than degrading to an ordinary call. ADT
-values, closures and strings are heap-allocated (tag + fields; tag + code
-pointer + captures; tag + length + bytes) and reclaimed by a
-threshold-triggered mark-sweep collector backed by a shadow stack, so a
-compiled binary that allocates unboundedly in a loop runs in bounded memory
-rather than exhausting it; a closure is described to the collector by a
-synthetic constructor descriptor row, so it is traced by exactly the code that
-traces an ADT, and a string carries a row of its own that traces nothing — so
-a `String` held in an ADT field or captured by a closure survives collection
-by that same one mechanism. The evaluator refcounts instead, and reclaim
-timing is unobservable in this acyclic subset — the collector reports its live
-word level so the day that stops being true, the divergence is measured rather
-than argued. A failed match traps with a defined error rather than undefined
-behaviour. Every compiled program in the test corpus is additionally checked
-against what the evaluator computes — both the value `main` returns and the
-exact text `io.println` wrote, compared byte for byte — so the two never drift
-apart silently.
-
-Run `sh scripts/bench.sh` for the checksum-checked native/evaluator benchmark suite (five runs per program), or `sh scripts/bench.sh --runs 3` to change the sample count. It builds the release compiler with `codegen`, prints a Markdown table, and saves timings under `benches/results/`; `sh scripts/bench.sh --compare <old.json>` measures a new run and reports ratios, marking slowdowns above 10%. Evaluator samples exceeding 30 seconds are explicitly skipped. See [benches/README.md](benches/README.md) for workloads, timing methods and result details.
-
-## Local CI
+The repository is Elya: the compiler ([`selfhost/`](selfhost/)), its runtime
+in C ([`runtime/`](runtime/), with the boards' files in `runtime/boards/`)
+and the standard library ([`std/`](std/)). Building it needs an `elya` to
+start from (a release, installed as above) and clang:
 
 ```sh
-sh scripts/check.sh         # fmt + clippy + tests, both feature configurations, and the boards on QEMU (POSIX / Git Bash)
-pwsh scripts/check.ps1      # fmt + clippy + tests, both feature configurations (PowerShell)
-sh scripts/setup-hooks.sh   # install a pre-push hook that runs check.sh (optional)
+sh scripts/bootstrap.sh ~/.elya out   # three stages, then checks the fixed point
+out/elya/bin/elya run examples/01_hello.elya
 ```
+
+The seed builds the compiler (stage 1), which builds it again (stage 2), and
+once more (stage 3); stages 2 and 3 must write the same code byte for byte.
+Stage 2 is laid out as a release in `out/elya`. On Windows, run it from Git
+Bash; the seed is `%LOCALAPPDATA%\elya`.
+
+## Checks
+
+Every check runs with an `elya` alone; CI (`.github/workflows/release.yml`)
+runs them all on Linux and Windows on every push.
+
+```sh
+sh scripts/golden.sh out/elya/bin/elya   # every golden program: status, output, diagnostics
+sh scripts/cli.sh out/elya/bin/elya      # the command line
+sh scripts/boards.sh out/elya/bin/elya   # the boards on QEMU (Linux)
+sh scripts/wasm.sh out/elya/bin/elya     # WebAssembly under node
+sh scripts/scale.sh out/elya/bin/elya    # the compiler's cost in proportion to the program
+node scripts/web.mjs out/elya/bin/elya   # WebAssembly in Chromium (Playwright)
+```
+
+A golden program is `tests/golden/<name>.elya` with `<name>.expect` beside
+it; a new language test is a new pair (`sh scripts/golden.sh --write <elya>`
+records a new program's expectation).
 
 ## Status
 
-Elya is a typed language on a CEK machine, built up through these slices:
+How Elya was built up, slice by slice (the early slices ran on a CEK
+evaluator written in Rust, retired with the Rust compiler in December 2026;
+the file names below are of that time):
 
 - **Hindley–Milner inference** (Algorithm J): unification with occurs-check,
   let-polymorphism, and SCC-ordered generalization of top-level functions

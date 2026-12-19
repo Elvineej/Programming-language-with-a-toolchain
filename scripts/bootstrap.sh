@@ -44,7 +44,7 @@ stage() {
     # A compiler that writes nothing must not pass on an earlier run's files.
     rm -f "$out/$2$ext" "$out/$2$ext.ll" "$out/$2.log"
     if ! (cd "$root" && "$1" build selfhost/elya.elya -o "$out/$2$ext" \
-            --runtime "$root/crates/codegen/src" --std "$root/src/std") \
+            --runtime "$root/runtime" --std "$root/std") \
             > "$out/$2.log" 2>&1 \
         || [ ! -x "$out/$2$ext" ]; then
         echo "bootstrap: $2 was not built:" >&2
@@ -65,10 +65,10 @@ fi
 rm -rf "$out/elya"
 mkdir -p "$out/elya/bin" "$out/elya/lib/runtime" "$out/elya/lib/std" "$out/elya/lib/boards"
 cp "$out/stage2$ext" "$out/elya/bin/elya$ext"
-cp "$root"/crates/codegen/src/*.c "$out/elya/lib/runtime/"
-cp -R "$root"/src/std/. "$out/elya/lib/std/"
+cp "$root"/runtime/*.c "$out/elya/lib/runtime/"
+cp -R "$root"/std/. "$out/elya/lib/std/"
 # The boards' files, for `build --target` (spec 2026-12-12-elya-board-targets).
-cp -R "$root"/crates/codegen/boards/. "$out/elya/lib/boards/"
+cp -R "$root"/runtime/boards/. "$out/elya/lib/boards/"
 # The release runs a program with no flags: it finds its own lib/ (S6).
 mkdir -p "$out/try"
 printf 'pub fn main() / {IO} { io.println("bootstrapped") }\n' > "$out/try/try.elya"

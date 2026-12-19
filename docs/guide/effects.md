@@ -13,7 +13,7 @@ Every program below is a complete file in [`effects/`](effects/). Run one from
 the repository root with
 
 ```sh
-cargo run -p elya-cli -- run docs/guide/effects/01_operations.elya
+elya run docs/guide/effects/01_operations.elya
 ```
 
 or `elya run docs/guide/effects/01_operations.elya` with the `elya` binary.

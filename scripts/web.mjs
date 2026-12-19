@@ -1,7 +1,7 @@
 // Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
 // SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
 //
-// The browser loader, crates/codegen/boards/wasm32/web.mjs (spec
+// The browser loader, runtime/boards/wasm32/web.mjs (spec
 // 2026-12-15-elya-web-loader): golden programs that scripts/wasm.sh runs
 // under node, built with `--target wasm32` and run in Chromium through
 // web.mjs's `run`, in a worker, must print their expected stdout and end
@@ -42,7 +42,7 @@ for (const dir of ["", "elya-only/"]) {
 }
 const picked = names.filter((_, i) => i % every === 0);
 const work = mkdtempSync(join(tmpdir(), "elya-web-"));
-copyFileSync(join(root, "crates/codegen/boards/wasm32/web.mjs"), join(work, "web.mjs"));
+copyFileSync(join(root, "runtime/boards/wasm32/web.mjs"), join(work, "web.mjs"));
 writeFileSync(join(work, "index.html"), "<!doctype html><meta charset=utf-8><script type=module>import { run } from './web.mjs'; window.elyaRun = run; window.ready = true;</script>");
 const wants = {};
 picked.forEach((name, i) => {

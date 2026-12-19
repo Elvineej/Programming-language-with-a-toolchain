@@ -26,7 +26,7 @@
 # would need a rule of its own: none does.)
 #
 #   sh scripts/golden.sh <elya> [arguments for `run`...]
-#   e.g. sh scripts/golden.sh ./elya-stage2 --runtime crates/codegen/src --std src/std
+#   e.g. sh scripts/golden.sh ./elya-stage2 --runtime runtime --std std
 #
 # `--write` first records an `.expect` for each program that has none, from
 # the given compiler, so a new golden program needs no Rust (spec

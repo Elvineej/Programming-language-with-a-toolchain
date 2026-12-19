@@ -13,7 +13,7 @@ Every example below is a complete program in its own directory in
 [`modules/`](modules/). Run one from the repository root with
 
 ```sh
-cargo run -p elya-cli -- run docs/guide/modules/01_import/main.elya
+elya run docs/guide/modules/01_import/main.elya
 ```
 
 or `elya run docs/guide/modules/01_import/main.elya` with the `elya` binary.
@@ -370,7 +370,7 @@ Output:
 ```
 
 No local `elya/math.elya` file is needed. The toolchain supplies
-[`src/std/math.elya`](../../src/std/math.elya), and the import binds
+[`std/math.elya`](../../std/math.elya), and the import binds
 its public functions under `math`.
 
 Its functions used here are pure, so no effect grant is needed.
@@ -490,7 +490,7 @@ effects does it grant?
 ## Further reading
 
 The [effects guide](effects.md) explains the effects that imports
-grant. The [standard library](../../src/std/) contains larger
-modules written in Elya itself, and
-[`tests/modules.rs`](../../tests/modules.rs) contains more multi-file
+grant. The [standard library](../../std/) contains larger
+modules written in Elya itself, and the golden programs
+([`tests/golden/`](../../tests/golden/)) contain more multi-file
 programs and examples of module diagnostics.

@@ -6,6 +6,6 @@ printf 'pub fn main() {\n  io.println("hello from WebAssembly")\n  io.eprintln("
 echo "status $?"
 cat said
 lib=$(dirname "$(dirname "$ELYA")")/lib/boards
-[ -d "$lib" ] || lib=$(dirname "$ELYA")/../../crates/codegen/boards
+[ -d "$lib" ] || lib=$(dirname "$ELYA")/../../runtime/boards
 node "$lib/wasm32/run.mjs" w.wasm
 echo "status $?"

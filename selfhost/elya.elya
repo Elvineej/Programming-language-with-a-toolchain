@@ -73,11 +73,11 @@ fn flag_value(i: Int, flag: String, dflt: String) -> String {
 // 2026-12-11-elya-the-seed E4): beside an unpacked release's `bin/elya`, in
 // `../lib/runtime` and `../lib/std`, when they are there; else the
 // repository's own, from its root.
-fn default_runtime() -> String { beside("lib/runtime", "runtime.c", "crates/codegen/src") }
-fn default_std() -> String { beside("lib/std", "host.elya", "src/std") }
+fn default_runtime() -> String { beside("lib/runtime", "runtime.c", "runtime") }
+fn default_std() -> String { beside("lib/std", "host.elya", "std") }
 // The boards' files (spec 2026-12-12-elya-board-targets B1): a release's
 // `lib/boards`, else the repository's.
-fn default_boards() -> String { beside("lib/boards", "common/mem.c", "crates/codegen/boards") }
+fn default_boards() -> String { beside("lib/boards", "common/mem.c", "runtime/boards") }
 fn beside(sub: String, mark: String, dflt: String) -> String {
   let bin = dir_of(io.exe_path())
   if bin == "" { dflt } else {

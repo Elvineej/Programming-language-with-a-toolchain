@@ -2,7 +2,7 @@
 
 A *class* names some functions that many types can have; an *instance*
 gives them for one type. A function written against the class works for
-every type that has an instance. Only the compiler in Elya has classes.
+every type that has an instance.
 
 ```elya
 type List(a) { Nil, Cons(a, List(a)) }

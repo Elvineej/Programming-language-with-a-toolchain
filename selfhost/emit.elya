@@ -4,7 +4,7 @@
 // docs/superpowers/specs/2026-11-27-elya-backend-in-elya-design.md D6):
 // first-order `Int`, `Bool` and `Unit` programs, written as LLVM IR text
 // that `clang` compiles with the runtime the Rust back end links
-// (crates/codegen/src/runtime.c). Checked by running both programs (D2).
+// (runtime/runtime.c). Checked by running both programs (D2).
 //
 // Values as the Rust back end lays them out (D4): `Int` and `Unit` an `i64`,
 // `Bool` an `i1`, a `String` a `ptr` the runtime made. Every function is
@@ -1669,7 +1669,7 @@ fn sites_fns(fs: List(CFn), n: Int) -> Int { match fs { Nil -> n  Cons(CFn(_, _,
 
 // ---- Effects (spec 2026-11-28-elya-backend-effects E1, E2) -----------------
 // The Rust back end's selective CPS, its runtime protocol word for word
-// (crates/codegen/src/cps.rs, cps_emit.rs): a function whose region performs
+// (the retired Rust back end's cps.rs, cps_emit.rs): a function whose region performs
 // or makes an effectful call takes its continuation as one more parameter and
 // answers an `i64` word through it; a non-tail site saves the rest of its
 // region in a frame `[tag][code][next][saved..]`; a `handle` is a handler
@@ -2746,7 +2746,7 @@ pub fn compile(m: Module, size: Int) -> EBuilt {
 
 // io.arg(0) is the program, io.arg(1) the standard modules' directory.
 pub fn main() / {IO} {
-  match resolve.resolved(io.arg(0), if io.arg_count() > 1 { io.arg(1) } else { "src/std" }) {
+  match resolve.resolved(io.arg(0), if io.arg_count() > 1 { io.arg(1) } else { "std" }) {
     Resolved(m, size, bad, _, _, _) -> if bad { io.println("unsupported a program that does not resolve") } else {
       match core.lower_built(m, size) {
         Refused(w) -> io.println("unsupported " <> w)

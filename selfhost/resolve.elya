@@ -6,7 +6,7 @@
 // then src/resolve.rs `check` with the R3 filter) printed by
 // `ast_dump::dump` over `elya::merged_text`, then `dump_diagnostics`.
 // io.arg(0) is the root file, io.arg(1) the standard modules' directory
-// (src/std); a user import `a/b` is the file `a/b.elya` next to the root.
+// (std/); a user import `a/b` is the file `a/b.elya` next to the root.
 import parse / {IO}
 import elya/map
 

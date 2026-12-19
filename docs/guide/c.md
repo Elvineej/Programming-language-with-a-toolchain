@@ -2,8 +2,7 @@
 
 An Elya program can call functions written in C: the system's math library,
 a library you link, or a C file of your own. This is the compiler in Elya's
-(`elya` from a release, or `scripts/bootstrap.sh`); Rust's compiler, which
-is being retired, does not have it.
+(`elya` from a release, or `scripts/bootstrap.sh`).
 
 ## 1. Declaring a C function
 

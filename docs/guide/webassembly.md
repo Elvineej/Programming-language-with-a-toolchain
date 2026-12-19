@@ -11,7 +11,7 @@ node lib/boards/wasm32/run.mjs hello.wasm
 ```
 
 (`lib/boards` is beside a release's `bin`; in the repository it is
-`crates/codegen/boards`.)
+`runtime/boards`.)
 
 Everything that runs on its own works: data, effects and handlers,
 closures, deep recursion, floats, strings. What a WebAssembly host does
