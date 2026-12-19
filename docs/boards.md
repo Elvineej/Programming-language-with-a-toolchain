@@ -1,8 +1,8 @@
-# Running Elya on QEMU boards
+# Running Elya on boards
 
-An Elya program builds for two boards as well as for the machine it is built
-on: a Cortex-M3 (QEMU's `mps2-an385`) and a 32-bit RISC-V (QEMU's `virt`,
-`rv32imac`). The program, the runtime and the board's start-up are linked with
+An Elya program builds for three boards as well as for the machine it is built
+on: a Cortex-M3 (QEMU's `mps2-an385`), a 32-bit RISC-V (QEMU's `virt`,
+`rv32imac`) and a real ESP8266 (see the end). The program, the runtime and the board's start-up are linked with
 no C library; the program writes what it writes on a host, and stops with the
 same status.
 
@@ -150,3 +150,41 @@ The board files are in `runtime/boards/` (`cortex-m3/`, `riscv32/`, and
   `2026-11-13-elya-boards`, D4).
 - The stack and the heap sizes are the link script's (`ELYA_STACK_BYTES`,
   `ELYA_HEAP_BYTES` as `--defsym`); `elya build` does not set them yet.
+
+## A real board: the ESP8266
+
+`--target esp8266` builds for the ESP8266 (Xtensa LX106; spec
+`2026-12-19-elya-esp8266`). There is no emulator for it: the check is the
+chip.
+
+You need, on the `PATH`:
+
+- `llc-xtensa`: Espressif's LLVM `llc` (`espressif/llvm-project`) with the
+  tail-call patch of the spec's X1. The ordinary LLVM has no Xtensa code
+  generator, and Espressif's has no tail calls without the patch.
+- `xtensa-lx106-elf-gcc` (Ubuntu's `gcc-xtensa-lx106`, or the ESP8266
+  toolchain of the Arduino core or PlatformIO): it compiles the runtime and
+  links, with its `libgcc`.
+- `esptool` (`pip install esptool`), for the flash files and for flashing.
+
+```sh
+elya build prog.elya --target esp8266        # prog.elf, prog.elf-0x00000.bin, prog.elf-0x10000.bin
+esptool --chip esp8266 --port COM3 write-flash 0x00000 prog.elf-0x00000.bin 0x10000 prog.elf-0x10000.bin
+```
+
+Then open the serial port at **74880 baud** (the rate the ROM leaves with
+the usual 26 MHz crystal, the rate of its own boot lines) and press the
+board's reset button: the program's output follows the ROM's lines, then
+`elya: exit 0`.
+
+| | ESP8266 |
+|---|---|
+| Code | the start-up in IRAM (`0x40100000`), the rest from flash at `0x40210000` |
+| RAM | DRAM, the 80 KiB at `0x3FFE8000` |
+| In RAM, in order | constants, data, zeroed data, heap, stack |
+| Stack | 12 KiB (`--link -Wl,--defsym,ELYA_STACK_BYTES=n`) |
+| Heap | what the rest leaves (about 40 KiB) |
+
+Limits: as on RISC-V, twelve 32-bit words of arguments per function; no
+interrupts yet; no stack guard (a recursion deeper than the stack resets
+the chip); no Float128.

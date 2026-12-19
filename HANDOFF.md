@@ -21,6 +21,13 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
 - **Float128** (spec 2026-12-19-elya-float128): IEEE binary128 in software
   (`runtime/float128.c`), a heap value; checked against libquadmath by
   `scripts/float128.sh` (in CI on Linux).
+- **ESP8266** (spec 2026-12-19-elya-esp8266), the first real board, the
+  maintainer's: `elya build --target esp8266` needs `llc-xtensa`
+  (Espressif's LLVM with Elya's tail-call patch,
+  `runtime/boards/esp8266/llvm-xtensa-tail-calls.patch`, built by
+  `scripts/esp8266-llc.sh`), `xtensa-lx106-elf-gcc` and `esptool`. Not in
+  CI (the LLVM build takes 1.5 hours); all 24 board programs build for it.
+  Checked on the chip only by the maintainer's flashing (no emulator).
 
 - **Work lands on `main` directly** (the maintainer, 2026-10-30: "Commit in the main
   tho"). `main` has everything: #24 (2026-10-24), then `auto/elya`'s 15 commits since,

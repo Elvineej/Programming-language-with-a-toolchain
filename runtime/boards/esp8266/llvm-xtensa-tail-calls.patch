@@ -1,0 +1,282 @@
+Elya's patch to Espressif's LLVM (espressif/llvm-project, esp-19.1.2_20250312):
+fastcc arguments in a2-a13 and tail calls on the Xtensa call0 ABI (spec
+docs/superpowers/specs/2026-12-19-elya-esp8266-design.md, X1). A change to
+LLVM, under LLVM's licence: Apache-2.0 WITH LLVM-exception.
+Apply with `git apply` in the LLVM tree; scripts/esp8266-llc.sh does.
+
+diff --git a/llvm/lib/Target/Xtensa/XtensaCallingConv.td b/llvm/lib/Target/Xtensa/XtensaCallingConv.td
+index bbc1974ab..c4c094e5c 100644
+--- a/llvm/lib/Target/Xtensa/XtensaCallingConv.td
++++ b/llvm/lib/Target/Xtensa/XtensaCallingConv.td
+@@ -33,6 +33,9 @@ def RetCC_Xtensa : CallingConv<[
+ //===----------------------------------------------------------------------===//
+ 
+ def CSR_Xtensa : CalleeSavedRegs<(add A0, A12, A13, A14, A15)>;
++// fastcc (Elya's board code): every register but a0 is the caller's to
++// keep, so a2-a13 can carry arguments and a tail call needs no restores.
++def CSR_Xtensa_Fast : CalleeSavedRegs<(add A0)>;
+ def CSRWE_Xtensa : CalleeSavedRegs<(add)> {
+   let OtherPreserved = (add A0, SP, A2, A3, A4, A5, A6, A7);
+ }
+diff --git a/llvm/lib/Target/Xtensa/XtensaISelLowering.cpp b/llvm/lib/Target/Xtensa/XtensaISelLowering.cpp
+index 709be4ff2..92e3386a3 100644
+--- a/llvm/lib/Target/Xtensa/XtensaISelLowering.cpp
++++ b/llvm/lib/Target/Xtensa/XtensaISelLowering.cpp
+@@ -1074,8 +1074,34 @@ static bool CC_Xtensa_Custom(unsigned ValNo, MVT ValVT, MVT LocVT,
+   return false;
+ }
+ 
++// fastcc on the call0 ABI: 32-bit words in a2-a13 (a14 is left for a tail
++// call's target, a15 for the frame pointer), then as the C convention does.
++static bool CC_Xtensa_Fast(unsigned ValNo, MVT ValVT, MVT LocVT,
++                           CCValAssign::LocInfo LocInfo,
++                           ISD::ArgFlagsTy ArgFlags, CCState &State) {
++  static const MCPhysReg FastRegs[] = {
++      Xtensa::A2, Xtensa::A3, Xtensa::A4,  Xtensa::A5,  Xtensa::A6,  Xtensa::A7,
++      Xtensa::A8, Xtensa::A9, Xtensa::A10, Xtensa::A11, Xtensa::A12, Xtensa::A13};
++  if (!ArgFlags.isByVal() && (LocVT == MVT::i32 || LocVT == MVT::i8 ||
++                              LocVT == MVT::i16 || LocVT == MVT::i1)) {
++    if (LocVT != MVT::i32) {
++      LocVT = MVT::i32;
++      LocInfo = ArgFlags.isSExt()   ? CCValAssign::SExt
++                : ArgFlags.isZExt() ? CCValAssign::ZExt
++                                    : CCValAssign::AExt;
++    }
++    if (unsigned Reg = State.AllocateReg(FastRegs)) {
++      State.addLoc(CCValAssign::getReg(ValNo, ValVT, Reg, LocVT, LocInfo));
++      return false;
++    }
++  }
++  return CC_Xtensa_Custom(ValNo, ValVT, LocVT, LocInfo, ArgFlags, State);
++}
++
+ CCAssignFn *XtensaTargetLowering::CCAssignFnForCall(CallingConv::ID CC,
+                                                     bool IsVarArg) const {
++  if (CC == CallingConv::Fast && !IsVarArg && !Subtarget.isWinABI())
++    return CC_Xtensa_Fast;
+   return CC_Xtensa_Custom;
+ }
+ 
+@@ -1274,13 +1300,6 @@ XtensaTargetLowering::LowerCall(CallLoweringInfo &CLI,
+   EVT PtrVT = getPointerTy(DAG.getDataLayout());
+   const TargetFrameLowering *TFL = Subtarget.getFrameLowering();
+ 
+-  // TODO: Support tail call optimization.
+-  if (IsTailCall) {
+-    if (CLI.CB && CLI.CB->isMustTailCall())
+-      fail(DL, DAG, "tail call is not implemented");
+-    IsTailCall = false;
+-  }
+-
+   // Analyze the operands of the call, assigning locations to each operand.
+   SmallVector<CCValAssign, 16> ArgLocs;
+   CCState CCInfo(CallConv, IsVarArg, MF, ArgLocs, *DAG.getContext());
+@@ -1292,6 +1311,30 @@ XtensaTargetLowering::LowerCall(CallLoweringInfo &CLI,
+   // Get a count of how many bytes are to be pushed on the stack.
+   unsigned NumBytes = CCInfo.getStackSize();
+ 
++  // A tail call: on the call0 ABI, from a fastcc function to a fastcc one,
++  // every argument in a register (none on the stack, none by value), no
++  // struct returned through memory. Then the epilogue restores only a0 and
++  // the stack pointer, and `jx` goes to the callee, which returns to this
++  // function's caller.
++  if (IsTailCall) {
++    bool Eligible = !Subtarget.isWinABI() && !IsVarArg &&
++                    CallConv == CallingConv::Fast &&
++                    MF.getFunction().getCallingConv() == CallingConv::Fast &&
++                    NumBytes == 0 && !MF.getFunction().hasStructRetAttr() &&
++                    !MF.getFrameInfo().hasVarSizedObjects();
++    for (const ISD::OutputArg &O : Outs)
++      if (O.Flags.isByVal() || O.Flags.isSRet())
++        Eligible = false;
++    if (!Eligible) {
++      if (CLI.CB && CLI.CB->isMustTailCall())
++        fail(DL, DAG, "tail call is not implemented here: both sides must be "
++                      "fastcc on the call0 ABI with every argument in a2-a13");
++      IsTailCall = false;
++    }
++  }
++  if (IsTailCall)
++    return lowerTailCall(CLI, ArgLocs, InVals);
++
+   Align StackAlignment = TFL->getStackAlign();
+   unsigned NextStackOffset = alignTo(NumBytes, StackAlignment);
+ 
+@@ -1450,6 +1493,75 @@ XtensaTargetLowering::LowerCall(CallLoweringInfo &CLI,
+   return Chain;
+ }
+ 
++SDValue XtensaTargetLowering::lowerTailCall(
++    CallLoweringInfo &CLI, SmallVectorImpl<CCValAssign> &ArgLocs,
++    SmallVectorImpl<SDValue> &InVals) const {
++  SelectionDAG &DAG = CLI.DAG;
++  SDLoc &DL = CLI.DL;
++  SmallVector<SDValue, 32> &OutVals = CLI.OutVals;
++  SDValue Chain = CLI.Chain;
++  SDValue Callee = CLI.Callee;
++  MachineFunction &MF = DAG.getMachineFunction();
++  EVT PtrVT = getPointerTy(DAG.getDataLayout());
++
++  // The callee's address in a register (from the constant pool, as every
++  // call here is long), then a14, the one register a fastcc function's
++  // epilogue and arguments leave alone.
++  std::string Name;
++  unsigned char TF = 0;
++  if (ExternalSymbolSDNode *E = dyn_cast<ExternalSymbolSDNode>(Callee)) {
++    Name = E->getSymbol();
++    TF = E->getTargetFlags();
++  } else if (GlobalAddressSDNode *G = dyn_cast<GlobalAddressSDNode>(Callee)) {
++    Name = G->getGlobal()->getName().str();
++  }
++  if (!Name.empty()) {
++    XtensaConstantPoolValue *CPV = XtensaConstantPoolSymbol::Create(
++        *DAG.getContext(), Name.c_str(), 0, false, XtensaCP::no_modifier);
++    SDValue CPAddr = DAG.getTargetConstantPool(CPV, PtrVT, Align(4), 0, TF);
++    Callee = getAddrPCRel(CPAddr, DAG);
++  }
++
++  SDValue Glue;
++  Chain = DAG.getCopyToReg(Chain, DL, Xtensa::A14, Callee, Glue);
++  Glue = Chain.getValue(1);
++  SmallVector<std::pair<unsigned, SDValue>, 12> Regs;
++  for (unsigned I = 0, E = ArgLocs.size(); I != E; ++I) {
++    CCValAssign &VA = ArgLocs[I];
++    assert(VA.isRegLoc() && "a tail call's argument on the stack");
++    SDValue V = OutVals[I];
++    switch (VA.getLocInfo()) {
++    case CCValAssign::SExt:
++      V = DAG.getNode(ISD::SIGN_EXTEND, DL, VA.getLocVT(), V);
++      break;
++    case CCValAssign::ZExt:
++      V = DAG.getNode(ISD::ZERO_EXTEND, DL, VA.getLocVT(), V);
++      break;
++    case CCValAssign::AExt:
++      V = DAG.getNode(ISD::ANY_EXTEND, DL, VA.getLocVT(), V);
++      break;
++    default:
++      break;
++    }
++    Regs.push_back(std::make_pair(VA.getLocReg(), V));
++  }
++  for (auto &R : Regs) {
++    Chain = DAG.getCopyToReg(Chain, DL, R.first, R.second, Glue);
++    Glue = Chain.getValue(1);
++  }
++
++  SmallVector<SDValue, 16> Ops;
++  Ops.push_back(Chain);
++  Ops.push_back(DAG.getRegister(Xtensa::A14, PtrVT));
++  for (auto &R : Regs)
++    Ops.push_back(DAG.getRegister(R.first, R.second.getValueType()));
++  Ops.push_back(Glue);
++
++  MF.getFrameInfo().setHasTailCall();
++  SDVTList NodeTys = DAG.getVTList(MVT::Other, MVT::Glue);
++  return DAG.getNode(XtensaISD::TAIL, DL, NodeTys, Ops);
++}
++
+ bool XtensaTargetLowering::CanLowerReturn(
+     CallingConv::ID CallConv, MachineFunction &MF, bool IsVarArg,
+     const SmallVectorImpl<ISD::OutputArg> &Outs, LLVMContext &Context) const {
+@@ -2184,6 +2296,8 @@ const char *XtensaTargetLowering::getTargetNodeName(unsigned Opcode) const {
+     return "XtensaISD::BR_JT";
+   case XtensaISD::CALL:
+     return "XtensaISD::CALL";
++  case XtensaISD::TAIL:
++    return "XtensaISD::TAIL";
+   case XtensaISD::CALLW:
+     return "XtensaISD::CALLW";
+   case XtensaISD::EXTUI:
+diff --git a/llvm/lib/Target/Xtensa/XtensaISelLowering.h b/llvm/lib/Target/Xtensa/XtensaISelLowering.h
+index 84a301e46..6d3d4f9dd 100644
+--- a/llvm/lib/Target/Xtensa/XtensaISelLowering.h
++++ b/llvm/lib/Target/Xtensa/XtensaISelLowering.h
+@@ -37,6 +37,9 @@ enum {
+   CALL,
+   // WinABI Call version
+   CALLW,
++  // A tail call: operand 0 the chain, operand 1 the target address, then the
++  // argument registers, an optional glue last.
++  TAIL,
+ 
+   // Extract unsigned immediate. Operand 0 is value, operand 1
+   // is bit position of the field [0..31], operand 2 is bit size
+@@ -173,6 +176,10 @@ public:
+                                const SDLoc &DL, SelectionDAG &DAG,
+                                SmallVectorImpl<SDValue> &InVals) const override;
+ 
++  SDValue lowerTailCall(CallLoweringInfo &CLI,
++                        SmallVectorImpl<CCValAssign> &ArgLocs,
++                        SmallVectorImpl<SDValue> &InVals) const;
++
+   SDValue LowerCall(CallLoweringInfo &CLI,
+                     SmallVectorImpl<SDValue> &InVals) const override;
+ 
+diff --git a/llvm/lib/Target/Xtensa/XtensaInstrInfo.td b/llvm/lib/Target/Xtensa/XtensaInstrInfo.td
+index 44396cf81..963e15bff 100644
+--- a/llvm/lib/Target/Xtensa/XtensaInstrInfo.td
++++ b/llvm/lib/Target/Xtensa/XtensaInstrInfo.td
+@@ -595,6 +595,19 @@ let isReturn = 1, isTerminator = 1,
+ 
+ def : InstAlias<"_ret", (RET)>;
+ 
++// A tail call (fastcc on call0): the epilogue goes before it, as before a
++// return, then `jx` to the callee's address.
++let isCall = 1, isTerminator = 1, isReturn = 1, isBarrier = 1,
++    isCodeGenOnly = 1, Uses = [SP] in {
++  def TAIL_JX : CALLX_Inst<0x00, 0x00, 0x00, (outs), (ins AR:$s),
++                          "jx\t$s", []> {
++    let m = 0x2;
++    let n = 0x2;
++    let r = 0;
++  }
++}
++def : Pat<(Xtensa_tail AR:$dst), (TAIL_JX AR:$dst)>;
++
+ // Call patterns
+ def : Pat<(Xtensa_call (i32 tglobaladdr:$dst)),
+           (CALL0 tglobaladdr:$dst)>;
+diff --git a/llvm/lib/Target/Xtensa/XtensaOperators.td b/llvm/lib/Target/Xtensa/XtensaOperators.td
+index e7d2417a3..080f75c5c 100644
+--- a/llvm/lib/Target/Xtensa/XtensaOperators.td
++++ b/llvm/lib/Target/Xtensa/XtensaOperators.td
+@@ -57,6 +57,10 @@ def Xtensa_call: SDNode<"XtensaISD::CALL", SDT_XtensaCall,
+ def Xtensa_callw: SDNode<"XtensaISD::CALLW", SDT_XtensaCall,
+                         [SDNPHasChain, SDNPOutGlue, SDNPOptInGlue, SDNPVariadic]>;
+ 
++def SDT_XtensaTail : SDTypeProfile<0, 1, [SDTCisVT<0, i32>]>;
++def Xtensa_tail: SDNode<"XtensaISD::TAIL", SDT_XtensaTail,
++                       [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
++
+ def Xtensa_ret: SDNode<"XtensaISD::RET", SDTNone,
+                        [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
+ 
+diff --git a/llvm/lib/Target/Xtensa/XtensaRegisterInfo.cpp b/llvm/lib/Target/Xtensa/XtensaRegisterInfo.cpp
+index f35db72f3..f3ead8787 100644
+--- a/llvm/lib/Target/Xtensa/XtensaRegisterInfo.cpp
++++ b/llvm/lib/Target/Xtensa/XtensaRegisterInfo.cpp
+@@ -38,17 +38,19 @@ const uint16_t *
+ XtensaRegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
+   if (Subtarget.isWinABI())
+     return CSRWE_Xtensa_SaveList;
+-  else
+-    return CSR_Xtensa_SaveList;
++  if (MF && MF->getFunction().getCallingConv() == CallingConv::Fast)
++    return CSR_Xtensa_Fast_SaveList;
++  return CSR_Xtensa_SaveList;
+ }
+ 
+ const uint32_t *
+ XtensaRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
+-                                         CallingConv::ID) const {
++                                         CallingConv::ID CC) const {
+   if (Subtarget.isWinABI())
+     return CSRWE_Xtensa_RegMask;
+-  else
+-    return CSR_Xtensa_RegMask;
++  if (CC == CallingConv::Fast)
++    return CSR_Xtensa_Fast_RegMask;
++  return CSR_Xtensa_RegMask;
+ }
+ 
+ BitVector XtensaRegisterInfo::getReservedRegs(const MachineFunction &MF) const {

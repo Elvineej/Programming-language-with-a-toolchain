@@ -18,6 +18,9 @@
 //   (zero-extended), an `Int` two (low half first), the rest `poison`; the
 //   result a pointer by `ptrtoint`, a Bool zero-extended, an `Int` as it is.
 //   A function needing more than twelve words is refused by name.
+// - the ESP8266 the same as 32-bit RISC-V, and each private `[N x i64]`
+//   constant (the collector's descriptors, read a word at a time) in the
+//   flash's `.irom.rodata`: DRAM is 80 KiB.
 // The back end writes each `define` on one line ending ` {`, `entry:` next,
 // and each call on one line ending with its arguments' `)`.
 
@@ -80,7 +83,13 @@ fn up(n: Int, m: Int) -> Int { if n % m == 0 { n } else { n + m - n % m } }
 fn needs_pad(xs: BArgs) -> Bool { up(stacked(xs, 0, 0), 8) % 16 == 8 }
 fn with_pad(xs: BArgs, v: String) -> String { if needs_pad(xs) { (match xs { BAEnd -> "i64 " <> v  _ -> args_text(xs) <> ", i64 " <> v }) } else { args_text(xs) } }
 
-// ---- RISC-V: words ----
+// ---- RISC-V and the ESP8266: words ----
+// The boards whose `tailcc` functions all take twelve `i32` words under
+// `fastcc`: 32-bit RISC-V (LLVM 18 has no `tailcc` there), and the ESP8266
+// (Xtensa LX106, call0), where Elya's patched LLVM puts a `fastcc`
+// function's words in a2-a13 and makes `musttail` a `jx` (spec
+// 2026-12-19-elya-esp8266 X2).
+fn worded(board: String) -> Bool { board == "riscv32" || board == "esp8266" }
 fn words(xs: BArgs) -> Int { match xs { BAEnd -> 0  BACons(BArg(t, _), rest) -> (if t == "i64" { 2 } else { 1 }) + words(rest) } }
 
 // The state through one function: fresh names, the next lines to add after
@@ -127,19 +136,21 @@ type BLine { BDone(String, BSt), BRefuse(String) }
 fn line(l: String, board: String, s: BSt) -> BLine {
   match s { BSt(n, pend, ret, mts) ->
     if starts(l, "define ") { define(l, board, n) } else {
+    if board == "esp8266" && starts(l, "@") && find(l, " = private unnamed_addr constant [", 0) >= 0 && find(l, " x i64] [", 0) >= 0 {
+      BDone(l <> ", section \".irom.rodata\", align 8", s) } else {
       if l == "entry:" && pend != "" { BDone(l <> "\n" <> string.slice(pend, 0, string.length(pend) - 1), BSt(n, "", ret, mts)) } else {
         if l == "}" { BDone(l, BSt(n, "", "", BSEnd)) } else {
           let c = find(l, "call tailcc ", 0)
           if c >= 0 { call(l, c, board, s) } else {
-            if board != "riscv32" && find(l, " call ", 0) >= 0 && find(l, "musttail ", 0) < 0 && find(l, " notail ", 0) < 0 {
+            if !worded(board) && find(l, " call ", 0) >= 0 && find(l, "musttail ", 0) < 0 && find(l, " notail ", 0) < 0 {
               let k = find(l, " call ", 0)
               BDone(string.slice(l, 0, k) <> " notail call " <> string.slice(l, k + 6, string.length(l)), s)
             } else {
-            if board == "riscv32" && ret != "" && starts(l, "  ret ") { BDone(ret_line(l, n, mts), BSt(n + 1, pend, ret, mts)) } else { BDone(l, s) } }
+            if worded(board) && ret != "" && starts(l, "  ret ") { BDone(ret_line(l, n, mts), BSt(n + 1, pend, ret, mts)) } else { BDone(l, s) } }
           }
         }
       }
-    }
+    } }
   }
 }
 
@@ -152,8 +163,8 @@ fn define(l: String, board: String, n: Int) -> BLine {
     let head = string.slice(l, 0, open)
     let params = args_of(string.slice(l, open + 1, close))
     if tc < 0 || tc > open { BDone(head <> "(" <> args_text(params) <> ") nounwind {", BSt(n, "", "", BSEnd)) } else {
-      if board == "riscv32" {
-        if words(params) > 12 { BRefuse("a function of more than twelve words on riscv32: " <> head) } else {
+      if worded(board) {
+        if words(params) > 12 { BRefuse("a function of more than twelve words on " <> board <> ": " <> head) } else {
           // `define [internal] tailcc RET @name` -> `define [internal] fastcc i64 @name`
           let at = find(l, " @", 0)
           let ret = string.slice(l, tc + 8, at)
@@ -190,10 +201,10 @@ fn call(l: String, c: Int, board: String, s: BSt) -> BLine {
     let close = close_paren(rest, open, 0)
     let xs = args_of(string.slice(rest, open + 1, close))
     let before = string.slice(l, 0, c)
-    if board != "riscv32" {
+    if !worded(board) {
       BDone(before <> "call tailcc " <> rty <> " " <> callee <> "(" <> with_pad(xs, "poison") <> ")", s)
     } else {
-      if words(xs) > 12 { BRefuse("a call of more than twelve words on riscv32") } else {
+      if words(xs) > 12 { BRefuse("a call of more than twelve words on " <> board) } else {
         let musttail = find(before, "musttail ", 0) >= 0
         let eq = find(before, " = ", 0)
         let name = if eq >= 0 { string.slice(before, find(before, "%", 0), eq) } else { "" }
