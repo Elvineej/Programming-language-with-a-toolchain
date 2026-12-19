@@ -176,6 +176,7 @@ fn twice(x: f(Int)) -> f(Int) where Functor(f) { map(x, fn(n: Int) { n * 2 }) }
 
 `map` then works on lists and on `Maybe`, and `twice` on anything with a
 `Functor`. A constructor of more arguments works too: `f(a)` against
-`Map(String, Int)` makes `f` `Map(String)`. Not yet: an applied variable in
-a `type` declaration's fields.
+`Map(String, Int)` makes `f` `Map(String)`. A type declaration can apply
+its parameter too: `type Labelled(f) { Labelled(String, f(Int)) }` holds a
+list of Ints, a `Maybe(Int)`, or any other container of Ints.
 

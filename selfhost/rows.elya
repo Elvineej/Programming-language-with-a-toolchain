@@ -120,7 +120,7 @@ fn lookup_rs(ss: ZRS, v: Int) -> ZLabs {
 fn s_ty(s: ZRS, t: Ty) -> Ty {
   match t {
     TFn(ps, rw, r) -> TFn(s_tys(s, ps), s_row(s, rw), s_ty(s, r))
-    TCon(n, args) -> TCon(n, s_tys(s, args))
+    TCon(n, args) -> app_norm(TCon(n, s_tys(s, args)))
     _ -> t
   }
 }
@@ -477,7 +477,7 @@ fn g_inst(args: List(Ty), t: Ty) -> Ty {
   match t {
     TVar(i) -> nth_ty(args, i)
     TFn(ps, rw, r) -> TFn(g_insts(args, ps), rw, g_inst(args, r))
-    TCon(n, xs) -> TCon(n, g_insts(args, xs))
+    TCon(n, xs) -> app_norm(TCon(n, g_insts(args, xs)))
     _ -> t
   }
 }
@@ -786,3 +786,12 @@ fn adapt_upcasts(m: CModule) -> ZSpecialized {
     }
   }
 }
+// `f(as)` once `f` is a constructor `C(ys)`: `C(ys, as)` (spec
+// 2026-12-19-elya-higher-kinds K5).
+fn app_norm(t: Ty) -> Ty {
+  match t {
+    TCon("$app", Cons(TCon(n, ys), args)) -> if n == "$app" { t } else { app_norm(TCon(n, app_cat(ys, args))) }
+    _ -> t
+  }
+}
+fn app_cat(xs: List(Ty), ys: List(Ty)) -> List(Ty) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, app_cat(rest, ys)) } }

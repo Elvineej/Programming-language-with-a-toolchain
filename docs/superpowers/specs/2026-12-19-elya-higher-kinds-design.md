@@ -34,13 +34,21 @@ The monomorphiser's `match_ty` binds an applied variable the same way, and
 `sub_ty` normalises after substituting, so the witness's head names the
 instance (`List`).
 
+## K5. Type declarations
+
+`type Labelled(f) { Labelled(String, f(Int)) }`: the checker's declaration
+elaborator and core's `ann_to_ty` read an applied parameter as `$app`, and
+every place that instantiates a declaration's fields (emit's `inst_ty`,
+rows' `g_inst` and `s_ty`, any's `substs`, mono's `sub_ty`) normalises
+after substituting.
+
 ## Not yet
 
-An applied variable in a `type` declaration's fields; kinds checked (a
+Kinds checked (a
 constructor given too many arguments through a variable is a mismatch, not
 a kind error).
 
 ## Checks
 
 tests/golden/elya-only/higher_kinds (Functor over List and Maybe, a
-`where Functor(f)` function), higher_kinds_mismatch.
+`where Functor(f)` function), higher_kinds_mismatch, higher_kinds_data.

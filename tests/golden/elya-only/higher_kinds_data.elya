@@ -1,0 +1,15 @@
+// A type declaration with an applied parameter, `f(Int)` (spec
+// 2026-12-19-elya-higher-kinds K5), used through a Functor.
+type List(a) { Nil, Cons(a, List(a)) }
+type Maybe(a) { None, Some(a) }
+// A value of any container of Ints, with a name.
+type Labelled(f) { Labelled(String, f(Int)) }
+class Functor(f) { fn map(x: f(a), g: fn(a) -> b) -> f(b) }
+instance Functor(List) { fn map(x, g) { match x { Nil -> Nil  Cons(h, t) -> Cons(g(h), map(t, g)) } } }
+instance Functor(Maybe) { fn map(x, g) { match x { None -> None  Some(v) -> Some(g(v)) } } }
+fn sum(xs: List(Int)) -> Int { match xs { Nil -> 0  Cons(h, t) -> h + sum(t) } }
+fn bump(l: Labelled(f)) -> Labelled(f) where Functor(f) { match l { Labelled(n, xs) -> Labelled(n <> "+1", map(xs, fn(v: Int) { v + 1 })) } }
+pub fn main() / {IO} {
+  match bump(Labelled("list", Cons(1, Cons(2, Nil)))) { Labelled(n, xs) -> io.println(n <> " " <> int.to_string(sum(xs))) }
+  match bump(Labelled("maybe", Some(41))) { Labelled(n, m) -> match m { None -> io.println(n <> " none")  Some(v) -> io.println(n <> " " <> int.to_string(v)) } }
+}

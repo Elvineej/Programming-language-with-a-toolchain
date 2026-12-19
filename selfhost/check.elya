@@ -2162,6 +2162,12 @@ fn elaborate_adt_inner(s: St, a: Sp(TypeAnn), cx: DeclCx) -> R(Ty) {
         match cx {
           DeclCx(decl, pe, re, _) -> {
             let p = if n == 0 { named_get(pe, name) } else { No }
+            // A parameter applied, `f(a)` (spec 2026-12-19-elya-higher-kinds
+            // K5): `type Wrap(f, a) { Wrap(f(a)) }`.
+            let app = if n > 0 && is_lower(name) { named_get(pe, name) } else { No }
+            match app {
+              Yes(f) -> match elaborate_adt_list(s, args, cx, Nil) { R(ts, s2) -> R(TCon("$app", Cons(f, ts)), s2) }
+              No ->
             match p {
               Yes(t) -> R(t, s)
               No -> if n == 0 && has_arity(re, name) {
@@ -2181,6 +2187,7 @@ fn elaborate_adt_inner(s: St, a: Sp(TypeAnn), cx: DeclCx) -> R(Ty) {
                   }
                 }
               }
+            }
             }
           }
         }

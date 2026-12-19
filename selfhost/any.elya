@@ -168,7 +168,7 @@ fn subst(ss: List(MSub), t: Ty) -> Ty {
   match t {
     TVar(v) -> sub_at(ss, v, t)
     TFn(ps, Row(ls, tl), r) -> TFn(substs(ss, ps), Row(subst_labs(ss, ls), tl), subst(ss, r))
-    TCon(n, args) -> TCon(n, substs(ss, args))
+    TCon(n, args) -> app_norm(TCon(n, substs(ss, args)))
     _ -> t
   }
 }
@@ -810,3 +810,12 @@ fn pk(pt: PTys, e: CExpr) -> PE {
     }
   }
 }
+// `f(as)` once `f` is a constructor `C(ys)`: `C(ys, as)` (spec
+// 2026-12-19-elya-higher-kinds K5).
+fn app_norm(t: Ty) -> Ty {
+  match t {
+    TCon("$app", Cons(TCon(n, ys), args)) -> if n == "$app" { t } else { app_norm(TCon(n, app_cat(ys, args))) }
+    _ -> t
+  }
+}
+fn app_cat(xs: List(Ty), ys: List(Ty)) -> List(Ty) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, app_cat(rest, ys)) } }

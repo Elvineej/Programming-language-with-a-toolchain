@@ -36,8 +36,12 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
 - **Higher-kinded classes** (spec 2026-12-19-elya-higher-kinds):
   `class Functor(f) { fn map(x: f(a), ...) -> f(b) }`, `instance
   Functor(List)`; an applied variable is `TCon("$app", ...)` in the checker,
-  normalised once its head is known. Not yet in `type` declarations.
-- **v0.2.0** is `main` 5822ca7 (CI green); the maintainer tags and publishes.
+  normalised once its head is known; also in `type` declarations.
+- **v0.2.0**: `main` passed CI at 5822ca7 and c7d4a30; the maintainer tags
+  and publishes.
+- **Open**: the back end after core is superlinear on a long block (about
+  3.3 times per doubling; scripts/scale.sh lists `long_block:build` as
+  known). Found once the runtime was cached.
 
 - **Work lands on `main` directly** (the maintainer, 2026-10-30: "Commit in the main
   tho"). `main` has everything: #24 (2026-10-24), then `auto/elya`'s 15 commits since,
