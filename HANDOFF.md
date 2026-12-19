@@ -27,7 +27,8 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   `runtime/boards/esp8266/llvm-xtensa-tail-calls.patch`, built by
   `scripts/esp8266-llc.sh`), `xtensa-lx106-elf-gcc` and `esptool`. Not in
   CI (the LLVM build takes 1.5 hours); all 24 board programs build for it.
-  Checked on the chip only by the maintainer's flashing (no emulator).
+  Run on the maintainer's ESP8266EX on 2026-12-19: the demo's output
+  matched the PC's exactly (no emulator exists; the chip is the check).
 
 - **Work lands on `main` directly** (the maintainer, 2026-10-30: "Commit in the main
   tho"). `main` has everything: #24 (2026-10-24), then `auto/elya`'s 15 commits since,

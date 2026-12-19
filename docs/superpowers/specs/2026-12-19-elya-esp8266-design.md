@@ -1,6 +1,6 @@
 # Elya on the ESP8266 (design)
 
-Date: 2026-12-19. Status: in progress. The maintainer has an ESP8266 on
+Date: 2026-12-19. Status: done, run on the chip (X5). The maintainer has an ESP8266 on
 their PC and asked for it as the first real board.
 
 ## Why it is not like the other boards
@@ -88,3 +88,9 @@ refused by name ("... on esp8266").
 - On the maintainer's ESP8266: flash `hello` and a loop of a million tail
   calls and read the serial port at 74880 baud; the output and
   `elya: exit 0` are the check.
+
+Result (2026-12-19, the maintainer's ESP8266EX, 26 MHz crystal, COM5,
+esptool 5.3.1): the board test printed `hello from C` and `elya: exit 0`;
+the demo (`hello`, a million tail calls, 200 lists of 500 built and summed
+through the collector, a float printed) printed exactly what it prints on
+the PC, then `elya: exit 0`.
