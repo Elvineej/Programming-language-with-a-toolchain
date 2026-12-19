@@ -703,6 +703,7 @@ void *elya_int_to_string(int64_t tag, int64_t n) {
  * Eisel-Lemire, then an exact comparison). */
 #include "float_fmt.c"
 #include "float_parse.c"
+#include "float128.c"
 
 /* Writes `bits`' literal text to `out` (room for 1100 bytes); returns its
  * length: `nan`, `inf`, `-inf`, else the shortest decimal that reads back, in

@@ -103,6 +103,10 @@ jobs:
           ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
           sh scripts/cli.sh "$PWD/out/elya/bin/elya$ext"
 
+      - name: The runtime's Float128 against libquadmath (Linux; spec 2026-12-19-elya-float128)
+        if: runner.os == 'Linux'
+        run: sh scripts/float128.sh 1000000 10000
+
       - name: The compiler's cost in proportion to the program (Linux; spec 2026-12-12-elya-scale)
         if: runner.os == 'Linux'
         run: sh scripts/scale.sh "$PWD/out/elya/bin/elya"

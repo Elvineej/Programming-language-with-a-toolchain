@@ -18,6 +18,9 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   suite (it timed the evaluator) and the Rust gate scripts are gone, in git
   history before this commit. Rules below that name cargo, check.sh or the
   Windows gate describe that time; the gate now is release.yml, green.
+- **Float128** (spec 2026-12-19-elya-float128): IEEE binary128 in software
+  (`runtime/float128.c`), a heap value; checked against libquadmath by
+  `scripts/float128.sh` (in CI on Linux).
 
 - **Work lands on `main` directly** (the maintainer, 2026-10-30: "Commit in the main
   tho"). `main` has everything: #24 (2026-10-24), then `auto/elya`'s 15 commits since,

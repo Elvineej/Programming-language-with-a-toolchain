@@ -1233,3 +1233,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-15: E0440 (missing instance) from the checker; float operators on small floats.
 - 2026-12-15: type classes: defaults, typed instances, `where` constraints.
 - 2026-12-19: Rust retired: runtime/ and std/ moved out, the Rust code deleted, CI seeds from the v0.1.0 release.
+- 2026-12-19: Float128 (binary128 in software), checked against libquadmath.

@@ -1,0 +1,5 @@
+// A Float128 has no `==` (it is not data): compare with `float128.eq`.
+pub fn main() {
+  let a = float128.of_int(1)
+  io.println(if a == a { "y" } else { "n" })
+}

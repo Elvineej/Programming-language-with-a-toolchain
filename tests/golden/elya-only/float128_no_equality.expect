@@ -1,0 +1,10 @@
+status 1 stdout 0 diagnostics 1459
+[31m[E0436] Error:[0m only data can be compared with `==` or `!=`
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mfloat128_no_equality.elya:4:17[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m4 │[0m [38;5;249m [0m[38;5;249m [0m[38;5;249mi[0m[38;5;249mo[0m[38;5;249m.[0m[38;5;249mp[0m[38;5;249mr[0m[38;5;249mi[0m[38;5;249mn[0m[38;5;249mt[0m[38;5;249ml[0m[38;5;249mn[0m[38;5;249m([0m[38;5;249mi[0m[38;5;249mf[0m[38;5;249m [0m[31ma[0m[31m [0m[31m=[0m[31m=[0m[31m [0m[31ma[0m[38;5;249m [0m[38;5;249m{[0m[38;5;249m [0m[38;5;249m"[0m[38;5;249my[0m[38;5;249m"[0m[38;5;249m [0m[38;5;249m}[0m[38;5;249m [0m[38;5;249me[0m[38;5;249ml[0m[38;5;249ms[0m[38;5;249me[0m[38;5;249m [0m[38;5;249m{[0m[38;5;249m [0m[38;5;249m"[0m[38;5;249mn[0m[38;5;249m"[0m[38;5;249m [0m[38;5;249m}[0m[38;5;249m)[0m
+ [38;5;240m  │[0m                 [31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m                    [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m this compares `Float128` numbers (compare them with `float128.eq`)
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: data is `Int`, `Float`, `Bool`, `String`, `Unit` and declared types whose fields are data; a function has no equality (two functions that agree on every argument cannot be told apart by running them)
+[38;5;246m───╯[0m

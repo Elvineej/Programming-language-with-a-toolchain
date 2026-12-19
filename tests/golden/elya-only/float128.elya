@@ -1,0 +1,19 @@
+// Float128 (spec 2026-12-19-elya-float128): arithmetic, the operators,
+// comparisons, conversions, halves and text; the runtime is checked against
+// libquadmath by scripts/float128.sh, this file's expectation by hand
+// (1/3, the square root of 2 and H(100000) to 34 digits).
+fn q(x: Float) -> Float128 { float128.of_float(x) }
+fn third() -> Float128 { float128.div(float128.of_int(1), float128.of_int(3)) }
+fn sum_to(n: Int, acc: Float128) -> Float128 { if n == 0 { acc } else { sum_to(n - 1, acc +. float128.div(float128.of_int(1), float128.of_int(n))) } }
+pub fn main() {
+  io.println(float128.to_string(third()))
+  io.println(float.to_string(float128.to_float(third())))
+  io.println(float128.to_string(float128.sqrt(float128.of_int(2))))
+  io.println(float128.to_string(q(0.1) +. q(0.2)))
+  io.println(float128.to_string(third() *. float128.of_int(3)))
+  io.println(float128.to_string(-. q(1.5)))
+  io.println(if third() <. q(0.5) && q(2.0) >. third() && float128.eq(q(1.0), float128.of_int(1)) { "compare ok" } else { "bad" })
+  io.println(float128.to_string(sum_to(100000, float128.of_int(0))))
+  io.println(int.to_string(float128.high(q(1.0))) <> " " <> int.to_string(float128.low(q(1.0))))
+  io.println(float128.to_string(float128.of_halves(9223090561878065151, 0 - 1)))
+}

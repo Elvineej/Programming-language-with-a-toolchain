@@ -148,7 +148,7 @@ fn ann_to_ty(a: TypeAnn, ps: List(String)) -> Ty {
       TFn(ann_list(split_last(args, Nil), ps), r, ann_to_ty(last_ann(args), ps))
     } else { if len(args) == 0 && position(ps, name, 0) >= 0 { TVar(position(ps, name, 0)) } else {
       if name == "Int" { TB(0) } else { if name == "Float" { TB(1) } else { if name == "Bool" { TB(2) } else {
-        if name == "String" { TB(3) } else { if name == "Unit" { TB(4) } else { if name == "Float32" { TB(6) } else { if name == "Float16" { TB(7) } else { if name == "BFloat16" { TB(8) } else { TCon(name, ann_list(args, ps)) } } } } }
+        if name == "String" { TB(3) } else { if name == "Unit" { TB(4) } else { if name == "Float32" { TB(6) } else { if name == "Float16" { TB(7) } else { if name == "BFloat16" { TB(8) } else { if name == "Float128" { TB(9) } else { TCon(name, ann_list(args, ps)) } } } } } }
       } } }
     } }
   }
@@ -221,7 +221,7 @@ fn is_builtin(n: String) -> Bool {
   Cons("int.wrapping_add", Cons("int.wrapping_sub", Cons("int.wrapping_mul", Cons("int.and", Cons("int.or", Cons("int.xor", Cons("int.shl", Cons("int.shr", Cons("int.ushr",
   Cons("time.now_ms", Cons("time.sleep_ms",
   Cons("mmio.read8", Cons("mmio.read16", Cons("mmio.read32", Cons("mmio.write8", Cons("mmio.write16", Cons("mmio.write32", Cons("irq.enable", Cons("irq.disable", Cons("irq.pending",
-  Cons("op.name", Cons("op.show", Cons("op.perform", Cons("op.encode", Cons("op.decode", Nil)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))), n) || (string.length(n) > 8 && string.slice(n, 0, 8) == "float32.") || (string.length(n) > 8 && string.slice(n, 0, 8) == "float16.") || (string.length(n) > 9 && string.slice(n, 0, 9) == "bfloat16.")
+  Cons("op.name", Cons("op.show", Cons("op.perform", Cons("op.encode", Cons("op.decode", Nil)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))), n) || (string.length(n) > 8 && string.slice(n, 0, 8) == "float32.") || (string.length(n) > 8 && string.slice(n, 0, 8) == "float16.") || (string.length(n) > 9 && string.slice(n, 0, 9) == "bfloat16.") || (string.length(n) > 9 && string.slice(n, 0, 9) == "float128.")
 }
 // `BinOp`'s `Debug` names, by the operator's symbol.
 fn prim_name(op: String) -> String {

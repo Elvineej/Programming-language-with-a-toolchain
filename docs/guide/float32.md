@@ -87,3 +87,34 @@ be the same type; `float32.of_float(1.0) +. 2.0` is a type error (write
 `float32.of_float(2.0)`). `==` is still refused on these types (use
 `float32.eq`).
 
+## Float128
+
+A `Float128` is IEEE binary128: 113 bits of precision (about 34 decimal
+digits) and exponents up to ±16,383. It is computed in software by Elya's
+runtime, the same bits on every platform, each operation correctly
+rounded. It is slower than `Float`, and each value lives on the heap.
+
+It has the operators (`+.`, `-.`, `*.`, `/.`, unary `-.`, `<.`, `<=.`, `>.`,
+`>=.`) and `float128.add`, `sub`, `mul`, `div`, `sqrt`, `neg`, `lt`, `le`,
+`eq`, `of_float`, `to_float`, `of_int` and `to_string` (the shortest digits
+that read back). Its 128 bits do not fit an `Int`: `float128.high` and
+`float128.low` give the two halves (the sign and exponent are in `high`),
+and `float128.of_halves(high, low)` makes one from them.
+
+```elya
+fn third() -> Float128 { float128.div(float128.of_int(1), float128.of_int(3)) }
+
+pub fn main() {
+  io.println(float128.to_string(third()))
+  io.println(float128.to_string(float128.sqrt(float128.of_int(2))))
+}
+```
+
+```
+0.3333333333333333333333333333333333
+1.414213562373095048801688724209698
+```
+
+On the 32-bit boards (Cortex-M3, RISC-V) a program using it stops with
+"Float128 is not available on this target".
+

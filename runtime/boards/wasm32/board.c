@@ -57,6 +57,26 @@ __attribute__((export_name("_start"))) void elya_wasm_start(void) {
 /* The 128-bit product the overflow checks use (compiler-rt's, which a
  * wasm32 toolchain may not ship): the low 128 bits of a * b. */
 typedef unsigned __int128 elya_u128;
+/* 128-bit shifts, which wasm32 code calls for `unsigned __int128` (the
+ * runtime's Float128, spec 2026-12-19-elya-float128): written on 64-bit
+ * halves, so they do not call themselves. */
+typedef union { elya_u128 all; struct { uint64_t lo, hi; } s; } elya_twords;
+__int128 __ashlti3(__int128 a, int b) {
+    elya_twords x, r;
+    x.all = (elya_u128)a;
+    if (b == 0) return a;
+    if (b >= 64) { r.s.lo = 0; r.s.hi = x.s.lo << (b - 64); }
+    else { r.s.lo = x.s.lo << b; r.s.hi = (x.s.hi << b) | (x.s.lo >> (64 - b)); }
+    return (__int128)r.all;
+}
+__int128 __lshrti3(__int128 a, int b) {
+    elya_twords x, r;
+    x.all = (elya_u128)a;
+    if (b == 0) return a;
+    if (b >= 64) { r.s.hi = 0; r.s.lo = x.s.hi >> (b - 64); }
+    else { r.s.hi = x.s.hi >> b; r.s.lo = (x.s.lo >> b) | (x.s.hi << (64 - b)); }
+    return (__int128)r.all;
+}
 __int128 __multi3(__int128 a, __int128 b) {
     elya_u128 ua = (elya_u128)a, ub = (elya_u128)b;
     uint64_t al = (uint64_t)ua, ah = (uint64_t)(ua >> 64), bl = (uint64_t)ub, bh = (uint64_t)(ub >> 64);
