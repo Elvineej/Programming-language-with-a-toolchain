@@ -157,3 +157,25 @@ when built the same way.
 Constraints that are required (a class method used at a type variable
 without one is accepted), classes with more than one type, and operators
 (`+`) through a class.
+
+## Classes over type constructors
+
+A class's variable can stand for a type constructor such as `List` or
+`Maybe`: write it applied, `f(a)`, and name the constructor alone in the
+instance (spec `2026-12-19-elya-higher-kinds`).
+
+```elya
+type Maybe(a) { None, Some(a) }
+
+class Functor(f) { fn map(x: f(a), g: fn(a) -> b) -> f(b) }
+instance Functor(List) { fn map(x, g) { match x { Nil -> Nil  Cons(h, t) -> Cons(g(h), map(t, g)) } } }
+instance Functor(Maybe) { fn map(x, g) { match x { None -> None  Some(v) -> Some(g(v)) } } }
+
+fn twice(x: f(Int)) -> f(Int) where Functor(f) { map(x, fn(n: Int) { n * 2 }) }
+```
+
+`map` then works on lists and on `Maybe`, and `twice` on anything with a
+`Functor`. A constructor of more arguments works too: `f(a)` against
+`Map(String, Int)` makes `f` `Map(String)`. Not yet: an applied variable in
+a `type` declaration's fields.
+

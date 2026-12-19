@@ -28,10 +28,22 @@ fn sub_ty(ss: List(MSub), t: Ty) -> Ty {
   match t {
     TVar(v) -> match sub_get(ss, v) { Yes(u) -> u  No -> t }
     TFn(ps, rw, r) -> TFn(sub_tys(ss, ps), rw, sub_ty(ss, r))
-    TCon(n, args) -> TCon(n, sub_tys(ss, args))
+    TCon(n, args) -> app_norm(TCon(n, sub_tys(ss, args)))
     _ -> t
   }
 }
+// `f(as)` once `f` is a constructor `C(ys)`: `C(ys, as)` (spec
+// 2026-12-19-elya-higher-kinds K4).
+fn app_norm(t: Ty) -> Ty {
+  match t {
+    TCon("$app", Cons(TCon(n, ys), args)) -> if n == "$app" { t } else { app_norm(TCon(n, cat_tys(ys, args))) }
+    _ -> t
+  }
+}
+fn cat_tys(xs: List(Ty), ys: List(Ty)) -> List(Ty) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, cat_tys(rest, ys)) } }
+fn len_tys(xs: List(Ty)) -> Int { match xs { Nil -> 0  Cons(_, rest) -> 1 + len_tys(rest) } }
+fn first_tys(xs: List(Ty), k: Int) -> List(Ty) { if k <= 0 { Nil } else { match xs { Nil -> Nil  Cons(x, rest) -> Cons(x, first_tys(rest, k - 1)) } } }
+fn after_tys(xs: List(Ty), k: Int) -> List(Ty) { if k <= 0 { xs } else { match xs { Nil -> Nil  Cons(_, rest) -> after_tys(rest, k - 1) } } }
 fn sub_tys(ss: List(MSub), ts: List(Ty)) -> List(Ty) {
   match ts { Nil -> Nil  Cons(t, rest) -> Cons(sub_ty(ss, t), sub_tys(ss, rest)) }
 }
@@ -62,6 +74,13 @@ fn match_ty(p: Ty, u: Ty, acc: List(MSub)) -> List(MSub) {
   match p {
     TVar(v) -> match sub_get(acc, v) { Yes(_) -> acc  No -> Cons(MSub(v, u), acc) }
     TFn(ps, Row(pls, _), r) -> match u { TFn(us, Row(uls, _), ur) -> match_labs(pls, uls, match_ty(r, ur, match_all(ps, us, acc)))  _ -> acc }
+    // `f(as)` against `C(ys)`: `f` is `C` with the arguments before (K4).
+    TCon("$app", Cons(f, args)) -> match u {
+      TCon(n, us) -> if n == "$app" { match us { Cons(g, uargs) -> match_all(args, uargs, match_ty(f, g, acc))  Nil -> acc } } else {
+        let k = len_tys(us) - len_tys(args)
+        if k < 0 { acc } else { match_all(args, after_tys(us, k), match_ty(f, TCon(n, first_tys(us, k)), acc)) } }
+      _ -> acc
+    }
     TCon(_, args) -> match u { TCon(_, us) -> match_all(args, us, acc)  _ -> acc }
     _ -> acc
   }

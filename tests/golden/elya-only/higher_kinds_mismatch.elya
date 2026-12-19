@@ -1,0 +1,5 @@
+// A value that is not a constructor applied, where `f(a)` is wanted (K3).
+type List(a) { Nil, Cons(a, List(a)) }
+class Functor(f) { fn map(x: f(a), g: fn(a) -> b) -> f(b) }
+instance Functor(List) { fn map(x, g) { match x { Nil -> Nil  Cons(h, t) -> Cons(g(h), map(t, g)) } } }
+pub fn main() / {IO} { let y = map(5, fn(n: Int) { n })  io.println("x") }

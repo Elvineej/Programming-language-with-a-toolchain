@@ -33,6 +33,11 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   `arena.run(f)` with `f` pure; allocation bumped into the arena's pages,
   the result copied out, the pages given back at once (runtime/gc.c's end).
   The builtins under it are `region.begin` / `region.finish`.
+- **Higher-kinded classes** (spec 2026-12-19-elya-higher-kinds):
+  `class Functor(f) { fn map(x: f(a), ...) -> f(b) }`, `instance
+  Functor(List)`; an applied variable is `TCon("$app", ...)` in the checker,
+  normalised once its head is known. Not yet in `type` declarations.
+- **v0.2.0** is `main` 5822ca7 (CI green); the maintainer tags and publishes.
 
 - **Work lands on `main` directly** (the maintainer, 2026-10-30: "Commit in the main
   tho"). `main` has everything: #24 (2026-10-24), then `auto/elya`'s 15 commits since,

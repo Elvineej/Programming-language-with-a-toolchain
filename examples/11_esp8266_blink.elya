@@ -1,0 +1,29 @@
+// Blinks an ESP8266 board's blue LED (GPIO2, lit when low) ten times,
+// printing each blink on the serial port. Build and flash:
+//   elya build examples/11_esp8266_blink.elya --target esp8266 -o blink.elf
+//   esptool --chip esp8266 write-flash 0x00000 blink.elf-0x00000.bin 0x10000 blink.elf-0x10000.bin
+// Registers (ESP8266 technical reference): GPIO2's pin mux, and the GPIO
+// output and enable "write 1 to set / clear" registers.
+const io_mux_gpio2 = 1610614840   // 0x60000838
+const gpio_out_set = 1610613508   // 0x60000304
+const gpio_out_clear = 1610613512 // 0x60000308
+const gpio_enable_set = 1610613520 // 0x60000310
+const led = 4                     // bit 2: GPIO2
+
+fn blink(n: Int, k: Int) / {IO} -> Int {
+  if k == n { n } else {
+    mmio.write32(gpio_out_clear, led)   // low: on
+    io.println("blink " <> int.to_string(k + 1))
+    time.sleep_ms(300)
+    mmio.write32(gpio_out_set, led)     // high: off
+    time.sleep_ms(300)
+    blink(n, k + 1)
+  }
+}
+
+pub fn main() / {IO} {
+  // GPIO2's pin as a GPIO (function 0: clear the function bits 4, 5 and 8).
+  mmio.write32(io_mux_gpio2, int.and(mmio.read32(io_mux_gpio2), int.xor(-1, 304)))
+  mmio.write32(gpio_enable_set, led)
+  io.println("blinked " <> int.to_string(blink(10, 0)) <> " times")
+}

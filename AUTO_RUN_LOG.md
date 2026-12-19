@@ -1236,3 +1236,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-19: Float128 (binary128 in software), checked against libquadmath.
 - 2026-12-19: ESP8266 target: tail calls patched into Espressif's Xtensa LLVM, the board, flash files by esptool.
 - 2026-12-19: arenas (elya/arena): bump allocation, result copied out, pages freed at once; about 30% faster on a churn loop.
+- 2026-12-19: higher-kinded type classes (Functor over List and Maybe); an ESP8266 LED blink example.

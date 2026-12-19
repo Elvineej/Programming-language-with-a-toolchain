@@ -1307,9 +1307,18 @@ fn head(s: St, t: Ty) -> R(Ty) {
     TVar(v) -> match bound(s, v) {
       R(b, s2) -> match b { TNone -> R(t, s2)  _ -> head(s2, b) }
     }
+    // Higher kinds (spec 2026-12-19-elya-higher-kinds K2): `f(a)` with `f`
+    // now a constructor is that constructor applied: `List` and `(Int)`
+    // make `List(Int)`.
+    TCon("$app", Cons(f, args)) -> match head(s, f) {
+      R(h, s2) -> match h { TCon(n, ys) -> if n == "$app" { R(TCon("$app", Cons(h, args)), s2) } else { head(s2, TCon(n, append_tys(ys, args))) }  _ -> R(TCon("$app", Cons(h, args)), s2) }
+    }
     _ -> R(t, s)
   }
 }
+fn append_tys(xs: List(Ty), ys: List(Ty)) -> List(Ty) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, append_tys(rest, ys)) } }
+fn take_tys(xs: List(Ty), k: Int) -> List(Ty) { if k <= 0 { Nil } else { match xs { Nil -> Nil  Cons(x, rest) -> Cons(x, take_tys(rest, k - 1)) } } }
+fn drop_tys(xs: List(Ty), k: Int) -> List(Ty) { if k <= 0 { xs } else { match xs { Nil -> Nil  Cons(_, rest) -> drop_tys(rest, k - 1) } } }
 // `t` resolved whole, rows included (`resolve`).
 fn resolve(s: St, t: Ty) -> R(Ty) {
   match head(s, t) {
@@ -1483,12 +1492,29 @@ fn unify_rigid(s: St, x: Ty, y: Ty, start: Int, end: Int) -> St {
       _ -> mismatch(s, x, y, start, end)
     }
     TCon(n1, a1) -> match y {
-      TCon(n2, a2) -> if n1 == n2 && len(a1) == len(a2) {
+      TCon(n2, a2) -> if n1 == "$app" || n2 == "$app" { unify_app(s, x, y, start, end) } else { if n1 == n2 && len(a1) == len(a2) {
         unify_pairs(s, a1, a2, start, end)
-      } else { mismatch(s, x, y, start, end) }
+      } else { mismatch(s, x, y, start, end) } }
       _ -> mismatch(s, x, y, start, end)
     }
     _ -> mismatch(s, x, y, start, end)
+  }
+}
+// `f(as)` against `g(bs)` or `C(ys)` (K3): the heads, then the arguments.
+// Against a constructor of at least as many arguments, `f` is the
+// constructor applied to the ones before (`f(a)` and `Map(String, Int)`
+// make `f` `Map(String)`, `a` `Int`).
+fn unify_app(s: St, x: Ty, y: Ty, start: Int, end: Int) -> St {
+  match x {
+    TCon("$app", Cons(f, xs)) -> match y {
+      TCon("$app", Cons(g, ys)) -> if len(xs) == len(ys) { unify_pairs(unify(s, f, g, start, end), xs, ys, start, end) } else { mismatch(s, x, y, start, end) }
+      TCon(n, ys) -> if len(ys) >= len(xs) {
+        let k = len(ys) - len(xs)
+        unify_pairs(unify(s, f, TCon(n, take_tys(ys, k)), start, end), xs, drop_tys(ys, k), start, end)
+      } else { mismatch(s, x, y, start, end) }
+      _ -> mismatch(s, x, y, start, end)
+    }
+    _ -> unify_app(s, y, x, start, end)
   }
 }
 fn unify_pairs(s: St, xs: List(Ty), ys: List(Ty), start: Int, end: Int) -> St {
@@ -1924,6 +1950,20 @@ fn elaborate_inner(s: St, a: Sp(TypeAnn), cov: Bool) -> R(Ty) {
     Sp(TypeAnn(name, args, written), start, end) -> {
       let n = len(args)
       if name == "$Row" && n == 0 { R(TCon("$Row", Nil), s) } else {
+      // An instance's head as written (spec 2026-12-19-elya-higher-kinds K1):
+      // `instance Functor(List)` names `List` with none of its arguments.
+      if name == "$partial" && n == 1 { match args {
+        Cons(Sp(TypeAnn(h, Nil, No), hs, he), Nil) -> if is_lower(h) || base_code(h) >= 0 { elaborate(s, Sp(TypeAnn(h, Nil, No), hs, he), cov) } else {
+          match known_arity(s, h) { R(k, s2) -> if k > 0 { R(TCon(h, Nil), s2) } else { elaborate(s2, Sp(TypeAnn(h, Nil, No), hs, he), cov) } } }
+        Cons(x, Nil) -> elaborate(s, x, cov)
+        _ -> R(TErr, s)
+      } } else {
+      // A type variable applied (K1): `f(a)`, `f` a type constructor.
+      if n > 0 && is_lower(name) && name != "fn" {
+        match elaborate(s, Sp(TypeAnn(name, Nil, No), start, end), cov) {
+          R(f, s2) -> match elaborate_list(s2, args, Nil) { R(ts, s3) -> R(TCon("$app", Cons(f, ts)), s3) }
+        }
+      } else {
       if name == "fn" && n > 0 {
         match elaborate_fn_params(s, args, n - 1, !cov, Nil) {
           R(ps, s2) -> match elaborate(s2, last_ann(args), cov) {
@@ -1974,7 +2014,7 @@ fn elaborate_inner(s: St, a: Sp(TypeAnn), cov: Bool) -> R(Ty) {
             }
           }
         }
-      } } }
+      } } } } }
     }
   }
 }
@@ -4602,6 +4642,9 @@ fn show(t: Ty, names: Names) -> Shown {
       Shown(p, n2) -> match show_row(rw, n2) {
         Shown(w, n2b) -> match show(r, n2b) { Shown(rs, n3) -> Shown("fn(" <> p <> ")" <> w <> " -> " <> rs, n3) }
       }
+    }
+    TCon("$app", Cons(f, args)) -> match show(f, names) {
+      Shown(fs, n2) -> match show_list(args, n2, "") { Shown(a, n3) -> Shown(fs <> "(" <> a <> ")", n3) }
     }
     TCon(n, args) -> match args {
       Nil -> Shown(n, names)

@@ -1,0 +1,15 @@
+// Higher-kinded type classes (spec 2026-12-19-elya-higher-kinds): a class over
+// a type constructor, instances for List and Maybe, a where-constrained use.
+type List(a) { Nil, Cons(a, List(a)) }
+type Maybe(a) { None, Some(a) }
+class Functor(f) { fn map(x: f(a), g: fn(a) -> b) -> f(b) }
+instance Functor(List) { fn map(x, g) { match x { Nil -> Nil  Cons(h, t) -> Cons(g(h), map(t, g)) } } }
+instance Functor(Maybe) { fn map(x, g) { match x { None -> None  Some(v) -> Some(g(v)) } } }
+fn sum(xs: List(Int)) -> Int { match xs { Nil -> 0  Cons(h, t) -> h + sum(t) } }
+fn twice(x: f(Int)) -> f(Int) where Functor(f) { map(x, fn(n: Int) { n * 2 }) }
+pub fn main() / {IO} {
+  io.println(int.to_string(sum(map(Cons(1, Cons(2, Cons(3, Nil))), fn(n: Int) { n * 10 }))))
+  match map(Some(20), fn(n: Int) { n + 1 }) { None -> io.println("none")  Some(v) -> io.println(int.to_string(v)) }
+  io.println(int.to_string(sum(twice(Cons(4, Cons(5, Nil))))))
+  match map(Some(3), fn(n: Int) { int.to_string(n) <> "!" }) { None -> io.println("none")  Some(s) -> io.println(s) }
+}

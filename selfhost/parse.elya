@@ -1685,7 +1685,9 @@ fn parse_names(borrow ts: Array(Token), src: String, s: State, names: List(Strin
 // is; after monomorphisation the type there picks the instance. An
 // instance's methods become functions `inst$Class$Head$method`, pure unless
 // they say otherwise.
-fn is_var_ann(t: Sp(TypeAnn), v: String) -> Bool { match t { Sp(TypeAnn(n, Nil, No), _, _) -> n == v  _ -> False } }
+// The class's variable, alone (`a`) or applied (`f(a)`, spec
+// 2026-12-19-elya-higher-kinds K1).
+fn is_var_ann(t: Sp(TypeAnn), v: String) -> Bool { match t { Sp(TypeAnn(n, _, No), _, _) -> n == v  _ -> False } }
 fn witness(ps: List(Sp(Param)), tys: List(Sp(TypeAnn)), ret: Sp(TypeAnn), v: String, i: Int) -> String {
   match tys {
     Nil -> if is_var_ann(ret, v) { "r" } else { "" }
@@ -1809,8 +1811,13 @@ fn param_ann_name(ps: List(Sp(Param)), i: Int) -> String {
   match ps { Nil -> ""  Cons(Sp(Param(_, t, _), _, _), rest) -> if i == 0 { match t { Yes(a) -> ann_name(a)  No -> "" } } else { param_ann_name(rest, i - 1) } }
 }
 fn subst_ann(t: Sp(TypeAnn), v: String, it: Sp(TypeAnn)) -> Sp(TypeAnn) {
-  match t { Sp(TypeAnn(n, args, r), a, b) -> match args { Nil -> if n == v { it } else { t }  _ -> Sp(TypeAnn(n, subst_anns(args, v, it), r), a, b) } }
+  match t { Sp(TypeAnn(n, args, r), a, b) -> match args { Nil -> if n == v { it } else { t }  _ -> if n == v {
+    // `f(a)` with `f` the instance's `List`: `List(a)` (K1).
+    match unpartial(it) { Sp(TypeAnn(h, hargs, _), _, _) -> Sp(TypeAnn(h, append_anns(hargs, subst_anns(args, v, it)), r), a, b) }
+  } else { Sp(TypeAnn(n, subst_anns(args, v, it), r), a, b) } } }
 }
+fn unpartial(t: Sp(TypeAnn)) -> Sp(TypeAnn) { match t { Sp(TypeAnn("$partial", Cons(x, Nil), _), _, _) -> x  _ -> t } }
+fn append_anns(xs: List(Sp(TypeAnn)), ys: List(Sp(TypeAnn))) -> List(Sp(TypeAnn)) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, append_anns(rest, ys)) } }
 fn subst_anns(ts: List(Sp(TypeAnn)), v: String, it: Sp(TypeAnn)) -> List(Sp(TypeAnn)) {
   match ts { Nil -> Nil  Cons(t, rest) -> Cons(subst_ann(t, v, it), subst_anns(rest, v, it)) }
 }
@@ -1873,7 +1880,7 @@ fn parse_instance(borrow ts: Array(Token), src: String, s: State) -> Read(List(S
         Failed(s) -> Failed(s)
         // The instance itself: `inst$Class$Head$`, a function of no use but
         // to say the instance exists when every method is a default (C5).
-        Read(_, s) -> match instance_fns(ts, src, s, "inst$" <> cname <> "$" <> ann_head(t) <> "$", Cons(Sp(DFn(True, "inst$" <> cname <> "$" <> ann_head(t) <> "$", Cons(Sp(Param("it", Yes(t), False), a, b), Nil), pure_row(), No, Sp(Block(Nil, Yes(Sp(EInt(0), a, b))), a, b)), a, b), Nil)) {
+        Read(_, s) -> match instance_fns(ts, src, s, "inst$" <> cname <> "$" <> ann_head(t) <> "$", Cons(Sp(DFn(True, "inst$" <> cname <> "$" <> ann_head(t) <> "$", Cons(Sp(Param("it", Yes(Sp(TypeAnn("$partial", Cons(t, Nil), No), a, b)), False), a, b), Nil), pure_row(), No, Sp(Block(Nil, Yes(Sp(EInt(0), a, b))), a, b)), a, b), Nil)) {
           Failed(s) -> Failed(s)
           Read(ds, s) -> match close_brace(ts, src, s) { Failed(s) -> Failed(s)  Read(_, s) -> Read(ds, s) }
         }
