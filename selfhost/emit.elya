@@ -339,7 +339,7 @@ type SConst { SConst(String, String) }
 // clauses, return clause, what its frame saves, the body's type).
 type LJob {
   LamJob(Int, Bool, List(CParam), CExpr, List(EBind), LTy), WrapJob(String),
-  SiteJob(Int, String, Ty, List(EBind), CExpr),
+  SiteJob(Int, String, Ty, List(EBind), CExpr, Lives),
   HandJob(Int, Bool, CExpr, List(CClause), Maybe(CRet), List(EBind), Ty)
 }
 // The module's string constants, the jobs still to write, the closure rows
@@ -445,6 +445,35 @@ fn live_env(env: List(EBind), live: List(String), seen: List(String)) -> List(EB
       if has(live, n) || (string.length(n) > 0 && string.byte_at(n, 0) == 36) { Cons(EBind(n, v), live_env(rest, live, Cons(n, seen))) } else { live_env(rest, live, Cons(n, seen)) }
     }
   }
+}
+// The names each `let` of a tail's block needs (spec
+// 2026-12-22-elya-live-names): what its value reads and what its body
+// reads besides the `let`'s own name, found for the whole block in one walk
+// from its end. Asked of `free_vars` at every `let`, they read the rest of
+// the block each time, and a block's build grew with the square of its
+// `let`s. `LvAsk`: not found yet (the walk is made at a block's first `let`).
+// The names are in `free_vars`' order, so frames keep their layout.
+type Lives { LvAsk, LvEnd, LvLet(List(String), List(String), Lives) }
+type LivesOf { LivesOf(Lives, List(String)) }
+fn block_lives(e: CExpr) -> LivesOf {
+  match e {
+    CExpr(_, _, _, KLet(n, v, b)) -> match block_lives(b) {
+      LivesOf(ls, fb) -> {
+        let after = names_without(fb, n)
+        let own = free_vars(v, Nil, Nil)
+        LivesOf(LvLet(own, after, ls), names_before(after, own))
+      }
+    }
+    _ -> LivesOf(LvEnd, free_vars(e, Nil, Nil))
+  }
+}
+fn lives_for(ls: Lives, e: CExpr) -> Lives { match ls { LvAsk -> match block_lives(e) { LivesOf(l2, _) -> l2 }  _ -> ls } }
+fn names_without(xs: List(String), n: String) -> List(String) {
+  match xs { Nil -> Nil  Cons(x, rest) -> if x == n { rest } else { Cons(x, names_without(rest, n)) } }
+}
+// `xs` less those in `own`, then `own`.
+fn names_before(xs: List(String), own: List(String)) -> List(String) {
+  match xs { Nil -> own  Cons(x, rest) -> if has(own, x) { names_before(rest, own) } else { Cons(x, names_before(rest, own)) } }
 }
 fn env_vals(env: List(EBind), acc: List(Val)) -> List(Val) {
   match env { Nil -> acc  Cons(EBind(_, v), rest) -> env_vals(rest, Cons(v, acc)) }
@@ -883,12 +912,16 @@ fn emit(cx: ECx, env: List(EBind), pend: List(Val), e: CExpr, em: Emit) -> Gotv 
 // An expression in tail position: its value returned, a call of a function
 // `musttail` (the caller's and the callee's results are one type there;
 // nothing of the caller's is live after it, so nothing is rooted).
-fn emit_tail(cx: ECx, env: List(EBind), e: CExpr, em: Emit, r: LTy) -> Emit {
+fn emit_tail(cx: ECx, env: List(EBind), e: CExpr, em: Emit, r: LTy) -> Emit { emit_tail_in(cx, env, e, LvAsk, em, r) }
+fn emit_tail_in(cx: ECx, env: List(EBind), e: CExpr, lives: Lives, em: Emit, r: LTy) -> Emit {
   match e {
     CExpr(_, _, t, k) -> match k {
-      KLet(n, v, b) -> {
-        let after = live_env(env, free_vars(b, Cons(n, Nil), Nil), Nil)
-        match emit(cx, live_env(env, free_vars(v, Nil, Nil), Nil), env_vals(after, Nil), v, em) { Gotv(val, em2) -> emit_tail(cx, Cons(EBind(n, val), after), b, em2, r) }
+      KLet(n, v, b) -> match lives_for(lives, e) {
+        LvLet(own, needs, more) -> {
+          let after = live_env(env, needs, Nil)
+          match emit(cx, live_env(env, own, Nil), env_vals(after, Nil), v, em) { Gotv(val, em2) -> emit_tail_in(cx, Cons(EBind(n, val), after), b, more, em2, r) }
+        }
+        _ -> unknown_end(em)
       }
       KIf(c, a, b) -> match emit(cx, env, Nil, c, em) {
         Gotv(Val(cv, _), em2) -> match new_label(em2) {
@@ -1003,6 +1036,9 @@ fn fn_value(cx: ECx, env: List(EBind), pend: List(Val), f: String, em: Emit) -> 
     }
   }
 }
+
+// Unreached: a `let` always has its names.
+fn unknown_end(em: Emit) -> Emit { match unknown(em, "a let without its names") { Gotv(_, em2) -> em2 } }
 
 // The names a lambda's body reads that it does not bind, in order of
 // first reading, each once; its captures are those the scope binds.
@@ -1157,9 +1193,10 @@ fn phi_ins(ins: List(In)) -> String {
 }
 // How an arm ends: joined (`TNo`), or in tail position of a direct function
 // (its result type), of a CPS region, or of a handler's clause.
-type TMode { TNo, TDir(LTy), TCps, TCl }
+// `TRest`: a site's resumption, whose `let`s' names are known already.
+type TMode { TNo, TDir(LTy), TCps, TCl, TRest(Lives) }
 fn tail_by(cx: ECx, env: List(EBind), e: CExpr, em: Emit, mode: TMode) -> Emit {
-  match mode { TDir(r) -> emit_tail(cx, env, e, em, r)  TCps -> cps_tail(cx, env, e, em)  TCl -> clause_tail(cx, env, e, em)  TNo -> emit_tail(cx, env, e, em, LI64) }
+  match mode { TDir(r) -> emit_tail(cx, env, e, em, r)  TCps -> cps_tail(cx, env, e, em)  TRest(ls) -> cps_tail_in(cx, env, e, ls, em)  TCl -> clause_tail(cx, env, e, em)  TNo -> emit_tail(cx, env, e, em, LI64) }
 }
 fn emit_arms(cx: ECx, env: List(EBind), pend: List(Val), sv: Val, st: Ty, arms: List(CArm), em: Emit, join: String, ins: List(In), tail: TMode) -> Arms {
   match arms {
@@ -1276,10 +1313,10 @@ fn drain_jobs(cx: ECx, em: Emit) -> Emit {
     }
     // A site's resumption: the hole's value and the frame; the frame's next
     // is the region's continuation, its saved values the rest's scope.
-    Job1(Yes(SiteJob(i, x, xt, saved, rest)), em2) -> match load_from(saved, "%f", 3, Nil, Nil, em2) {
+    Job1(Yes(SiteJob(i, x, xt, saved, rest, more)), em2) -> match load_from(saved, "%f", 3, Nil, Nil, em2) {
       Loaded(pre, env, em3) -> match bind_word(x, xt, "%v") {
         Bound(bl, xb) -> drain_jobs(cx, define_mode(cx, "elya$k." <> int.to_string(i), "i64 %v, ptr %f", LI64, Cons(xb, Cons(EBind("$kont", Val("%next", LPtr)), env)), rest,
-          rev_onto(rev(Cons("%next.p = getelementptr i64, ptr %f, i64 2", Cons("%next.w = load i64, ptr %next.p", Cons("%next = inttoptr i64 %next.w to ptr", Nil)))), rev_onto(rev(pre), bl)), em3, TCps))
+          rev_onto(rev(Cons("%next.p = getelementptr i64, ptr %f, i64 2", Cons("%next.w = load i64, ptr %next.p", Cons("%next = inttoptr i64 %next.w to ptr", Nil)))), rev_onto(rev(pre), bl)), em3, TRest(more)))
       }
     }
     Job1(Yes(HandJob(i, cps, body, cs, ret, saved, bt)), em2) -> drain_jobs(cx, handler_fns(cx, i, cps, body, cs, ret, saved, bt, em2))
@@ -2053,15 +2090,19 @@ fn if_tail(cx: ECx, env: List(EBind), c: CExpr, a: CExpr, b: CExpr, em: Emit, mo
   }
 }
 // The region's continuation is `$kont` in the scope, so every allocation roots it.
-fn cps_tail(cx: ECx, env: List(EBind), e: CExpr, em: Emit) -> Emit {
+fn cps_tail(cx: ECx, env: List(EBind), e: CExpr, em: Emit) -> Emit { cps_tail_in(cx, env, e, LvAsk, em) }
+fn cps_tail_in(cx: ECx, env: List(EBind), e: CExpr, lives: Lives, em: Emit) -> Emit {
   match e {
     CExpr(_, _, _, k) -> match k {
-      KLet(n, v, b) -> if has_site(v) {
-        // The frame saves what the body uses; the value needs only its own.
-        match site_frame(cx, env, n, ty_of(v), b, em) { Gotv(f, em2) -> cps_tail(cx, Cons(EBind("$kont", f), live_env(env, free_vars(v, Nil, Nil), Nil)), v, em2) }
-      } else {
-        let after = live_env(env, free_vars(b, Cons(n, Nil), Nil), Nil)
-        match emit(cx, live_env(env, free_vars(v, Nil, Nil), Nil), env_vals(after, Nil), v, em) { Gotv(val, em2) -> cps_tail(cx, Cons(EBind(n, val), after), b, em2) }
+      KLet(n, v, b) -> match lives_for(lives, e) {
+        LvLet(own, needs, more) -> if has_site(v) {
+          // The frame saves what the body uses; the value needs only its own.
+          match site_frame(cx, env, n, ty_of(v), b, needs, more, em) { Gotv(f, em2) -> cps_tail(cx, Cons(EBind("$kont", f), live_env(env, own, Nil)), v, em2) }
+        } else {
+          let after = live_env(env, needs, Nil)
+          match emit(cx, live_env(env, own, Nil), env_vals(after, Nil), v, em) { Gotv(val, em2) -> cps_tail_in(cx, Cons(EBind(n, val), after), b, more, em2) }
+        }
+        _ -> unknown_end(em)
       }
       KIf(c, a, b) -> if_tail(cx, env, c, a, b, em, TCps)
       KMatch(sc, arms) -> match emit(cx, env, Nil, sc, em) {
@@ -2118,14 +2159,15 @@ fn cps_rest(cx: ECx, env: List(EBind), e: CExpr, em: Emit) -> Emit {
   }
 }
 // A non-tail site's frame: the rest of the `let` is its resumption.
-fn site_frame(cx: ECx, env: List(EBind), x: String, xt: Ty, rest: CExpr, em: Emit) -> Gotv {
-  let saved = captures(env, free_vars(rest, Cons(x, Nil), Nil), Nil)
+// `needs`: the names it reads besides `x`; `more`: its own `let`s' names.
+fn site_frame(cx: ECx, env: List(EBind), x: String, xt: Ty, rest: CExpr, needs: List(String), more: Lives, em: Emit) -> Gotv {
+  let saved = captures(env, needs, Nil)
   let n = len_binds(saved, 0)
   match em {
     Emit(b, c, l, Mx(scs, js, rws, lk, ws, FRows(sr, hr, nk)), sk) -> {
       let tag = if n == 0 { frame_tag(cx) } else { site_base(cx) + len_rows(sr, 0) }
       let sr2 = if n == 0 { sr } else { Cons(Row2(2 + n, cap_mask(saved, MB(Nil, 2, 4, 2))), sr) }
-      let em2 = Emit(b, c, l, Mx(scs, Cons(SiteJob(nk, x, xt, saved, rest), js), rws, lk, ws, FRows(sr2, hr, nk + 1)), sk)
+      let em2 = Emit(b, c, l, Mx(scs, Cons(SiteJob(nk, x, xt, saved, rest, more), js), rws, lk, ws, FRows(sr2, hr, nk + 1)), sk)
       match rooted(em2, roots(env, Nil, Nil), "call ptr @elya_alloc(i64 " <> int.to_string(3 + n) <> ")", LPtr) {
         Gotv(Val(fr, _), em3) -> Gotv(Val(fr, LPtr), store_fields(line(em3, "store i64 " <> int.to_string(tag) <> ", ptr " <> fr), fr, Cons(Val("ptrtoint (ptr @elya$k." <> int.to_string(nk) <> " to i64)", LI64), Cons(lookup(env, "$kont"), cap_vals(saved))), 1))
       }
@@ -2376,12 +2418,16 @@ fn mm(e: CExpr, mul: Bool) -> CExpr {
   }
 }
 // A clause's (or return clause's) tail: a resume there jumps.
-fn clause_tail(cx: ECx, env: List(EBind), e: CExpr, em: Emit) -> Emit {
+fn clause_tail(cx: ECx, env: List(EBind), e: CExpr, em: Emit) -> Emit { clause_tail_in(cx, env, e, LvAsk, em) }
+fn clause_tail_in(cx: ECx, env: List(EBind), e: CExpr, lives: Lives, em: Emit) -> Emit {
   match e {
     CExpr(_, _, _, k) -> match k {
-      KLet(n, v, b) -> {
-        let after = live_env(env, free_vars(b, Cons(n, Nil), Nil), Nil)
-        match emit(cx, live_env(env, free_vars(v, Nil, Nil), Nil), env_vals(after, Nil), v, em) { Gotv(val, em2) -> clause_tail(cx, Cons(EBind(n, val), after), b, em2) }
+      KLet(n, v, b) -> match lives_for(lives, e) {
+        LvLet(own, needs, more) -> {
+          let after = live_env(env, needs, Nil)
+          match emit(cx, live_env(env, own, Nil), env_vals(after, Nil), v, em) { Gotv(val, em2) -> clause_tail_in(cx, Cons(EBind(n, val), after), b, more, em2) }
+        }
+        _ -> unknown_end(em)
       }
       KIf(c, a, b) -> if_tail(cx, env, c, a, b, em, TCl)
       KMatch(sc, arms) -> match emit(cx, env, Nil, sc, em) {

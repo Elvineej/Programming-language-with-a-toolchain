@@ -69,14 +69,7 @@ best() {
 # flushes those whose rows changed: spec 2026-10-31-elya-scalability D4), so
 # many closures in one body cost n^2 (measured 2026-12-12: 431 ms at 400,
 # 1799 ms at 800).
-#
-# `long_block:build` (one command of a shape): the back end after core (mono,
-# rows, spill, emit) costs about 3.3 times per doubling of a 2,000-let block
-# (measured 2026-12-19: 590 ms to 1,900 ms of a build's 863 and 2,539). The
-# runtime compiled each time (1.5 s, the same at both sizes) hid it until the
-# runtime was cached (spec 2026-12-19-elya-runtime-cache); `check` on the
-# same block stays linear and strict.
-KNOWN="closures long_block:build"
+KNOWN="closures"
 bad=0
 for spec in "long_block check 2000" "long_block build 2000" "many_functions check 400" \
             "closures check 400" "chain check 400" "lets_under_a_parameter check 400"; do
