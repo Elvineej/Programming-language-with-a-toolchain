@@ -182,9 +182,13 @@ if [ $write = yes ]; then
 fi
 (cd "$root/tests/golden" && ls ./*.elya ./elya-only/*.elya 2> /dev/null | sed 's|^\./||') > "$scratch/names"
 total=$(wc -l < "$scratch/names" | tr -d ' ')
+# What the workers' tools say goes elsewhere: `tail` writes "tail: write error"
+# in pieces where a broken pipe's signal is ignored (GitHub's runners), and an
+# answer written between two of them was not at a line's start (ef8adde's CI
+# lost one).
 # shellcheck disable=SC2086
 xargs -I {} -P "${ELYA_GOLDEN_JOBS:-4}" sh "$0" --one "$scratch" "$elya" {} $args \
-    < "$scratch/names" > "$scratch/report" 2>&1
+    < "$scratch/names" > "$scratch/report" 2> "$scratch/said"
 # Only the workers' own lines count, and every program must have one.
 passed=$(grep -c "^agree " "$scratch/report")
 known=$(grep -c "^known " "$scratch/report")
@@ -197,7 +201,7 @@ if [ "$missing" -ne 0 ]; then
     # workers said (a shell's word on one that died).
     sed -n 's/^agree //p; s/^known //p; s/^golden: \([^:]*\): .*/\1/p' "$scratch/report" | sort > "$scratch/answered"
     sort "$scratch/names" | comm -23 - "$scratch/answered" | sed 's/^/  /'
-    grep -v "^agree \|^known \|^golden: " "$scratch/report" | head -10 | sed 's/^/  /'
+    { grep -v "^agree \|^known \|^golden: " "$scratch/report"; grep -v "^tail: " "$scratch/said"; } | head -10 | sed 's/^/  /'
 fi
 echo "golden: $passed agree, $failed differ, $known listed in NOT_SELFHOSTED"
 [ "$failed" -eq 0 ] && [ "$missing" -eq 0 ]

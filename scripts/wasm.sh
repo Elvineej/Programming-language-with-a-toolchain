@@ -66,7 +66,8 @@ host='io\.read_file\|io\.write_file\|io\.file_exists\|io\.read_stdin\|io\.arg\|i
     echo "${f#./}"
 done) > "$scratch/names"
 total=$(wc -l < "$scratch/names" | tr -d ' ')
-xargs -I {} -P "${ELYA_WASM_JOBS:-4}" sh "$0" --one "$scratch" "$elya" {} < "$scratch/names" > "$scratch/report" 2>&1
+# Not what the tools say: it can break an answer (see golden.sh).
+xargs -I {} -P "${ELYA_WASM_JOBS:-4}" sh "$0" --one "$scratch" "$elya" {} < "$scratch/names" > "$scratch/report" 2> "$scratch/said"
 passed=$(grep -c "^agree " "$scratch/report")
 known=$(grep -c "^known " "$scratch/report")
 failed=$(grep -c "^wasm: " "$scratch/report")
