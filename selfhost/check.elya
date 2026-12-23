@@ -4549,7 +4549,7 @@ fn refs_clauses(cs: List(Sp(OpClause)), acc: List(String), bound: List(String)) 
   }
 }
 // Newest first, as `acc` grows.
-fn refs_expr(e: Sp(Expr), acc: List(String), bound: List(String)) -> List(String) {
+pub fn refs_expr(e: Sp(Expr), acc: List(String), bound: List(String)) -> List(String) {
   match e {
     Sp(node, _, _) -> match node {
       EVar(n) -> if has_str(bound, n) { acc } else { Cons(n, acc) }
@@ -6776,7 +6776,7 @@ fn gd_variants(vs: List(Sp(VariantDecl))) -> Bool {
 // 2026-12-24-elya-refinement): its pass reads the types too.
 fn has_conditions(m: Module) -> Bool { match m { Module(_, ds) -> condition_in(ds) } }
 fn condition_in(ds: List(Sp(Decl))) -> Bool {
-  match ds { Nil -> False  Cons(Sp(DFn(_, n, _, _, _, _), _, _), rest) -> { let b = mu_base(n, 0, 0)  mu_starts(b, "needs$") || mu_starts(b, "gives$") || condition_in(rest) }  Cons(_, rest) -> condition_in(rest) }
+  match ds { Nil -> False  Cons(Sp(DFn(_, n, _, _, _, _), _, _), rest) -> { let b = mu_base(n, 0, 0)  mu_starts(b, "needs$") || mu_starts(b, "gives$") || mu_starts(b, "ends$") || condition_in(rest) }  Cons(_, rest) -> condition_in(rest) }
 }
 fn gd_on(env: List(Entry)) -> Bool { match lookup(env, "$gadts") { No -> False  Yes(_) -> True } }
 

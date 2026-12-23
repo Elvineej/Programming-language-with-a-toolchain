@@ -1,0 +1,26 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Lemmas by induction, and a small compiler proved right
+// (spec 2026-12-23-elya-proofs).
+type List(a) { Nil, Cons(a, List(a)) }
+fn append(xs: List(a), ys: List(a)) -> List(a) { match xs { Nil -> ys  Cons(x, r) -> Cons(x, append(r, ys)) } }
+fn right_nil(xs: List(a)) -> Unit where gives append(xs, Nil) == xs, ends { match xs { Nil -> Unit  Cons(_, r) -> right_nil(r) } }
+fn assoc(a: List(x), b: List(x), c: List(x)) -> Unit where gives append(append(a, b), c) == append(a, append(b, c)), ends { match a { Nil -> Unit  Cons(_, r) -> assoc(r, b, c) } }
+type Exp { Num(Int), Add(Exp, Exp), Sub(Exp, Exp) }
+type Op { Push(Int), Plus, Minus }
+fn eval(e: Exp) -> Int { match e { Num(n) -> n  Add(a, b) -> eval(a) + eval(b)  Sub(a, b) -> eval(a) - eval(b) } }
+fn run(ops: List(Op), s: List(Int)) -> List(Int) {
+  match ops { Nil -> s  Cons(o, r) -> match o {
+    Push(n) -> run(r, Cons(n, s))
+    Plus -> match s { Cons(b, Cons(a, t)) -> run(r, Cons(a + b, t))  _ -> run(r, s) }
+    Minus -> match s { Cons(b, Cons(a, t)) -> run(r, Cons(a - b, t))  _ -> run(r, s) } } }
+}
+fn compile(e: Exp, then: List(Op)) -> List(Op) {
+  match e { Num(n) -> Cons(Push(n), then)  Add(a, b) -> compile(a, compile(b, Cons(Plus, then)))  Sub(a, b) -> compile(a, compile(b, Cons(Minus, then))) }
+}
+fn right(e: Exp, then: List(Op), s: List(Int)) -> Unit where gives run(compile(e, then), s) == run(then, Cons(eval(e), s)), ends {
+  match e { Num(_) -> Unit
+    Add(a, b) -> { right(a, compile(b, Cons(Plus, then)), s)  right(b, Cons(Plus, then), Cons(eval(a), s)) }
+    Sub(a, b) -> { right(a, compile(b, Cons(Minus, then)), s)  right(b, Cons(Minus, then), Cons(eval(a), s)) } }
+}
+pub fn main() { { let e = Add(Num(7), Sub(Num(5), Num(2)))  match run(compile(e, Nil), Nil) { Cons(n, _) -> io.println(int.to_string(n))  Nil -> io.println("none") }  io.println(int.to_string(eval(e))) } }

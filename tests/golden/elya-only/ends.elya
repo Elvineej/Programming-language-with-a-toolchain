@@ -1,0 +1,8 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Functions held to finishing (spec 2026-12-23-elya-proofs).
+fn gcd(a: Int, b: Int) -> Int where a >= 0, b >= 0 gives result >= 0, ends(b) { if b == 0 { a } else { gcd(b, a % b) } }
+fn up(i: Int, n: Int) / {IO} -> Unit where ends(n - i) { if i < n { io.println(int.to_string(i))  up(i + 1, n) } else { Unit } }
+fn even(n: Int) -> Bool where ends(n) { if n <= 0 { True } else { odd(n - 1) } }
+fn odd(n: Int) -> Bool where ends(n) { if n <= 0 { False } else { even(n - 1) } }
+pub fn main() { io.println(int.to_string(gcd(12, 18)))  up(0, 3)  if even(4) { io.println("even") } else { Unit } }

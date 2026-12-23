@@ -75,14 +75,107 @@ fn never(fs: List(PvF), lits: List(PvF), ors: List(PvF), n: Int) -> PvU {
         _ -> never(rest, Cons(f, lits), ors, n - 1)
       }
       Nil -> if clash(lits) || no_numbers(lits) { PvU(True, n) } else {
-        match ors {
+        // First what one side, being impossible, leaves no choice of.
+        match forced(ors, lits, Nil, Nil) { PvC(got, left) -> if got != Nil { never(got, lits, left, n - 1) } else { match ors {
           Nil -> PvU(apart(lits), n - 1)
           Cons(PvOr(a, b), rest) -> match never(Cons(a, Nil), lits, rest, n - 1) { PvU(x, m) -> if x { never(Cons(b, Nil), lits, rest, m) } else { PvU(False, m) } }
           Cons(_, rest) -> never(Nil, lits, rest, n)
-        }
+        } } }
       }
     }
   }
+}
+type PvC { PvC(List(PvF), List(PvF)) }
+fn forced(ors: List(PvF), lits: List(PvF), got: List(PvF), left: List(PvF)) -> PvC {
+  match ors {
+    Nil -> PvC(got, back(left, Nil))
+    Cons(PvOr(a, b), rest) -> if settled(a, lits) || settled(b, lits) { forced(rest, lits, got, left) } else {
+      if against(a, lits) { forced(rest, lits, Cons(b, got), left) } else { if against(b, lits) { forced(rest, lits, Cons(a, got), left) } else { forced(rest, lits, got, Cons(PvOr(a, b), left)) } } }
+    Cons(f, rest) -> forced(rest, lits, Cons(f, got), left)
+  }
+}
+// 1 where `f` is among `fs`, -1 where one of them is against it, 0 otherwise.
+pub fn decided(fs: List(PvF), f: PvF) -> Int { let lits = plain(fs, Nil)  if settled(f, lits) { 1 } else { if against(f, lits) { 0 - 1 } else { 0 } } }
+fn plain(fs: List(PvF), acc: List(PvF)) -> List(PvF) { match fs { Nil -> acc  Cons(PvAnd(a, b), rest) -> plain(Cons(a, Cons(b, rest)), acc)  Cons(PvOr(_, _), rest) -> plain(rest, acc)  Cons(f, rest) -> plain(rest, Cons(f, acc)) } }
+// With what an `or` whose other side cannot be leaves, by itself.
+pub fn opened(fs: List(PvF)) -> List(PvF) {
+  match forced(ors_in(fs, Nil), plain(fs, Nil), Nil, Nil) { PvC(got, _) -> front(got, fs) }
+}
+fn front(xs: List(PvF), ys: List(PvF)) -> List(PvF) { match xs { Nil -> ys  Cons(x, rest) -> front(rest, Cons(x, ys)) } }
+fn ors_in(fs: List(PvF), acc: List(PvF)) -> List(PvF) { match fs { Nil -> acc  Cons(PvAnd(a, b), rest) -> ors_in(Cons(a, Cons(b, rest)), acc)  Cons(PvOr(a, b), rest) -> ors_in(rest, Cons(PvOr(a, b), acc))  Cons(_, rest) -> ors_in(rest, acc) } }
+// What `fs` says are one: `x - y = 0` puts `y` for the later `x`.
+pub fn sames(fs: List(PvF)) -> List(PvL) { sames_in(plain(fs, Nil), Nil) }
+fn sames_in(lits: List(PvF), acc: List(PvL)) -> List(PvL) {
+  match lits { Nil -> acc
+    Cons(PvEq(l), rest) -> sames_in(rest, match put(acc, l) {
+      PvL(k, Cons(PvT(x, c), Nil)) -> if c == 1 || c == 0 - 1 { onto_all(acc, x, number(0 - k * c)) } else { acc }
+      PvL(0, Cons(PvT(x, c), Cons(PvT(y, d), Nil))) -> if c + d == 0 && (c == 1 || d == 1) { if later(x, y) { onto_all(acc, x, unknown(y)) } else { onto_all(acc, y, unknown(x)) } } else { acc }
+      _ -> acc })
+    Cons(_, rest) -> sames_in(rest, acc) }
+}
+// One of several ways' is put away first.
+fn later(x: Int, y: Int) -> Bool { if x < 0 && y >= 0 { True } else { if y < 0 && x >= 0 { False } else { x > y } } }
+// `x = l` as `PvL(x, l)`'s terms after `x`: kept as the pair `unknown(x)`, `l`.
+fn onto_all(acc: List(PvL), x: Int, l: PvL) -> List(PvL) { Cons(unknown(x), Cons(l, with_put(acc, Cons(unknown(x), Cons(l, Nil))))) }
+fn with_put(acc: List(PvL), one: List(PvL)) -> List(PvL) { match acc { Cons(x, Cons(l, rest)) -> Cons(x, Cons(put(one, l), with_put(rest, one)))  _ -> Nil } }
+pub fn put(es: List(PvL), l: PvL) -> PvL {
+  match es { Cons(PvL(_, Cons(PvT(x, _), _)), Cons(m, rest)) -> { let c = coef_of(l, x)  put(rest, if c == 0 || !can_times(c) { l } else { plus(l, times(minus(m, unknown(x)), c)) }) }  _ -> l }
+}
+fn back(fs: List(PvF), acc: List(PvF)) -> List(PvF) { match fs { Nil -> acc  Cons(f, rest) -> back(rest, Cons(f, acc)) } }
+// Whether `f` is there; whether it cannot be, seen from one of `lits` alone.
+fn settled(f: PvF, lits: List(PvF)) -> Bool {
+  match f {
+    PvAnd(a, b) -> settled(a, lits) && settled(b, lits)
+    PvOr(a, b) -> settled(a, lits) || settled(b, lits)
+    PvTrue -> True
+    PvFalse -> False
+    _ -> has_f(lits, f)
+  }
+}
+fn has_f(lits: List(PvF), f: PvF) -> Bool {
+  match f { PvB(i, b) -> has_b(lits, i, b)
+    PvEq(PvL(k, ts)) -> has_eq(lits, k, ts)
+    PvLe(PvL(k, ts)) -> has_le(lits, k, ts)
+    _ -> has_same_f(lits, f) }
+}
+fn has_eq(lits: List(PvF), k: Int, ts: List(PvT)) -> Bool { match lits { Nil -> False  Cons(PvEq(PvL(j, us)), rest) -> (j == k && same_ts(us, ts)) || has_eq(rest, k, ts)  Cons(_, rest) -> has_eq(rest, k, ts) } }
+fn has_le(lits: List(PvF), k: Int, ts: List(PvT)) -> Bool { match lits { Nil -> False  Cons(PvLe(PvL(j, us)), rest) -> (j == k && same_ts(us, ts)) || has_le(rest, k, ts)  Cons(_, rest) -> has_le(rest, k, ts) } }
+fn same_ts(xs: List(PvT), ys: List(PvT)) -> Bool { match xs { Nil -> (match ys { Nil -> True  _ -> False })  Cons(PvT(x, c), xr) -> match ys { Nil -> False  Cons(PvT(y, d), yr) -> x == y && c == d && same_ts(xr, yr) } } }
+fn has_same_f(lits: List(PvF), f: PvF) -> Bool { match lits { Nil -> False  Cons(g, rest) -> g == f || has_same_f(rest, f) } }
+fn against(f: PvF, lits: List(PvF)) -> Bool {
+  match f {
+    PvAnd(a, b) -> against(a, lits) || against(b, lits)
+    PvOr(a, b) -> against(a, lits) && against(b, lits)
+    PvB(i, b) -> has_b(lits, i, !b)
+    PvFalse -> True
+    PvTrue -> False
+    PvEq(l) -> not_same(lits, l)
+    PvNe(l) -> l == number(0) || has_same(lits, l)
+    PvLe(PvL(k, Nil)) -> k > 0
+    PvLe(l) -> too_much(lits, l)
+  }
+}
+fn turned(l: PvL) -> PvL { times(l, 0 - 1) }
+// `l = 0`, as it is or turned.
+fn has_same(lits: List(PvF), l: PvL) -> Bool { match lits { Nil -> False  Cons(PvEq(m), rest) -> m == l || m == turned(l) || has_same(rest, l)  Cons(_, rest) -> has_same(rest, l) } }
+// Another number for the same terms, or a `!=`, or a bound that keeps it from 0.
+fn not_same(lits: List(PvF), l: PvL) -> Bool {
+  match l { PvL(k, ts) -> if ts == Nil { k != 0 } else { match turned(l) { PvL(j, us) -> not_same_in(lits, k, ts, j, us) } } }
+}
+fn not_same_in(lits: List(PvF), k: Int, ts: List(PvT), j: Int, us: List(PvT)) -> Bool {
+  match lits { Nil -> False
+    Cons(PvEq(PvL(n, vs)), rest) -> (same_ts(vs, ts) && n != k) || (same_ts(vs, us) && n != j) || not_same_in(rest, k, ts, j, us)
+    Cons(PvNe(PvL(n, vs)), rest) -> (same_ts(vs, ts) && n == k) || (same_ts(vs, us) && n == j) || not_same_in(rest, k, ts, j, us)
+    Cons(PvLe(PvL(n, vs)), rest) -> (same_ts(vs, ts) && n > k) || (same_ts(vs, us) && n > j) || not_same_in(rest, k, ts, j, us)
+    Cons(_, rest) -> not_same_in(rest, k, ts, j, us) }
+}
+// `l <= 0` where `l`'s terms are known to be too large.
+fn too_much(lits: List(PvF), l: PvL) -> Bool { match l { PvL(k, ts) -> match turned(l) { PvL(j, us) -> too_much_in(lits, k, ts, j, us) } } }
+fn too_much_in(lits: List(PvF), k: Int, ts: List(PvT), j: Int, us: List(PvT)) -> Bool {
+  match lits { Nil -> False
+    Cons(PvEq(PvL(n, vs)), rest) -> (same_ts(vs, ts) && k > n) || (same_ts(vs, us) && j < n) || too_much_in(rest, k, ts, j, us)
+    Cons(PvLe(PvL(n, vs)), rest) -> (same_ts(vs, us) && j < n) || too_much_in(rest, k, ts, j, us)
+    Cons(_, rest) -> too_much_in(rest, k, ts, j, us) }
 }
 fn clash(lits: List(PvF)) -> Bool {
   match lits { Nil -> False  Cons(PvB(i, b), rest) -> has_b(rest, i, !b) || clash(rest)  Cons(_, rest) -> clash(rest) }
@@ -233,20 +326,48 @@ fn unknowns(f: PvF, acc: List(Int)) -> List(Int) {
     _ -> acc
   }
 }
-fn meets(xs: List(Int), ys: List(Int)) -> Bool { match xs { Nil -> False  Cons(x, rest) -> has_int(ys, x) || meets(rest, ys) } }
 // The facts that share an unknown with the question, or with one that does.
-type PvR { PvR(List(PvF), List(PvF), List(Int), Bool) }
-fn relevant(fs: List(PvF), r: PvR) -> PvR {
+// The unknowns, a tree by a number mixed from each so that it stays low.
+type PvI { PvTip, PvBin(Int, PvI, PvI) }
+fn mixed(n: Int) -> Int { let m = int.wrapping_mul(n, 0 - 7046029254386353131)  int.xor(m, m / 4294967296) }
+fn within_i(t: PvI, k: Int) -> Bool { match t { PvTip -> False  PvBin(j, l, r) -> k == j || within_i(if k < j { l } else { r }, k) } }
+fn with_i(t: PvI, k: Int) -> PvI { match t { PvTip -> PvBin(k, PvTip, PvTip)  PvBin(j, l, r) -> if k == j { t } else { if k < j { PvBin(j, with_i(l, k), r) } else { PvBin(j, l, with_i(r, k)) } } } }
+fn all_i(xs: List(Int), t: PvI) -> PvI { match xs { Nil -> t  Cons(x, rest) -> all_i(rest, with_i(t, mixed(x))) } }
+fn meets(xs: List(Int), t: PvI) -> Bool { match xs { Nil -> False  Cons(x, rest) -> within_i(t, mixed(x)) || meets(rest, t) } }
+type PvW { PvW(PvF, List(Int)) }
+type PvR { PvR(List(PvF), List(PvW), PvI, Bool) }
+fn with_unknowns(fs: List(PvF), acc: List(PvW)) -> List(PvW) { match fs { Nil -> acc  Cons(f, rest) -> with_unknowns(rest, Cons(PvW(f, unknowns(f, Nil)), acc)) } }
+fn relevant(fs: List(PvW), r: PvR) -> PvR {
   match fs {
     Nil -> r
-    Cons(f, rest) -> match r { PvR(yes, no, us, more) -> {
-      let mine = unknowns(f, Nil)
-      if mine == Nil || meets(mine, us) { relevant(rest, PvR(Cons(f, yes), no, unknowns(f, us), True)) } else { relevant(rest, PvR(yes, Cons(f, no), us, more)) }
-    } }
+    Cons(PvW(f, mine), rest) -> match r { PvR(yes, no, us, more) ->
+      if mine == Nil || meets(mine, us) { relevant(rest, PvR(Cons(f, yes), no, all_i(mine, us), True)) } else { relevant(rest, PvR(yes, Cons(PvW(f, mine), no), us, more)) } }
   }
 }
-fn relevant_all(fs: List(PvF), yes: List(PvF), us: List(Int)) -> List(PvF) {
-  match relevant(fs, PvR(yes, Nil, us, False)) { PvR(y, no, us2, more) -> if more && no != Nil { relevant_all(no, y, us2) } else { y } }
+fn relevant_all(fs: List(PvF), yes: List(PvF), us: List(Int)) -> List(PvF) { relevant_more(with_unknowns(fs, Nil), yes, all_i(us, PvTip)) }
+fn relevant_more(fs: List(PvW), yes: List(PvF), us: PvI) -> List(PvF) {
+  match relevant(fs, PvR(yes, Nil, us, False)) { PvR(y, no, us2, more) -> if more && no != Nil { relevant_more(no, y, us2) } else { y } }
+}
+// Whether what is known cannot all be.
+pub fn impossible(facts: List(PvF)) -> Bool { match never(facts, Nil, Nil, 2000) { PvU(x, _) -> x } }
+// Whether `goal` follows or the facts cannot all be, and what is left of `n`.
+pub fn settles_in(facts: List(PvF), goal: PvF, n: Int) -> PvU {
+  match never(facts, Nil, Nil, if n < 600 { n } else { 600 }) { PvU(no, left) -> { let m = n - (if n < 600 { n } else { 600 }) + (if left < 0 { 0 } else { left })
+    if no { PvU(True, m) } else { each_part(facts, goal, m) } } }
+}
+fn each_part(facts: List(PvF), goal: PvF, n: Int) -> PvU {
+  match goal { PvTrue -> PvU(True, n)  PvFalse -> PvU(False, n)
+    PvAnd(a, b) -> match each_part(facts, a, n) { PvU(x, m) -> if x { each_part(facts, b, m) } else { PvU(False, m) } }
+    _ -> { let c = if n < 2000 { n } else { 2000 }
+      match never(Cons(not(goal), relevant_all(facts, Nil, unknowns(goal, Nil))), Nil, Nil, c) { PvU(x, left) -> PvU(x, n - c + (if left < 0 { 0 } else { left }) - 1) } } }
+}
+// Whether `goal` follows with little work.
+pub fn soon(facts: List(PvF), goal: PvF) -> Bool { match never(Cons(not(goal), relevant_all(facts, Nil, unknowns(goal, Nil))), Nil, Nil, 400) { PvU(x, _) -> x } }
+// Each part by itself, once.
+pub fn clean(fs: List(PvF)) -> List(PvF) { cleaned(fs, Nil) }
+fn cleaned(fs: List(PvF), acc: List(PvF)) -> List(PvF) {
+  match fs { Nil -> acc  Cons(PvTrue, rest) -> cleaned(rest, acc)  Cons(PvAnd(a, b), rest) -> cleaned(Cons(a, Cons(b, rest)), acc)
+    Cons(f, rest) -> cleaned(rest, if has_f(acc, f) { acc } else { Cons(f, acc) }) }
 }
 pub fn follows(facts: List(PvF), goal: PvF) -> Bool {
   match goal {

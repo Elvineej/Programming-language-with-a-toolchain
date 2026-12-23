@@ -1,0 +1,26 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Insertion sort, proved: sorted, and the same items
+// (spec 2026-12-23-elya-proofs).
+type List(a) { Nil, Cons(a, List(a)) }
+fn low(n: Int, xs: List(Int)) -> Bool { match xs { Nil -> True  Cons(a, _) -> n <= a } }
+fn sorted(xs: List(Int)) -> Bool { match xs { Nil -> True  Cons(a, r) -> low(a, r) && sorted(r) } }
+fn count(v: Int, xs: List(Int)) -> Int { match xs { Nil -> 0  Cons(a, r) -> (if a == v { 1 } else { 0 }) + count(v, r) } }
+fn insert(n: Int, xs: List(Int)) -> List(Int) {
+  match xs { Nil -> Cons(n, Nil)  Cons(a, r) -> if n <= a { Cons(n, xs) } else { Cons(a, insert(n, r)) } }
+}
+fn sort(xs: List(Int)) -> List(Int) { match xs { Nil -> Nil  Cons(a, r) -> insert(a, sort(r)) } }
+fn insert_sorted(n: Int, xs: List(Int)) -> Unit where sorted(xs) gives sorted(insert(n, xs)), ends {
+  match xs { Nil -> Unit  Cons(_, r) -> insert_sorted(n, r) }
+}
+fn insert_count(v: Int, n: Int, xs: List(Int)) -> Unit
+  where gives count(v, insert(n, xs)) == count(v, xs) + (if n == v { 1 } else { 0 }), ends {
+  match xs { Nil -> Unit  Cons(_, r) -> insert_count(v, n, r) }
+}
+fn sort_sorted(xs: List(Int)) -> Unit where gives sorted(sort(xs)), ends {
+  match xs { Nil -> Unit  Cons(a, r) -> { sort_sorted(r)  insert_sorted(a, sort(r)) } }
+}
+fn sort_count(v: Int, xs: List(Int)) -> Unit where gives count(v, sort(xs)) == count(v, xs), ends {
+  match xs { Nil -> Unit  Cons(a, r) -> { sort_count(v, r)  insert_count(v, a, sort(r)) } }
+}
+pub fn main() { match sort(Cons(3, Cons(1, Nil))) { Cons(a, _) -> io.println(int.to_string(a))  Nil -> io.println("none") } }

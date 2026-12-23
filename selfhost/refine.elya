@@ -24,10 +24,26 @@ type RfFn { RfFn(Bool, Bool) }
 // What is read: the types by span, the conditions, each function's purity and
 // whether it is a constructor's name; whether a condition itself is read,
 // which runs nothing and so tells nothing.
-type RfC { RfC(Tab, Names2(RfSpec), Names2(RfSpec), Names2(Bool), Bool) }
+// How it is read: 0 as the program runs; 1 a condition, where `==` is that two
+// values are the same; 2 a function's definition, put for a call of it.
+type RfC { RfC(Tab, Names2(RfSpec), Names2(RfSpec), Names2(Bool), Int, RfX) }
+// Definitions that may be put for their calls (spec 2026-12-23-elya-proofs): the
+// functions sure to finish; what each constructor is; the types whose `==` is
+// that; what each of those functions' conditions and calls reach; how many
+// more to put, one in another; the functions said to finish; the one being looked at and what it was given.
+type RfX { RfX(Names2(RfDef), Names2(RfCt), Names2(Bool), Names2(List(String)), Int, Names2(RfSpec), String, List(RfV)) }
+type RfDef { RfDef(List(String), Sp(Block)) }
+type RfCt { RfCt(Int, Int) }
 type RfD { RfD(Int, Int, String, String, Int, Int, String, String) }
 // The next unknown, the numbered ones by what they are, the errors.
-type RfS { RfS(Int, Names2(Int), List(RfD)) }
+// and what it knows of the calls of functions sure to finish.
+type RfS { RfS(Int, Names2(Int), List(RfD), RfK) }
+// What a call's definition came to, by the number of its having been put; the
+// calls whose definition was not, as it is not known which way it goes; what
+// would tell: one of each list.
+type RfK { RfK(List(RfForm), List(RfHeld), List(List(PvF))) }
+type RfHeld { RfHeld(String, List(RfV), RfV) }
+type RfForm { RfForm(Int, RfV) }
 type RfR { RfR(RfV, List(PvF), RfS) }
 
 fn rf_rev(xs: List(a), acc: List(a)) -> List(a) { match xs { Nil -> acc  Cons(x, rest) -> rf_rev(rest, Cons(x, acc)) } }
@@ -45,23 +61,83 @@ fn about(n: String, w: String) -> String {
   }
 }
 fn upper(n: String) -> Bool { let k = base(n, 0, 0)  k < string.length(n) && string.byte_at(n, k) >= 65 && string.byte_at(n, k) <= 90 }
-fn is_marker(n: String) -> Bool { about(n, "needs$") != "" || about(n, "gives$") != "" }
+fn is_marker(n: String) -> Bool { about(n, "needs$") != "" || about(n, "gives$") != "" || about(n, "ends$") != "" }
 fn any_marker_in(ds: List(Sp(Decl))) -> Bool { match ds { Nil -> False  Cons(Sp(DFn(_, n, _, _, _, _), _, _), rest) -> is_marker(n) || any_marker_in(rest)  Cons(_, rest) -> any_marker_in(rest) } }
 pub fn has_any(m: Module) -> Bool { match m { Module(_, ds) -> any_marker_in(ds) } }
-// The module without them, for the back end.
-pub fn without(m: Module) -> Module { if !has_any(m) { m } else { match m { Module(is, ds) -> Module(is, plain(ds)) } } }
+// The module without them, and without the calls that only prove, for the
+// back end.
+pub fn without(m: Module) -> Module {
+  if !has_any(m) { m } else { match m { Module(is, ds) -> {
+    let needs = specs(ds, "needs$", names.empty())
+    let ps = pures(ds, names.empty())
+    let defs = sure(ds, ps, needs, names.empty())
+    let proofs = only_prove(ds, specs(ds, "ends$", names.empty()), quiet(ds, ps, names.empty()), defs, names.empty())
+    Module(is, if names.keys(proofs, Nil) == Nil { plain(ds) } else { unproved(RfP2(proofs, defs), plain(ds)) })
+  } } }
+}
+// A function that gives `Unit`, performs nothing and is sure to finish is
+// there for what its `gives` says: a call of it whose arguments do nothing
+// either is as good as none.
+type RfP2 { RfP2(Names2(Bool), Names2(RfDef)) }
+fn only_prove(ds: List(Sp(Decl)), es: Names2(RfSpec), q: Names2(RfDef), defs: Names2(RfDef), acc: Names2(Bool)) -> Names2(Bool) {
+  match ds { Nil -> acc
+    Cons(Sp(DFn(_, n, ps, _, Yes(Sp(TypeAnn("Unit", Nil, _), _, _)), _), _, _), rest) -> only_prove(rest, es, q, defs, if !is_marker(n) && names.has(q, n) && (names.has(es, n) || names.has(defs, n)) && solid_params(ps) { names.put(acc, n, True) } else { acc })
+    Cons(_, rest) -> only_prove(rest, es, q, defs, acc) }
+}
+// None that must be used, such as an array.
+fn solid_params(ps: List(Sp(Param))) -> Bool { match ps { Nil -> True  Cons(Sp(Param(_, Yes(t), _), _, _), rest) -> solid_anns(Cons(t, Nil)) && solid_params(rest)  _ -> False } }
+// The functions that perform nothing and stop nothing, if they finish.
+fn quiet(ds: List(Sp(Decl)), ps: Names2(Bool), acc: Names2(RfDef)) -> Names2(RfDef) { match quiet_round(ds, ps, acc, 0) { SureR(t, n) -> if n == 0 { t } else { quiet(ds, ps, t) } } }
+fn quiet_round(ds: List(Sp(Decl)), ps: Names2(Bool), acc: Names2(RfDef), n: Int) -> SureR {
+  match ds { Nil -> SureR(acc, n)
+    Cons(Sp(DFn(_, f, params, _, _, Sp(b, x, y)), _, _), rest) -> if names.has(acc, f) || is_marker(f) || !names.has(ps, f) { quiet_round(rest, ps, acc, n) } else {
+      let d = RfDef(Nil, Sp(b, x, y))
+      match ok_block(names.put(acc, "$less", d), f, of_params(param_names(params), 0), Nil, b, Sure(True, Nil)) { Sure(good, _) -> if good { quiet_round(rest, ps, names.put(acc, f, d), n + 1) } else { quiet_round(rest, ps, acc, n) } } }
+    Cons(_, rest) -> quiet_round(rest, ps, acc, n) }
+}
+fn unproved(p: RfP2, ds: List(Sp(Decl))) -> List(Sp(Decl)) {
+  match ds { Nil -> Nil  Cons(Sp(DFn(u, n, ps, r, t, Sp(b, x, y)), a, z), rest) -> Cons(Sp(DFn(u, n, ps, r, t, Sp(un_block(p, b), x, y)), a, z), unproved(p, rest))  Cons(d, rest) -> Cons(d, unproved(p, rest)) }
+}
+fn un_block(p: RfP2, b: Block) -> Block { match b { Block(ss, t) -> Block(un_stmts(p, ss), match t { No -> No  Yes(e) -> Yes(un_expr(p, e)) }) } }
+fn un_stmts(p: RfP2, ss: List(Sp(Stmt))) -> List(Sp(Stmt)) {
+  match ss { Nil -> Nil
+    Cons(Sp(SExpr(e), a, b), rest) -> if proves(p, e) { un_stmts(p, rest) } else { Cons(Sp(SExpr(un_expr(p, e)), a, b), un_stmts(p, rest)) }
+    Cons(Sp(SLet(n, t, e), a, b), rest) -> Cons(Sp(SLet(n, t, un_expr(p, e)), a, b), un_stmts(p, rest)) }
+}
+fn un_sp(p: RfP2, b: Sp(Block)) -> Sp(Block) { match b { Sp(c, x, y) -> Sp(un_block(p, c), x, y) } }
+fn un_arms(p: RfP2, arms: List(Sp(MatchArm))) -> List(Sp(MatchArm)) { match arms { Nil -> Nil  Cons(Sp(MatchArm(q, e), a, b), rest) -> Cons(Sp(MatchArm(q, un_expr(p, e)), a, b), un_arms(p, rest)) } }
+fn un_expr(p: RfP2, e: Sp(Expr)) -> Sp(Expr) {
+  match e {
+    Sp(EIf(c, t, f), a, b) -> Sp(EIf(c, un_sp(p, t), un_sp(p, f)), a, b)
+    Sp(EBlock(c), a, b) -> Sp(EBlock(un_block(p, c)), a, b)
+    Sp(EMatch(x, arms), a, b) -> Sp(EMatch(x, un_arms(p, arms)), a, b)
+    Sp(ECall(_, _), a, b) -> if proves(p, e) { Sp(EUnit, a, b) } else { e }
+    _ -> e
+  }
+}
+fn proves(p: RfP2, e: Sp(Expr)) -> Bool { match e { Sp(ECall(Sp(EVar(n), _, _), args), _, _) -> match p { RfP2(ns, defs) -> names.has(ns, n) && idle_all(defs, args) }  _ -> False } }
+fn idle_all(defs: Names2(RfDef), es: List(Sp(Expr))) -> Bool { match es { Nil -> True  Cons(e, rest) -> idle(defs, e) && idle_all(defs, rest) } }
+fn idle(defs: Names2(RfDef), e: Sp(Expr)) -> Bool {
+  match e { Sp(x, _, _) -> match x {
+    EInt(_) -> True  EFloat(_) -> True  EStr(_) -> True  EBool(_) -> True  EUnit -> True  EVar(_) -> True
+    EUnary(_, y) -> idle(defs, y)
+    EBinary(op, l, r) -> op != "/" && op != "%" && idle(defs, l) && idle(defs, r)
+    ECall(Sp(EVar(n), _, _), args) -> (upper(n) || names.has(defs, n)) && idle_all(defs, args)
+    _ -> False
+  } }
+}
 fn plain(ds: List(Sp(Decl))) -> List(Sp(Decl)) {
   match ds { Nil -> Nil  Cons(Sp(DFn(p, n, ps, r, t, b), x, y), rest) -> if is_marker(n) { plain(rest) } else { Cons(Sp(DFn(p, n, ps, r, t, b), x, y), plain(rest)) }  Cons(d, rest) -> Cons(d, plain(rest)) }
 }
 
 // ---- Unknowns --------------------------------------------------------------------
 
-fn fresh_id(st: RfS) -> Int { match st { RfS(n, _, _) -> n } }
-fn next(st: RfS) -> RfS { match st { RfS(n, ks, ds) -> RfS(n + 1, ks, ds) } }
+fn fresh_id(st: RfS) -> Int { match st { RfS(n, _, _, _) -> n } }
+fn next(st: RfS) -> RfS { match st { RfS(n, ks, ds, ws) -> RfS(n + 1, ks, ds, ws) } }
 type RfI { RfI(Int, RfS) }
 // The unknown that is `key`: the same one each time.
 fn keyed(st: RfS, key: String) -> RfI {
-  match st { RfS(n, ks, ds) -> if key == "" || string.length(key) > 400 { RfI(n, next(st)) } else { match names.get(ks, key) { Yes(i) -> RfI(i, st)  No -> RfI(n, RfS(n + 1, names.put(ks, key, n), ds)) } } }
+  match st { RfS(n, ks, ds, ws) -> if key == "" || string.length(key) > 400 { RfI(n, next(st)) } else { match names.get(ks, key) { Yes(i) -> RfI(i, st)  No -> RfI(n, RfS(n + 1, names.put(ks, key, n), ds, ws)) } } }
 }
 fn lkey(l: PvL) -> String { match l { PvL(k, ts) -> int.to_string(k) <> tkey(ts) } }
 fn tkey(ts: List(PvT)) -> String { match ts { Nil -> ""  Cons(PvT(x, c), rest) -> "+" <> int.to_string(c) <> "#" <> int.to_string(x) <> tkey(rest) } }
@@ -83,14 +159,16 @@ fn truth(v: RfV) -> PvF { match v { RfTruth(f) -> f  RfInt(PvL(0, Cons(PvT(i, 1)
 // A truth, a new unknown one where the value does not say.
 fn firm(r: RfR) -> RfR { match r { RfR(v, fs, st) -> if is_truth(v) { r } else { RfR(RfTruth(PvB(fresh_id(st), True)), fs, next(st)) } } }
 fn is_truth(v: RfV) -> Bool { match v { RfTruth(_) -> True  RfInt(PvL(0, Cons(PvT(_, 1), Nil))) -> True  _ -> False } }
-fn ty_of(cx: RfC, a: Int, b: Int) -> Ty { match cx { RfC(t, _, _, _, _) -> match core.lookup(t, a, b) { Yes(x) -> x  No -> TNone } } }
+fn ty_of(cx: RfC, a: Int, b: Int) -> Ty { match cx { RfC(t, _, _, _, _, _) -> match core.lookup(t, a, b) { Yes(x) -> x  No -> TNone } } }
 fn is_bool(t: Ty) -> Bool { match t { TB(2) -> True  _ -> False } }
 // The types whose `==` is that the values are the same.
 fn exact(t: Ty) -> Bool { match t { TB(0) -> True  TB(3) -> True  _ -> False } }
 fn measured(t: Ty) -> Bool { match t { TB(3) -> True  TCon(n, _) -> n == "Array" || n == "Buffer"  _ -> False } }
 fn typed(t: Ty, i: Int) -> RfV { if is_bool(t) { RfTruth(PvB(i, True)) } else { RfInt(prove.unknown(i)) } }
 fn known(cx: RfC, a: Int, b: Int, key: String, fs: List(PvF), st: RfS) -> RfR { match keyed(st, key) { RfI(i, st2) -> RfR(typed(ty_of(cx, a, b), i), fs, st2) } }
-fn runs(cx: RfC) -> Bool { match cx { RfC(_, _, _, _, spec) -> !spec } }
+fn runs(cx: RfC) -> Bool { match cx { RfC(_, _, _, _, mode, _) -> mode == 0 } }
+fn says(cx: RfC) -> Bool { match cx { RfC(_, _, _, _, mode, _) -> mode == 1 } }
+fn extra(cx: RfC) -> RfX { match cx { RfC(_, _, _, _, _, x) -> x } }
 // The length of a string, an array or a buffer: at least 0.
 fn length_of(v: RfV, fs: List(PvF), st: RfS) -> RfR {
   match keyed(st, "len(" <> vkey(v) <> ")") { RfI(i, st2) -> { let l = prove.unknown(i)  RfR(RfInt(l), Cons(prove.le(prove.number(0), l), fs), st2) } }
@@ -126,9 +204,12 @@ fn ev(cx: RfC, env: List(RfB), fs: List(PvF), st: RfS, e: Sp(Expr)) -> RfR {
     EBinary(op, l, r) -> binary(cx, env, fs, st, op, l, r, a, b)
     EIf(c, Sp(t, _, _), Sp(f, _, _)) -> match firm(ev(cx, env, fs, st, c)) { RfR(cv, fs2, st2) -> {
       let ct = truth(cv)
+      // In a definition put for a call only the way it goes, if that is known.
+      let way = if runs(cx) { 0 } else { prove.decided(fs2, ct) }
+      if way == 1 { block(cx, env, Cons(ct, fs2), st2, t) } else { if way == 0 - 1 { block(cx, env, Cons(prove.not(ct), fs2), st2, f) } else {
       match block(cx, env, Cons(ct, fs2), st2, t) { RfR(tv, tfs, st3) -> match block(cx, env, Cons(prove.not(ct), fs2), st3, f) { RfR(ev2, efs, st4) ->
-        join(cx, a, b, Cons(RfP(tv, since(tfs, fs2)), Cons(RfP(ev2, since(efs, fs2)), Nil)), fs2, st4)
-      } }
+        join(cx, a, b, Cons(RfP(tv, since(tfs, fs2)), Cons(RfP(ev2, since(efs, fs2)), Nil)), fs2, if runs(cx) { st4 } else { option(st4, Cons(ct, Cons(prove.not(ct), Nil))) })
+      } } } }
     } }
     EBlock(blk) -> block(cx, env, fs, st, blk)
     EMatch(s, arms) -> match ev(cx, env, fs, st, s) { RfR(v, fs2, st2) -> match arms_of(cx, env, fs2, st2, v, arms, PvTrue, Nil) { RfPs(ps, st3) -> join(cx, a, b, rf_rev(ps, Nil), fs2, st3) } }
@@ -172,25 +253,27 @@ fn join(cx: RfC, a: Int, b: Int, ps0: List(RfP), fs: List(PvF), st: RfS) -> RfR 
     Cons(RfP(v, more), Nil) -> RfR(v, onto(more, fs), st)
     ps -> {
       let t = ty_of(cx, a, b)
-      let i = fresh_id(st)
+      // Below 0: see `settles`.
+      let i = 0 - 2 - fresh_id(st)
       let v = typed(t, i)
-      if rf_len(ps, 0) > 8 || !(exact(t) || is_bool(t) || measured(t)) { RfR(v, fs, next(st)) } else {
-        match one_of(ps, t, i, PvFalse, next(st)) { RfO(f, st2) -> RfR(v, Cons(f, fs), st2) }
+      if rf_len(ps, 0) > 8 || !(exact(t) || is_bool(t) || measured(t) || is_data(cx, t)) { RfR(v, fs, next(st)) } else {
+        match one_of(cx, ps, t, i, PvFalse, next(st)) { RfO(f, st2) -> RfR(v, Cons(f, fs), st2) }
       }
     }
   }
 }
 type RfO { RfO(PvF, RfS) }
-fn one_of(ps: List(RfP), t: Ty, i: Int, acc: PvF, st: RfS) -> RfO {
+fn one_of(cx: RfC, ps: List(RfP), t: Ty, i: Int, acc: PvF, st: RfS) -> RfO {
   match ps {
     Nil -> RfO(acc, st)
     Cons(RfP(v, more), rest) -> {
       let known = if rf_len(more, 0) > 16 { PvTrue } else { prove.all(more) }
       let same = if is_bool(t) { if is_truth(v) { prove.either(prove.both(PvB(i, True), truth(v)), prove.both(PvB(i, False), prove.not(truth(v)))) } else { PvTrue } } else { prove.equal(prove.unknown(i), lin(v)) }
-      if !measured(t) { one_of(rest, t, i, prove.either(acc, prove.both(known, same)), st) } else {
+      if is_data(cx, t) { match described(cx, RfInt(prove.unknown(i)), v, 3, st) { RfO(d, st2) -> one_of(cx, rest, t, i, prove.either(acc, prove.both(known, prove.both(same, d))), st2) } } else {
+      if !measured(t) { one_of(cx, rest, t, i, prove.either(acc, prove.both(known, same)), st) } else {
         match length_of(v, Nil, st) { RfR(m, _, st2) -> match length_of(RfInt(prove.unknown(i)), Nil, st2) { RfR(n, _, st3) ->
-          one_of(rest, t, i, prove.either(acc, prove.both(known, prove.both(same, prove.equal(lin(n), lin(m))))), st3) } }
-      }
+          one_of(cx, rest, t, i, prove.either(acc, prove.both(known, prove.both(same, prove.equal(lin(n), lin(m))))), st3) } }
+      } }
     }
   }
 }
@@ -201,13 +284,18 @@ fn binary(cx: RfC, env: List(RfB), fs: List(PvF), st: RfS, op: String, l: Sp(Exp
     let p = truth(x)
     // The right side runs only where the left leaves it to.
     match firm(ev(cx, env, Cons(if op == "&&" { p } else { prove.not(p) }, fs1), st1, r)) { RfR(y, fs2, st2) -> {
-      let q = prove.both(truth(y), if op == "&&" { told(since(fs2, fs1)) } else { PvTrue })
-      RfR(RfTruth(if op == "&&" { prove.both(p, q) } else { prove.either(p, truth(y)) }), fs1, st2)
+      // What it learnt running is known where it ran.
+      let more = prove.either(if op == "&&" { prove.not(p) } else { p }, told(since(fs2, fs1)))
+      RfR(RfTruth(if op == "&&" { prove.both(p, truth(y)) } else { prove.either(p, truth(y)) }), match more { PvTrue -> fs1  _ -> Cons(more, fs1) }, st2)
     } }
   } else { match ev(cx, env, fs1, st1, r) { RfR(y, fs2, st2) -> {
     let t = match l { Sp(_, la, lb) -> ty_of(cx, la, lb) }
     let key = op <> "(" <> vkey(x) <> "," <> vkey(y) <> ")"
-    if op == "==" || op == "!=" {
+    if (op == "==" || op == "!=") && !exact(t) && !is_bool(t) && (says(cx) && !(match t { TB(_) -> True  _ -> False }) || solid(cx, t)) {
+      match same(cx, x, y, st2) { RfO(eq, st3) -> { let ids = prove.equal(lin(x), lin(y))
+        // Whose parts are the same are the same, and the other way.
+        RfR(RfTruth(if op == "==" { eq } else { prove.not(eq) }), Cons(prove.either(prove.not(eq), ids), Cons(prove.either(prove.not(ids), eq), fs2)), st3) } }
+    } else { if op == "==" || op == "!=" {
       let eq = if exact(t) { prove.equal(lin(x), lin(y)) } else { if is_bool(t) && is_truth(x) && is_truth(y) { prove.either(prove.both(truth(x), truth(y)), prove.both(prove.not(truth(x)), prove.not(truth(y)))) } else { PvTrue } }
       match eq { PvTrue -> if exact(t) { RfR(RfTruth(if op == "==" { eq } else { PvFalse }), fs2, st2) } else { match keyed(st2, "==(" <> vkey(x) <> "," <> vkey(y) <> ")") { RfI(i, st3) -> RfR(RfTruth(PvB(i, op == "==")), fs2, st3) } }
         _ -> RfR(RfTruth(if op == "==" { eq } else { prove.not(eq) }), fs2, st2) }
@@ -225,11 +313,10 @@ fn binary(cx: RfC, env: List(RfB), fs: List(PvF), st: RfS, op: String, l: Sp(Exp
       _ -> if op == "<>" {
         match length_of(x, fs2, st2) { RfR(m, fs3, st3) -> match length_of(y, fs3, st3) { RfR(n, fs4, st4) -> match known(cx, a, b, key, fs4, st4) { RfR(v, fs5, st5) -> sized(v, RfInt(prove.plus(lin(m), lin(n))), PvTrue, fs5, st5) } } }
       } else { known(cx, a, b, key, fs2, st2) }
-    } }
+    } } }
   } } } }
 }
-// What an `&&`'s right side learnt running is known where it was true.
-fn told(fs: List(PvF)) -> PvF { if rf_len(fs, 0) > 8 { PvTrue } else { prove.all(fs) } }
+fn told(fs: List(PvF)) -> PvF { if rf_len(fs, 0) > 40 { PvTrue } else { prove.all(fs) } }
 fn product(cx: RfC, m: PvL, n: PvL, key: String, a: Int, b: Int, fs: List(PvF), st: RfS) -> RfR {
   match n {
     PvL(k, Nil) -> if prove.can_times(k) && prove.usable(prove.times(m, k)) { RfR(RfInt(prove.times(m, k)), fs, st) } else { known(cx, a, b, key, fs, st) }
@@ -272,12 +359,12 @@ fn call(cx: RfC, env: List(RfB), fs: List(PvF), st: RfS, f: Sp(Expr), args: List
     Sp(EVar(n), _, _) -> match find(env, n) {
       Yes(_) -> match evs(cx, env, fs, st, args, Nil) { RfVs(_, fs2, st2) -> known(cx, a, b, "", fs2, st2) }
       No -> match evs(cx, env, fs, st, args, Nil) { RfVs(vs, fs2, st2) -> {
-        let st3 = asked(cx, n, vs, fs2, st2, a, b)
+        let st3 = lessens(cx, n, vs, fs2, asked(cx, n, vs, fs2, st2, a, b), a, b)
         // What it needs holds from here on, unless that was the error.
         match told_by(cx, if blames(st3) > blames(st2) { No } else { needs_of(cx, n) }, vs, fs2, st3) { RfT(_, fs3, st4) ->
           if upper(n) { match keyed(st4, n <> "(" <> vkeys(vs) <> ")") { RfI(i, st5) -> RfR(RfCon(i, n, vs), fs3, st5) } } else {
             match known(cx, a, b, if pure(cx, n) { n <> "(" <> vkeys(vs) <> ")" } else { "" }, fs3, st4) { RfR(v, fs4, st5) ->
-              match told_by(cx, gives_of(cx, n), snoc(vs, v), fs4, st5) { RfT(_, fs5, st6) -> RfR(v, fs5, st6) } }
+              match (if runs(cx) || !apart(cx, n) { told_by(cx, gives_of(cx, n), snoc(vs, v), fs4, st5) } else { promised(cx, gives_of(cx, n), snoc(vs, v), fs4, st5) }) { RfT(_, fs5, st6) -> unfolded(cx, n, vs, v, fs5, st6) } }
           } }
       } }
     }
@@ -285,10 +372,10 @@ fn call(cx: RfC, env: List(RfB), fs: List(PvF), st: RfS, f: Sp(Expr), args: List
   }
 }
 fn snoc(xs: List(RfV), v: RfV) -> List(RfV) { match xs { Nil -> Cons(v, Nil)  Cons(x, rest) -> Cons(x, snoc(rest, v)) } }
-fn pure(cx: RfC, n: String) -> Bool { match cx { RfC(_, _, _, ps, _) -> names.has(ps, n) } }
-fn needs_of(cx: RfC, n: String) -> Maybe(RfSpec) { match cx { RfC(_, ns, _, _, _) -> names.get(ns, n) } }
-fn gives_of(cx: RfC, n: String) -> Maybe(RfSpec) { match cx { RfC(_, _, gs, _, _) -> names.get(gs, n) } }
-fn reading(cx: RfC) -> RfC { match cx { RfC(t, ns, gs, ps, _) -> RfC(t, ns, gs, ps, True) } }
+fn pure(cx: RfC, n: String) -> Bool { match cx { RfC(_, _, _, ps, _, _) -> names.has(ps, n) } }
+fn needs_of(cx: RfC, n: String) -> Maybe(RfSpec) { match cx { RfC(_, ns, _, _, _, _) -> names.get(ns, n) } }
+fn gives_of(cx: RfC, n: String) -> Maybe(RfSpec) { match cx { RfC(_, _, gs, _, _, _) -> names.get(gs, n) } }
+fn reading(cx: RfC) -> RfC { match cx { RfC(t, ns, gs, ps, _, x) -> RfC(t, ns, gs, ps, 1, x) } }
 fn bind_all(ns: List(String), vs: List(RfV)) -> List(RfB) { match ns { Nil -> Nil  Cons(n, nr) -> match vs { Nil -> Nil  Cons(v, vr) -> Cons(RfB(n, v), bind_all(nr, vr)) } } }
 // A condition's parts, known for these values. A condition runs nothing, so
 // it says nothing of its own calls.
@@ -298,8 +385,8 @@ fn told_by(cx: RfC, s: Maybe(RfSpec), vs: List(RfV), fs: List(PvF), st: RfS) -> 
 fn told_parts(cx: RfC, env: List(RfB), cs: List(Sp(Expr)), fs: List(PvF), st: RfS) -> RfT {
   match cs { Nil -> RfT(env, fs, st)  Cons(c, rest) -> match firm(ev(cx, env, fs, st, c)) { RfR(v, fs2, st2) -> told_parts(cx, env, rest, Cons(truth(v), fs2), st2) } }
 }
-fn blames(st: RfS) -> Int { match st { RfS(_, _, ds) -> rf_len(ds, 0) } }
-fn blame(st: RfS, d: RfD) -> RfS { match st { RfS(n, ks, ds) -> RfS(n, ks, Cons(d, ds)) } }
+fn blames(st: RfS) -> Int { match st { RfS(_, _, ds, _) -> rf_len(ds, 0) } }
+fn blame(st: RfS, d: RfD) -> RfS { match st { RfS(n, ks, ds, ws) -> RfS(n, ks, Cons(d, ds), ws) } }
 fn asked(cx: RfC, n: String, vs: List(RfV), fs: List(PvF), st: RfS, a: Int, b: Int) -> RfS {
   if !runs(cx) { st } else { match needs_of(cx, n) { No -> st  Yes(RfSpec(ns, cs)) -> ask(reading(cx), bind_all(ns, vs), cs, fs, st, a, b,
     "`" <> n <> "` needs what is not known here", "the condition may not hold for this", "test it with `if` first, or say it in this function's own `where`") } }
@@ -308,10 +395,10 @@ fn asked(cx: RfC, n: String, vs: List(RfV), fs: List(PvF), st: RfS, a: Int, b: I
 fn ask(cx: RfC, env: List(RfB), cs: List(Sp(Expr)), fs: List(PvF), st: RfS, a: Int, b: Int, msg: String, lab: String, help: String) -> RfS {
   match cs {
     Nil -> st
-    Cons(Sp(c, ca, cb), rest) -> match firm(ev(cx, env, fs, st, Sp(c, ca, cb))) { RfR(v, fs2, st2) ->
-      if prove.follows(fs2, truth(v)) { ask(cx, env, rest, Cons(truth(v), fs2), st2, a, b, msg, lab, help) } else {
+    Cons(Sp(c, ca, cb), rest) -> match firm(ev(cx, env, fs, no_options(st), Sp(c, ca, cb))) { RfR(v, fs2, st1) ->
+      match (if prove.follows(fs2, truth(v)) { RfTry(True, 0, st1) } else { if holds(st1) == Nil && options(st1) == Nil { RfTry(False, 0, st1) } else { proved(cx, env, Sp(c, ca, cb), truth(v), fs2, st1, 8, 60000) } }) { RfTry(ok, _, st2) -> if ok { ask(cx, env, rest, Cons(truth(v), fs2), st2, a, b, msg, lab, help) } else {
         blame(st2, RfD(a, b, msg, lab, ca, cb, "the condition", help))
-      } }
+      } } }
   }
 }
 fn as_value(cx: RfC, n: String, a: Int, b: Int, st: RfS) -> RfS {
@@ -358,8 +445,13 @@ fn pattern(cx: RfC, p: Pattern, v: RfV, env: List(RfB), fs: List(PvF), st: RfS) 
     PStr(s) -> match keyed(st, "str " <> s) { RfI(i, st2) -> { let f = prove.equal(lin(v), prove.unknown(i))  RfM(env, Cons(f, fs), prove.not(f), st2) } }
     PCtor(n, ps) -> match v {
       RfCon(_, m, vs) -> if m != n { RfM(env, Cons(PvFalse, fs), PvTrue, st) } else { patterns(cx, ps, vs, env, fs, PvFalse, st) }
-      _ -> match fields(ps, n, vkey(v), 0, st, Nil) { RfVs(vs, _, st2) -> match told_by(cx, needs_of(cx, n), vs, fs, st2) { RfT(_, fs2, st3) ->
-        match patterns(cx, ps, vs, env, fs2, PvFalse, st3) { RfM(env2, fs3, _, st4) -> RfM(env2, fs3, PvTrue, st4) } } }
+      _ -> match tag_of(cx, v, n, st) { RfG(tag, i, k, st1) -> if i < 0 || !is_one(v) { match fields(ps, n, v, 0, st1, Nil) { RfVs(vs, _, st2) -> match told_by(cx, needs_of(cx, n), vs, fs, st2) { RfT(_, fs2, st3) ->
+          match patterns(cx, ps, vs, env, fs2, PvFalse, st3) { RfM(env2, fs3, _, st4) -> RfM(env2, fs3, PvTrue, st4) } } } } else {
+        let is = prove.equal(tag, prove.number(i))
+        if is_other(fs, tag, i) { RfM(env, Cons(PvFalse, fs), PvTrue, st1) } else {
+          match fields(ps, n, v, 0, st1, Nil) { RfVs(vs, _, st2) -> match told_by(cx, needs_of(cx, n), vs, fs, made_again(st2, n, vs, v)) { RfT(_, fs2, st3) ->
+            match patterns(cx, ps, vs, env, Cons(is, Cons(tagged(tag, k), fs2)), PvFalse, st3) { RfM(env2, fs3, no, st4) -> RfM(env2, fs3, if is_known(fs, is) { no } else { prove.either(prove.not(is), no) }, st4) } } }
+        } } }
     }
   }
 }
@@ -367,8 +459,8 @@ fn patterns(cx: RfC, ps: List(Sp(Pattern)), vs: List(RfV), env: List(RfB), fs: L
   match ps { Nil -> RfM(env, fs, no, st)  Cons(Sp(p, _, _), rest) -> match vs { Nil -> RfM(env, fs, PvTrue, st)
     Cons(v, vr) -> match pattern(cx, p, v, env, fs, st) { RfM(env2, fs2, no2, st2) -> patterns(cx, rest, vr, env2, fs2, prove.either(no, no2), st2) } } }
 }
-fn fields(ps: List(Sp(Pattern)), n: String, key: String, i: Int, st: RfS, acc: List(RfV)) -> RfVs {
-  match ps { Nil -> RfVs(rf_rev(acc, Nil), Nil, st)  Cons(_, rest) -> match keyed(st, n <> "." <> int.to_string(i) <> "(" <> key <> ")") { RfI(k, st2) -> fields(rest, n, key, i + 1, st2, Cons(RfInt(prove.unknown(k)), acc)) } }
+fn fields(ps: List(Sp(Pattern)), n: String, v: RfV, i: Int, st: RfS, acc: List(RfV)) -> RfVs {
+  match ps { Nil -> RfVs(rf_rev(acc, Nil), Nil, st)  Cons(_, rest) -> match part(st, "." <> n <> "." <> int.to_string(i), v) { RfI(k, st2) -> fields(rest, n, v, i + 1, st2, Cons(RfInt(prove.unknown(k)), acc)) } }
 }
 fn arms_of(cx: RfC, env: List(RfB), fs: List(PvF), st: RfS, v: RfV, arms: List(Sp(MatchArm)), before: PvF, acc: List(RfP)) -> RfPs {
   match arms {
@@ -402,21 +494,367 @@ fn functions(cx: RfC, ds: List(Sp(Decl)), st: RfS) -> RfS {
   match ds {
     Nil -> st
     Cons(Sp(DFn(_, n, ps, _, _, Sp(b, ba, bb)), a, _), rest) -> if is_marker(n) || is_extern(b) { functions(cx, rest, st) } else {
-      match params(ps, Nil, st) { RfEnv(env, st1) -> {
-        let ns = param_names(ps)
-        let vs = values(ns, env)
-        match told_by(cx, needs_of(cx, n), vs, Nil, st1) { RfT(_, fs, st2) -> {
-          let st3 = match needs_of(cx, n) { Yes(RfSpec(_, Cons(Sp(_, ca, cb), _))) -> if string.slice(n, base(n, 0, 0), string.length(n)) != "main" { st2 } else { blame(st2, RfD(ca, cb, "`main` is called by no one who could know this", "the condition", 0 - 1, 0, "", "test it in `main`")) }  _ -> st2 }
-          functions(cx, rest, match gives_of(cx, n) {
-            No -> match block(cx, env, fs, st3, b) { RfR(_, _, s) -> s }
-            Yes(s) -> gives(cx, Sp(n, a, a), s, vs, env, fs, st3, Sp(EBlock(b), ba, bb))
-          })
-        } }
-      } }
+      functions(cx, rest, ending(cx, n, ps, b, one_function(cx, n, ps, b, ba, bb, a, forget(st))))
     }
     Cons(_, rest) -> functions(cx, rest, st)
   }
 }
+fn forget(st: RfS) -> RfS { match st { RfS(n, ks, ds, _) -> RfS(n, ks, ds, RfK(Nil, Nil, Nil)) } }
+fn one_function(cx0: RfC, n: String, ps: List(Sp(Param)), b: Block, ba: Int, bb: Int, a: Int, st: RfS) -> RfS {
+  match params(ps, Nil, st) { RfEnv(env, st1) -> {
+    let ns = param_names(ps)
+    let vs = values(ns, env)
+    let cx = looking_at(cx0, n, vs)
+    match told_by(cx, needs_of(cx, n), vs, Nil, st1) { RfT(_, fs, st2) -> {
+      let st3 = match needs_of(cx, n) { Yes(RfSpec(_, Cons(Sp(_, ca, cb), _))) -> if string.slice(n, base(n, 0, 0), string.length(n)) != "main" { st2 } else { blame(st2, RfD(ca, cb, "`main` is called by no one who could know this", "the condition", 0 - 1, 0, "", "test it in `main`")) }  _ -> st2 }
+      match gives_of(cx, n) {
+        No -> match block(cx, env, fs, st3, b) { RfR(_, _, s) -> s }
+        Yes(s) -> gives(cx, Sp(n, a, a), s, vs, env, fs, st3, Sp(EBlock(b), ba, bb))
+      }
+    } }
+  } }
+}
+
+// ---- Data ---------------------------------------------------------------------------------
+//
+// An unknown value of a declared type: which constructor's it is is the
+// number `tag(v)`, and its fields are `C.0(v)`, `C.1(v)`. Two values are the
+// same when their numbers are, `lin`, as strings are.
+
+type RfG { RfG(PvL, Int, Int, RfS) }
+// `n(v)`, a part of a value: held, to be the same part of what `v` turns out to be.
+fn part(st: RfS, n: String, v: RfV) -> RfI {
+  let key = n <> "(" <> vkey(v) <> ")"
+  match keyed(st, key) { RfI(i, st2) -> if fresh_id(st2) == fresh_id(st) { RfI(i, st2) } else { RfI(i, match st2 { RfS(k, ks, ds, RfK(ws, hs, os)) -> RfS(k, ks, ds, RfK(ws, Cons(RfHeld(n, Cons(v, Nil), RfInt(prove.unknown(i))), hs), os)) }) } }
+}
+fn is_part(n: String) -> Bool { string.byte_at(n, 0) == 46 }
+fn is_one(v: RfV) -> Bool { match v { RfInt(PvL(0, Cons(PvT(_, 1), Nil))) -> True  _ -> False } }
+fn ctors(ds: List(Sp(Decl)), acc: Names2(RfCt)) -> Names2(RfCt) {
+  match ds { Nil -> acc  Cons(Sp(DType(_, _, _, vs), _, _), rest) -> ctors(rest, ctors_in(vs, 0, rf_len(vs, 0), acc))  Cons(_, rest) -> ctors(rest, acc) }
+}
+fn ctors_in(vs: List(Sp(VariantDecl)), i: Int, k: Int, acc: Names2(RfCt)) -> Names2(RfCt) { match vs { Nil -> acc  Cons(Sp(VariantDecl(n, _), _, _), rest) -> ctors_in(rest, i + 1, k, names.put(acc, n, RfCt(i, k))) } }
+fn ctor_of(cx: RfC, n: String) -> Maybe(RfCt) { match extra(cx) { RfX(_, cs, _, _, _, _, _, _) -> names.get(cs, n) } }
+fn is_data(cx: RfC, t: Ty) -> Bool { match t { TCon(n, _) -> match extra(cx) { RfX(_, _, ss, _, _, _, _, _) -> names.has(ss, n) }  _ -> False } }
+// `v`'s tag, `n`'s place and how many there are; the place -1 of no constructor known.
+fn tag_of(cx: RfC, v: RfV, n: String, st: RfS) -> RfG {
+  match ctor_of(cx, n) { No -> RfG(prove.number(0), 0 - 1, 0, st)  Yes(RfCt(i, k)) -> match part(st, ".tag", v) { RfI(t, st2) -> RfG(prove.unknown(t), i, k, st2) } }
+}
+fn tagged(tag: PvL, k: Int) -> PvF { prove.both(prove.le(prove.number(0), tag), prove.lt(tag, prove.number(k))) }
+// Whether it is known here, as it is, to be another constructor's; to be `f`.
+fn is_other(fs: List(PvF), tag: PvL, i: Int) -> Bool {
+  match fs { Nil -> False  Cons(PvEq(l), rest) -> (match prove.minus(l, tag) { PvL(k, Nil) -> k != 0 - i  _ -> False }) || is_other(rest, tag, i)  Cons(PvAnd(a, b), rest) -> is_other(Cons(a, Cons(b, rest)), tag, i)  Cons(_, rest) -> is_other(rest, tag, i) }
+}
+fn is_put(fs: List(PvF), m: Int) -> Bool { match fs { Nil -> False  Cons(PvAnd(a, b), rest) -> is_put(Cons(a, Cons(b, rest)), m)  Cons(PvB(i, _), rest) -> i == m || is_put(rest, m)  Cons(_, rest) -> is_put(rest, m) } }
+fn is_known(fs: List(PvF), f: PvF) -> Bool { match fs { Nil -> False  Cons(PvAnd(a, b), rest) -> is_known(Cons(a, Cons(b, rest)), f)  Cons(g, rest) -> g == f || is_known(rest, f) } }
+// Making `C(C.0(v), C.1(v))` again gives `v`.
+fn made_again(st: RfS, n: String, vs: List(RfV), v: RfV) -> RfS {
+  match v { RfInt(PvL(0, Cons(PvT(i, 1), Nil))) -> match st { RfS(m, ks, ds, ws) -> { let key = n <> "(" <> vkeys(vs) <> ")"  if string.length(key) > 400 || names.has(ks, key) { st } else { RfS(m, names.put(ks, key, i), ds, ws) } } }  _ -> st }
+}
+// That `v` is what `w` is known to be: its constructor and fields.
+fn described(cx: RfC, v: RfV, w: RfV, deep: Int, st: RfS) -> RfO {
+  match w {
+    RfCon(_, n, ws) -> if deep == 0 { RfO(PvTrue, st) } else { match tag_of(cx, v, n, st) { RfG(tag, i, k, st2) -> if i < 0 { RfO(PvTrue, st2) } else {
+      described_all(cx, v, n, 0, ws, deep, prove.both(prove.equal(tag, prove.number(i)), tagged(tag, k)), st2) } } }
+    _ -> RfO(PvTrue, st)
+  }
+}
+fn described_all(cx: RfC, v0: RfV, n: String, j: Int, ws: List(RfV), deep: Int, acc: PvF, st: RfS) -> RfO {
+  match ws { Nil -> RfO(acc, st)  Cons(w, rest) -> match part(st, "." <> n <> "." <> int.to_string(j), v0) { RfI(k, st2) -> { let f = RfInt(prove.unknown(k))
+    match described(cx, f, w, deep - 1, st2) { RfO(d, st3) -> described_all(cx, v0, n, j + 1, rest, deep, prove.both(acc, prove.both(alike(f, w), d)), st3) } } } }
+}
+// The same number, or truth.
+fn alike(v: RfV, w: RfV) -> PvF {
+  match v {
+    RfTruth(f) -> if is_truth(w) { iff(f, truth(w)) } else { PvTrue }
+    _ -> match w { RfTruth(g) -> if is_truth(v) { iff(truth(v), g) } else { PvTrue }  _ -> prove.equal(lin(v), lin(w)) }
+  }
+}
+fn iff(f: PvF, g: PvF) -> PvF { prove.either(prove.both(f, g), prove.both(prove.not(f), prove.not(g))) }
+fn same(cx: RfC, v: RfV, w: RfV, st: RfS) -> RfO {
+  match v {
+    RfCon(_, n, vs) -> match w {
+      RfCon(_, m, ws) -> if n == m { same_all(cx, vs, ws, PvTrue, st) } else { RfO(PvFalse, st) }
+      _ -> if is_one(w) && is_ctor(cx, n) { described(cx, w, v, 3, st) } else { RfO(alike(v, w), st) }
+    }
+    _ -> match w { RfCon(_, _, _) -> same(cx, w, v, st)  _ -> RfO(alike(v, w), st) }
+  }
+}
+fn is_ctor(cx: RfC, n: String) -> Bool { match ctor_of(cx, n) { No -> False  _ -> True } }
+fn same_all(cx: RfC, vs: List(RfV), ws: List(RfV), acc: PvF, st: RfS) -> RfO {
+  match vs { Nil -> RfO(acc, st)  Cons(v, vr) -> match ws { Nil -> RfO(acc, st)  Cons(w, wr) -> match same(cx, v, w, st) { RfO(f, st2) -> same_all(cx, vr, wr, prove.both(acc, f), st2) } } }
+}
+// The types whose values are the same when `==` says so: those with nothing
+// in them that a `Float` or a type to come could be. Each declared type, True
+// when it is one if its arguments are.
+fn solids(ds: List(Sp(Decl)), acc: Names2(Bool)) -> Names2(Bool) {
+  match ds { Nil -> acc  Cons(Sp(DType(n, _, _, vs), _, _), rest) -> solids(rest, names.put(acc, n, solid_in(vs)))  Cons(_, rest) -> solids(rest, acc) }
+}
+fn solid_in(vs: List(Sp(VariantDecl))) -> Bool { match vs { Nil -> True  Cons(Sp(VariantDecl(_, fs), _, _), rest) -> solid_anns(fs) && solid_in(rest) } }
+fn solid_anns(fs: List(Sp(TypeAnn))) -> Bool {
+  match fs { Nil -> True  Cons(Sp(TypeAnn(n, xs, _), _, _), rest) -> !(n == "Float" || n == "fn" || n == "Array" || n == "Buffer" || n == "Vector" || starts(n, "Float") || starts(n, "BFloat") || starts(n, "$")) && solid_anns(xs) && solid_anns(rest) }
+}
+fn solid(cx: RfC, t: Ty) -> Bool {
+  match t {
+    TB(n) -> n == 0 || n == 2 || n == 3 || n == 4
+    TCon(n, xs) -> (match extra(cx) { RfX(_, _, ss, _, _, _, _, _) -> all_solid(ss, Cons(n, Nil), Nil) }) && solid_all(cx, xs)
+    _ -> False
+  }
+}
+fn solid_all(cx: RfC, ts: List(Ty)) -> Bool { match ts { Nil -> True  Cons(t, rest) -> solid(cx, t) && solid_all(cx, rest) } }
+fn all_solid(ss: Names2(Bool), ns: List(String), seen: List(String)) -> Bool { match ns { Nil -> True  Cons(n, rest) -> (match names.get(ss, n) { Yes(b) -> b  No -> False }) && all_solid(ss, rest, seen) } }
+
+// ---- Definitions ----------------------------------------------------------------------------
+//
+// `len(xs)` in a condition is what `len`'s body gives: for that, `len` must
+// give something, or `fn f(x) -> Int { f(x) + 1 }` would prove anything. A
+// function is sure to finish when it performs nothing, has no condition to be
+// called, calls only such functions, and each call of itself is on a part of
+// what it was given, or on a number less by one of its own that an `if` keeps
+// from going down for ever.
+
+// In `t`, `$ends` is there for a function that says it `ends`, which may do
+// more: what is asked is only that it finishes, stopped or not; and `$less`
+// for one that says what gets less, which each call of it is asked.
+type Sure { Sure(Bool, List(Int)) }
+type Part { Part(String, Int) }
+fn sure(ds: List(Sp(Decl)), ps: Names2(Bool), needs: Names2(RfSpec), acc: Names2(RfDef)) -> Names2(RfDef) {
+  match sure_round(ds, ps, needs, acc, 0) { SureR(t, n) -> if n == 0 { t } else { sure(ds, ps, needs, t) } }
+}
+type SureR { SureR(Names2(RfDef), Int) }
+fn sure_round(ds: List(Sp(Decl)), ps: Names2(Bool), needs: Names2(RfSpec), acc: Names2(RfDef), n: Int) -> SureR {
+  match ds { Nil -> SureR(acc, n)
+    Cons(Sp(DFn(_, f, params, _, _, Sp(b, ba, bb)), _, _), rest) -> if names.has(acc, f) || is_marker(f) || !names.has(ps, f) || names.has(needs, f) { sure_round(rest, ps, needs, acc, n) } else {
+      let ns = param_names(params)
+      match ok_block(acc, f, of_params(ns, 0), Nil, b, Sure(True, places(ns, 0))) {
+        Sure(good, left) -> if good && (left != Nil || ns == Nil) { sure_round(rest, ps, needs, names.put(acc, f, RfDef(ns, Sp(b, ba, bb))), n + 1) } else { sure_round(rest, ps, needs, acc, n) } }
+    }
+    Cons(_, rest) -> sure_round(rest, ps, needs, acc, n) }
+}
+fn places(ns: List(String), i: Int) -> List(Int) { match ns { Nil -> Nil  Cons(_, rest) -> Cons(i, places(rest, i + 1)) } }
+// A name is `Part(n, 2 * i)`, parameter `i` itself; one more, a part of it; -1
+// anything else.
+fn of_params(ns: List(String), i: Int) -> List(Part) { match ns { Nil -> Nil  Cons(n, rest) -> Cons(Part(n, 2 * i), of_params(rest, i + 1)) } }
+fn part_of(ps: List(Part), n: String) -> Int { match ps { Nil -> 0 - 2  Cons(Part(m, k), rest) -> if m == n { k } else { part_of(rest, n) } } }
+fn has_i(xs: List(Int), n: Int) -> Bool { match xs { Nil -> False  Cons(x, rest) -> x == n || has_i(rest, n) } }
+fn no_way() -> Sure { Sure(False, Nil) }
+// `floor`: the parameters known here to be no less than some number.
+fn ok_block(t: Names2(RfDef), f: String, ps: List(Part), floor: List(Int), b: Block, s: Sure) -> Sure {
+  match b { Block(ss, tail) -> ok_stmts(t, f, ps, floor, ss, tail, s) }
+}
+fn ok_stmts(t: Names2(RfDef), f: String, ps: List(Part), floor: List(Int), ss: List(Sp(Stmt)), tail: Maybe(Sp(Expr)), s: Sure) -> Sure {
+  match ss {
+    Nil -> match tail { No -> s  Yes(e) -> ok_expr(t, f, ps, floor, e, s) }
+    Cons(Sp(SLet(n, _, v), _, _), rest) -> ok_stmts(t, f, Cons(Part(n, match v { Sp(EVar(m), _, _) -> part_of(ps, m)  _ -> 0 - 1 }), ps), floor, rest, tail, ok_expr(t, f, ps, floor, v, s))
+    Cons(Sp(SExpr(v), _, _), rest) -> ok_stmts(t, f, ps, floor, rest, tail, ok_expr(t, f, ps, floor, v, s))
+  }
+}
+fn ok_exprs(t: Names2(RfDef), f: String, ps: List(Part), floor: List(Int), xs: List(Sp(Expr)), s: Sure) -> Sure { match xs { Nil -> s  Cons(x, rest) -> ok_exprs(t, f, ps, floor, rest, ok_expr(t, f, ps, floor, x, s)) } }
+fn ok_expr(t: Names2(RfDef), f: String, ps: List(Part), floor: List(Int), e: Sp(Expr), s: Sure) -> Sure {
+  match e { Sp(x, _, _) -> match x {
+    EInt(_) -> s  EFloat(_) -> s  EStr(_) -> s  EBool(_) -> s  EUnit -> s
+    // A name of its own, or a constructor: not a function, which may be called elsewhere.
+    EVar(n) -> if part_of(ps, n) != 0 - 2 || upper(n) { s } else { no_way() }
+    ECall(Sp(EVar(g), _, _), args) -> { let s1 = ok_exprs(t, f, ps, floor, args, s)
+      if part_of(ps, g) != 0 - 2 { no_way() } else { if g == f { if names.has(t, "$less") { s1 } else { less(ps, floor, args, 0, s1, Nil) } } else { if upper(g) || names.has(t, g) { s1 } else { no_way() } } } }
+    ECall(Sp(EQualified(m, n), _, _), args) -> if names.has(t, "$ends") && !upper(m) && m != "arena" && m != "region" && n != "derivative" || n == "length" || m == "int" && (n == "to_string" || n == "wrapping_add" || n == "wrapping_sub" || n == "wrapping_mul" || n == "and" || n == "or" || n == "xor") { ok_exprs(t, f, ps, floor, args, s) } else { no_way() }
+    EUnary(_, y) -> ok_expr(t, f, ps, floor, y, s)
+    EBinary(op, l, r) -> { let s1 = ok_expr(t, f, ps, floor, l, s)  let more = if op == "&&" { floors(ps, l, True, floor) } else { if op == "||" { floors(ps, l, False, floor) } else { floor } }
+      if (op == "/" || op == "%") && !names.has(t, "$ends") && !(match r { Sp(EInt(k), _, _) -> k != 0  _ -> False }) { no_way() } else { ok_expr(t, f, ps, more, r, s1) } }
+    EIf(c, Sp(y, _, _), Sp(z, _, _)) -> ok_block(t, f, ps, floors(ps, c, False, floor), z, ok_block(t, f, ps, floors(ps, c, True, floor), y, ok_expr(t, f, ps, floor, c, s)))
+    EBlock(b) -> ok_block(t, f, ps, floor, b, s)
+    EMatch(y, arms) -> ok_arms(t, f, ps, floor, match y { Sp(EVar(n), _, _) -> part_of(ps, n)  _ -> 0 - 1 }, arms, ok_expr(t, f, ps, floor, y, s))
+    _ -> no_way()
+  } }
+}
+fn ok_arms(t: Names2(RfDef), f: String, ps: List(Part), floor: List(Int), of: Int, arms: List(Sp(MatchArm)), s: Sure) -> Sure {
+  match arms { Nil -> s  Cons(Sp(MatchArm(Sp(p, _, _), b), _, _), rest) -> ok_arms(t, f, ps, floor, of, rest, ok_expr(t, f, pat_parts(p, of, ps), floor, b, s)) }
+}
+fn pat_parts(p: Pattern, of: Int, ps: List(Part)) -> List(Part) {
+  match p { PVar(n) -> Cons(Part(n, of), ps)  PCtor(_, xs) -> pats_parts(xs, if of < 0 { 0 - 1 } else { of / 2 * 2 + 1 }, ps)  _ -> ps }
+}
+fn pats_parts(xs: List(Sp(Pattern)), of: Int, ps: List(Part)) -> List(Part) { match xs { Nil -> ps  Cons(Sp(p, _, _), rest) -> pats_parts(rest, of, pat_parts(p, of, ps)) } }
+// The parameters every call of itself makes less.
+fn less(ps: List(Part), floor: List(Int), args: List(Sp(Expr)), i: Int, s: Sure, acc: List(Int)) -> Sure {
+  match args {
+    Nil -> match s { Sure(ok, left) -> { let l = both_in(left, acc)  Sure(ok && l != Nil, l) } }
+    Cons(Sp(x, _, _), rest) -> less(ps, floor, rest, i + 1, s, if (match x {
+      EVar(n) -> part_of(ps, n) == 2 * i + 1
+      EBinary("-", Sp(EVar(n), _, _), Sp(EInt(k), _, _)) -> k > 0 && part_of(ps, n) == 2 * i && has_i(floor, i)
+      _ -> False
+    }) { Cons(i, acc) } else { acc })
+  }
+}
+fn both_in(xs: List(Int), ys: List(Int)) -> List(Int) { match xs { Nil -> Nil  Cons(x, rest) -> if has_i(ys, x) { Cons(x, both_in(rest, ys)) } else { both_in(rest, ys) } } }
+// The parameters that `c` being `yes` keeps from below.
+fn floors(ps: List(Part), c: Sp(Expr), yes: Bool, acc: List(Int)) -> List(Int) {
+  match c {
+    Sp(EUnary("!", x), _, _) -> floors(ps, x, !yes, acc)
+    Sp(EBinary("&&", l, r), _, _) -> if yes { floors(ps, l, yes, floors(ps, r, yes, acc)) } else { acc }
+    Sp(EBinary("||", l, r), _, _) -> if yes { acc } else { floors(ps, l, yes, floors(ps, r, yes, acc)) }
+    Sp(EBinary(op, Sp(EVar(n), _, _), Sp(EInt(_), _, _)), _, _) -> { let k = part_of(ps, n)
+      if k >= 0 && k % 2 == 0 && (if yes { op == ">" || op == ">=" || op == "==" } else { op == "<" || op == "<=" || op == "!=" }) { Cons(k / 2, acc) } else { acc } }
+    _ -> acc
+  }
+}
+
+// ---- `ends` ----------------------------------------------------------------------------------
+//
+// A function that says it `ends` is held to it: it calls only functions sure
+// to finish or that say so, and each call of itself, or of one that comes back
+// to it, is on a part of what it was given, or has less of what
+// `ends(..)` counts, which is never below 0.
+
+fn ends_of(cx: RfC, n: String) -> Maybe(RfSpec) { match extra(cx) { RfX(_, _, _, _, _, es, _, _) -> names.get(es, n) } }
+// The count, of `count >= 0`.
+fn count_of(s: Maybe(RfSpec)) -> Maybe(Sp(Expr)) { match s { Yes(RfSpec(_, Cons(Sp(EBinary(_, e, _), _, _), _))) -> Yes(e)  _ -> No } }
+fn has_count(s: Maybe(RfSpec)) -> Bool { match count_of(s) { Yes(_) -> True  No -> False } }
+fn comes_back(cx: RfC, n: String, at: String) -> Bool { match extra(cx) { RfX(_, _, _, rs, _, _, _, _) -> match names.get(rs, n) { Yes(ns) -> has_s(ns, at)  No -> False } } }
+fn lessens(cx: RfC, n: String, vs: List(RfV), fs: List(PvF), st: RfS, a: Int, b: Int) -> RfS {
+  match extra(cx) { RfX(_, _, _, _, _, _, at, avs) -> if !runs(cx) || !comes_back(cx, n, at) { st } else {
+    match ends_of(cx, at) { Yes(RfSpec(ns, Cons(Sp(EBinary(o, e, z), ca, cb), _))) -> match ends_of(cx, n) { Yes(RfSpec(ms, Cons(Sp(EBinary(_, d, _), _, _), _))) -> {
+      let rd = reading(cx)
+      match ev(rd, bind_all(ns, avs), fs, st, e) { RfR(was, fs2, st2) -> match ev(rd, bind_all(ms, vs), fs2, st2, d) { RfR(is, fs3, st3) ->
+        if prove.follows(fs3, prove.both(prove.le(prove.number(0), lin(was)), prove.lt(lin(is), lin(was)))) { st3 } else {
+          blame(st3, RfD(a, b, "`" <> at <> "` may not end", "nothing here says that the count gets less, and was not below 0", ca, cb, "what is counted", "count something that each call has less of, such as `ends(n - i)`, and test that it is not below 0")) } } }
+    }  _ -> st }  _ -> st }
+  } }
+}
+fn ending(cx: RfC, n: String, ps: List(Sp(Param)), b: Block, st: RfS) -> RfS {
+  match ends_of(cx, n) { No -> st  Yes(RfSpec(_, cs)) -> match extra(cx) { RfX(defs, _, _, _, _, es, _, _) -> {
+    let counts = has_count(ends_of(cx, n))
+    let t = names.put(others(cx, names.keys(es, Nil), n, counts, defs), "$ends", RfDef(Nil, Sp(b, 0, 0)))
+    match ok_block(if counts { names.put(t, "$less", RfDef(Nil, Sp(b, 0, 0))) } else { t }, n, of_params(param_names(ps), 0), Nil, b, Sure(True, places(param_names(ps), 0))) {
+      Sure(True, _) -> st
+      _ -> match cs { Cons(Sp(_, ca, cb), _) -> blame(st, RfD(ca, cb, "`" <> n <> "` is not seen to end", "it says that it does", 0 - 1, 0 - 1, "", if counts { "what it calls must say `ends` too, and be a function by name: not a `fn` it was given, a `handle` or an operation of an `effect`" } else { "each call of itself must be on a part of what it was given, or say what gets less: `ends(count)`; what it calls must say `ends` too" }))  Nil -> st }
+    } }
+  } }
+}
+fn others(cx: RfC, es: List(String), n: String, counts: Bool, acc: Names2(RfDef)) -> Names2(RfDef) {
+  match es { Nil -> acc  Cons(m, rest) -> others(cx, rest, n, counts, if comes_back(cx, m, n) && !(counts && has_count(ends_of(cx, m))) { acc } else { names.put(acc, m, RfDef(Nil, Sp(Block(Nil, No), 0, 0))) }) }
+}
+// The bodies of those, for what they reach.
+fn bodies(ds: List(Sp(Decl)), es: Names2(RfSpec), acc: Names2(RfDef)) -> Names2(RfDef) {
+  match ds { Nil -> acc  Cons(Sp(DFn(_, n, ps, _, _, b), _, _), rest) -> bodies(rest, es, if names.has(es, n) && !names.has(acc, n) { names.put(acc, n, RfDef(param_names(ps), b)) } else { acc })  Cons(_, rest) -> bodies(rest, es, acc) }
+}
+
+// What each such function's body, and what is said of its result, mention.
+fn reaches(ds: List(Sp(Decl)), defs: Names2(RfDef), gives: Names2(RfSpec), acc: Names2(List(String))) -> Names2(List(String)) {
+  match ds { Nil -> acc  Cons(Sp(DFn(_, f, _, _, _, _), _, _), rest) -> reaches(rest, defs, gives, if names.has(defs, f) { names.put(acc, f, reach(defs, gives, Cons(f, Nil), Nil)) } else { acc })  Cons(_, rest) -> reaches(rest, defs, gives, acc) }
+}
+fn has_s(xs: List(String), n: String) -> Bool { match xs { Nil -> False  Cons(x, rest) -> x == n || has_s(rest, n) } }
+fn reach(defs: Names2(RfDef), gives: Names2(RfSpec), todo: List(String), acc: List(String)) -> List(String) {
+  match todo { Nil -> acc  Cons(n, rest) -> if has_s(acc, n) { reach(defs, gives, rest, acc) } else {
+    let more = match names.get(gives, n) { No -> Nil  Yes(RfSpec(_, cs)) -> said(cs, Nil) }
+    reach(defs, gives, match names.get(defs, n) { No -> joined(more, rest)  Yes(RfDef(_, Sp(b, x, y))) -> said(Cons(Sp(EBlock(b), x, y), Nil), joined(more, rest)) }, Cons(n, acc)) } }
+}
+fn joined(xs: List(String), ys: List(String)) -> List(String) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, joined(rest, ys)) } }
+fn said(es: List(Sp(Expr)), acc: List(String)) -> List(String) { match es { Nil -> acc  Cons(e, rest) -> said(rest, check.refs_expr(e, Nil, acc)) } }
+// Whether what is said of `n`'s result may be used of a call that is only
+// read: not while the function looked at is what `n` rests on.
+fn apart(cx: RfC, n: String) -> Bool { match extra(cx) { RfX(ds, _, _, rs, _, _, at, _) -> names.has(ds, n) && (match names.get(rs, n) { Yes(ns) -> !has_s(ns, at)  No -> False }) } }
+fn looking_at(cx: RfC, n: String, vs: List(RfV)) -> RfC { match cx { RfC(t, ns, gs, ps, m, RfX(ds, cs, ss, rs, d, es, _, _)) -> RfC(t, ns, gs, ps, m, RfX(ds, cs, ss, rs, d, es, n, vs)) } }
+fn promised(cx: RfC, s: Maybe(RfSpec), vs: List(RfV), fs: List(PvF), st: RfS) -> RfT { match s { No -> RfT(Nil, fs, st)  Yes(RfSpec(ns, cs)) -> told_parts(reading(cx), bind_all(ns, vs), cs, fs, st) } }
+
+// Whether it is known which constructor's a value is.
+fn shaped(v: RfV, fs: List(PvF), st: RfS) -> Bool {
+  match v { RfCon(_, _, _) -> True  _ -> match st { RfS(_, ks, _, _) -> match names.get(ks, ".tag(" <> vkey(v) <> ")") { No -> False  Yes(i) -> has_tag(fs, i) } } }
+}
+fn has_tag(fs: List(PvF), i: Int) -> Bool { match fs { Nil -> False  Cons(PvEq(PvL(_, Cons(PvT(j, 1), Nil))), rest) -> j == i || has_tag(rest, i)  Cons(PvAnd(a, b), rest) -> has_tag(Cons(a, Cons(b, rest)), i)  Cons(_, rest) -> has_tag(rest, i) } }
+// What a call is, `w`, its definition's value, is what it goes by from here,
+// so that two calls that come to the same are the same; but not one that is
+// one of several, which has a number of its own each time, below 0.
+fn settles(v: RfV, w: RfV) -> RfV {
+  match w { RfInt(PvL(_, ts)) -> if of_several(ts) { v } else { w }  RfTruth(PvTrue) -> w  RfTruth(PvFalse) -> w  RfTruth(_) -> v  _ -> w }
+}
+fn of_several(ts: List(PvT)) -> Bool { match ts { Nil -> False  Cons(PvT(i, _), rest) -> i < 0 || of_several(rest) } }
+fn formed(st: RfS, m: Int, w: RfV) -> RfS { match st { RfS(n, ks, ds, RfK(ws, hs, os)) -> RfS(n, ks, ds, RfK(Cons(RfForm(m, w), ws), hs, os)) } }
+fn form(st: RfS, m: Int, v: RfV) -> RfV { match st { RfS(_, _, _, RfK(ws, _, _)) -> form_in(ws, m, v) } }
+fn form_in(ws: List(RfForm), m: Int, v: RfV) -> RfV { match ws { Nil -> v  Cons(RfForm(k, w), rest) -> if k == m { w } else { form_in(rest, m, v) } } }
+// The call `n(vs)`, `v`, is also what `n`'s body gives for `vs`; held where
+// that is not known to go one way.
+fn unfolded(cx: RfC, n: String, vs: List(RfV), v: RfV, fs: List(PvF), st: RfS) -> RfR {
+  match cx { RfC(t, ns, gs, ps, mode, RfX(defs, cs, ss, rs, deep, es, at, avs)) -> match names.get(defs, n) { No -> RfR(v, fs, st)  Yes(RfDef(params, Sp(body, ba, bb))) ->
+    match keyed(st, "put " <> n <> "(" <> vkeys(vs) <> ")") { RfI(m, st1) -> if is_put(fs, m) { RfR(settles(v, form(st1, m, v)), fs, st1) } else {
+      if deep <= 0 || !goes(cx, body, params, vs, fs, st1) { RfR(v, fs, held(cx, body, params, n, vs, v, st1)) } else {
+        let cx2 = RfC(t, ns, gs, ps, 2, RfX(defs, cs, ss, rs, deep - 1, es, at, avs))
+        match block(cx2, bind_all(params, vs), Cons(PvB(m, True), fs), st1, body) { RfR(w, fs2, st2) -> match described(cx, v, w, 3, st2) { RfO(d, st3) ->
+          RfR(settles(v, w), Cons(prove.both(alike(v, w), d), fs2), formed(st3, m, w)) } }
+      } } }
+  } }
+}
+// Whether its first `match` is on what is known, or it has none.
+fn goes(cx: RfC, b: Block, params: List(String), vs: List(RfV), fs: List(PvF), st: RfS) -> Bool { match turns_on(b, params, vs) { RfOn(_, "") -> True  RfOn(v, _) -> shaped(v, fs, st) } }
+// The parameter's value a body first matches on, and one of the constructors.
+type RfOn { RfOn(RfV, String) }
+fn turns_on(b: Block, params: List(String), vs: List(RfV)) -> RfOn {
+  match b { Block(_, Yes(Sp(EMatch(Sp(EVar(x), _, _), arms), _, _))) -> match find(bind_all(params, vs), x) { No -> RfOn(number_v(0), "")  Yes(v) -> RfOn(v, a_ctor(arms)) }
+    Block(_, Yes(Sp(EBlock(c), _, _))) -> turns_on(c, params, vs)
+    _ -> RfOn(number_v(0), "") }
+}
+fn a_ctor(arms: List(Sp(MatchArm))) -> String { match arms { Nil -> ""  Cons(Sp(MatchArm(Sp(PCtor(n, _), _, _), _), _, _), _) -> n  Cons(_, rest) -> a_ctor(rest) } }
+fn held(cx: RfC, b: Block, params: List(String), n: String, vs: List(RfV), v: RfV, st: RfS) -> RfS {
+  let st2 = match st { RfS(k, ks, ds, RfK(ws, hs, os)) -> if is_held(hs, n, vs) { st } else { RfS(k, ks, ds, RfK(ws, Cons(RfHeld(n, vs, v), hs), os)) } }
+  match turns_on(b, params, vs) { RfOn(_, "") -> st2  RfOn(w, c) -> match tag_of(cx, w, c, st2) { RfG(tag, _, k, st3) -> option(st3, each_tag(tag, 0, k)) } }
+}
+fn is_held(hs: List(RfHeld), n: String, vs: List(RfV)) -> Bool { match hs { Nil -> False  Cons(RfHeld(m, ws, _), rest) -> (m == n && vkeys(ws) == vkeys(vs)) || is_held(rest, n, vs) } }
+fn each_tag(tag: PvL, i: Int, k: Int) -> List(PvF) { if i >= k { Nil } else { Cons(prove.equal(tag, prove.number(i)), each_tag(tag, i + 1, k)) } }
+fn option(st: RfS, o: List(PvF)) -> RfS { match st { RfS(n, ks, ds, RfK(ws, hs, os)) -> RfS(n, ks, ds, RfK(ws, hs, Cons(o, os))) } }
+fn no_options(st: RfS) -> RfS { match st { RfS(n, ks, ds, RfK(ws, hs, _)) -> RfS(n, ks, ds, RfK(ws, hs, Nil)) } }
+fn options(st: RfS) -> List(List(PvF)) { match st { RfS(_, _, _, RfK(_, _, os)) -> os } }
+fn holds(st: RfS) -> List(RfHeld) { match st { RfS(_, _, _, RfK(_, hs, _)) -> hs } }
+
+// ---- A proof ------------------------------------------------------------------------------------
+//
+// What does not follow as it is may once more is known: the calls held are
+// looked at again, each with what its arguments are now known to be; then one
+// thing that would tell which way a call goes is taken each way it can be.
+
+type RfTry { RfTry(Bool, Int, RfS) }
+// `g` is what the condition `c` came to; `left`, how many more to try.
+fn proved(cx: RfC, env: List(RfB), c: Sp(Expr), g: PvF, fs0: List(PvF), st: RfS, deep: Int, left: Int) -> RfTry {
+  if left <= 0 { RfTry(False, 0, st) } else {
+    match woken(cx, prove.clean(fs0), st, 6) { RfR(_, fs, st1) -> { let fs1 = prove.clean(fs)
+      match prove.settles_in(fs1, g, left - 100 - rf_len(holds(st1), 0) * rf_len(fs1, 0) / 8) { PvU(ok, left1) -> if ok || left1 <= 0 { RfTry(ok, left1, st1) } else {
+      match firm(ev(cx, env, fs1, st1, c)) { RfR(v, fs2, st2) -> match woken(cx, fs2, st2, 6) { RfR(_, fs4, st3) -> { let fs3 = prove.clean(fs4)
+        match prove.settles_in(fs3, truth(v), left1) { PvU(ok2, left2) -> if ok2 || left2 <= 0 || deep <= 0 { RfTry(ok2, left2, st3) } else {
+          match undecided(rf_rev(options(st3), Nil), fs3) { Nil -> RfTry(False, left2, st3)  o -> each_way(cx, env, c, g, o, fs3, st3, match o { Cons(_, Nil) -> deep  _ -> deep - 1 }, left2) }
+        } } } } }
+      } } }
+    } }
+  }
+fn each_way(cx: RfC, env: List(RfB), c: Sp(Expr), g: PvF, o: List(PvF), fs: List(PvF), st: RfS, deep: Int, left: Int) -> RfTry {
+  match o { Nil -> RfTry(True, left, st)  Cons(f, rest) -> match proved(cx, env, c, g, Cons(f, fs), st, deep, left) { RfTry(ok, left2, st2) -> if ok { each_way(cx, env, c, g, rest, fs, as_before(st, st2), deep, left2) } else { RfTry(False, left2, st2) } } }
+}
+// What was held on the way before is not on this one.
+fn as_before(old: RfS, st: RfS) -> RfS { match old { RfS(_, _, _, k) -> match st { RfS(n, ks, ds, _) -> RfS(n, ks, ds, k) } } }
+fn undecided(os: List(List(PvF)), fs: List(PvF)) -> List(PvF) { match os { Nil -> Nil  Cons(o, rest) -> if o == Nil || any_decided(o, fs) { undecided(rest, fs) } else { the_one(o, o, fs) } } }
+fn any_decided(o: List(PvF), fs: List(PvF)) -> Bool { match o { Nil -> False  Cons(f, rest) -> prove.decided(fs, f) == 1 || any_decided(rest, fs) } }
+// Only the one that follows, where one does: then it is a fact by itself, as
+// `goes` looks for it.
+fn the_one(todo: List(PvF), o: List(PvF), fs: List(PvF)) -> List(PvF) { match todo { Nil -> o  Cons(f, rest) -> if prove.soon(fs, f) { Cons(f, Nil) } else { the_one(rest, o, fs) } } }
+// The calls held, with what is known now, until nothing more comes of it.
+fn woken(cx: RfC, fs: List(PvF), st: RfS, n: Int) -> RfR {
+  if n <= 0 || holds(st) == Nil { RfR(number_v(0), fs, st) } else {
+    let fs1 = prove.opened(fs)
+    match wake_all(cx, prove.sames(fs1), holds(st), fs1, st) { RfR(v, fs2, st2) -> if rf_len(fs2, 0) == rf_len(fs, 0) { RfR(v, fs2, st2) } else { woken(cx, fs2, st2, n - 1) } }
+  }
+}
+fn wake_all(cx: RfC, es: List(PvL), hs: List(RfHeld), fs: List(PvF), st: RfS) -> RfR {
+  match hs { Nil -> RfR(number_v(0), fs, st)
+    Cons(RfHeld(n, vs, v), rest) -> {
+      let ws = as_same(es, vs)
+      if vkeys(ws) == vkeys(vs) { match unfolded(cx, n, vs, v, fs, st) { RfR(_, fs2, st2) -> wake_all(cx, es, rest, fs2, st2) } } else {
+        // The same function of the same is the same.
+        if is_part(n) { match ws { Nil -> wake_all(cx, es, rest, fs, st)  Cons(w, _) -> match part(st, n, w) { RfI(i, st1) -> { let f = alike(v, RfInt(prove.unknown(i)))
+          wake_all(cx, es, rest, if is_known(fs, f) { fs } else { Cons(f, fs) }, st1) } } } } else {
+        match keyed(st, n <> "(" <> vkeys(ws) <> ")") { RfI(i, st1) -> {
+          let w = if is_truth(v) && !is_one(v) { RfTruth(PvB(i, True)) } else { RfInt(prove.unknown(i)) }
+          let f = alike(v, w)
+          match unfolded(cx, n, ws, w, if is_known(fs, f) { fs } else { Cons(f, fs) }, st1) { RfR(_, fs2, st2) -> wake_all(cx, es, rest, fs2, st2) } } } }
+      } }
+  }
+}
+fn as_same(es: List(PvL), vs: List(RfV)) -> List(RfV) { match vs { Nil -> Nil  Cons(v, rest) -> Cons(match v { RfInt(l) -> RfInt(prove.put(es, l))  RfCon(i, _, _) -> (match prove.put(es, prove.unknown(i)) { PvL(0, Cons(PvT(j, 1), Nil)) -> if i == j { v } else { RfInt(prove.unknown(j)) }  _ -> v })  _ -> v }, as_same(es, rest)) } }
 
 // ---- The module -------------------------------------------------------------------------
 
@@ -451,7 +889,15 @@ fn dump(ds: List(RfD), b: Buffer, full: Bool) -> Buffer {
 // Its diagnostics in the dump form, for the driver: "" for none.
 pub fn diagnostics(m: Module, recs: List(Rec), full: Bool) -> String {
   if !has_any(m) { "" } else { match m { Module(_, ds) -> match core.build(recs, rec_count(recs, 0)) { Built(tab, _) -> {
-    let cx = RfC(tab, specs(ds, "needs$", names.empty()), specs(ds, "gives$", names.empty()), pures(ds, names.empty()), False)
-    match functions(cx, ds, RfS(0, names.empty(), Nil)) { RfS(_, _, out) -> buffer.finish(dump(rf_rev(out, Nil), buffer.new(), full)) }
+    let needs = specs(ds, "needs$", names.empty())
+    let gives = specs(ds, "gives$", names.empty())
+    let ends = specs(ds, "ends$", names.empty())
+    let ps = pures(ds, names.empty())
+    let defs = sure(ds, ps, needs, names.empty())
+    let cx = RfC(tab, needs, gives, ps, 0, RfX(defs, ctors(ds, names.empty()), solids(ds, names.empty()), reaches(ds, bodies(ds, ends, defs), gives, names.empty()), 24, ends, "", Nil))
+    match functions(cx, ds, RfS(0, names.empty(), Nil, RfK(Nil, Nil, Nil))) { RfS(_, _, out, _) -> buffer.finish(dump(rf_rev(out, Nil), buffer.new(), full)) }
   } } } }
 }
+
+fn facts(fs: List(PvF)) -> String { match fs { Nil -> ""  Cons(f, r) -> "\\n   " <> fkey(f) <> facts(r) } }
+fn hds(fs: List(RfHeld)) -> String { match fs { Nil -> ""  Cons(RfHeld(n, vs, v), r) -> "\\n   HELD " <> n <> "(" <> vkeys(vs) <> ") is " <> vkey(v) <> hds(r) } }

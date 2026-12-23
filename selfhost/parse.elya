@@ -1692,14 +1692,15 @@ fn parse_fn(borrow ts: Array(Token), src: String, s: State, is_pub: Bool) -> Rea
 fn parse_where(borrow ts: Array(Token), src: String, s: State, acc: List(Sp(Stmt))) -> Read(List(Sp(Stmt))) {
   if no_stmts(acc) && !(peek(ts, src, s) == 24 && text_at(ts, src, s) == "where") { Read(Nil, s) } else {
     let s = bump(ts, src, s)
+    // Spec 2026-12-23-elya-proofs: `where needs, .. gives what, holds, after, ends`.
+    if peek(ts, src, s) == 24 && text_at(ts, src, s) == "ends" && word_ends(ts, src, bump(ts, src, s)) {
+      match ends_count(ts, src, bump(ts, src, s), start_at(ts, src, s), end_at(ts, src, s)) { Failed(s) -> Failed(s)  Read(e, s) -> where_more(ts, src, s, Cons(cond_stmt("ends", e), acc)) }
+    } else { if peek(ts, src, s) == 24 && text_at(ts, src, s) == "gives" && word_gives(ts, src, bump(ts, src, s)) { given(ts, src, bump(ts, src, s), acc) } else {
     // Not `Num(a)`: a condition on values (spec 2026-12-24-elya-refinement).
     if !(peek(ts, src, s) == 25 && tk(ts, src, state_pos(s) + 1) == 59 && tk(ts, src, state_pos(s) + 2) == 24 && tk(ts, src, state_pos(s) + 3) == 60) {
       match parse_expr(ts, src, s, 0, False) {
         Failed(s) -> Failed(s)
-        Read(e, s) -> {
-          let st = Sp(SExpr(Sp(ECall(Sp(EQualified("$cond", "test"), sp_start(e), sp_end(e)), Cons(e, Nil)), sp_start(e), sp_end(e))), sp_start(e), sp_end(e))
-          if peek(ts, src, s) == 57 { parse_where(ts, src, s, Cons(st, acc)) } else { Read(rev(Cons(st, acc)), s) }
-        }
+        Read(e, s) -> where_more(ts, src, s, Cons(cond_stmt(if any_gives(acc) { "gives" } else { "test" }, e), acc))
       }
     } else {
     match decl_upper(ts, src, s, "expected a class's name after `where`") {
@@ -1712,13 +1713,33 @@ fn parse_where(borrow ts: Array(Token), src: String, s: State, acc: List(Sp(Stmt
             Failed(s) -> Failed(s)
             Read(_, s) -> {
               let st = Sp(SExpr(Sp(ECall(Sp(EQualified("$where", sp_node(c) <> "." <> sp_node(v)), sp_start(c), sp_end(v)), Nil), sp_start(c), sp_end(v))), sp_start(c), sp_end(v))
-              if peek(ts, src, s) == 57 { parse_where(ts, src, s, Cons(st, acc)) } else { Read(rev(Cons(st, acc)), s) }
+              where_more(ts, src, s, Cons(st, acc))
             }
           }
         }
       }
-    } }
+    } } } }
   }
+}
+fn cond_stmt(kind: String, e: Sp(Expr)) -> Sp(Stmt) { Sp(SExpr(Sp(ECall(Sp(EQualified("$cond", kind), sp_start(e), sp_end(e)), Cons(e, Nil)), sp_start(e), sp_end(e))), sp_start(e), sp_end(e)) }
+fn where_more(borrow ts: Array(Token), src: String, s: State, acc: List(Sp(Stmt))) -> Read(List(Sp(Stmt))) {
+  if peek(ts, src, s) == 57 { parse_where(ts, src, s, acc) } else {
+    if peek(ts, src, s) == 24 && text_at(ts, src, s) == "gives" { given(ts, src, bump(ts, src, s), acc) } else { Read(rev(acc), s) } }
+}
+// The first after `gives`; the rest are too.
+fn given(borrow ts: Array(Token), src: String, s: State, acc: List(Sp(Stmt))) -> Read(List(Sp(Stmt))) {
+  match parse_expr(ts, src, s, 0, False) { Failed(s) -> Failed(s)  Read(e, s) -> where_more(ts, src, s, Cons(cond_stmt("gives", e), acc)) }
+}
+fn any_gives(ss: List(Sp(Stmt))) -> Bool { match ss { Nil -> False  Cons(Sp(SExpr(Sp(ECall(Sp(EQualified("$cond", "gives"), _, _), _), _, _)), _, _), _) -> True  Cons(_, rest) -> any_gives(rest) } }
+// `ends` and `gives` are words only here, and only where a name could not be:
+// `ends` before a `(`, a `,` or the body, `gives` before a condition.
+fn word_ends(borrow ts: Array(Token), src: String, s: State) -> Bool { let k = peek(ts, src, s)  k == 59 || k == 57 || k == 61 || text_at(ts, src, s) == "gives" }
+fn word_gives(borrow ts: Array(Token), src: String, s: State) -> Bool { let k = peek(ts, src, s)  k == 47 || (k >= 0 && k <= 25) || k == 54 || k == 59 }
+// `ends(count)` is carried as `count >= 0`, `ends` as `True`.
+fn ends_count(borrow ts: Array(Token), src: String, s: State, a: Int, b: Int) -> Read(Sp(Expr)) {
+  if peek(ts, src, s) != 59 { Read(Sp(EBool(True), a, b), s) } else {
+    match parse_expr(ts, src, bump(ts, src, s), 0, False) { Failed(s) -> Failed(s)
+      Read(e, s) -> match decl_expect(ts, src, s, 60, "expected `)`") { Failed(s) -> Failed(s)  Read(_, s) -> Read(Sp(EBinary(">=", e, Sp(EInt(0), a, b)), a, sp_end(e) + 1), s) } } }
 }
 fn no_stmts(xs: List(Sp(Stmt))) -> Bool { match xs { Nil -> True  _ -> False } }
 fn with_where(cs: List(Sp(Stmt)), body: Sp(Block)) -> Sp(Block) {
@@ -1734,7 +1755,8 @@ fn where_markers(d: Sp(Decl), acc: List(Sp(Decl))) -> List(Sp(Decl)) {
   match d { Sp(DFn(_, n, ps, _, ret, Sp(Block(ss, _), _, _)), _, _) -> {
     let cs = conditions(ss)
     let named = has_param(ps, "result")
-    condition_marker("gives$" <> n, ps, Yes(ret), if named { Nil } else { about_result(cs, True) }, condition_marker("needs$" <> n, ps, No, if named { cs } else { about_result(cs, False) }, markers_of(n, ss, acc)))
+    let said = conditions_as("gives", ss)
+    condition_marker("ends$" <> n, ps, No, conditions_as("ends", ss), condition_marker("gives$" <> n, ps, if named { No } else { Yes(ret) }, if named { said } else { append_exprs(about_result(cs, True), said) }, condition_marker("needs$" <> n, ps, No, if named { cs } else { about_result(cs, False) }, markers_of(n, ss, acc))))
   }  _ -> acc }
 }
 // ---- Conditions (spec 2026-12-24-elya-refinement C1) -----------------------
@@ -1742,9 +1764,11 @@ fn where_markers(d: Sp(Decl), acc: List(Sp(Decl))) -> List(Sp(Decl)) {
 // `needs$f`, with f's parameters, or of `gives$f`, with `result` too, whose
 // body is them all. The parameters' spans are the conditions' own (from where
 // the first starts, ending before it), as the checker records types by span.
-fn conditions(ss: List(Sp(Stmt))) -> List(Sp(Expr)) {
-  match ss { Nil -> Nil  Cons(Sp(SExpr(Sp(ECall(Sp(EQualified("$cond", _), _, _), Cons(e, _)), _, _)), _, _), rest) -> Cons(e, conditions(rest))  Cons(st, rest) -> if is_where(st) { conditions(rest) } else { Nil } }
+fn conditions(ss: List(Sp(Stmt))) -> List(Sp(Expr)) { conditions_as("test", ss) }
+fn conditions_as(kind: String, ss: List(Sp(Stmt))) -> List(Sp(Expr)) {
+  match ss { Nil -> Nil  Cons(Sp(SExpr(Sp(ECall(Sp(EQualified("$cond", k), _, _), Cons(e, _)), _, _)), _, _), rest) -> if k == kind { Cons(e, conditions_as(kind, rest)) } else { conditions_as(kind, rest) }  Cons(st, rest) -> if is_where(st) { conditions_as(kind, rest) } else { Nil } }
 }
+fn append_exprs(xs: List(Sp(Expr)), ys: List(Sp(Expr))) -> List(Sp(Expr)) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, append_exprs(rest, ys)) } }
 fn has_param(ps: List(Sp(Param)), n: String) -> Bool { match ps { Nil -> False  Cons(Sp(Param(m, _, _), _, _), rest) -> m == n || has_param(rest, n) } }
 fn about_result(cs: List(Sp(Expr)), want: Bool) -> List(Sp(Expr)) { match cs { Nil -> Nil  Cons(c, rest) -> if says_result(c) == want { Cons(c, about_result(rest, want)) } else { about_result(rest, want) } } }
 fn says_result(e: Sp(Expr)) -> Bool {

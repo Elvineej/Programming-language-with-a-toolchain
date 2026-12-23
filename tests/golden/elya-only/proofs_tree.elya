@@ -1,0 +1,16 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// What is put in a search tree is there, and it stays one
+// (spec 2026-12-23-elya-proofs).
+type Tree { Leaf, Node(Tree, Int, Tree) }
+fn above(n: Int, t: Tree) -> Bool { match t { Leaf -> True  Node(l, x, r) -> n < x && above(n, l) && above(n, r) } }
+fn below(n: Int, t: Tree) -> Bool { match t { Leaf -> True  Node(l, x, r) -> x < n && below(n, l) && below(n, r) } }
+fn ordered(t: Tree) -> Bool { match t { Leaf -> True  Node(l, x, r) -> below(x, l) && above(x, r) && ordered(l) && ordered(r) } }
+fn has(n: Int, t: Tree) -> Bool { match t { Leaf -> False  Node(l, x, r) -> n == x || has(n, l) || has(n, r) } }
+fn add_above(m: Int, n: Int, t: Tree) -> Unit where m < n, above(m, t) gives above(m, add(n, t)) { match t { Leaf -> Unit  Node(l, x, r) -> { add_above(m, n, l)  add_above(m, n, r) } } }
+fn add_below(m: Int, n: Int, t: Tree) -> Unit where n < m, below(m, t) gives below(m, add(n, t)) { match t { Leaf -> Unit  Node(l, x, r) -> { add_below(m, n, l)  add_below(m, n, r) } } }
+fn add(n: Int, t: Tree) -> Tree { match t { Leaf -> Node(Leaf, n, Leaf)  Node(l, x, r) -> if n < x { Node(add(n, l), x, r) } else { if n > x { Node(l, x, add(n, r)) } else { t } } } }
+fn stays(n: Int, t: Tree) -> Unit where ordered(t) gives ordered(add(n, t)), has(n, add(n, t)) {
+  match t { Leaf -> Unit  Node(l, x, r) -> if n < x { add_below(x, n, l)  stays(n, l) } else { if n > x { add_above(x, n, r)  stays(n, r) } else { Unit } } }
+}
+pub fn main() { if has(4, add(4, add(9, add(2, Leaf)))) && !has(5, add(4, Leaf)) { io.println("ok") } else { io.println("wrong") } }

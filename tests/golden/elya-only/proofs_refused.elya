@@ -1,0 +1,17 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Claims that are not so, or not shown (spec 2026-12-23-elya-proofs).
+type List(a) { Nil, Cons(a, List(a)) }
+fn len(xs: List(a)) -> Int { match xs { Nil -> 0  Cons(_, r) -> 1 + len(r) } }
+fn append(xs: List(a), ys: List(a)) -> List(a) { match xs { Nil -> ys  Cons(x, r) -> Cons(x, append(r, ys)) } }
+fn more(x: Int) -> Int { more(x) + 1 }
+// Drops an item.
+fn drops(xs: List(a), ys: List(a)) -> List(a) where len(result) == len(xs) + len(ys) { match xs { Nil -> ys  Cons(_, r) -> drops(r, ys) } }
+// Not so of two different lists.
+fn swaps(xs: List(Int), ys: List(Int)) -> Unit where gives append(xs, ys) == append(ys, xs), ends { match xs { Nil -> Unit  Cons(_, r) -> swaps(r, ys) } }
+// So, but it takes `lens` below to see.
+fn no_steps(xs: List(Int), ys: List(Int)) -> Unit where gives len(append(xs, ys)) == len(xs) + len(ys) { Unit }
+// `more` never gives anything, so nothing follows from its body.
+fn absurd(x: Int) -> Unit where gives 1 == 2 { if more(x) == 3 { Unit } else { Unit } }
+fn lens(xs: List(Int), ys: List(Int)) -> Unit where gives len(append(xs, ys)) == len(xs) + len(ys), ends { match xs { Nil -> Unit  Cons(_, r) -> lens(r, ys) } }
+pub fn main() { io.println("not reached") }

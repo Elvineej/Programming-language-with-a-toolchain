@@ -1,0 +1,18 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Those that may not finish (spec 2026-12-23-elya-proofs).
+type List(a) { Nil, Cons(a, List(a)) }
+fn a1(n: Int) -> Int where ends { a1(n - 1) }
+fn a2(n: Int) -> Int where ends(n) { a2(n - 1) }
+fn a3(n: Int) -> Int where ends(n) { if n == 0 { 0 } else { a3(n - 1) } }
+fn a4(f: fn(Int) -> Int) -> Int where ends { f(1) }
+fn a5(n: Int) -> Int where ends { b5(n) }
+fn b5(n: Int) -> Int where ends { a5(n) }
+fn a6(n: Int) -> Int where ends { c6(n) }
+fn c6(n: Int) -> Int { c6(n) }
+fn a7(xs: List(Int)) -> Int where ends { match xs { Nil -> 0  Cons(x, r) -> a7(Cons(x, r)) } }
+fn a8(n: Int, m: Int) -> Int where ends(n) { if n > 0 && m > 0 { a8(n - m, m) } else { if n > 0 { a8(n, m + 1) } else { 0 } } }
+fn a9(xs: List(Int), ys: List(Int)) -> Int where ends { match xs { Nil -> 0  Cons(_, r) -> a9(ys, r) } }
+fn thm(n: Int) -> Unit where gives n == n + 1, ends { thm(n) }
+fn p1(gives: Int, ends: Int) -> Int where gives > 0, ends > 0, result > 1 { gives + ends }
+pub fn main() { io.println("bad") }

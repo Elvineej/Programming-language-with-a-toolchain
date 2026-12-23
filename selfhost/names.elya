@@ -25,5 +25,6 @@ fn insert(t: Names2(a), n: String, x: a, h: Int) -> Names2(a) {
     }
   }
 }
+pub fn keys(t: Names2(a), acc: List(String)) -> List(String) { match t { NmTip -> acc  NmBin(_, n, _, l, r) -> keys(l, Cons(n, keys(r, acc))) } }
 pub fn has(t: Names2(a), n: String) -> Bool { match get(t, n) { No -> False  Yes(_) -> True } }
 pub fn of_list(ns: List(String), t: Names2(Bool)) -> Names2(Bool) { match ns { Nil -> t  Cons(n, rest) -> of_list(rest, put(t, n, True)) } }

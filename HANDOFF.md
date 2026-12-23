@@ -50,6 +50,9 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
 - **Results off the heap** (spec 2026-12-23-elya-returned-values): `selfhost/returns.elya`, after
   inlining and before the CPS passes: a function called where its result is taken apart gets a
   copy that leaves the fields in `@elya_ret`.
+- **Proofs** (spec 2026-12-23-elya-proofs): conditions may call pure functions that surely
+  finish, whose bodies `refine.elya` puts for the calls (held calls, congruence, case splits in
+  `proved`); `gives`, `ends`, `ends(count)`; calls that only prove are dropped (`without`).
 - **Dependent types** (spec 2026-12-23-elya-dependent): `fn fill(n: Int, x: a) -> Vec(n, a)`,
   `Some(n: Int, Vec(n, a))`; `if n == 0` tells its branches (`dep_*` in check.elya); sizes are
   erased after mono (`selfhost/sized.elya`), `$dyn` where only the program knows one.
