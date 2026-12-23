@@ -1,0 +1,144 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Which vectors are held in registers (spec 2026-12-23-elya-vector-registers):
+// a function's parameter, or a `let`, all of whose uses are operands of
+// `vector.*` operations, arguments for such parameters, or the result.
+import parse / {IO}
+import check / {IO}
+import core / {IO}
+import names / {IO}
+
+
+pub fn at(t: Names2(List(Bool)), f: String) -> List(Bool) { match names.get(t, f) { Yes(bs) -> bs  No -> Nil } }
+fn vr_has(xs: List(String), n: String) -> Bool { match xs { Nil -> False  Cons(x, rest) -> x == n || vr_has(rest, n) } }
+fn vr_op(n: String) -> Bool { string.length(n) > 7 && string.slice(n, 0, 7) == "vector." }
+fn vr_ty(e: CExpr) -> Bool { match e { CExpr(_, _, TCon("Vector", _), _) -> True  _ -> False } }
+fn vr_max(a: Int, b: Int) -> Int { if a > b { a } else { b } }
+
+// How `x` is used in `e`: 0 not at all, 1 as above, 2 in another way. `tail`:
+// `e` is the function's result. `bnd`: the names bound around it, which a
+// function's name may be.
+fn how(t: Names2(List(Bool)), x: String, bnd: List(String), e: CExpr, tail: Bool) -> Int {
+  match e {
+    CExpr(_, _, _, k) -> match k {
+      KLit(_) -> 0
+      KVar(n) -> if n != x { 0 } else { if tail { 0 } else { 2 } }
+      KBuiltin(n, args) -> if vr_op(n) { how_operands(t, x, bnd, args) } else { how_all(t, x, bnd, args) }
+      KApp(CExpr(_, _, _, KVar(f)), args) -> if f == x { 2 } else { how_args(t, x, bnd, if vr_has(bnd, f) { Nil } else { at(t, f) }, args) }
+      KApp(f, args) -> vr_max(how(t, x, bnd, f, False), how_all(t, x, bnd, args))
+      KCtor(_, args) -> how_all(t, x, bnd, args)
+      KPrim(_, args) -> how_all(t, x, bnd, args)
+      KLet(n, v, b) -> vr_max(how(t, x, bnd, v, False), if n == x { 0 } else { how(t, x, Cons(n, bnd), b, tail) })
+      KIf(c, a, b) -> vr_max(how(t, x, bnd, c, False), vr_max(how(t, x, bnd, a, tail), how(t, x, bnd, b, tail)))
+      KMatch(sc, arms) -> vr_max(how(t, x, bnd, sc, False), how_arms(t, x, bnd, arms, tail))
+      // What outlives the function's frame, or may run more than once.
+      KLambda(_, b) -> if vr_in(x, b) { 2 } else { 0 }
+      KHandle(b, _, cs, r) -> if vr_in(x, b) || vr_in_clauses(x, cs) || (match r { No -> False  Yes(CRet(_, rb)) -> vr_in(x, rb) }) { 2 } else { 0 }
+      KResume(v) -> if vr_in(x, v) { 2 } else { 0 }
+      KPerform(_, _, _, args) -> if vr_in_all(x, args) { 2 } else { 0 }
+    }
+  }
+}
+fn how_all(t: Names2(List(Bool)), x: String, bnd: List(String), es: List(CExpr)) -> Int {
+  match es { Nil -> 0  Cons(e, rest) -> vr_max(how(t, x, bnd, e, False), how_all(t, x, bnd, rest)) }
+}
+// `x` where a vector's value is wanted.
+fn how_reg(t: Names2(List(Bool)), x: String, bnd: List(String), e: CExpr) -> Int {
+  match e { CExpr(_, _, _, KVar(n)) -> if n == x { 1 } else { 0 }  _ -> how(t, x, bnd, e, False) }
+}
+fn how_operands(t: Names2(List(Bool)), x: String, bnd: List(String), es: List(CExpr)) -> Int {
+  match es { Nil -> 0  Cons(e, rest) -> vr_max(if vr_ty(e) { how_reg(t, x, bnd, e) } else { how(t, x, bnd, e, False) }, how_operands(t, x, bnd, rest)) }
+}
+fn how_args(t: Names2(List(Bool)), x: String, bnd: List(String), rs: List(Bool), es: List(CExpr)) -> Int {
+  match es {
+    Nil -> 0
+    Cons(e, rest) -> match rs {
+      Cons(True, more) -> vr_max(how_reg(t, x, bnd, e), how_args(t, x, bnd, more, rest))
+      Cons(False, more) -> vr_max(how(t, x, bnd, e, False), how_args(t, x, bnd, more, rest))
+      Nil -> how_all(t, x, bnd, es)
+    }
+  }
+}
+fn how_arms(t: Names2(List(Bool)), x: String, bnd: List(String), arms: List(CArm), tail: Bool) -> Int {
+  match arms {
+    Nil -> 0
+    Cons(CArm(p, b), rest) -> { let ns = vr_names(p, Nil)  vr_max(if vr_has(ns, x) { 0 } else { how(t, x, vr_onto(ns, bnd), b, tail) }, how_arms(t, x, bnd, rest, tail)) }
+  }
+}
+fn vr_onto(xs: List(String), ys: List(String)) -> List(String) { match xs { Nil -> ys  Cons(x, rest) -> vr_onto(rest, Cons(x, ys)) } }
+fn vr_names(p: CPat, acc: List(String)) -> List(String) {
+  match p { QVar(n) -> Cons(n, acc)  QCtor(_, ps) -> vr_names_all(ps, acc)  _ -> acc }
+}
+fn vr_names_all(ps: List(CPat), acc: List(String)) -> List(String) { match ps { Nil -> acc  Cons(p, rest) -> vr_names_all(rest, vr_names(p, acc)) } }
+// Whether the name is anywhere in it, another variable's or not.
+fn vr_in(x: String, e: CExpr) -> Bool {
+  match e {
+    CExpr(_, _, _, k) -> match k {
+      KLit(_) -> False
+      KVar(n) -> n == x
+      KBuiltin(_, xs) -> vr_in_all(x, xs)
+      KApp(f, xs) -> vr_in(x, f) || vr_in_all(x, xs)
+      KCtor(_, xs) -> vr_in_all(x, xs)
+      KPrim(_, xs) -> vr_in_all(x, xs)
+      KLet(_, v, b) -> vr_in(x, v) || vr_in(x, b)
+      KIf(c, a, b) -> vr_in(x, c) || vr_in(x, a) || vr_in(x, b)
+      KMatch(sc, arms) -> vr_in(x, sc) || vr_in_arms(x, arms)
+      KLambda(_, b) -> vr_in(x, b)
+      KHandle(b, _, cs, r) -> vr_in(x, b) || vr_in_clauses(x, cs) || (match r { No -> False  Yes(CRet(_, rb)) -> vr_in(x, rb) })
+      KResume(v) -> vr_in(x, v)
+      KPerform(_, _, _, xs) -> vr_in_all(x, xs)
+    }
+  }
+}
+fn vr_in_all(x: String, es: List(CExpr)) -> Bool { match es { Nil -> False  Cons(e, rest) -> vr_in(x, e) || vr_in_all(x, rest) } }
+fn vr_in_arms(x: String, arms: List(CArm)) -> Bool { match arms { Nil -> False  Cons(CArm(_, b), rest) -> vr_in(x, b) || vr_in_arms(x, rest) } }
+fn vr_in_clauses(x: String, cs: List(CClause)) -> Bool { match cs { Nil -> False  Cons(CClause(_, _, _, b), rest) -> vr_in(x, b) || vr_in_clauses(x, rest) } }
+
+// Whether the `let` of `x` may be one, `b` being its body. Its result is not
+// known to be the function's, so `x` alone there is another use.
+pub fn let_ok(t: Names2(List(Bool)), x: String, bnd: List(String), b: CExpr) -> Bool { how(t, x, bnd, b, False) == 1 }
+
+// ---- The parameters ------------------------------------------------------------
+
+// Every parameter that is a vector of 64 bytes at most is one until a use
+// says not; one that is not may make another's use another, so again until
+// nothing changes.
+fn vr_small(t: Ty) -> Bool {
+  match t {
+    TCon("Vector", Cons(TB(1), Cons(TCon(k, Nil), Nil))) -> vr_num(k, 0, 0) <= 8
+    TCon("Vector", Cons(TB(6), Cons(TCon(k, Nil), Nil))) -> vr_num(k, 0, 0) <= 16
+    _ -> False
+  }
+}
+fn vr_num(s: String, i: Int, acc: Int) -> Int { if i == string.length(s) { acc } else { vr_num(s, i + 1, acc * 10 + string.byte_at(s, i) - 48) } }
+fn vr_firsts(ps: List(CParam)) -> List(Bool) { match ps { Nil -> Nil  Cons(CParam(_, t), rest) -> Cons(vr_small(t), vr_firsts(rest)) } }
+pub fn any(bs: List(Bool)) -> Bool { match bs { Nil -> False  Cons(b, rest) -> b || any(rest) } }
+fn vr_pnames(ps: List(CParam)) -> List(String) { match ps { Nil -> Nil  Cons(CParam(n, _), rest) -> Cons(n, vr_pnames(rest)) } }
+// The functions with such a parameter; `skip` those in CPS, whose calls pass
+// words.
+fn vr_cands(fs: List(CFn), skip: List(String)) -> List(CFn) {
+  match fs { Nil -> Nil  Cons(CFn(n, ps, b), rest) -> if any(vr_firsts(ps)) && !vr_has(skip, n) { Cons(CFn(n, ps, b), vr_cands(rest, skip)) } else { vr_cands(rest, skip) } }
+}
+fn vr_table(fs: List(CFn), acc: Names2(List(Bool))) -> Names2(List(Bool)) {
+  match fs { Nil -> acc  Cons(CFn(n, ps, _), rest) -> vr_table(rest, names.put(acc, n, vr_firsts(ps))) }
+}
+type VStep { VStep(Names2(List(Bool)), Bool) }
+fn vr_params(t: Names2(List(Bool)), ps: List(CParam), all: List(String), bs: List(Bool), b: CExpr) -> List(Bool) {
+  match ps { Nil -> Nil  Cons(CParam(n, _), rest) -> match bs {
+    Nil -> Nil
+    Cons(was, more) -> Cons(was && how(t, n, all, b, True) == 1, vr_params(t, rest, all, more, b))
+  } }
+}
+fn vr_same(a: List(Bool), b: List(Bool)) -> Bool { match a { Nil -> True  Cons(x, xr) -> match b { Nil -> True  Cons(y, yr) -> x == y && vr_same(xr, yr) } } }
+fn vr_step(t: Names2(List(Bool)), fs: List(CFn), acc: Names2(List(Bool)), changed: Bool) -> VStep {
+  match fs {
+    Nil -> VStep(acc, changed)
+    Cons(CFn(n, ps, b), rest) -> {
+      let was = at(t, n)
+      let now = vr_params(t, ps, vr_pnames(ps), was, b)
+      vr_step(t, rest, names.put(acc, n, now), changed || !vr_same(was, now))
+    }
+  }
+}
+fn vr_fix(t: Names2(List(Bool)), fs: List(CFn)) -> Names2(List(Bool)) { match vr_step(t, fs, names.empty(), False) { VStep(t2, again) -> if again { vr_fix(t2, fs) } else { t2 } } }
+pub fn params(fs: List(CFn), skip: List(String)) -> Names2(List(Bool)) { let cs = vr_cands(fs, skip)  vr_fix(vr_table(cs, names.empty()), cs) }

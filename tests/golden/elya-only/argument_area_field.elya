@@ -1,0 +1,7 @@
+// A parametric type's field may be a function of more than three parameters,
+// which the argument records did not allow (spec 2026-12-23-elya-argument-area).
+type Op(a) { Op(fn(a, a, a, a) -> a) }
+fn run4(o: Op(a), x: a, y: a) -> a { match o { Op(f) -> f(x, y, x, y) } }
+pub fn main() / {IO} -> Unit {
+  io.println(run4(Op(fn(a, b, c, d) { a <> b <> c <> d }), "l", "r") <> int.to_string(run4(Op(fn(a, b, c, d) { a - b * c + d }), 5, 3)))
+}

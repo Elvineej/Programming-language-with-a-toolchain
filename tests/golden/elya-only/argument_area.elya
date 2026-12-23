@@ -1,0 +1,38 @@
+// Arguments after the third go through the program's own words, not a record
+// (spec 2026-12-23-elya-argument-area).
+type List(a) { Nil, Cons(a, List(a)) }
+type Five { Five(Int, String, Bool, Float, List(Int)) }
+effect Log { fn log(s: String) -> Int }
+fn show(xs: List(Int)) -> String { match xs { Nil -> "."  Cons(x, r) -> int.to_string(x) <> "," <> show(r) } }
+fn yes(b: Bool) -> String { if b { "T" } else { "F" } }
+fn eight(a: Int, s: String, b: Bool, f: Float, xs: List(Int), t: String, c: Bool, n: Int) -> String {
+  if n == 0 { int.to_string(a) <> s <> yes(b) <> float.to_string(f) <> show(xs) <> t <> yes(c) } else { other(t, a + n, c, xs, f +. 0.5, b, s <> "'", n - 1) }
+}
+fn other(s: String, a: Int, c: Bool, xs: List(Int), f: Float, b: Bool, t: String, n: Int) -> String {
+  if n == 0 { "o" <> eight(a, s, c, f, xs, t, b, 0) } else { eight(a, s, !b, f, Cons(n, xs), t, c, n - 1) }
+}
+fn sum5(a: Int, b: Int, c: Int, d: Int, e: Int) -> Int { a + 10 * b + 100 * c + 1000 * d + 10000 * e }
+fn apply5(f: fn(Int, Int, Int, Int, Int) -> Int) -> Int { f(1, 2, f(1, 1, 1, 1, 1), f(0, 0, 0, 0, 1), 5) }
+fn deep(n: Int, a: List(Int), b: List(Int), c: List(Int), d: List(Int)) -> Int {
+  if n == 0 { len(a) + 10 * len(b) + 100 * len(c) + 1000 * len(d) } else { 1 + deep(n - 1, Cons(n, d), a, b, Cons(n, Cons(n, c))) }
+}
+fn len(xs: List(Int)) -> Int { match xs { Nil -> 0  Cons(_, r) -> 1 + len(r) } }
+fn told(a: Int, b: String, c: String, d: Bool, e: List(Int), f: Int) -> Int {
+  if f == 0 { log(b <> c <> yes(d) <> show(e)) + a } else { let k = log(c)  told(a + k, c, b <> int.to_string(k), !d, Cons(k, e), f - 1) }
+}
+fn each(g: fn(Int, String, Bool, List(Int)) / {Log} -> Int) / {Log} -> Int { g(1, "x", True, Cons(1, Nil)) + g(2, "y", False, Nil) }
+pub fn main() / {IO} -> Unit {
+  io.println(eight(1, "s", True, 0.25, Cons(9, Nil), "t", False, 5))
+  io.println(int.to_string(sum5(1, 2, sum5(3, 0, 0, 0, 0), sum5(0, 0, 0, 0, sum5(1, 0, 0, 0, 0)), 5)))
+  io.println(int.to_string(apply5(sum5)))
+  let k = 7
+  let w = "w"
+  io.println(int.to_string(apply5(fn(a, b, c, d, e) { sum5(e, d, c, b, a) + k + string.length(w) })))
+  io.println(int.to_string(deep(9, Nil, Nil, Nil, Nil)))
+  let made = fn(f: fn(Int, String, Bool, Float, List(Int)) -> Five) { f(4, "five", True, 1.5, Cons(5, Cons(6, Nil))) }
+  match made(Five) { Five(a, s, b, f, xs) -> io.println(int.to_string(a) <> s <> yes(b) <> float.to_string(f) <> show(xs)) }
+  let r = handle { told(0, "b", "c", True, Nil, 4) + each(fn(a, s, b, xs) { log(s) + told(a, s, w, b, xs, 1) + len(xs) }) } with {
+    log(s) -> { io.println("log " <> s)  resume(string.length(s)) }
+  }
+  io.println(int.to_string(r))
+}

@@ -18,6 +18,7 @@ import rows / {IO}
 import any / {IO}
 import resolve / {IO}
 import names / {IO}
+import vecregs / {IO}
 
 fn rev_onto(xs: List(a), acc: List(a)) -> List(a) {
   match xs { Nil -> acc  Cons(x, rest) -> rev_onto(rest, Cons(x, acc)) }
@@ -26,7 +27,9 @@ fn rev(xs: List(a)) -> List(a) { rev_onto(xs, Nil) }
 
 // ---- Types ------------------------------------------------------------------
 
-type LTy { LI64, LI1, LPtr, LNone }
+// `LVec`: a vector in a register, by its LLVM type; only a name bound to one
+// and an argument for one are (spec 2026-12-23-elya-vector-registers).
+type LTy { LI64, LI1, LPtr, LNone, LVec(String) }
 fn lt_of(t: Ty) -> LTy {
   match t {
     TB(0) -> LI64
@@ -48,7 +51,7 @@ fn lt_of(t: Ty) -> LTy {
   }
 }
 fn lt_text(t: LTy) -> String {
-  match t { LI64 -> "i64"  LI1 -> "i1"  LPtr -> "ptr"  LNone -> "?" }
+  match t { LI64 -> "i64"  LI1 -> "i1"  LPtr -> "ptr"  LNone -> "?"  LVec(v) -> v }
 }
 
 // ---- Refusal: the stage's fragment -----------------------------------------
@@ -276,15 +279,6 @@ fn all_literal(ts: List(Ty)) -> Bool { match ts { Nil -> True  Cons(t, rest) -> 
 fn main_type(fs: List(CFn)) -> LTy {
   match fs { Nil -> LNone  Cons(CFn(n, _, CExpr(_, _, t, _)), rest) -> if n == "main" { lt_of(t) } else { main_type(rest) } }
 }
-fn check_generics(gs: List(CGeneric)) -> Stage {
-  match gs { Nil -> InStage  Cons(CGeneric(_, _, cs), rest) -> first(if wide_fields(cs) { Outside("a parametric type's field of a function of more than three parameters") } else { InStage }, check_generics(rest)) }
-}
-// A record is a ground type, so a parametric type's field cannot need one.
-fn wide_fn(t: Ty) -> Bool {
-  match t { TFn(ps, _, r) -> len_tys(ps, 0) > 3 || wide_fns(ps) || wide_fn(r)  TCon(_, xs) -> wide_fns(xs)  _ -> False }
-}
-fn wide_fns(ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> wide_fn(t) || wide_fns(rest) } }
-fn wide_fields(cs: List(CCtor)) -> Bool { match cs { Nil -> False  Cons(CCtor(_, fs), rest) -> wide_fns(fs) || wide_fields(rest) } }
 // Every constructor built or matched is declared: the emitter's lookup has
 // no failure of its own (E5b's operation types are declared by the pass
 // that makes them).
@@ -322,7 +316,7 @@ fn known_in(ns: Names2(Bool), e: CExpr) -> Bool {
 fn known_arms(ns: Names2(Bool), arms: List(CArm)) -> Bool { match arms { Nil -> True  Cons(CArm(p, b), rest) -> known_pat(ns, p) && known_in(ns, b) && known_arms(ns, rest) } }
 fn known_clauses(ns: Names2(Bool), cs: List(CClause)) -> Bool { match cs { Nil -> True  Cons(CClause(_, _, _, b), rest) -> known_in(ns, b) && known_clauses(ns, rest) } }
 fn check_module(m: CModule) -> Stage {
-  match m { CModule(ts, gs, fs) -> first(check_generics(gs), first(check_fns(fs, names.of_list(fn_names(fs), names.empty()), fs), first(check_effects_marked(fs), first(instances_ok(ts, gs, fs), ctors_known(names.of_list(ctor_names(ts, gs), names.empty()), fs))))) }
+  match m { CModule(ts, gs, fs) -> first(check_fns(fs, names.of_list(fn_names(fs), names.empty()), fs), first(check_effects_marked(fs), first(instances_ok(ts, gs, fs), ctors_known(names.of_list(ctor_names(ts, gs), names.empty()), fs)))) }
 }
 
 // ---- Emission state ---------------------------------------------------------
@@ -376,8 +370,10 @@ type EffCx { EffCx(List(String), List(EffOp), Int, Int) }
 // Whether a string literal is a constant of the program (`static`, spec
 // 2026-12-23-elya-faster-collector F5): a board's flash is not always read by
 // the byte, so there it is copied to the heap as it is reached.
-// The signatures by function; the constructors by name and type key too.
-type ESigs { ESigs(Names2(ESig), Names2(CInfo)) }
+// The signatures by function; the constructors by name and type key too; the
+// parameters that are vectors in registers.
+type ESigs { ESigs(Names2(ESig), Names2(CInfo), Names2(List(Bool))) }
+fn cx_vecs(cx: ECx) -> Names2(List(Bool)) { match cx { ECx(ESigs(_, _, v), _, _, _, _, _) -> v } }
 type ECx { ECx(ESigs, List(CInfo), Int, EffCx, List(RNode), Bool) }
 fn cx_sigs(cx: ECx) -> ESigs { match cx { ECx(ss, _, _, _, _, _) -> ss } }
 fn stag(cx: ECx) -> String { match cx { ECx(_, _, t, _, _, _) -> int.to_string(t) } }
@@ -411,8 +407,8 @@ fn bound(env: List(EBind), n: String) -> Bool {
   match env { Nil -> False  Cons(EBind(m, _), rest) -> m == n || bound(rest, n) }
 }
 fn is_fn(cx: ECx, n: String) -> Bool { has_sig(cx_sigs(cx), n) }
-fn has_sig(sigs: ESigs, n: String) -> Bool { match sigs { ESigs(t, _) -> names.has(t, n) } }
-fn sig_of(sigs: ESigs, n: String) -> ESig { match sigs { ESigs(t, _) -> match names.get(t, n) { Yes(s) -> s  No -> ESig(n, Nil, LI64) } } }
+fn has_sig(sigs: ESigs, n: String) -> Bool { match sigs { ESigs(t, _, _) -> names.has(t, n) } }
+fn sig_of(sigs: ESigs, n: String) -> ESig { match sigs { ESigs(t, _, _) -> match names.get(t, n) { Yes(s) -> s  No -> ESig(n, Nil, LI64) } } }
 fn ctor_ix(cs: List(CInfo), t: Names2(CInfo)) -> Names2(CInfo) { match cs { Nil -> t  Cons(CInfo(n, k, g, fs), rest) -> ctor_ix(rest, names.put(t, n <> " " <> k, CInfo(n, k, g, fs))) } }
 
 // ---- Expressions ------------------------------------------------------------
@@ -682,6 +678,41 @@ fn emit_args(cx: ECx, env: List(EBind), pend: List(Val), xs: List(CExpr), em: Em
     Cons(x, rest) -> match emit(cx, env, rev_onto(acc, pend), x, em) { Gotv(v, em2) -> emit_args(cx, env, pend, rest, em2, Cons(v, acc)) }
   }
 }
+// ---- Arguments (spec 2026-12-23-elya-argument-area) ----------------------------
+//
+// A call passes three values as LLVM's arguments; the others go through
+// `@elya_args`, words of the program's own: stored just before the call,
+// loaded first of all by the function called, so nothing comes between and
+// nothing is allocated. win64 cannot guarantee a tail call to a function of
+// more arguments than its registers hold. A vector always goes there.
+fn by_area(i: Int, t: LTy) -> Bool { i >= 3 || (match t { LVec(_) -> True  _ -> False }) }
+fn area_at(k: Int) -> String { if k == 0 { "@elya_args" } else { "getelementptr (i64, ptr @elya_args, i64 " <> int.to_string(k) <> ")" } }
+fn area_words(t: LTy) -> Int { match t { LVec(v) -> vec_words(v)  _ -> 1 } }
+// `<4 x double>`'s words, `<3 x float>`'s.
+fn vec_words(v: String) -> Int { let n = digits_at(v, 1, 0)  if string.byte_at(v, string.length(v) - 2) == 116 { (n + 1) / 2 } else { n } }
+linear type Sent { Sent(List(Val), Emit) }
+fn send(vs: List(Val), i: Int, k: Int, acc: List(Val), em: Emit) -> Sent {
+  match vs {
+    Nil -> Sent(rev(acc), em)
+    Cons(Val(v, t), rest) -> if by_area(i, t) {
+      send(rest, i + 1, k + area_words(t), acc, line(em, "store " <> lt_text(t) <> " " <> v <> ", ptr " <> area_at(k) <> ", align 8"))
+    } else { send(rest, i + 1, k, Cons(Val(v, t), acc), em) }
+  }
+}
+// The same of a function's parameters `%p0`..: its LLVM parameters, and the
+// loads of the others.
+type Given { Given(String, List(String)) }
+fn given(ts: List(LTy), i: Int, k: Int, text: String, pre: List(String)) -> Given {
+  match ts {
+    Nil -> Given(text, rev(pre))
+    Cons(t, rest) -> {
+      let v = "%p" <> int.to_string(i)
+      if by_area(i, t) { given(rest, i + 1, k + area_words(t), text, Cons(v <> " = load " <> lt_text(t) <> ", ptr " <> area_at(k) <> ", align 8", pre)) } else {
+        given(rest, i + 1, k, (if text == "" { "" } else { text <> ", " }) <> lt_text(t) <> " " <> v, pre)
+      }
+    }
+  }
+}
 fn arg_list(vs: List(Val)) -> String {
   match vs { Nil -> ""  Cons(Val(s, t), Nil) -> lt_text(t) <> " " <> s  Cons(Val(s, t), rest) -> lt_text(t) <> " " <> s <> ", " <> arg_list(rest) }
 }
@@ -884,6 +915,7 @@ fn vec_index(em: Emit, i: String, n: Int) -> Emit {
 fn vec(cx: ECx, env: List(EBind), pend: List(Val), x: CExpr, em: Emit) -> Gotv {
   let vt = vt_of(ty_of(x))
   match x {
+    CExpr(_, _, _, KVar(n)) -> match if bound(env, n) { lookup(env, n) } else { Val("", LNone) } { Val(v, LVec(_)) -> Gotv(Val(v, LI64), em)  _ -> vec_load(cx, env, pend, x, vt, em) }
     CExpr(_, _, _, KBuiltin(n, args)) -> if is_vector(n) { vec_op(cx, env, pend, string.slice(n, 7, string.length(n)), args, vt, em) } else { vec_load(cx, env, pend, x, vt, em) }
     _ -> vec_load(cx, env, pend, x, vt, em)
   }
@@ -971,15 +1003,40 @@ fn vector_builtin(cx: ECx, env: List(EBind), pend: List(Val), whole: CExpr, n: S
     } } }
   } else {
     let vt = vt_of(ty_of(whole))
-    match vec(cx, env, pend, whole, em) { Gotv(Val(v, _), em2) -> match vt { VT(e, k) ->
-      match rooted(em2, roots(env, pend, Nil), "call ptr @elya_vector_new(i64 " <> stag(cx) <> ", i64 " <> int.to_string(if e == "float" { (k + 1) / 2 } else { k }) <> ")", LPtr) {
-        Gotv(Val(p, _), em3) -> match assign(em3, "getelementptr i64, ptr " <> p <> ", i64 1", LPtr) {
-          Gotv(Val(d, _), em4) -> Gotv(Val(p, LPtr), line(em4, "store " <> vt_text(vt) <> " " <> v <> ", ptr " <> d <> ", align 8"))
-        }
-      }
-    } }
+    match vec(cx, env, pend, whole, em) { Gotv(Val(v, _), em2) -> box_vec(cx, env, pend, vt, v, em2) }
   } } }
 }
+// A vector's object made of its value.
+fn box_vec(cx: ECx, env: List(EBind), pend: List(Val), vt: VT, v: String, em: Emit) -> Gotv {
+  match vt { VT(e, k) ->
+    match rooted(em, roots(env, pend, Nil), "call ptr @elya_vector_new(i64 " <> stag(cx) <> ", i64 " <> int.to_string(if e == "float" { (k + 1) / 2 } else { k }) <> ")", LPtr) {
+      Gotv(Val(p, _), em2) -> match assign(em2, "getelementptr i64, ptr " <> p <> ", i64 1", LPtr) {
+        Gotv(Val(d, _), em3) -> Gotv(Val(p, LPtr), line(em3, "store " <> vt_text(vt) <> " " <> v <> ", ptr " <> d <> ", align 8"))
+      }
+    }
+  }
+}
+// The value a `let` binds: a vector operation's stays in a register when
+// every use wants it there.
+fn let_value(cx: ECx, env: List(EBind), pend: List(Val), n: String, v: CExpr, b: CExpr, em: Emit) -> Gotv {
+  match if is_vec_op(v) && vecregs.let_ok(cx_vecs(cx), n, env_names(env), b) { Yes(vt_text(vt_of(ty_of(v)))) } else { No } {
+    Yes(t) -> match vec(cx, env, pend, v, em) { Gotv(Val(x, _), em2) -> Gotv(Val(x, LVec(t)), em2) }
+    No -> emit(cx, env, pend, v, em)
+  }
+}
+fn is_vec_op(e: CExpr) -> Bool { match e { CExpr(_, _, TCon("Vector", _), KBuiltin(n, _)) -> is_vector(n) && n != "vector.store"  _ -> False } }
+fn env_names(env: List(EBind)) -> List(String) { match env { Nil -> Nil  Cons(EBind(n, _), rest) -> Cons(n, env_names(rest)) } }
+// A direct call's arguments, `lts` the function's parameters.
+fn direct_args(cx: ECx, env: List(EBind), pend: List(Val), lts: List(LTy), xs: List(CExpr), em: Emit, acc: List(Val)) -> Gotvs {
+  match xs {
+    Nil -> Gotvs(rev(acc), em)
+    Cons(x, rest) -> match lts {
+      Cons(LVec(t), more) -> match vec(cx, env, rev_onto(acc, pend), x, em) { Gotv(Val(v, _), em2) -> direct_args(cx, env, pend, more, rest, em2, Cons(Val(v, LVec(t)), acc)) }
+      _ -> match emit(cx, env, rev_onto(acc, pend), x, em) { Gotv(v, em2) -> direct_args(cx, env, pend, match lts { Nil -> Nil  Cons(_, more) -> more }, rest, em2, Cons(v, acc)) }
+    }
+  }
+}
+fn fn_lts(cx: ECx, f: String) -> List(LTy) { match sig_of(cx_sigs(cx), f) { ESig(_, ps, _) -> ps } }
 fn tail_exprs(xs: List(CExpr)) -> List(CExpr) { match xs { Nil -> Nil  Cons(_, rest) -> rest } }
 // A small float's word as a `double`.
 fn small_double(em: Emit, k: String, a: String) -> Gotv {
@@ -1127,12 +1184,14 @@ fn emit(cx: ECx, env: List(EBind), pend: List(Val), e: CExpr, em: Emit) -> Gotv 
     CExpr(_, _, t, k) -> match k {
       KLit(LStr(v)) -> str_lit(cx, em, roots(env, pend, Nil), v)
       KLit(l) -> Gotv(Val(lit_value(l), lt_of(t)), em)
-      KVar(n) -> if bound(env, n) || !is_fn(cx, n) { Gotv(lookup(env, n), em) } else { fn_value(cx, env, pend, n, em) }
+      KVar(n) -> if bound(env, n) || !is_fn(cx, n) {
+        match lookup(env, n) { Val(v, LVec(_)) -> box_vec(cx, env, pend, vt_of(t), v, em)  v -> Gotv(v, em) }
+      } else { fn_value(cx, env, pend, n, em) }
       KLambda(ps, body) -> lambda(cx, env, pend, ps, body, t, em)
       // Not narrowed here: a `let` in an operand's place (an argument, a
       // condition, a scrutinee) has siblings its body cannot name that the
       // scope still roots. Only a tail's `let` is narrowed (`emit_tail`).
-      KLet(n, v, b) -> match emit(cx, env, pend, v, em) { Gotv(val, em2) -> emit(cx, Cons(EBind(n, val), env), pend, b, em2) }
+      KLet(n, v, b) -> match let_value(cx, env, pend, n, v, b, em) { Gotv(val, em2) -> emit(cx, Cons(EBind(n, val), env), pend, b, em2) }
       KPrim(op, Cons(a, Cons(b, Nil))) -> match emit(cx, env, pend, a, em) {
         Gotv(va, em2) -> match emit(cx, env, Cons(va, pend), b, em2) { Gotv(vb, em3) -> prim(cx, env, pend, op, is_string(a), is_float(a), va, vb, em3) }
       }
@@ -1151,8 +1210,8 @@ fn emit(cx: ECx, env: List(EBind), pend: List(Val), e: CExpr, em: Emit) -> Gotv 
       }
       KBuiltin(n, args) -> if is_vector(n) { vector_builtin(cx, env, pend, e, n, args, em) } else { match emit_args(cx, env, pend, args, em, Nil) { Gotvs(vs, em2) -> builtin(cx, env, pend, n, args, t, vs, em2) } }
       KApp(CExpr(_, _, _, KVar(f)), args) -> if bound(env, f) || !is_fn(cx, f) { closure_call(cx, env, pend, e, em, No) } else {
-        match emit_args(cx, env, pend, args, em, Nil) {
-          Gotvs(vs, em2) -> match sig_of(cx_sigs(cx), f) { ESig(_, _, r) -> rooted(em2, roots(env, pend, vs), "call tailcc " <> lt_text(r) <> " @elya." <> f <> "(" <> arg_list(vs) <> ")", r) }
+        match direct_args(cx, env, pend, fn_lts(cx, f), args, em, Nil) {
+          Gotvs(vs, em2) -> match send(vs, 0, 0, Nil, em2) { Sent(sent, em3) -> match sig_of(cx_sigs(cx), f) { ESig(_, _, r) -> rooted(em3, roots(env, pend, vs), "call tailcc " <> lt_text(r) <> " @elya." <> f <> "(" <> arg_list(sent) <> ")", r) } }
         }
       }
       KApp(_, _) -> closure_call(cx, env, pend, e, em, No)
@@ -1198,7 +1257,7 @@ fn emit_tail_in(cx: ECx, env: List(EBind), e: CExpr, lives: Lives, em: Emit, r: 
       KLet(n, v, b) -> match lives_for(lives, e) {
         LvLet(own, needs, more) -> {
           let after = live_env(env, needs, Nil)
-          match emit(cx, live_env(env, own, Nil), env_vals(after, Nil), v, em) { Gotv(val, em2) -> emit_tail_in(cx, Cons(EBind(n, val), after), b, more, em2, r) }
+          match let_value(cx, live_env(env, own, Nil), env_vals(after, Nil), n, v, b, em) { Gotv(val, em2) -> emit_tail_in(cx, Cons(EBind(n, val), after), b, more, em2, r) }
         }
         _ -> unknown_end(em)
       }
@@ -1213,10 +1272,10 @@ fn emit_tail_in(cx: ECx, env: List(EBind), e: CExpr, lives: Lives, em: Emit, r: 
         Gotv(sv, em2) -> match emit_arms(cx, env, Nil, sv, ty_of(sc), arms, em2, "", Nil, TDir(r)) { Arms(_, em3) -> em3 }
       }
       KApp(CExpr(_, _, _, KVar(f)), args) -> if bound(env, f) || !is_fn(cx, f) { match closure_call(cx, env, Nil, e, em, Yes(r)) { Gotv(_, em2) -> em2 } } else {
-        match emit_args(cx, env, Nil, args, em, Nil) {
-          Gotvs(vs, em2) -> match fresh(em2) {
-            Fresh1(v, em3) -> line(line(em3, v <> " = musttail call tailcc " <> lt_text(r) <> " @elya." <> f <> "(" <> arg_list(vs) <> ")"), "ret " <> lt_text(r) <> " " <> v)
-          }
+        match direct_args(cx, env, Nil, fn_lts(cx, f), args, em, Nil) {
+          Gotvs(vs, em2) -> match send(vs, 0, 0, Nil, em2) { Sent(sent, em2b) -> match fresh(em2b) {
+            Fresh1(v, em3) -> line(line(em3, v <> " = musttail call tailcc " <> lt_text(r) <> " @elya." <> f <> "(" <> arg_list(sent) <> ")"), "ret " <> lt_text(r) <> " " <> v)
+          } }
         }
       }
       KApp(_, _) -> match closure_call(cx, env, Nil, e, em, Yes(r)) { Gotv(_, em2) -> em2 }
@@ -1237,13 +1296,15 @@ fn closure_call(cx: ECx, env: List(EBind), pend: List(Val), e: CExpr, em: Emit, 
           Fresh1(cp, em4) -> match fresh(line(em4, cp <> " = getelementptr i64, ptr " <> vtext(clo) <> ", i64 1")) {
             Fresh1(cw, em5) -> match fresh(line(em5, cw <> " = load i64, ptr " <> cp)) {
               Fresh1(code, em6) -> {
-                let em7 = line(em6, code <> " = inttoptr i64 " <> cw <> " to ptr")
+                let em6b = line(em6, code <> " = inttoptr i64 " <> cw <> " to ptr")
                 let r = lt_of(t)
-                let call = "tailcc " <> lt_text(r) <> " " <> code <> "(" <> arg_list(Cons(clo, vs)) <> ")"
+                match send(vs, 0, 0, Nil, em6b) { Sent(sent, em7) -> {
+                let call = "tailcc " <> lt_text(r) <> " " <> code <> "(" <> arg_list(Cons(clo, sent)) <> ")"
                 match tail {
                   Yes(rt) -> match fresh(em7) { Fresh1(v, em8) -> Gotv(Val(v, rt), line(line(em8, v <> " = musttail call " <> call), "ret " <> lt_text(rt) <> " " <> v)) }
                   No -> rooted(em7, roots(env, pend, Cons(clo, vs)), "call " <> call, r)
                 }
+                } }
               }
             }
           }
@@ -1373,7 +1434,7 @@ fn ctor_info(cs: List(CInfo), n: String, key: String) -> CInfo {
 fn type_key(t: Ty) -> String {
   match t { TCon(_, Nil) -> ""  _ -> mono.key_of(t) }
 }
-fn cx_ctor(cx: ECx, n: String, t: Ty) -> CInfo { match cx { ECx(ESigs(_, ix), _, _, _, _, _) -> {
+fn cx_ctor(cx: ECx, n: String, t: Ty) -> CInfo { match cx { ECx(ESigs(_, ix, _), _, _, _, _, _) -> {
   let key = type_key(t)
   match names.get(ix, n <> " " <> key) { Yes(c) -> c  No -> CInfo(n, key, 0, Nil) }
 } } }
@@ -1504,18 +1565,25 @@ fn emit_arms(cx: ECx, env: List(EBind), pend: List(Val), sv: Val, st: Ty, arms: 
 fn param_lts(ps: List(CParam)) -> List(LTy) {
   match ps { Nil -> Nil  Cons(CParam(_, t), rest) -> Cons(lt_of(t), param_lts(rest)) }
 }
-fn sigs_of(fs: List(CFn), acc: Names2(ESig)) -> Names2(ESig) {
-  match fs { Nil -> acc  Cons(CFn(n, ps, CExpr(_, _, t, _)), rest) -> sigs_of(rest, names.put(acc, n, ESig(n, param_lts(ps), lt_of(t)))) }
+// The same with the function's vectors in registers.
+fn reg_lts(ps: List(CParam), rs: List(Bool)) -> List(LTy) {
+  match ps { Nil -> Nil  Cons(CParam(_, t), rest) -> match rs {
+    Cons(r, more) -> Cons(if r { LVec(vt_text(vt_of(t))) } else { lt_of(t) }, reg_lts(rest, more))
+    Nil -> param_lts(ps)
+  } }
 }
-type Hdr { Hdr(String, List(EBind)) }
-fn header(ps: List(CParam), i: Int, text: String, env: List(EBind)) -> Hdr {
-  match ps {
-    Nil -> Hdr(text, env)
-    Cons(CParam(n, t), rest) -> {
-      let v = "%p" <> int.to_string(i)
-      header(rest, i + 1, if i == 0 { lt_text(lt_of(t)) <> " " <> v } else { text <> ", " <> lt_text(lt_of(t)) <> " " <> v }, Cons(EBind(n, Val(v, lt_of(t))), env))
-    }
-  }
+fn sigs_of(fs: List(CFn), vs: Names2(List(Bool)), acc: Names2(ESig)) -> Names2(ESig) {
+  match fs { Nil -> acc  Cons(CFn(n, ps, CExpr(_, _, t, _)), rest) -> sigs_of(rest, vs, names.put(acc, n, ESig(n, reg_lts(ps, vecregs.at(vs, n)), lt_of(t)))) }
+}
+// A function's parameters `%p0`..: their text, what they bind, the loads
+// of those that come by `@elya_args`.
+type Hdr { Hdr(String, List(EBind), List(String)) }
+fn header(ps: List(CParam), lts: List(LTy)) -> Hdr { match given(lts, 0, 0, "", Nil) { Given(text, pre) -> Hdr(text, param_env(ps, lts, 0, Nil), pre) } }
+fn param_env(ps: List(CParam), lts: List(LTy), i: Int, env: List(EBind)) -> List(EBind) {
+  match ps { Nil -> env  Cons(CParam(n, _), rest) -> match lts {
+    Nil -> env
+    Cons(lt, more) -> param_env(rest, more, i + 1, Cons(EBind(n, Val("%p" <> int.to_string(i), lt)), env))
+  } }
 }
 fn define(cx: ECx, name: String, text: String, r: LTy, env: List(EBind), body: CExpr, pre: List(String), em: Emit) -> Emit {
   match em {
@@ -1560,16 +1628,6 @@ fn load_from(caps: List(EBind), base: String, i: Int, pre: List(String), env: Li
     }
   }
 }
-fn wrapper_params(ps: List(LTy), i: Int, text: String, args: List(Val)) -> Hdr2 {
-  match ps {
-    Nil -> Hdr2(text, rev(args))
-    Cons(t, rest) -> {
-      let v = "%p" <> int.to_string(i)
-      wrapper_params(rest, i + 1, text <> ", " <> lt_text(t) <> " " <> v, Cons(Val(v, t), args))
-    }
-  }
-}
-type Hdr2 { Hdr2(String, List(Val)) }
 fn take_job(em: Emit) -> Job1 {
   match em {
     Emit(b, n, l, Mx(cs, js, rws, lk, ws, fr), k) -> match js {
@@ -1582,15 +1640,15 @@ linear type Job1 { Job1(Maybe(LJob), Emit) }
 fn drain_jobs(cx: ECx, em: Emit) -> Emit {
   match take_job(em) {
     Job1(No, em2) -> em2
-    Job1(Yes(LamJob(i, cps, ps, body, caps, r)), em2) -> match header(ps, 0, "", Nil) {
-      Hdr(text, penv) -> match load_caps(caps, 2, Nil, penv, em2) {
+    Job1(Yes(LamJob(i, cps, ps, body, caps, r)), em2) -> match header(ps, param_lts(ps)) {
+      Hdr(text, penv, given_pre) -> match load_caps(caps, 2, Nil, penv, em2) {
         Loaded(pre, env, em3) -> {
           let head = if text == "" { "ptr %clo" } else { "ptr %clo, " <> text }
           // An effectful lambda (E3) has the CPS convention, by its type
           // (Rust's closure.rs): its continuation one more parameter.
           drain_jobs(cx, if cps {
-            define_mode(cx, "elya$lam." <> int.to_string(i), head <> ", ptr %k", LI64, Cons(EBind("$kont", Val("%k", LPtr)), env), body, pre, em3, TCps)
-          } else { define(cx, "elya$lam." <> int.to_string(i), head, r, env, body, pre, em3) })
+            define_mode(cx, "elya$lam." <> int.to_string(i), head <> ", ptr %k", LI64, Cons(EBind("$kont", Val("%k", LPtr)), env), body, rev_onto(rev(given_pre), pre), em3, TCps)
+          } else { define(cx, "elya$lam." <> int.to_string(i), head, r, env, body, rev_onto(rev(given_pre), pre), em3) })
         }
       }
     }
@@ -1603,26 +1661,42 @@ fn drain_jobs(cx: ECx, em: Emit) -> Emit {
       }
     }
     Job1(Yes(HandJob(i, cps, body, cs, ret, saved, bt)), em2) -> drain_jobs(cx, handler_fns(cx, i, cps, body, cs, ret, saved, bt, em2))
+    // A function used as a value: its code with a closure first, which it
+    // does not read, and every vector as its object.
     Job1(Yes(WrapJob(f)), em2) -> match sig_of(cx_sigs(cx), f) {
-      ESig(_, ps, r) -> match wrapper_params(ps, 0, "ptr %clo", Nil) {
-        Hdr2(text, args) -> match em2 {
-          // A CPS function's wrapper passes the continuation on.
-          Emit(b, k, l, mx, sk) -> if is_cps(cx, f) {
-            drain_jobs(cx, Emit(text_out(b, "define tailcc i64 @elya$wrap." <> f <> "(" <> text <> ", ptr %k) {\nentry:\n  %r = musttail call tailcc i64 @elya." <> f <> "(" <> arg_list(rev_onto(rev(args), Cons(Val("%k", LPtr), Nil))) <> ")\n  ret i64 %r\n}\n\n"), k, l, mx, sk))
-          } else { drain_jobs(cx, Emit(text_out(b, "define tailcc " <> lt_text(r) <> " @elya$wrap." <> f <> "(" <> text <> ") {\nentry:\n  %r = musttail call tailcc " <> lt_text(r) <> " @elya." <> f <> "(" <> arg_list(args) <> ")\n  ret " <> lt_text(r) <> " %r\n}\n\n"), k, l, mx, sk)) }
+      ESig(_, ps, r) -> match given(as_objects(ps), 0, 0, "", Nil) {
+        Given(text, pre) -> {
+          let cps = is_cps(cx, f)
+          let rt = if cps { "i64" } else { lt_text(r) }
+          let em3 = lines(raw(em2, "define tailcc " <> rt <> " @elya$wrap." <> f <> "(ptr %clo" <> (if text == "" { "" } else { ", " <> text }) <> (if cps { ", ptr %k" } else { "" }) <> ") {\nentry:\n"), pre)
+          match wrap_args(ps, 0, Nil, em3) { Gotvs(vs, em4) -> match send(vs, 0, 0, Nil, em4) { Sent(sent, em5) ->
+            drain_jobs(cx, match line(line(em5, "%r = musttail call tailcc " <> rt <> " @elya." <> f <> "(" <> arg_list(if cps { rev_onto(rev(sent), Cons(Val("%k", LPtr), Nil)) } else { sent }) <> ")"), "ret " <> rt <> " %r") {
+              Emit(b, k, l, mx, sk) -> Emit(end_fn(b, False), k, l, mx, sk)
+            })
+          } }
         }
       }
     }
   }
 }
+fn as_objects(ts: List(LTy)) -> List(LTy) { match ts { Nil -> Nil  Cons(LVec(_), rest) -> Cons(LPtr, as_objects(rest))  Cons(t, rest) -> Cons(t, as_objects(rest)) } }
+fn wrap_args(ts: List(LTy), i: Int, acc: List(Val), em: Emit) -> Gotvs {
+  match ts {
+    Nil -> Gotvs(rev(acc), em)
+    Cons(LVec(t), rest) -> match assign(em, "getelementptr i64, ptr %p" <> int.to_string(i) <> ", i64 1", LPtr) { Gotv(Val(d, _), em2) ->
+      match assign(em2, "load " <> t <> ", ptr " <> d <> ", align 8", LVec(t)) { Gotv(v, em3) -> wrap_args(rest, i + 1, Cons(v, acc), em3) }
+    }
+    Cons(t, rest) -> wrap_args(rest, i + 1, Cons(Val("%p" <> int.to_string(i), t), acc), em)
+  }
+}
 fn emit_fns(cx: ECx, fs: List(CFn), em: Emit) -> Emit {
   match fs {
     Nil -> em
-    Cons(CFn(n, ps, body), rest) -> match header(ps, 0, "", Nil) {
-      Hdr(text, env) -> emit_fns(cx, rest, drain_jobs(cx, if is_cps(cx, n) {
+    Cons(CFn(n, ps, body), rest) -> match header(ps, reg_lts(ps, vecregs.at(cx_vecs(cx), n))) {
+      Hdr(text, env, pre) -> emit_fns(cx, rest, drain_jobs(cx, if is_cps(cx, n) {
         // A CPS function: its continuation one more parameter (D14).
-        define_mode(cx, "elya." <> n, if text == "" { "ptr %k" } else { text <> ", ptr %k" }, LI64, Cons(EBind("$kont", Val("%k", LPtr)), env), body, Nil, em, TCps)
-      } else { define(cx, "elya." <> n, text, ty_lt(body), env, body, Nil, em) }))
+        define_mode(cx, "elya." <> n, if text == "" { "ptr %k" } else { text <> ", ptr %k" }, LI64, Cons(EBind("$kont", Val("%k", LPtr)), env), body, pre, em, TCps)
+      } else { define(cx, "elya." <> n, text, ty_lt(body), env, body, pre, em) }))
     }
   }
 }
@@ -2433,9 +2507,9 @@ fn cps_closure_call(cx: ECx, env: List(EBind), callee: CExpr, args: List(CExpr),
   match emit(cx, env, Nil, callee, em) {
     Gotv(clo, em2) -> match emit_args(cx, env, Cons(clo, Nil), args, em2, Nil) {
       Gotvs(vs, em3) -> match load_field(em3, vtext(clo), 1, TB(3)) {
-        Gotv(Val(code, _), em4) -> match fresh(em4) {
-          Fresh1(r, em5) -> line(line(em5, r <> " = musttail call tailcc i64 " <> code <> "(" <> arg_list(Cons(clo, rev_onto(rev(vs), Cons(lookup(env, "$kont"), Nil)))) <> ")"), "ret i64 " <> r)
-        }
+        Gotv(Val(code, _), em4) -> match send(vs, 0, 0, Nil, em4) { Sent(sent, em4b) -> match fresh(em4b) {
+          Fresh1(r, em5) -> line(line(em5, r <> " = musttail call tailcc i64 " <> code <> "(" <> arg_list(Cons(clo, rev_onto(rev(sent), Cons(lookup(env, "$kont"), Nil)))) <> ")"), "ret i64 " <> r)
+        } }
       }
     }
   }
@@ -2445,9 +2519,9 @@ fn cps_app(cx: ECx, env: List(EBind), e: CExpr, em: Emit) -> Emit {
     CExpr(_, _, _, k) -> match k {
       KApp(CExpr(_, _, ft, KVar(f)), args) -> if needs_cps(ft) && !bound(env, f) && is_fn(cx, f) {
         match emit_args(cx, env, Nil, args, em, Nil) {
-          Gotvs(vs, em2) -> match fresh(em2) {
-            Fresh1(r, em3) -> line(line(em3, r <> " = musttail call tailcc i64 @elya." <> f <> "(" <> arg_list(rev_onto(rev(vs), Cons(lookup(env, "$kont"), Nil))) <> ")"), "ret i64 " <> r)
-          }
+          Gotvs(vs, em2) -> match send(vs, 0, 0, Nil, em2) { Sent(sent, em2b) -> match fresh(em2b) {
+            Fresh1(r, em3) -> line(line(em3, r <> " = musttail call tailcc i64 @elya." <> f <> "(" <> arg_list(rev_onto(rev(sent), Cons(lookup(env, "$kont"), Nil))) <> ")"), "ret i64 " <> r)
+          } }
         }
       } else { ret_value(cx, env, e, em) }
       _ -> ret_value(cx, env, e, em)
@@ -2519,9 +2593,9 @@ fn perform(cx: ECx, env: List(EBind), eff: String, op: String, vs: List(Val), em
                                   Fresh1(nc, em18) -> {
                                     let em19 = start_block(line(line(em18, nc <> " = icmp eq ptr " <> ce <> ", null"), "br i1 " <> nc <> ", label %" <> outer <> ", label %" <> disp), outer)
                                     let em20 = start_block(line(load_as(em19, hw, 4, ph), "br label %" <> find), disp)
-                                    match fresh(store_fields(em20, c, Cons(Val(hw, LPtr), Cons(Val(h, LPtr), Nil)), 2)) {
-                                      Fresh1(r, em21) -> line(line(em21, r <> " = musttail call tailcc i64 " <> ce <> "(" <> arg_list(rev_onto(rev(vs), Cons(Val(c, LPtr), Cons(Val(hw, LPtr), Nil)))) <> ")"), "ret i64 " <> r)
-                                    }
+                                    match send(vs, 0, 0, Nil, store_fields(em20, c, Cons(Val(hw, LPtr), Cons(Val(h, LPtr), Nil)), 2)) { Sent(sent, em20b) -> match fresh(em20b) {
+                                      Fresh1(r, em21) -> line(line(em21, r <> " = musttail call tailcc i64 " <> ce <> "(" <> arg_list(rev_onto(rev(sent), Cons(Val(c, LPtr), Cons(Val(hw, LPtr), Nil)))) <> ")"), "ret i64 " <> r)
+                                    } }
                                   }
                                 }
                               }
@@ -2636,16 +2710,16 @@ fn next_lines() -> List(String) {
 fn clause_fns(cx: ECx, hn: String, cps: Bool, cs: List(CClause), j: Int, saved: List(EBind), em: Emit) -> Emit {
   match cs {
     Nil -> em
-    Cons(CClause(_, _, ps, b), rest) -> match header(ps, 0, "", Nil) {
-      Hdr(text, penv) -> match load_from(saved, "%hf", 5, Nil, Nil, em) {
+    Cons(CClause(_, _, ps, b), rest) -> match header(ps, param_lts(ps)) {
+      Hdr(text, penv, given_pre) -> match load_from(saved, "%hf", 5, Nil, Nil, em) {
         // The parameters shadow what the frame saves.
         Loaded(pre, env, em2) -> {
           let name = hn <> ".c." <> int.to_string(j)
           let text2 = (if text == "" { "" } else { text <> ", " }) <> "ptr %cont, ptr %hf"
           let env2 = Cons(EBind("$cont", Val("%cont", LPtr)), rev_binds(rev_binds(penv, Nil), env))
           clause_fns(cx, hn, cps, rest, j + 1, saved, if cps {
-            define_mode(cx, name, text2, LI64, Cons(EBind("$kont", Val("%hk", LPtr)), env2), b, rev_onto(rev(par_lines()), rev_onto(rev(next_lines()), pre)), em2, TCps)
-          } else { define_mode(cx, name, text2, LI64, env2, b, rev_onto(rev(par_lines()), pre), em2, TCl) })
+            define_mode(cx, name, text2, LI64, Cons(EBind("$kont", Val("%hk", LPtr)), env2), b, rev_onto(rev(given_pre), rev_onto(rev(par_lines()), rev_onto(rev(next_lines()), pre))), em2, TCps)
+          } else { define_mode(cx, name, text2, LI64, env2, b, rev_onto(rev(given_pre), rev_onto(rev(par_lines()), pre)), em2, TCl) })
         }
       }
     }
@@ -2760,167 +2834,34 @@ fn clause_tail_in(cx: ECx, env: List(EBind), e: CExpr, lives: Lives, em: Emit) -
 }
 
 // ---- Argument records -------------------------------------------------------
-// As the Rust back end's `spill.rs` (spec 2026-10-16-elya-argument-records):
-// a function, lambda or function type of more than three parameters keeps
-// its first two and carries the rest in ONE record, a constructor of a
-// synthesized ground type named by what its fields look like (a function
-// type by its convention, never its row). Built at the call, taken apart by
-// a one-arm `match` at the callee's entry; win64 cannot guarantee a tail
-// call to a function of more than five parameters, and a closure's code
-// takes the closure too.
-fn spill_ty(t: Ty) -> Ty {
-  match t {
-    TFn(ps, rw, r) -> TFn(spill_group(spill_tys(ps)), rw, spill_ty(r))
-    TCon(n, xs) -> TCon(n, spill_tys(xs))
-    _ -> t
-  }
-}
-fn spill_tys(ts: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(spill_ty(t), spill_tys(rest)) } }
-// Parameter types already rewritten, grouped.
-fn spill_group(ps: List(Ty)) -> List(Ty) {
-  match ps { Cons(a, Cons(b, Cons(c, Cons(d, rest)))) -> Cons(a, Cons(b, Cons(rec_ty(Cons(c, Cons(d, rest))), Nil)))  _ -> ps }
-}
-fn rec_key(fs: List(Ty)) -> String {
-  match fs { Nil -> ""  Cons(t, Nil) -> mono.key_of(t)  Cons(t, rest) -> mono.key_of(t) <> ", " <> rec_key(rest) }
-}
-fn rec_ty(fs: List(Ty)) -> Ty { TCon("$Args(" <> rec_key(fs) <> ")", Nil) }
-fn rec_ctor(fs: List(Ty)) -> String { "$args(" <> rec_key(fs) <> ")" }
-fn drop2(ts: List(Ty)) -> List(Ty) { match ts { Cons(_, Cons(_, rest)) -> rest  _ -> Nil } }
-fn drop2e(xs: List(CExpr)) -> List(CExpr) { match xs { Cons(_, Cons(_, rest)) -> rest  _ -> Nil } }
-
-// The records the module needs, in order of first appearance: every
-// function type of more than three parameters any node, parameter or field
-// mentions, its spilled fields rewritten first.
-type SRec { SRec(String, List(Ty)) }
-fn has_rec(rs: List(SRec), k: String) -> Bool { match rs { Nil -> False  Cons(SRec(j, _), rest) -> j == k || has_rec(rest, k) } }
-fn recs_ty(t: Ty, acc: List(SRec)) -> List(SRec) {
-  match t {
-    TFn(ps, _, r) -> rec_of(ps, recs_ty(r, recs_tys(ps, acc)))
-    TCon(_, xs) -> recs_tys(xs, acc)
-    _ -> acc
-  }
-}
-// The record of a parameter list, if it is spilled.
-fn rec_of(ps: List(Ty), acc: List(SRec)) -> List(SRec) {
-  if len_tys(ps, 0) > 3 {
-    let fs = drop2(spill_tys(ps))
-    let k = rec_key(fs)
-    if has_rec(acc, k) { acc } else { Cons(SRec(k, fs), acc) }
-  } else { acc }
-}
-fn recs_tys(ts: List(Ty), acc: List(SRec)) -> List(SRec) { match ts { Nil -> acc  Cons(t, rest) -> recs_tys(rest, recs_ty(t, acc)) } }
-fn recs_params(ps: List(CParam), acc: List(SRec)) -> List(SRec) { match ps { Nil -> acc  Cons(CParam(_, t), rest) -> recs_params(rest, recs_ty(t, acc)) } }
-fn recs_expr(e: CExpr, acc: List(SRec)) -> List(SRec) {
+// The most arguments a call or a function has, for the area's size.
+fn most(e: CExpr, m: Int) -> Int {
   match e {
-    CExpr(_, _, t, k) -> {
-      let acc2 = recs_ty(t, acc)
-      match k {
-        KApp(f, args) -> recs_exprs(Cons(f, args), acc2)
-        KBuiltin(_, xs) -> recs_exprs(xs, acc2)
-        KCtor(_, xs) -> recs_exprs(xs, acc2)
-        KPrim(_, xs) -> recs_exprs(xs, acc2)
-        KLambda(ps, b) -> recs_expr(b, recs_params(ps, acc2))
-        KLet(_, v, b) -> recs_expr(b, recs_expr(v, acc2))
-        KIf(c, x, y) -> recs_exprs(Cons(c, Cons(x, Cons(y, Nil))), acc2)
-        KMatch(sc, arms) -> recs_arms(arms, recs_expr(sc, acc2))
-        KPerform(_, _, ot, xs) -> recs_exprs(xs, recs_ty(ot, acc2))
-        KResume(v) -> recs_expr(v, acc2)
-        KHandle(body, _, cs, ret) -> recs_clauses(cs, match ret { No -> recs_expr(body, acc2)  Yes(CRet(_, rb)) -> recs_expr(rb, recs_expr(body, acc2)) })
-        _ -> acc2
-      }
+    CExpr(_, _, t, k) -> match k {
+      KApp(f, args) -> most_all(Cons(f, args), len_exprs(args, 0), m)
+      KBuiltin(_, xs) -> most_all(xs, 0, m)
+      KCtor(_, xs) -> most_all(xs, match t { TFn(ps, _, _) -> len_tys(ps, 0)  _ -> 0 }, m)
+      KPrim(_, xs) -> most_all(xs, 0, m)
+      KLambda(ps, b) -> most(b, max_of(m, len_params(ps, 0)))
+      KLet(_, v, b) -> most(b, most(v, m))
+      KIf(c, x, y) -> most(y, most(x, most(c, m)))
+      KMatch(sc, arms) -> most_arms(arms, most(sc, m))
+      KPerform(_, _, _, xs) -> most_all(xs, len_exprs(xs, 0), m)
+      KResume(v) -> most(v, m)
+      KHandle(body, _, cs, ret) -> most_clauses(cs, match ret { No -> most(body, m)  Yes(CRet(_, rb)) -> most(rb, most(body, m)) })
+      _ -> m
     }
   }
 }
-fn recs_exprs(xs: List(CExpr), acc: List(SRec)) -> List(SRec) { match xs { Nil -> acc  Cons(x, rest) -> recs_exprs(rest, recs_expr(x, acc)) } }
-fn recs_clauses(cs: List(CClause), acc: List(SRec)) -> List(SRec) { match cs { Nil -> acc  Cons(CClause(_, _, ps, b), rest) -> recs_clauses(rest, recs_expr(b, recs_params(ps, acc))) } }
-fn recs_arms(arms: List(CArm), acc: List(SRec)) -> List(SRec) { match arms { Nil -> acc  Cons(CArm(_, b), rest) -> recs_arms(rest, recs_expr(b, acc)) } }
-fn recs_ctors(cs: List(CCtor), acc: List(SRec)) -> List(SRec) { match cs { Nil -> acc  Cons(CCtor(_, fs), rest) -> recs_ctors(rest, recs_tys(fs, acc)) } }
-fn recs_types(ts: List(CType), acc: List(SRec)) -> List(SRec) { match ts { Nil -> acc  Cons(CType(_, cs), rest) -> recs_types(rest, recs_ctors(cs, acc)) } }
-// A function's own list too: one never mentioned (never called) is still
-// written.
-fn recs_fns(fs: List(CFn), acc: List(SRec)) -> List(SRec) { match fs { Nil -> acc  Cons(CFn(_, ps, b), rest) -> recs_fns(rest, recs_expr(b, rec_of(cparam_tys(ps), recs_params(ps, acc)))) } }
-fn rec_types(rs: List(SRec), acc: List(CType)) -> List(CType) {
-  match rs { Nil -> acc  Cons(SRec(k, fs), rest) -> rec_types(rest, Cons(CType("$Args(" <> k <> ")", Cons(CCtor("$args(" <> k <> ")", fs), Nil)), acc)) }
+// Eight words an argument where some function takes vectors.
+fn area_size(m: Int, fs: List(CFn), vs: Names2(List(Bool))) -> Int {
+  match fs { Nil -> m  Cons(CFn(n, _, _), rest) -> if vecregs.any(vecregs.at(vs, n)) { m * 8 } else { area_size(m, rest, vs) } }
 }
-
-// The rewriting.
-type SpPb { SpPb(List(CParam), CExpr) }
-fn spill_cparams(ps: List(CParam)) -> List(CParam) { match ps { Nil -> Nil  Cons(CParam(n, t), rest) -> Cons(CParam(n, spill_ty(t)), spill_cparams(rest)) } }
-fn cparam_tys(ps: List(CParam)) -> List(Ty) { match ps { Nil -> Nil  Cons(CParam(_, t), rest) -> Cons(t, cparam_tys(rest)) } }
-fn cparam_pats(ps: List(CParam)) -> List(CPat) { match ps { Nil -> Nil  Cons(CParam(n, _), rest) -> Cons(QVar(n), cparam_pats(rest)) } }
-// Parameters and body already rewritten.
-fn spill_entry(ps: List(CParam), body: CExpr) -> SpPb {
-  match ps {
-    Cons(a, Cons(b, Cons(c, Cons(d, rest)))) -> {
-      let more = Cons(c, Cons(d, rest))
-      let fs = cparam_tys(more)
-      match body {
-        CExpr(s, e, t, _) -> SpPb(Cons(a, Cons(b, Cons(CParam("$rest", rec_ty(fs)), Nil))), CExpr(s, e, t, KMatch(CExpr(s, e, rec_ty(fs), KVar("$rest")), Cons(CArm(QCtor(rec_ctor(fs), cparam_pats(more)), body), Nil))))
-      }
-    }
-    _ -> SpPb(ps, body)
-  }
-}
-// A call's arguments (rewritten), packed as its callee's parameters say.
-fn spill_args(f: CExpr, xs: List(CExpr)) -> List(CExpr) {
-  match xs {
-    Cons(a, Cons(b, Cons(_, Cons(_, _)))) -> match ty_of(f) {
-      TFn(ps, _, _) -> {
-        let fs = drop2(spill_tys(ps))
-        Cons(a, Cons(b, Cons(CExpr(0, 0, rec_ty(fs), KCtor(rec_ctor(fs), drop2e(xs))), Nil)))
-      }
-      _ -> xs
-    }
-    _ -> xs
-  }
-}
-fn spill_list(xs: List(CExpr)) -> List(CExpr) { match xs { Nil -> Nil  Cons(x, rest) -> Cons(spill_expr(x), spill_list(rest)) } }
-fn spill_clauses(cs: List(CClause)) -> List(CClause) { match cs { Nil -> Nil  Cons(CClause(e, o, ps, b), rest) -> Cons(CClause(e, o, spill_cparams(ps), spill_expr(b)), spill_clauses(rest)) } }
-fn spill_arms(arms: List(CArm)) -> List(CArm) { match arms { Nil -> Nil  Cons(CArm(p, b), rest) -> Cons(CArm(p, spill_expr(b)), spill_arms(rest)) } }
-fn spill_expr(e: CExpr) -> CExpr {
-  match e {
-    CExpr(a, b, t, k) -> {
-      let t2 = spill_ty(t)
-      match k {
-        KApp(f, args) -> CExpr(a, b, t2, KApp(spill_expr(f), spill_args(f, spill_list(args))))
-        KBuiltin(n, xs) -> CExpr(a, b, t2, KBuiltin(n, spill_list(xs)))
-        // A constructor of more than three fields as a value: its lambda,
-        // written here so that its parameters are spilled.
-        KCtor(n, Nil) -> match t {
-          TFn(ps, _, r) -> if len_tys(ps, 0) > 3 { spill_expr(CExpr(a, b, t, KLambda(ctor_params(ps, 0), CExpr(a, b, r, KCtor(n, ctor_args(ps, 0)))))) } else { CExpr(a, b, t2, k) }
-          _ -> CExpr(a, b, t2, k)
-        }
-        KCtor(n, xs) -> CExpr(a, b, t2, KCtor(n, spill_list(xs)))
-        KPrim(op, xs) -> CExpr(a, b, t2, KPrim(op, spill_list(xs)))
-        KLambda(ps, body) -> match spill_entry(spill_cparams(ps), spill_expr(body)) { SpPb(ps2, body2) -> CExpr(a, b, t2, KLambda(ps2, body2)) }
-        KLet(n, v, body) -> CExpr(a, b, t2, KLet(n, spill_expr(v), spill_expr(body)))
-        KIf(c, x, y) -> CExpr(a, b, t2, KIf(spill_expr(c), spill_expr(x), spill_expr(y)))
-        KMatch(sc, arms) -> CExpr(a, b, t2, KMatch(spill_expr(sc), spill_arms(arms)))
-        KPerform(eff, op, ot, xs) -> CExpr(a, b, t2, KPerform(eff, op, spill_ty(ot), spill_list(xs)))
-        KResume(v) -> CExpr(a, b, t2, KResume(spill_expr(v)))
-        KHandle(body, m, cs, ret) -> CExpr(a, b, t2, KHandle(spill_expr(body), m, spill_clauses(cs), match ret { No -> No  Yes(CRet(n, rb)) -> Yes(CRet(n, spill_expr(rb))) }))
-        _ -> CExpr(a, b, t2, k)
-      }
-    }
-  }
-}
-fn spill_ctors(cs: List(CCtor)) -> List(CCtor) { match cs { Nil -> Nil  Cons(CCtor(n, fs), rest) -> Cons(CCtor(n, spill_tys(fs)), spill_ctors(rest)) } }
-fn spill_types(ts: List(CType)) -> List(CType) { match ts { Nil -> Nil  Cons(CType(n, cs), rest) -> Cons(CType(n, spill_ctors(cs)), spill_types(rest)) } }
-fn spill_generics(gs: List(CGeneric)) -> List(CGeneric) { match gs { Nil -> Nil  Cons(CGeneric(n, k, cs), rest) -> Cons(CGeneric(n, k, spill_ctors(cs)), spill_generics(rest)) } }
-fn spill_fns(fs: List(CFn)) -> List(CFn) {
-  match fs {
-    Nil -> Nil
-    Cons(CFn(n, ps, body), rest) -> match spill_entry(spill_cparams(ps), spill_expr(body)) { SpPb(ps2, body2) -> Cons(CFn(n, ps2, body2), spill_fns(rest)) }
-  }
-}
-pub fn spill(m: CModule) -> CModule {
-  match m {
-    CModule(ts, gs, fs) -> {
-      let recs = recs_fns(fs, recs_types(ts, Nil))
-      CModule(rev_onto(rev(spill_types(ts)), rec_types(recs, Nil)), spill_generics(gs), spill_fns(fs))
-    }
-  }
-}
+fn max_of(a: Int, b: Int) -> Int { if a > b { a } else { b } }
+fn most_all(xs: List(CExpr), n: Int, m: Int) -> Int { match xs { Nil -> max_of(n, m)  Cons(x, rest) -> most_all(rest, n, most(x, m)) } }
+fn most_arms(arms: List(CArm), m: Int) -> Int { match arms { Nil -> m  Cons(CArm(_, b), rest) -> most_arms(rest, most(b, m)) } }
+fn most_clauses(cs: List(CClause), m: Int) -> Int { match cs { Nil -> m  Cons(CClause(_, _, ps, b), rest) -> most_clauses(rest, most(b, max_of(m, len_params(ps, 0)))) } }
+fn most_fns(fs: List(CFn), m: Int) -> Int { match fs { Nil -> m  Cons(CFn(_, ps, b), rest) -> most_fns(rest, most(b, max_of(m, len_params(ps, 0)))) } }
 
 // The module the back end compiles: monomorphized, then its rows (E5a),
 // `with any` handlers expanded last (E5b), as Rust runs `any::run` after
@@ -2932,7 +2873,7 @@ fn prepared(effs: CEffs, m: CModule) -> ZSpecialized {
   }
 }
 pub fn emit_module(m0: CModule, static: Bool) -> String {
-  match spill(inline_module(m0)) {
+  match inline_module(m0) {
     CModule(ts, gs, fs0) -> {
       let fs = multi_marks_fns(anf_fns(mark_fns(ops_fns(fs0, False, Nil), fs0)))
       let ground_cs = infos(ts, 0, Nil)
@@ -2941,12 +2882,13 @@ pub fn emit_module(m0: CModule, static: Bool) -> String {
       // finds its fields (`use_pat`); they are kept once, before the
       // instances.
       let cs = match use_fns(gs, fs, use_closure(gs, ground_fields(ground_cs, Nil), Insts(ground_cs, n, 0, names.empty()))) { Insts(insts, _, _, _) -> rev_onto(rev(ground_cs), rev(instances_only(insts))) }
-      let sigs = ESigs(sigs_of(fs, names.empty()), ctor_ix(cs, names.empty()))
+      let vecs = vecregs.params(fs, match eff_cx(fs) { EffCx(cps, _, _, _) -> cps })
+      let sigs = ESigs(sigs_of(fs, vecs, names.empty()), ctor_ix(cs, names.empty()), vecs)
       let cx0 = ECx(sigs, cs, len_infos(cs, 0) + sites_fns(fs, 0), eff_cx(fs), Nil, static)
       let rall = reflect_all(cx0, ts, fs)
       let cx = match cx0 { ECx(a, b, c, d, _, f) -> ECx(a, b, c, d, match rall { RAll(_, ns) -> ns }, f) }
       match emit_fns(cx, fs, Emit(Written(buffer.new(), Nil), 0, "entry", Mx(Nil, Nil, Nil, 0, Nil, FRows(Nil, Nil, 0)), 0)) {
-        Emit(Written(body, _), _, _, Mx(ss, _, rws, _, _, fr), _) -> buffer.finish(buffer.push(emit_strs(stag(cx), rev(ss), buffer.push(buffer.new(), prelude() <> extern_decls(fs) <> tables(cx, rev(rws), fr))), buffer.finish(body) <> entry(cx, match sig_of(sigs, "main") { ESig(_, _, r) -> r }, main_kind(fs), match rall { RAll(rf, _) -> rf })))
+        Emit(Written(body, _), _, _, Mx(ss, _, rws, _, _, fr), _) -> buffer.finish(buffer.push(emit_strs(stag(cx), rev(ss), buffer.push(buffer.new(), prelude() <> "@elya_args = internal global [" <> int.to_string(area_size(most_fns(fs, 1), fs, vecs)) <> " x i64] zeroinitializer, align 8\n" <> extern_decls(fs) <> tables(cx, rev(rws), fr))), buffer.finish(body) <> entry(cx, match sig_of(sigs, "main") { ESig(_, _, r) -> r }, main_kind(fs), match rall { RAll(rf, _) -> rf })))
       }
     }
   }

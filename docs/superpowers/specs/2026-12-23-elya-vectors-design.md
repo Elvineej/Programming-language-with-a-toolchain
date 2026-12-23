@@ -43,5 +43,5 @@ same orders gives.
 ## Not done
 
 `Int` elements (their overflow must stop the program), masks, `sqrt` (the
-language's is the runtime's), vectors to C, vectors passed in registers
-between functions (each accumulator is an allocation).
+language's is the runtime's), vectors to C. (Vectors passed between functions
+without an allocation: 2026-12-23-elya-vector-registers.)

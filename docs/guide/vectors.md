@@ -36,11 +36,11 @@ fn dot(borrow a: Array(Float), borrow b: Array(Float), i: Int, n: Int, acc: Vect
 }
 ```
 
-On arrays whose length is a multiple of 8 this is three to four times as
-fast as one element at a time. A chain of operations stays in the
-processor's registers; a vector that is bound by `let`, passed or returned
-is a small object on the heap, so write a computation as one expression
-where you can.
+On arrays whose length is a multiple of 8 this is about two and a half times as
+fast as one element at a time. A vector stays in the processor's registers
+through operations, `let`s and calls of your functions; one that you store
+in another value, capture in a `fn`, or return is a small object on the
+heap.
 
 `vector.sum` adds a vector's halves together, then the halves of that, so
 its last digits can differ from adding the elements in order. They are the

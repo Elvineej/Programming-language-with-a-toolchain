@@ -1,0 +1,23 @@
+// Vectors as parameters and names, in registers or as objects
+// (spec 2026-12-23-elya-vector-registers).
+type P { P(Vector(Float, 4), Int) }
+fn add(v: Vector(Float, 4), w: Vector(Float, 4)) -> Vector(Float, 4) { v +. w }
+fn keep(v: Vector(Float, 4), n: Int) -> P { if n == 0 { P(v, 3) } else { keep(v, n - 1) } }
+fn twice(f: fn(Vector(Float, 4)) -> Float, v: Vector(Float, 4)) -> Float { f(v) +. f(v) }
+fn total(v: Vector(Float, 4)) -> Float { vector.sum(v) }
+fn dot(borrow a: Array(Float), borrow b: Array(Float), i: Int, n: Int, acc: Vector(Float, 8)) -> Float { if i + 8 > n { vector.sum(acc) } else { dot(a, b, i + 8, n, acc +. vector.load(a, i) *. vector.load(b, i)) } }
+fn fill(a: Array(Float), i: Int, n: Int) -> Array(Float) { if i == n { a } else { fill(array.push(a, float.of_int(i % 10)), i + 1, n) } }
+fn rep(borrow a: Array(Float), borrow b: Array(Float), k: Int, acc: Float) -> Float { if k == 0 { acc } else { rep(a, b, k - 1, acc +. dot(a, b, 0, 4096, vector.splat(0.0))) } }
+fn big(a: Vector(Float, 8), b: Vector(Float, 8), c: Vector(Float, 8), d: Vector(Float, 8), n: Int) -> Vector(Float, 8) { if n == 0 { a -. b +. c -. d } else { big(b, c, d, a +. vector.splat(1.0), n - 1) } }
+fn f32s(a: Vector(Float32, 16), b: Vector(Float32, 3), n: Int) -> String { if n == 0 { float32.to_string(vector.sum(a)) <> " " <> float32.to_string(vector.get(b, 2)) } else { f32s(a *. a, b +. b, n - 1) } }
+pub fn main() / {IO} -> Unit {
+  let v = vector.of(1.0, 2.0, 3.0, 4.0)
+  let w = add(v, vector.splat(0.5))
+  io.println(float.to_string(vector.sum(w)))
+  match keep(w, 10) { P(x, n) -> io.println(float.to_string(vector.get(x, n)) <> float.to_string(twice(total, x)) <> float.to_string(twice(fn(q: Vector(Float, 4)) { vector.sum(q *. x) }, v))) }
+  io.println(float.to_string(vector.sum(big(vector.splat(1.0), vector.splat(2.0), vector.splat(3.0), vector.splat(5.0), 1001))))
+  io.println(f32s(vector.splat(float32.of_float(1.5)), vector.of(float32.of_float(1.0), float32.of_float(2.0), float32.of_float(3.0)), 3))
+  let a = fill(array.new(), 0, 4096)
+  let b = fill(array.new(), 0, 4096)
+  io.println(float.to_string(rep(a, b, 3, 0.0)))
+}
