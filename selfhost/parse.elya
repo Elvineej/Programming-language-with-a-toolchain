@@ -402,8 +402,44 @@ fn parse_type_arg(borrow ts: Array(Token), src: String, s: State) -> Read(Sp(Typ
 fn parse_type_args(borrow ts: Array(Token), src: String, s: State) -> Read(List(Sp(TypeAnn))) {
   if peek(ts, src, s) == 60 { Read(Nil, bump(ts, src, s)) } else { ty_arg_items(ts, src, s, Nil) }
 }
+// Units multiplied and divided in a type's argument, `Float(Metre / Second)`
+// (spec 2026-12-23-elya-units U1): `$mul` and `$div` of the two, leftmost first.
+fn unit_ops(borrow ts: Array(Token), src: String, r: Read(Sp(TypeAnn))) -> Read(Sp(TypeAnn)) {
+  match r {
+    Failed(s) -> Failed(s)
+    Read(l, s) -> {
+      let k = peek(ts, src, s)
+      if k != 48 && k != 49 { Read(l, s) } else {
+        match parse_type_arg(ts, src, bump(ts, src, s)) {
+          Failed(s) -> Failed(s)
+          Read(x, s) -> unit_ops(ts, src, Read(Sp(TypeAnn(if k == 48 { "$mul" } else { "$div" }, Cons(l, Cons(x, Nil)), No), sp_start(l), sp_end(x)), s))
+        }
+      }
+    }
+  }
+}
+// `unit Metre`, `unit Newton = Kilogram * Metre / Second / Second` (U1): a
+// type of one constructor over Float, and `unit$Metre`, a function that
+// records its definition as `size$` ones do.
+fn parse_unit(borrow ts: Array(Token), src: String, s: State) -> Read(List(Sp(Decl))) {
+  let start = start_at(ts, src, s)
+  match decl_upper(ts, src, bump(ts, src, s), "expected unit name (uppercase)") {
+    Failed(s) -> Failed(s)
+    Read(Sp(name, na, nb), s) -> if peek(ts, src, s) != 51 { Read(unit_decls(name, Sp(TypeAnn(name, Nil, No), na, nb), No, start, nb), s) } else {
+      match unit_ops(ts, src, parse_type_arg(ts, src, bump(ts, src, s))) {
+        Failed(s) -> Failed(s)
+        Read(x, s) -> Read(unit_decls(name, Sp(TypeAnn(name, Nil, No), sp_start(x), sp_end(x)), Yes(x), start, sp_end(x)), s)
+      }
+    }
+  }
+}
+fn unit_decls(name: String, self: Sp(TypeAnn), def: Maybe(Sp(TypeAnn)), a: Int, b: Int) -> List(Sp(Decl)) {
+  let of = Sp(Param("_", Yes(Sp(TypeAnn("$Unit", Cons(self, match def { Yes(x) -> Cons(x, Nil)  No -> Nil }), No), sp_start(self), sp_end(self))), False), a, b)
+  Cons(Sp(DType(name, Nil, False, Cons(Sp(VariantDecl(name, Cons(Sp(TypeAnn("Float", Nil, No), a, b), Nil)), a, b), Nil)), a, b),
+    Cons(Sp(DFn(True, "unit$" <> name, Cons(of, Nil), pure_row(), No, Sp(Block(Nil, Yes(Sp(EInt(0), a, b))), a, b)), a, b), Nil))
+}
 fn ty_arg_items(borrow ts: Array(Token), src: String, s: State, acc: List(Sp(TypeAnn))) -> Read(List(Sp(TypeAnn))) {
-  match parse_type_arg(ts, src, s) {
+  match unit_ops(ts, src, parse_type_arg(ts, src, s)) {
     Failed(s) -> Failed(s)
     Read(ann, s) -> {
       if peek(ts, src, s) == 57 { ty_arg_items(ts, src, bump(ts, src, s), Cons(ann, acc)) } else {
@@ -1223,6 +1259,12 @@ fn parse_module(borrow ts: Array(Token), src: String, s: State, imports: List(Sp
           Failed(s) -> module_continue(ts, src, module_failed(ts, src, s, reported), before, imports, decls)
         }
       } else {
+      if at_word(ts, src, before, "unit") {
+        match parse_unit(ts, src, s) {
+          Read(ds, s) -> module_continue(ts, src, s, before, imports, reverse_into(ds, decls))
+          Failed(s) -> module_continue(ts, src, module_failed(ts, src, s, reported), before, imports, decls)
+        }
+      } else {
       if at_word(ts, src, before, "instance") {
         match parse_instance(ts, src, s) {
           Read(ds, s) -> module_continue(ts, src, s, before, imports, reverse_into(ds, decls))
@@ -1261,6 +1303,7 @@ fn parse_module(borrow ts: Array(Token), src: String, s: State, imports: List(Sp
           Read(d, s) -> module_continue(ts, src, s, before, imports, size_markers(d, Cons(without_sizes(d), decls)))
           Failed(s) -> module_continue(ts, src, module_failed(ts, src, s, reported), before, imports, decls)
         }
+      }
       }
       }
       }

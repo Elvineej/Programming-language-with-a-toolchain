@@ -97,7 +97,32 @@ fn facts(ds: List(Sp(Decl)), ctors: List(String), ops: List(OpEff), mul: List(St
     Nil -> Facts3(ctors, rev(ops), mul)
     Cons(Sp(DType(_, _, _, vs), _, _), rest) -> facts(rest, variant_names(vs, ctors), ops, mul)
     Cons(Sp(DEffect(name, _, is_multi, sigs), _, _), rest) -> facts(rest, ctors, sig_ops(name, sigs, ops), if is_multi { sig_names(sigs, mul) } else { mul })
+    // A unit (spec 2026-12-23-elya-units U4), by the parser's `unit$Metre`:
+    // its constructor is no more than its number.
+    Cons(Sp(DFn(_, _, Cons(Sp(Param(_, Yes(Sp(TypeAnn("$Unit", Cons(Sp(TypeAnn(n, _, _), _, _), _), _), _, _)), _), _, _), _), _, _, _), _, _), rest) -> facts(rest, Cons("unit$" <> n, ctors), ops, mul)
     Cons(_, rest) -> facts(rest, ctors, ops, mul)
+  }
+}
+
+// A declaration's units (U4): `Unit` where one is a type's argument, as the
+// checker's types have it (`Float(u)` is read as Float).
+fn unit_names(ds: List(Sp(Decl))) -> List(String) {
+  match facts(ds, Nil, Nil, Nil) { Facts3(cs, _, _) -> cs }
+}
+fn without_units(ds: List(Sp(Decl)), us: List(String)) -> List(Sp(Decl)) {
+  match ds {
+    Nil -> Nil
+    Cons(Sp(DType(n, ps, l, vs), a, b), rest) -> Cons(Sp(DType(n, ps, l, wu_variants(vs, us)), a, b), without_units(rest, us))
+    Cons(d, rest) -> Cons(d, without_units(rest, us))
+  }
+}
+fn wu_variants(vs: List(Sp(VariantDecl)), us: List(String)) -> List(Sp(VariantDecl)) {
+  match vs { Nil -> Nil  Cons(Sp(VariantDecl(n, ts), a, b), rest) -> Cons(Sp(VariantDecl(n, wu_anns(ts, us)), a, b), wu_variants(rest, us)) }
+}
+fn wu_anns(ts: List(Sp(TypeAnn)), us: List(String)) -> List(Sp(TypeAnn)) {
+  match ts {
+    Nil -> Nil
+    Cons(Sp(TypeAnn(n, args, row), a, b), rest) -> Cons(Sp(if n == "$mul" || n == "$div" || has(us, "unit$" <> n) { TypeAnn("Unit", Nil, No) } else { TypeAnn(n, wu_anns(args, us), row) }, a, b), wu_anns(rest, us))
   }
 }
 
@@ -223,7 +248,7 @@ fn is_builtin(n: String) -> Bool {
   Cons("int.wrapping_add", Cons("int.wrapping_sub", Cons("int.wrapping_mul", Cons("int.and", Cons("int.or", Cons("int.xor", Cons("int.shl", Cons("int.shr", Cons("int.ushr",
   Cons("time.now_ms", Cons("time.sleep_ms",
   Cons("mmio.read8", Cons("mmio.read16", Cons("mmio.read32", Cons("mmio.write8", Cons("mmio.write16", Cons("mmio.write32", Cons("irq.enable", Cons("irq.disable", Cons("irq.pending",
-  Cons("op.name", Cons("op.show", Cons("op.perform", Cons("op.encode", Cons("op.decode", Nil))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))), n) || (string.length(n) > 8 && string.slice(n, 0, 8) == "float32.") || (string.length(n) > 8 && string.slice(n, 0, 8) == "float16.") || (string.length(n) > 9 && string.slice(n, 0, 9) == "bfloat16.") || (string.length(n) > 9 && string.slice(n, 0, 9) == "float128.") || n == "int.of_size" || string.length(n) > 7 && string.slice(n, 0, 7) == "vector." || n == "region.begin" || n == "region.finish"
+  Cons("op.name", Cons("op.show", Cons("op.perform", Cons("op.encode", Cons("op.decode", Nil))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))), n) || (string.length(n) > 8 && string.slice(n, 0, 8) == "float32.") || (string.length(n) > 8 && string.slice(n, 0, 8) == "float16.") || (string.length(n) > 9 && string.slice(n, 0, 9) == "bfloat16.") || (string.length(n) > 9 && string.slice(n, 0, 9) == "float128.") || n == "int.of_size" || n == "float.value" || n == "float.with_unit" || string.length(n) > 7 && string.slice(n, 0, 7) == "vector." || n == "region.begin" || n == "region.finish"
 }
 // `BinOp`'s `Debug` names, by the operator's symbol.
 fn prim_name(op: String) -> String {
@@ -233,6 +258,7 @@ fn prim_name(op: String) -> String {
 fn ty_at(cx: Cx, a: Int, b: Int) -> Low(Ty) {
   match cx { Cx(tab, _, _, _, _) -> match lookup(tab, a, b) { Yes(t) -> Ok(t)  No -> Refused(untyped(a, b)) } }
 }
+fn is_unit(cx: Cx, n: String) -> Bool { is_ctor(cx, "unit$" <> n) }
 fn is_ctor(cx: Cx, n: String) -> Bool { match cx { Cx(_, cs, _, _, _) -> has(cs, n) } }
 
 fn params(cx: Cx, ps: List(Sp(Param))) -> Low(List(CParam)) {
@@ -338,7 +364,7 @@ fn expr_at(cx: Cx, locals: List(String), x: Expr, a: Int, b: Int, ty: Ty) -> Low
     EStr(v) -> if built_only(cx) || plain(v, 0) { Ok(lit(LStr(unescape(v)), a, b, ty)) } else { Refused(unsupported("a character Debug escapes")) }
     EUnit -> Ok(lit(LUnit, a, b, ty))
     EError -> Refused(unsupported("a statement that did not parse"))
-    EVar(n) -> Ok(CExpr(a, b, ty, if is_ctor(cx, n) { KCtor(n, Nil) } else { KVar(n) }))
+    EVar(n) -> Ok(CExpr(a, b, ty, if is_unit(cx, n) { KLambda(Cons(CParam("unit$0", TB(1)), Nil), CExpr(a, b, TB(1), KVar("unit$0"))) } else { if is_ctor(cx, n) { KCtor(n, Nil) } else { KVar(n) } }))
     ECall(callee, args) -> call(cx, locals, callee, args, a, b, ty)
     EBinary(op, l, r) -> match expr(cx, locals, l) {
       Refused(w) -> Refused(w)
@@ -416,26 +442,26 @@ fn pat_plain(p: Pattern) -> Bool {
   match p { PStr(v) -> plain(v, 0)  PCtor(_, args) -> pats_plain(args)  _ -> True }
 }
 fn pats_plain(ps: List(Sp(Pattern))) -> Bool { match ps { Nil -> True  Cons(Sp(p, _, _), rest) -> pat_plain(p) && pats_plain(rest) } }
-fn lower_pat(p: Pattern) -> CPat {
+fn lower_pat(cx: Cx, p: Pattern) -> CPat {
   match p {
     PWild -> QWild
     PVar(n) -> QVar(n)
-    PCtor(n, args) -> QCtor(n, lower_pats(args))
+    PCtor(n, args) -> match args { Cons(Sp(x, _, _), Nil) -> if is_unit(cx, n) { lower_pat(cx, x) } else { QCtor(n, lower_pats(cx, args)) }  _ -> QCtor(n, lower_pats(cx, args)) }
     PInt(n) -> QLit(LInt(n))
     PBool(v) -> QLit(LBool(v))
     PStr(v) -> QLit(LStr(unescape(v)))
     PUnit -> QLit(LUnit)
   }
 }
-fn lower_pats(ps: List(Sp(Pattern))) -> List(CPat) {
-  match ps { Nil -> Nil  Cons(Sp(p, _, _), rest) -> Cons(lower_pat(p), lower_pats(rest)) }
+fn lower_pats(cx: Cx, ps: List(Sp(Pattern))) -> List(CPat) {
+  match ps { Nil -> Nil  Cons(Sp(p, _, _), rest) -> Cons(lower_pat(cx, p), lower_pats(cx, rest)) }
 }
 fn lower_arms(cx: Cx, locals: List(String), arms: List(Sp(MatchArm))) -> Low(List(CArm)) {
   match arms {
     Nil -> Ok(Nil)
     Cons(Sp(MatchArm(Sp(p, _, _), body), _, _), rest) -> if !built_only(cx) && !pat_plain(p) { Refused(unsupported("a character Debug escapes")) } else { match expr(cx, pat_names(p, locals), body) {
       Refused(w) -> Refused(w)
-      Ok(be) -> match lower_arms(cx, locals, rest) { Refused(w) -> Refused(w)  Ok(more) -> Ok(Cons(CArm(lower_pat(p), be), more)) }
+      Ok(be) -> match lower_arms(cx, locals, rest) { Refused(w) -> Refused(w)  Ok(more) -> Ok(Cons(CArm(lower_pat(cx, p), be), more)) }
     } }
   }
 }
@@ -443,10 +469,10 @@ fn lower_arms(cx: Cx, locals: List(String), arms: List(Sp(MatchArm))) -> Low(Lis
 fn call(cx: Cx, locals: List(String), callee: Sp(Expr), args: List(Sp(Expr)), a: Int, b: Int, ty: Ty) -> Low(CExpr) {
   match callee {
     Sp(EQualified(m, n), ca, cb) -> if is_builtin(m <> "." <> n) || m == "$extern" || m == "$class" {
-      match exprs(cx, locals, args) { Refused(w) -> Refused(w)  Ok(xs) -> Ok(CExpr(a, b, ty, KBuiltin(m <> "." <> n, xs))) }
+      match exprs(cx, locals, args) { Refused(w) -> Refused(w)  Ok(xs) -> Ok(match xs { Cons(x, Nil) -> if m == "float" && (n == "value" || n == "with_unit") { x } else { CExpr(a, b, ty, KBuiltin(m <> "." <> n, xs)) }  _ -> CExpr(a, b, ty, KBuiltin(m <> "." <> n, xs)) }) }
     } else { plain_call(cx, locals, callee, args, a, b, ty) }
     Sp(EVar(n), ca, cb) -> if is_ctor(cx, n) {
-      match exprs(cx, locals, args) { Refused(w) -> Refused(w)  Ok(xs) -> Ok(CExpr(a, b, ty, KCtor(n, xs))) }
+      match exprs(cx, locals, args) { Refused(w) -> Refused(w)  Ok(xs) -> Ok(match xs { Cons(x, Nil) -> if is_unit(cx, n) { x } else { CExpr(a, b, ty, KCtor(n, xs)) }  _ -> CExpr(a, b, ty, KCtor(n, xs)) }) }
     } else {
       match match cx { Cx(_, _, ops, _, _) -> if has(locals, n) { No } else { op_effect(ops, n) } } {
         Yes(eff) -> match ty_at(cx, ca, cb) {
@@ -566,7 +592,7 @@ fn lower_for(m: Module, size: Int, built: Bool) -> Low(CModule) {
         Typed(recs, _) -> match facts(ds, Nil, Nil, Nil) {
           Facts3(ctors, ops, mul) -> {
             let cx = Cx(match build(recs, len(recs)) { Built(t, _) -> t }, ctors, ops, mul, built)
-            match lower_fns(cx, ds) { Refused(w) -> Refused(w)  Ok(fns) -> Ok(CModule(ground_types(ds), generic_types(ds), fns)) }
+            match lower_fns(cx, ds) { Refused(w) -> Refused(w)  Ok(fns) -> { let ds = without_units(ds, unit_names(ds))  Ok(CModule(ground_types(ds), generic_types(ds), fns)) } }
           }
         }
       }

@@ -1,0 +1,43 @@
+// Units of measurement (spec 2026-12-23-elya-units).
+type List(a) { Nil, Cons(a, List(a)) }
+unit Metre
+unit Second
+unit Kilogram
+unit Newton = Kilogram * Metre / Second / Second
+unit Joule = Newton * Metre
+unit Hertz = 1 / Second
+unit Kilometre
+const g = 9.81
+
+type Body(u) { Body(Float(Kilogram), Float(u)) }
+type Track { Track(Body(Metre / Second), Float(Metre * Metre)) }
+
+fn speed(d: Float(Metre), t: Float(Second)) -> Float(Metre / Second) { d /. t }
+fn kinetic(m: Float(Kilogram), v: Float(Metre / Second)) -> Float(Joule) { m *. v *. v /. 2.0 }
+fn square(x: Float(u)) -> Float(u * u) { x *. x }
+fn ratio(x: Float(u), y: Float(u)) -> Float { x /. y }
+fn hypot(x: Float(u), y: Float(u)) -> Float(u) { float.sqrt(x *. x +. y *. y) }
+fn sum(xs: List(Float(u)), acc: Float(u)) -> Float(u) { match xs { Nil -> acc  Cons(x, rest) -> sum(rest, acc +. x) } }
+fn total(xs: List(Float(u))) -> Float(u) { sum(xs, float.with_unit(0.0)) }
+fn map(xs: List(a), f: fn(a) -> b) -> List(b) { match xs { Nil -> Nil  Cons(x, rest) -> Cons(f(x), map(rest, f)) } }
+fn to_metres(d: Float(Kilometre)) -> Float(Metre) { d *. (Metre(1000.0) /. Kilometre(1.0)) }
+fn say(x: Float(u)) -> String { float.to_string(float.value(x)) }
+fn energy(b: Body(Metre / Second)) -> Float(Joule) { match b { Body(m, v) -> kinetic(m, v) } }
+fn weight(m: Float(Kilogram)) -> Float(Newton) { m *. (Metre(g) /. (Second(1.0) *. Second(1.0))) }
+class Show(a) { fn show(x: a) -> String }
+instance Show(Float) { fn show(x) { "<" <> float.to_string(x) <> ">" } }
+
+pub fn main() / {IO} -> Unit {
+  let v = speed(Metre(100.0), Second(8.0))
+  io.println(say(v) <> " " <> say(kinetic(Kilogram(2.0), v)))
+  io.println(say(square(Second(3.0))) <> " " <> float.to_string(ratio(Metre(9.0), Metre(2.0))) <> " " <> say(hypot(Metre(3.0), Metre(4.0))))
+  io.println(say(total(map(Cons(1.0, Cons(2.5, Nil)), Metre))) <> " " <> say(to_metres(Kilometre(1.5))))
+  io.println(say(energy(Body(Kilogram(4.0), Metre(10.0) /. Second(2.0)))) <> " " <> say(weight(Kilogram(10.0))))
+  let n: Float(Newton) = Newton(5.0)
+  let j: Float(Joule) = n *. Metre(2.0)
+  io.println(say(j) <> " " <> say(1.0 /. Second(4.0) +. Hertz(0.5)) <> " " <> say(-. n))
+  io.println(if Metre(1.0) <. Metre(2.0) && Metre(1.0) == Metre(1.0) { "ordered" } else { "not" })
+  match n { Newton(x) -> io.println(float.to_string(x)) }
+  io.println(show(Metre(7.0)))
+  match Track(Body(Kilogram(1.0), Metre(6.0) /. Second(3.0)), square(Metre(4.0))) { Track(b, area) -> io.println(say(energy(b)) <> " " <> say(area)) }
+}

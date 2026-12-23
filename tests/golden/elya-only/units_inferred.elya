@@ -1,0 +1,30 @@
+// Units inferred by their algebra; in handlers, `with any`, closures and arrays.
+unit Metre
+unit Second
+fn undo(xy: Float(u * v), y: Float(v)) -> Float(u) { xy /. y }
+fn say(x: Float(u)) -> String { float.to_string(float.value(x)) }
+fn cube_square(x: Float(u * u * u), y: Float(w * w), z: Float(w)) -> Float(u) { x /. y *. (z *. z) /. (x /. x) *. float.with_unit(1.0) }
+fn same(x: Float(u), y: Float(u)) -> Float(u) { x +. y }
+// a * a and b * b * b made equal: both are powers of a third unit.
+fn both(p: fn(Float(a)) -> Float(a * a), q: fn(Float(b)) -> Float(b * b * b), x: Float(a), y: Float(b)) -> Float(a * a) { same(p(x), q(y)) }
+fn two(x: Float(u)) -> String {
+  let times = fn(y) { x *. float.with_unit(y) }
+  let t1: Float(u * Metre) = times(2.0)
+  let t2 = fn(y: Float(v)) { x *. y }
+  let r: Float(u * Second) = t2(Second(3.0))
+  say(t1) <> " " <> say(r)
+}
+effect Sensor { fn read() -> Float(Metre)  fn move(by: Float(Metre), over: Float(Second)) -> Float(Metre / Second) }
+fn robot() / {Sensor} -> Float(Metre / Second) { let d = read()  move(d *. 2.0, Second(4.0)) }
+pub fn main() / {IO} -> Unit {
+  let d: Float(Metre) = undo(Metre(6.0) *. Second(2.0), Second(2.0))
+  io.println(say(d) <> " " <> two(Second(5.0)))
+  let r = both(fn(x: Float(p)) { x *. x }, fn(y: Float(q)) { y *. y *. y }, Metre(2.0) *. Metre(1.0) *. Metre(1.0), Metre(3.0) *. Metre(1.0))
+  io.println(say(r))
+  let v = handle robot() with { read() -> resume(Metre(10.0))  move(by, over) -> resume(by /. over)  return(x) -> x }
+  io.println(say(v))
+  let shown = handle robot() with any { op(o) -> resume(op.decode(o, "1.5"))  return(x) -> x }
+  io.println(say(shown))
+  let xs = array.push(array.push(array.new(), Metre(1.5)), Metre(2.5))
+  io.println(say(array.get(xs, 0) *. array.get(xs, 1)))
+}

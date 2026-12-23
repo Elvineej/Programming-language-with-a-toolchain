@@ -335,6 +335,8 @@ fn shape_not_data(adts: List(Adt), t: Ty, ps: List(Int), seen: List(String)) -> 
     TB(8) -> Why("a `BFloat16`", seen)
     TB(9) -> Why("a `Float128`", seen)
     TVar(v) -> Why(if has_int(ps, v) { "" } else { "a type not known to be data" }, seen)
+    TCon("$Q", _) -> Why("", seen)
+    TCon("$u", _) -> Why("", seen)
     TCon(n, args) -> match shapes_not_data(adts, args, ps, seen) {
       Why(w, seen2) -> if w != "" { Why(w, seen2) } else { decl_not_data(adts, n, seen2) }
     }
@@ -762,6 +764,8 @@ fn eq_resolved(s: St, t: Ty, o: Span2) -> R(String) {
     // An operation caught by `with any` is data; its answer type is an
     // index, not a field.
     TCon("$Op", _) -> R("", s)
+    TCon("$Q", _) -> R("", s)
+    TCon("$u", _) -> R("", s)
     TCon(n, args) -> if n == "Buffer" { R("buffers", s) } else { if n == "Array" || n == "Vector" { R(if n == "Array" { "arrays" } else { "vectors" }, s) } else {
       match eq_args(s, args, o, "") {
         R(w, s2) -> if w != "" { R(w, s2) } else {
@@ -1315,6 +1319,9 @@ fn head(s: St, t: Ty) -> R(Ty) {
     TCon("$app", Cons(f, args)) -> match head(s, f) {
       R(h, s2) -> match h { TCon(n, ys) -> if n == "$app" { R(TCon("$app", Cons(h, args)), s2) } else { head(s2, TCon(n, append_tys(ys, args))) }  _ -> R(TCon("$app", Cons(h, args)), s2) }
     }
+    // Units (spec 2026-12-23-elya-units U2): a Float of no unit is Float.
+    TCon("$Q", Cons(u, _)) -> match u_factors(s, u, 1, Nil) { R(fs, s2) -> R(match fs { Nil -> TB(1)  _ -> TCon("$Q", Cons(u_make(fs), Nil)) }, s2) }
+    TCon("$u", _) -> match u_factors(s, t, 1, Nil) { R(fs, s2) -> R(u_make(fs), s2) }
     _ -> R(t, s)
   }
 }
@@ -1464,7 +1471,177 @@ fn mismatch(s: St, x: Ty, y: Ty, start: Int, end: Int) -> St {
     }
   }
 }
+// ---- Units (spec 2026-12-23-elya-units) --------------------------------------
+// `Float(u)` is `$Q(u)`; a unit is `$u` of its factors, `^(Metre, 1)` and
+// `^(Second, -2)`, or a variable; a unit's own order is not kept, so
+// Metre * Second is Second * Metre.
+type UF { UF(Ty, Int) }
+fn u_exp(k: String) -> Int { if string.length(k) > 0 && string.byte_at(k, 0) == 45 { 0 - ct_int(k, 1, 0) } else { ct_int(k, 0, 0) } }
+// `t` to the power `k`, its variables followed, added to `acc`; no factor of
+// power 0.
+fn u_factors(s: St, t: Ty, k: Int, acc: List(UF)) -> R(List(UF)) {
+  match t {
+    TCon("$u", fs) -> u_factors_list(s, fs, k, acc)
+    TVar(v) -> match bound(s, v) { R(b, s2) -> match b { TNone -> R(u_add(acc, t, k), s2)  _ -> u_factors(s2, b, k, acc) } }
+    _ -> R(u_add(acc, t, k), s)
+  }
+}
+fn u_factors_list(s: St, fs: List(Ty), k: Int, acc: List(UF)) -> R(List(UF)) {
+  match fs {
+    Nil -> R(acc, s)
+    Cons(TCon("^", Cons(t, Cons(TCon(n, _), _))), rest) -> match u_factors(s, t, k * u_exp(n), acc) { R(acc2, s2) -> u_factors_list(s2, rest, k, acc2) }
+    Cons(_, rest) -> u_factors_list(s, rest, k, acc)
+  }
+}
+fn u_same(a: Ty, b: Ty) -> Bool {
+  match a { TVar(x) -> match b { TVar(y) -> x == y  _ -> False }  TCon(x, _) -> match b { TCon(y, _) -> x == y  _ -> False }  _ -> False }
+}
+fn u_add(fs: List(UF), t: Ty, k: Int) -> List(UF) {
+  if k == 0 { fs } else {
+    match fs {
+      Nil -> Cons(UF(t, k), Nil)
+      Cons(UF(x, j), rest) -> if u_same(x, t) { if j + k == 0 { rest } else { Cons(UF(x, j + k), rest) } } else { Cons(UF(x, j), u_add(rest, t, k)) }
+    }
+  }
+}
+fn u_make(fs: List(UF)) -> Ty { match fs { Cons(UF(TVar(v), 1), Nil) -> TVar(v)  _ -> TCon("$u", u_nodes(fs)) } }
+fn u_nodes(fs: List(UF)) -> List(Ty) { match fs { Nil -> Nil  Cons(UF(t, k), rest) -> Cons(TCon("^", Cons(t, Cons(TCon(int.to_string(k), Nil), Nil))), u_nodes(rest)) } }
+fn u_times(a: Ty, b: Ty, k: Int) -> Ty { TCon("$u", Cons(TCon("^", Cons(a, Cons(TCon("1", Nil), Nil))), Cons(TCon("^", Cons(b, Cons(TCon(int.to_string(k), Nil), Nil))), Nil))) }
+fn u_one() -> Ty { TCon("$u", Nil) }
+// A Float's unit, whatever else it is none.
+fn u_of(t: Ty) -> Ty { match t { TCon("$Q", Cons(u, _)) -> u  _ -> u_one() } }
+fn is_quantity(t: Ty) -> Bool { match t { TCon("$Q", _) -> True  _ -> False } }
+// Makes two units equal (U3), by their quotient, which must be 1: the
+// variable of the least power takes what divides by it; what is left has
+// lesser powers, until one variable is left, or none.
+fn u_unify(s: St, a: Ty, b: Ty, start: Int, end: Int) -> R(Bool) {
+  match u_factors(s, a, 1, Nil) { R(fs, s2) -> match u_factors(s2, b, 0 - 1, fs) { R(q, s3) -> u_solve(s3, q, start, end) } }
+}
+fn u_abs(n: Int) -> Int { if n < 0 { 0 - n } else { n } }
+fn u_least(fs: List(UF), best: Int, bk: Int) -> UF {
+  match fs {
+    Nil -> UF(TVar(best), bk)
+    Cons(UF(TVar(v), k), rest) -> if bk == 0 || u_abs(k) < u_abs(bk) { u_least(rest, v, k) } else { u_least(rest, best, bk) }
+    Cons(_, rest) -> u_least(rest, best, bk)
+  }
+}
+fn u_div(n: Int, k: Int) -> Int { if n % k != 0 && (n < 0) != (k < 0) { n / k - 1 } else { n / k } }
+fn u_quots(fs: List(UF), v: Ty, k: Int) -> List(UF) {
+  match fs { Nil -> Nil  Cons(UF(t, n), rest) -> if u_same(t, v) || u_div(n, k) == 0 { u_quots(rest, v, k) } else { Cons(UF(t, 0 - u_div(n, k)), u_quots(rest, v, k)) } }
+}
+fn u_divides(fs: List(UF), k: Int) -> Bool { match fs { Nil -> True  Cons(UF(_, n), rest) -> n % k == 0 && u_divides(rest, k) } }
+fn u_has_other(fs: List(UF), v: Ty) -> Bool { match fs { Nil -> False  Cons(UF(TVar(w), _), rest) -> !u_same(TVar(w), v) || u_has_other(rest, v)  Cons(_, rest) -> u_has_other(rest, v) } }
+fn u_solve(s: St, q: List(UF), start: Int, end: Int) -> R(Bool) {
+  match q {
+    Nil -> R(True, s)
+    _ -> match u_least(q, 0, 0) {
+      UF(TVar(v), k) -> if k == 0 { R(False, s) } else {
+        if u_divides(q, k) { R(True, bind_checked(s, v, u_make(u_quots(q, TVar(v), k)), start, end)) } else {
+          if !u_has_other(q, TVar(v)) { R(False, s) } else {
+            match fresh(s) { R(z, s2) -> {
+              let s3 = bind_checked(s2, v, u_make(Cons(UF(z, 1), u_quots(q, TVar(v), k))), start, end)
+              match u_factors(s3, TCon("$u", u_nodes(q)), 1, Nil) { R(q2, s4) -> u_solve(s4, q2, start, end) }
+            } }
+          }
+        }
+      }
+      _ -> R(False, s)
+    }
+  }
+}
+fn unify_units(s: St, a: Ty, b: Ty, x: Ty, y: Ty, start: Int, end: Int) -> St {
+  match u_unify(s, a, b, start, end) { R(ok, s2) -> if ok { s2 } else { mismatch(s2, x, y, start, end) } }
+}
+fn is_unit_ty(t: Ty) -> Bool { match t { TCon("$u", _) -> True  _ -> False } }
+// The least unit whose square is `u`, for `float.sqrt`.
+fn u_halves(fs: List(UF)) -> List(UF) { match fs { Nil -> Nil  Cons(UF(t, k), rest) -> Cons(UF(t, k / 2), u_halves(rest)) } }
+// Erased when inference is done (U4): a `Float(u)` is a Float, a unit
+// Unit.
+fn no_units(t: Ty) -> Ty {
+  match t {
+    TCon("$Q", _) -> TB(1)
+    TCon("$u", _) -> TB(4)
+    TCon(n, args) -> TCon(n, no_units_list(args))
+    TFn(ps, Row(ls, tl), r) -> TFn(no_units_list(ps), Row(no_units_labs(ls), tl), no_units(r))
+    _ -> t
+  }
+}
+fn no_units_list(ts: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(no_units(t), no_units_list(rest)) } }
+fn no_units_labs(ls: List(Lab)) -> List(Lab) { match ls { Nil -> Nil  Cons(Lab(n, args, a, b), rest) -> Cons(Lab(n, no_units_list(args), a, b), no_units_labs(rest)) } }
+fn no_units_recs(rs: List(Rec), acc: List(Rec)) -> List(Rec) { match rs { Nil -> rev(acc)  Cons(Rec(a, b, t), rest) -> no_units_recs(rest, Cons(Rec(a, b, no_units(t)), acc)) } }
+// A unit as written: `Metre * Metre / Second`, 1 for none.
+fn show_unit(fs: List(Ty), names: Names, up: String, down: String) -> Shown {
+  match fs {
+    Nil -> Shown((if up == "" { "1" } else { up }) <> down, names)
+    Cons(TCon("^", Cons(t, Cons(TCon(k, _), _))), rest) -> match show(t, names) {
+      Shown(x, n2) -> if u_exp(k) > 0 { show_unit(rest, n2, u_repeat(up, x, " * ", u_exp(k), up == ""), down) } else { show_unit(rest, n2, up, u_repeat(down, x, " / ", 0 - u_exp(k), False)) }
+    }
+    Cons(_, rest) -> show_unit(rest, names, up, down)
+  }
+}
+fn u_repeat(acc: String, x: String, sep: String, n: Int, bare: Bool) -> String { if n == 0 { acc } else { u_repeat(acc <> (if bare { "" } else { sep }) <> x, x, sep, n - 1, False) } }
+// The declared units (U1), each its base units, `KP(name, divided, _)`; a
+// definition that is not of units is one `KP` of what is wrong with it.
+type UDef { UDef(String, Maybe(Sp(TypeAnn))) }
+fn unit_defs(ds: List(Sp(Decl)), acc: List(UDef)) -> List(UDef) {
+  match ds {
+    Nil -> acc
+    Cons(Sp(DFn(_, _, Cons(Sp(Param(_, Yes(Sp(TypeAnn("$Unit", Cons(Sp(TypeAnn(n, _, _), _, _), def), _), _, _)), _), _, _), _), _, _, _), _, _), rest) ->
+      unit_defs(rest, Cons(UDef(n, match def { Cons(x, _) -> Yes(x)  Nil -> No }), acc))
+    Cons(_, rest) -> unit_defs(rest, acc)
+  }
+}
+fn unit_kinds(ds: List(UDef), all: List(UDef), acc: List(Kind)) -> List(Kind) {
+  match ds { Nil -> acc  Cons(UDef(n, _), rest) -> unit_kinds(rest, all, Cons(Kind("unit$" <> n, u_expand(n, Nil, False, Nil, all, Nil)), acc)) }
+}
+fn u_expand(n: String, args: List(Sp(TypeAnn)), down: Bool, seen: List(String), all: List(UDef), acc: List(KP)) -> List(KP) {
+  match args {
+    Cons(Sp(TypeAnn(x, xs, _), _, _), Cons(Sp(TypeAnn(y, ys, _), _, _), Nil)) -> if n == "$mul" || n == "$div" {
+      u_expand(y, ys, down != (n == "$div"), seen, all, u_expand(x, xs, down, seen, all, acc))
+    } else { u_bad("`" <> n <> "` is not a unit", acc) }
+    Nil -> if n == "1" { acc } else { if has_str(seen, n) { u_bad("`" <> n <> "` is defined by itself", acc) } else {
+      match unit_def(all, n) {
+        UDef("", _) -> u_bad("`" <> n <> "` is not a unit", acc)
+        UDef(_, No) -> append_kps(acc, Cons(KP(n, down, False), Nil))
+        UDef(_, Yes(Sp(TypeAnn(x, xs, _), _, _))) -> u_expand(x, xs, down, Cons(n, seen), all, acc)
+      }
+    } }
+    _ -> u_bad("`" <> n <> "` is not a unit", acc)
+  }
+}
+fn append_kps(xs: List(KP), ys: List(KP)) -> List(KP) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, append_kps(rest, ys)) } }
+fn u_bad(why: String, acc: List(KP)) -> List(KP) { match acc { Cons(KP(_, _, True), _) -> acc  _ -> Cons(KP(why, False, True), Nil) } }
+fn unit_def(all: List(UDef), n: String) -> UDef { match all { Nil -> UDef("", No)  Cons(UDef(m, d), rest) -> if m == n { UDef(m, d) } else { unit_def(rest, n) } } }
+type FoundUnit { NoUnit, FoundUnit(List(KP)) }
+fn unit_kind(kd: List(Kind), n: String) -> FoundUnit { match kd { Nil -> NoUnit  Cons(Kind(m, ps), rest) -> if m == n { FoundUnit(ps) } else { unit_kind(rest, n) } } }
+fn kps_unit(ps: List(KP), acc: List(UF)) -> List(UF) { match ps { Nil -> acc  Cons(KP(n, down, _), rest) -> kps_unit(rest, u_add(acc, TCon(n, Nil), if down { 0 - 1 } else { 1 })) } }
+fn is_unit_ann(kd: List(Kind), a: Sp(TypeAnn)) -> Bool {
+  match a { Sp(TypeAnn(n, args, _), _, _) -> n == "$mul" || n == "$div" || (match args { Nil -> match unit_kind(kd, "unit$" <> n) { NoUnit -> False  _ -> True }  _ -> False }) }
+}
+// A written unit (U2): of units, 1, variables, and their products.
+fn unit_ann(s: St, a: Sp(TypeAnn), cx: Maybe(DeclCx)) -> R(Ty) {
+  match a {
+    Sp(TypeAnn("$mul", Cons(x, Cons(y, _)), _), _, _) -> match unit_ann(s, x, cx) { R(p, s2) -> match unit_ann(s2, y, cx) { R(q, s3) -> R(u_times(p, q, 1), s3) } }
+    Sp(TypeAnn("$div", Cons(x, Cons(y, _)), _), _, _) -> match unit_ann(s, x, cx) { R(p, s2) -> match unit_ann(s2, y, cx) { R(q, s3) -> R(u_times(p, q, 0 - 1), s3) } }
+    Sp(TypeAnn("1", Nil, _), _, _) -> R(u_one(), s)
+    Sp(TypeAnn(n, args, _), start, end) -> match get_kinds(s) {
+      R(kd, s2) -> match unit_kind(kd, "unit$" <> n) {
+        FoundUnit(ps) -> R(match ps { Cons(KP(_, _, True), _) -> TErr  _ -> TCon("$u", u_nodes(kps_unit(ps, Nil))) }, s2)
+        NoUnit -> if is_lower(n) && is_nil_anns(args) { match cx { No -> elaborate(s2, a, False)  Yes(c) -> elaborate_adt(s2, a, c) } } else {
+          R(TErr, diag_lh(s2, "E0400", "`" <> n <> "` is not a unit", start, end, "a unit here", "`unit Metre` declares one; then `Float(Metre)`, `Float(Metre / Second)`"))
+        }
+      }
+    }
+  }
+}
+fn is_nil_anns(xs: List(Sp(TypeAnn))) -> Bool { match xs { Nil -> True  _ -> False } }
+fn a_unit_not_type(s: St, start: Int, end: Int) -> R(Ty) {
+  R(TErr, diag_lh(s, "E0400", "a unit is not a type", start, end, "a type here", "a number with a unit is a `Float` of it: `Float(Metre)`"))
+}
+fn quantity(r: R(Ty)) -> R(Ty) { match r { R(u, s) -> match u { TErr -> R(TErr, s)  _ -> head(s, TCon("$Q", Cons(u, Nil))) } } }
+
 fn unify_heads(s: St, x: Ty, y: Ty, start: Int, end: Int) -> St {
+  if is_unit_ty(x) || is_unit_ty(y) { match x { TErr -> s  _ -> match y { TErr -> s  _ -> unify_units(s, x, y, x, y, start, end) } } } else {
   match x {
     TErr -> s
     TVar(a) -> match y {
@@ -1475,9 +1652,11 @@ fn unify_heads(s: St, x: Ty, y: Ty, start: Int, end: Int) -> St {
     _ -> match y {
       TErr -> s
       TVar(b) -> bind(s, b, x, start, end)
-      _ -> unify_rigid(s, x, y, start, end)
+      _ -> if (is_quantity(x) || is_quantity(y)) && (match x { TB(1) -> True  _ -> is_quantity(x) }) && (match y { TB(1) -> True  _ -> is_quantity(y) }) {
+        unify_units(s, u_of(x), u_of(y), x, y, start, end)
+      } else { unify_rigid(s, x, y, start, end) }
     }
-  }
+  } }
 }
 // Functions: the parameters, the result, then the rows (`unify_heads`).
 fn unify_rigid(s: St, x: Ty, y: Ty, start: Int, end: Int) -> St {
@@ -1510,7 +1689,7 @@ fn unify_app(s: St, x: Ty, y: Ty, start: Int, end: Int) -> St {
   match x {
     TCon("$app", Cons(f, xs)) -> match y {
       TCon("$app", Cons(g, ys)) -> if len(xs) == len(ys) { unify_pairs(unify(s, f, g, start, end), xs, ys, start, end) } else { mismatch(s, x, y, start, end) }
-      TCon(n, ys) -> if len(ys) >= len(xs) {
+      TCon(n, ys) -> if len(ys) >= len(xs) && n != "$Q" {
         let k = len(ys) - len(xs)
         unify_pairs(unify(s, f, TCon(n, take_tys(ys, k)), start, end), xs, drop_tys(ys, k), start, end)
       } else { mismatch(s, x, y, start, end) }
@@ -1942,6 +2121,14 @@ fn elaborate(s: St, a: Sp(TypeAnn), cov: Bool) -> R(Ty) {
           No -> R(TErr, diag_lh(s2, "E0400", "no size `" <> n <> "` here", start, end, "not a size of this function's signature", "`int.of_size(n)` is the size a parameter's or the result's type names: `fn len(v: Vec(n, a)) -> Int { int.of_size(n) }`"))
         }
       }
+      // A unit's own definition (`unit$Newton`'s parameter): what is wrong
+      // with it is said here, once.
+      Sp(TypeAnn("$Unit", Cons(Sp(TypeAnn(n, _, _), _, _), _), No), _, _) -> match get_kinds(s) {
+        R(kd, s2) -> match unit_kind(kd, "unit$" <> n) {
+          FoundUnit(Cons(KP(why, _, True), _)) -> R(TErr, diag_lh(s2, "E0400", why, start, end, "in this unit's definition", "a unit is defined by others: `unit Newton = Kilogram * Metre / Second / Second`"))
+          _ -> R(TB(4), s2)
+        }
+      }
       Sp(TypeAnn(n, _, _), _, _) -> if is_number(n) { number_not_type(s, n, start, end) } else { elaborate_inner(s, a, cov) }
     } }
   }
@@ -1969,6 +2156,8 @@ fn elaborate_inner(s: St, a: Sp(TypeAnn), cov: Bool) -> R(Ty) {
         _ -> R(TErr, s)
       } } else {
       // A type variable applied (K1): `f(a)`, `f` a type constructor.
+      if name == "Float" && n == 1 { match args { Cons(x, _) -> quantity(unit_ann(s, x, No))  _ -> R(TErr, s) } } else {
+      if name == "$mul" || name == "$div" { a_unit_not_type(s, start, end) } else {
       if n > 0 && is_lower(name) && name != "fn" {
         match elaborate(s, Sp(TypeAnn(name, Nil, No), start, end), cov) {
           R(f, s2) -> match elaborate_list(s2, args, Nil) { R(ts, s3) -> R(TCon("$app", Cons(f, ts)), s3) }
@@ -2014,17 +2203,17 @@ fn elaborate_inner(s: St, a: Sp(TypeAnn), cov: Bool) -> R(Ty) {
             match known_arity(s, name) {
               R(k, s2) -> if k < 0 {
                 R(TErr, diag_l(s2, "E0432", "unknown type `" <> name <> "`", start, end, "no such type"))
-              } else {
+              } else { match get_kinds(s2) { R(kd, s2) -> if is_unit_ann(kd, a) { a_unit_not_type(s2, start, end) } else {
                 if k != n {
                   R(TErr, diag_l(s2, "E0400", "type `" <> name <> "` expects " <> int.to_string(k) <> " argument(s), found " <> int.to_string(n), start, end, "wrong number of type arguments"))
                 } else {
                   match ann_args(s2, name, args, 0, Nil) { R(ts, s3) -> R(TCon(name, ts), s3) }
                 }
-              }
+              } } }
             }
           }
         }
-      } } } } }
+      } } } } } } }
     }
   }
 }
@@ -2057,7 +2246,7 @@ fn ann_row_arg(s: St, a: Sp(TypeAnn), decl: String, param: String) -> R(Ty) {
 }
 fn ann_type_arg(s: St, a: Sp(TypeAnn), decl: String, param: String) -> R(Ty) {
   match a {
-    Sp(_, start, end) -> if is_row_arg(a) { R(TErr, diag_l(s, "E0400", wants_type(decl, param), start, end, "a row here")) } else { elaborate(s, a, False) }
+    Sp(_, start, end) -> if is_row_arg(a) { R(TErr, diag_l(s, "E0400", wants_type(decl, param), start, end, "a row here")) } else { match get_kinds(s) { R(kd, s2) -> if is_unit_ann(kd, a) { unit_ann(s2, a, No) } else { elaborate(s2, a, False) } } }
   }
 }
 // A row argument as a type (`phantom`): `fn() / R -> $Row`.
@@ -2148,6 +2337,8 @@ fn elaborate_adt_inner(s: St, a: Sp(TypeAnn), cx: DeclCx) -> R(Ty) {
     Sp(TypeAnn(name, args, written), start, end) -> {
       let n = len(args)
       if name == "$Row" && n == 0 { R(TCon("$Row", Nil), s) } else {
+      if name == "Float" && n == 1 { match args { Cons(x, _) -> quantity(unit_ann(s, x, Yes(cx)))  _ -> R(TErr, s) } } else {
+      if name == "$mul" || name == "$div" { a_unit_not_type(s, start, end) } else {
       if name == "fn" && n > 0 {
         // A declaration's rows are exactly what is written: none is pure.
         match elaborate_adt_list(s, first_anns(args, n - 1, Nil), cx, Nil) {
@@ -2192,12 +2383,12 @@ fn elaborate_adt_inner(s: St, a: Sp(TypeAnn), cx: DeclCx) -> R(Ty) {
                   match known_arity(s, name) {
                     R(k, s2) -> if k < 0 {
                       R(TErr, diag_l(s2, "E0432", "unknown type `" <> name <> "`", start, end, "no such type"))
-                    } else {
+                    } else { match get_kinds(s2) { R(kd, s2) -> if is_unit_ann(kd, a) { a_unit_not_type(s2, start, end) } else {
                       let s3 = if k != n {
                         diag_l(s2, "E0400", "type `" <> name <> "` expects " <> int.to_string(k) <> " argument(s), found " <> int.to_string(n), start, end, "wrong number of type arguments")
                       } else { s2 }
                       match adt_args(s3, name, args, 0, cx, Nil) { R(ts, s4) -> R(TCon(name, ts), s4) }
-                    }
+                    } } }
                   }
                 }
               } }
@@ -2205,7 +2396,7 @@ fn elaborate_adt_inner(s: St, a: Sp(TypeAnn), cx: DeclCx) -> R(Ty) {
             }
           }
         }
-      } }
+      } } } }
     }
   }
 }
@@ -2305,7 +2496,7 @@ fn decl_row_arg(s: St, a: Sp(TypeAnn), cx: DeclCx, decl: String, param: String) 
 }
 fn decl_type_arg(s: St, a: Sp(TypeAnn), cx: DeclCx, decl: String, param: String) -> R(Ty) {
   match a {
-    Sp(_, start, end) -> if is_row_arg(a) { R(TErr, diag_l(s, "E0400", wants_type(decl, param), start, end, "a row here")) } else { elaborate_adt(s, a, cx) }
+    Sp(_, start, end) -> if is_row_arg(a) { R(TErr, diag_l(s, "E0400", wants_type(decl, param), start, end, "a row here")) } else { match get_kinds(s) { R(kd, s2) -> if is_unit_ann(kd, a) { unit_ann(s2, a, Yes(cx)) } else { elaborate_adt(s2, a, cx) } } }
   }
 }
 fn first_anns(xs: List(Sp(TypeAnn)), n: Int, acc: List(Sp(TypeAnn))) -> List(Sp(TypeAnn)) {
@@ -2361,8 +2552,9 @@ fn add_adt_fields(s: St, result: Ty, vars: List(Int), fts: List(Ty)) -> St {
 type KindPass { KindPass(List(Kind), Bool) }
 // The declared types' kinds and the effects'.
 type Kinds { Kinds(List(Kind), List(Kind)) }
+fn append_kinds(xs: List(Kind), ys: List(Kind)) -> List(Kind) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, append_kinds(rest, ys)) } }
 type KindsPass { KindsPass(Kinds, Bool) }
-fn decl_kinds(decls: List(Sp(Decl))) -> Kinds { kinds_fix(decls, Kinds(kinds_init(decls, size_params(decls, Nil), Cons(Kind("Vector", Cons(KP("a", False, False), Cons(KP("n", False, True), Nil))), Nil)), effect_kinds_init(decls, Nil))) }
+fn decl_kinds(decls: List(Sp(Decl))) -> Kinds { kinds_fix(decls, Kinds(kinds_init(decls, size_params(decls, Nil), append_kinds(unit_kinds(unit_defs(decls, Nil), unit_defs(decls, Nil), Nil), Cons(Kind("Vector", Cons(KP("a", False, False), Cons(KP("n", False, True), Nil))), Nil))), effect_kinds_init(decls, Nil))) }
 fn kinds_init(decls: List(Sp(Decl)), sz: List(String), acc: List(Kind)) -> List(Kind) {
   match decls {
     Nil -> rev(acc)
@@ -2592,7 +2784,7 @@ fn type_decls(s: St, decls: List(Sp(Decl)), env: List(Entry)) -> R(List(Entry)) 
           // Every declared type has its entry, a type without constructors too.
           let s2b = match get_eq(s2) { R(Eqs(ms, rep, adts), s2a) -> set_eq(s2a, Eqs(ms, rep, Cons(Adt(name, vars, Nil), adts))) }
           let s3 = match variants { Nil -> add_empty(s2b, name)  _ -> s2b }
-          match ctors(s3, variants, TCon(name, args), vars, rvs, DeclCx(name, pe, re, No), env) {
+          match ctors(s3, variants, match unit_kind(kd, "unit$" <> name) { FoundUnit(ps) -> match ps { Cons(KP(_, _, True), _) -> TErr  _ -> TCon("$Q", Cons(TCon("$u", u_nodes(kps_unit(ps, Nil))), Nil)) }  NoUnit -> TCon(name, args) }, vars, rvs, DeclCx(name, pe, re, No), env) {
             R(env2, s4) -> type_decls(s4, rest, env2)
           }
         }
@@ -2671,6 +2863,33 @@ fn infer_expr(s: St, e: Sp(Expr), env: List(Entry), amb: Int) -> R(Ty) {
 // left operand is already known to be one (spec
 // 2026-12-15-elya-small-float-operators); otherwise on Float, as before.
 fn is_float_op(op: String) -> Bool { op == "+." || op == "-." || op == "*." || op == "/." || op == "<." || op == "<=." || op == ">." || op == ">=." }
+// The operators on Floats with units (spec 2026-12-23-elya-units U3), when
+// either operand is known to have one; TNone when neither is. A product's
+// unit is the units' product; a sum's and a comparison's operands have the
+// same.
+fn unit_neg(s: St, t: Ty) -> R(Bool) { match head(s, t) { R(h, s2) -> R(is_quantity(h), s2) } }
+fn unit_op(s: St, op: String, lt: Ty, rt: Ty, start: Int, end: Int) -> R(Ty) {
+  match head(s, lt) { R(l, s1) -> match head(s1, rt) { R(r, s2) ->
+    if !is_quantity(l) && !is_quantity(r) { R(TNone, s2) } else {
+      if op == "*." || op == "/." {
+        let s3 = if is_quantity(l) { s2 } else { unify(s2, l, TB(1), start, end) }
+        let s4 = if is_quantity(r) { s3 } else { unify(s3, r, TB(1), start, end) }
+        head(s4, TCon("$Q", Cons(u_times(u_of(l), u_of(r), if op == "*." { 1 } else { 0 - 1 }), Nil)))
+      } else { R(if is_cmp_op(op) { TB(2) } else { lt }, unify(s2, lt, rt, start, end)) }
+    }
+  } }
+}
+// `float.sqrt` of a Float with a unit: its square root's unit.
+fn unit_sqrt(s: St, t: Ty, start: Int, end: Int) -> R(Ty) {
+  match head(s, t) { R(h, s2) -> match h {
+    TCon("$Q", Cons(u, _)) -> match u_factors(s2, u, 1, Nil) {
+      R(fs, s3) -> if u_divides(fs, 2) { R(TCon("$Q", Cons(u_make(u_halves(fs)), Nil)), s3) } else {
+        match resolve(s3, h) { R(rh, s4) -> match show(rh, Names(Nil, 0)) { Shown(a, _) -> R(TErr, diag_l(s4, "E0400", "the square root of a `" <> a <> "` has no unit", start, end, "its unit is not a square")) } }
+      }
+    }
+    _ -> R(TNone, s2)
+  } }
+}
 fn is_cmp_op(op: String) -> Bool { op == "<." || op == "<=." || op == ">." || op == ">=." }
 fn float_want(s: St, t: Ty, cmp: Bool) -> R(Ty) {
   match resolve(s, t) { R(rt, s2) -> match rt { TB(c) -> if c >= 6 && c <= 9 { R(TB(c), s2) } else { R(TB(1), s2) }  TCon("Vector", _) -> R(if cmp { TB(1) } else { rt }, s2)  _ -> R(TB(1), s2) } }
@@ -2700,7 +2919,7 @@ fn infer_inner(s: St, node: Expr, start: Int, end: Int, env: List(Entry), amb: I
     }
     EQualified(_, _) -> R(TErr, s)
     EUnary(op, x) -> match infer_expr(s, x, env, amb) {
-      R(t, s2) -> if op == "-." { match float_want(s2, t, False) { R(want, s3) -> R(want, unify(s3, t, want, start, end)) } } else {
+      R(t, s2) -> if op == "-." { match unit_neg(s2, t) { R(q, s2) -> if q { R(t, s2) } else { match float_want(s2, t, False) { R(want, s3) -> R(want, unify(s3, t, want, start, end)) } } } } else {
         let want = if op == "!" { TB(2) } else { TB(0) }
         R(want, unify(s2, t, want, start, end))
       }
@@ -2709,11 +2928,12 @@ fn infer_inner(s: St, node: Expr, start: Int, end: Int, env: List(Entry), amb: I
       R(lt, s2) -> match infer_expr(s2, r, env, amb) {
         R(rt, s3) -> if op == "==" || op == "!=" {
           R(TB(2), require_data(unify(s3, lt, rt, start, end), lt, start, end, Span2(start, end), False))
-        } else {
+        } else { match (if is_float_op(op) { unit_op(s3, op, lt, rt, start, end) } else { R(TNone, s3) }) { R(ut, s3) -> match ut { TNone ->
           match (if is_float_op(op) { float_want(s3, lt, is_cmp_op(op)) } else { R(binop_left(op), s3) }) {
             R(want, s4) -> R(if is_float_op(op) && !is_cmp_op(op) { want } else { binop_result(op) }, unify(unify(s4, lt, want, start, end), rt, want, start, end))
           }
-        }
+          _ -> R(ut, s3)
+        } } }
       }
     }
     EIf(c, tb, eb) -> match infer_expr(s, c, env, amb) {
@@ -2934,6 +3154,18 @@ fn vector_call(s: St, n: String, args: List(Sp(Expr)), cs: Int, ce: Int, start: 
     }
   }
 }
+fn unit_call(s: St, value: Bool, args: List(Sp(Expr)), cs: Int, ce: Int, start: Int, end: Int, env: List(Entry), amb: Int) -> R(Ty) {
+  match infer_args(s, args, env, Nil, amb) {
+    R(ts, s1) -> match fresh(s1) {
+      R(u, s2) -> {
+        let q = TCon("$Q", Cons(u, Nil))
+        let want = if value { TFn(Cons(q, Nil), pure_row(), TB(1)) } else { TFn(Cons(TB(1), Nil), pure_row(), q) }
+        let ret = if value { TB(1) } else { q }
+        R(ret, record(unify(s2, want, TFn(ts, pure_row(), ret), start, end), cs, ce, want))
+      }
+    }
+  }
+}
 fn vec_elem(t: Ty) -> Bool { match t { TB(1) -> True  TB(6) -> True  TB(_) -> False  TCon(_, _) -> False  TFn(_, _, _) -> False  _ -> True } }
 fn vec_elem_text() -> String { "a vector's elements are `Float` or `Float32`" }
 fn vec_size_text() -> String { "a vector has 1 to 64 elements" }
@@ -3011,6 +3243,18 @@ fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: In
     // 2026-12-15-elya-type-classes); pure.
     Sp(EQualified("$class", _), cs, ce) -> match infer_args(s, args, env, Nil, amb) {
       R(ts, s2) -> match fresh(s2) { R(ret, s3) -> R(ret, record(s3, cs, ce, TFn(ts, Row(Nil, RClosed), ret))) }
+    }
+    // `float.value(q)` drops a unit, `float.with_unit(x)` gives the one the
+    // use wants (U3); `float.sqrt` halves one.
+    Sp(EQualified("float", "value"), cs, ce) -> unit_call(s, True, args, cs, ce, start, end, env, amb)
+    Sp(EQualified("float", "with_unit"), cs, ce) -> unit_call(s, False, args, cs, ce, start, end, env, amb)
+    Sp(EQualified("float", "sqrt"), cs, ce) -> match infer_args(s, args, env, Nil, amb) {
+      R(ts, s2) -> match (match ts { Cons(t, Nil) -> unit_sqrt(s2, t, start, end)  _ -> R(TNone, s2) }) {
+        R(q, s3) -> match q {
+          TNone -> R(TB(1), record(unify(s3, TFn(Cons(TB(1), Nil), pure_row(), TB(1)), TFn(ts, pure_row(), TB(1)), start, end), cs, ce, TFn(Cons(TB(1), Nil), pure_row(), TB(1))))
+          _ -> R(q, record(s3, cs, ce, TFn(ts, pure_row(), q)))
+        }
+      }
     }
     Sp(EQualified("vector", n), cs, ce) -> vector_call(s, n, args, cs, ce, start, end, env, amb)
     Sp(EQualified("int", "of_size"), cs, ce) -> match args {
@@ -4606,7 +4850,7 @@ fn any_not_data(s: St, ts: List(Ty)) -> R(String) {
     Nil -> R("", s)
     Cons(t, rest) -> match resolve(s, t) {
       R(rt, s2) -> match get_eq(s2) {
-        R(Eqs(ms, rep, adts), s3) -> match not_data(adts, rt, Nil) { Why(w, _) -> if w != "" { R(w, s3) } else { any_not_data(s3, rest) } }
+        R(Eqs(ms, rep, adts), s3) -> match not_data(adts, no_units(rt), Nil) { Why(w, _) -> if w != "" { R(w, s3) } else { any_not_data(s3, rest) } }
       }
     }
   }
@@ -4763,6 +5007,8 @@ fn show(t: Ty, names: Names) -> Shown {
         Shown(w, n2b) -> match show(r, n2b) { Shown(rs, n3) -> Shown("fn(" <> p <> ")" <> w <> " -> " <> rs, n3) }
       }
     }
+    TCon("$Q", Cons(u, _)) -> match show(u, names) { Shown(a, n2) -> Shown("Float(" <> a <> ")", n2) }
+    TCon("$u", fs) -> show_unit(fs, names, "", "")
     TCon("$app", Cons(f, args)) -> match show(f, names) {
       Shown(fs, n2) -> match show_list(args, n2, "") { Shown(a, n3) -> Shown(fs <> "(" <> a <> ")", n3) }
     }
@@ -4992,7 +5238,7 @@ pub fn typed(m: Module, size: Int) -> Typed {
       St(sub, lv, cur, ds0, rs, cx, rw, gx, eq, hx) -> {
         let err = any_error(all_diags(ds0, hx))
         let recs = last_per_span(sort_by(rs, rec_le), 0 - 1, 0 - 1, Nil)
-        Typed(resolve_recs(St(sub, lv, cur, Nil, Nil, cx, rw, gx, eq, hx), recs, Nil), err)
+        Typed(no_units_recs(resolve_recs(St(sub, lv, cur, Nil, Nil, cx, rw, gx, eq, hx), recs, Nil), Nil), err)
       }
     }
   }
@@ -5213,7 +5459,7 @@ fn cc_decls(c: CC, s: St, ds: List(Sp(Decl))) -> St {
 type KeptRecs { KeptRecs(List(Rec), St) }
 fn resolve_keep(s: St, rs: List(Rec), acc: List(Rec)) -> KeptRecs {
   match rs {
-    Nil -> KeptRecs(rev(acc), s)
+    Nil -> KeptRecs(no_units_recs(rev(acc), Nil), s)
     Cons(Rec(a, b, t), rest) -> match resolve(s, t) { R(rt, s2) -> resolve_keep(s2, rest, Cons(Rec(a, b, rt), acc)) }
   }
 }

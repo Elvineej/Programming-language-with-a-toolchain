@@ -1241,3 +1241,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-22: a long block's live names found once: a 4,000-let build 4.0 s to 0.83 s, the IR unchanged.
 - 2026-12-23: const generics: sizes in types (`Vec(3, Float)`), checked by the type checker, read by `int.of_size(n)`.
 - 2026-12-23: `Vector(T, N)` on SIMD: a dot product over arrays 3.8 times as fast.
+- 2026-12-23: units of measurement: `Float(Metre / Second)`, inferred and checked, erased.

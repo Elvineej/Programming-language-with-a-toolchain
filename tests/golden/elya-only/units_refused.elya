@@ -1,0 +1,23 @@
+// What units refuse.
+unit Metre
+unit Second
+unit A = B
+unit B = A
+unit C = Metre * Banana
+unit D = Metre * a
+type Box(n: Int) { Box(Float(n)) }
+type Wrong { Wrong(Metre) }
+fn a(x: Float(Metre), y: Float(Second)) -> Float(Metre) { x +. y }
+fn b(x: Float(Metre)) -> Float { x }
+fn c(x: Float(Metre), y: Float(Second)) -> Float(Metre * Metre) { x *. y }
+fn d(x: Metre) -> Int { 1 }
+fn e(x: Float(Int)) -> Int { 1 }
+fn f(x: Float(Metre)) -> Float { float.sqrt(x) }
+fn g(x: Float(Metre)) -> String { float.to_string(x) }
+fn h(x: Float(Metre)) -> Float(Metre) { x +. 1.0 }
+fn i(x: Float(Metre), y: Float(Second)) -> Bool { x <. y }
+fn j(x: Float(Metre * Metre)) -> Float(Metre) { k(x) }
+fn k(x: Float(u)) -> Float(u) { x }
+fn l(x: Float(Metre, Second)) -> Int { 1 }
+fn m(x: Float(Metre)) -> Int { x *. 2 }
+pub fn main() -> Int { 1 }

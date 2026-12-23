@@ -1,0 +1,6 @@
+// Units that no solution makes equal.
+unit Metre
+unit Second
+fn undo(xy: Float(u * v), y: Float(v)) -> Float(u) { xy /. y }
+fn sq(x: Float(u * u)) -> Float(u) { float.sqrt(x) }
+pub fn main() -> Int { let d: Float(Metre) = undo(Metre(6.0) *. Second(2.0), Metre(2.0))  let e = sq(Metre(1.0))  let f: Float(Metre) = sq(Metre(1.0) *. Second(1.0))  1 }

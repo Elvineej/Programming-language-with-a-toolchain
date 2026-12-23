@@ -33,7 +33,7 @@
     "declaration": {
       "patterns": [
         { "match": "\\b(fn)\\s+([a-z_][A-Za-z0-9_]*)", "captures": { "1": { "name": "keyword.declaration.function.elya" }, "2": { "name": "entity.name.function.elya" } } },
-        { "match": "\\b(type|effect|class)\\s+([A-Z][A-Za-z0-9_]*)", "captures": { "1": { "name": "keyword.declaration.type.elya" }, "2": { "name": "entity.name.type.elya" } } },
+        { "match": "\\b(type|effect|class|unit)\\s+([A-Z][A-Za-z0-9_]*)", "captures": { "1": { "name": "keyword.declaration.type.elya" }, "2": { "name": "entity.name.type.elya" } } },
         { "match": "\\b(const)\\s+([a-z_][A-Za-z0-9_]*)", "captures": { "1": { "name": "keyword.declaration.elya" }, "2": { "name": "variable.other.constant.elya" } } },
         { "match": "\\b(import)\\s+([A-Za-z0-9_/]+)", "captures": { "1": { "name": "keyword.control.import.elya" }, "2": { "name": "entity.name.namespace.elya" } } }
       ]
