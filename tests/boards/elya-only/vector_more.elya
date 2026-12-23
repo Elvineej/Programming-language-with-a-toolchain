@@ -1,0 +1,21 @@
+// Square roots, absolute values and a choice for each element (spec
+// 2026-12-23-elya-vector-more).
+fn show(v: Vector(Float, 5), i: Int) -> String { if i == 5 { "" } else { float.to_string(vector.get(v, i)) <> " " <> show(v, i + 1) } }
+fn show32(v: Vector(Float32, 3), i: Int) -> String { if i == 3 { "" } else { float32.to_string(vector.get(v, i)) <> " " <> show32(v, i + 1) } }
+fn bits(v: Vector(Float, 5), i: Int) -> String { if i == 5 { "" } else { int.to_string(float.to_bits(vector.get(v, i))) <> " " <> bits(v, i + 1) } }
+fn f(x: Float) -> Float32 { float32.of_float(x) }
+fn relu(v: Vector(Float, 5)) -> Vector(Float, 5) { vector.where_less(v, vector.splat(0.0), vector.splat(0.0), v) }
+fn count(v: Vector(Float, 5), x: Float) -> Float { vector.sum(vector.where_equal(v, vector.splat(x), vector.splat(1.0), vector.splat(0.0))) }
+pub fn main() / {IO} -> Unit {
+  let v = vector.of(2.0, 0.25, -. 0.0, 1.0e30, 3.0)
+  let nan = 0.0 /. 0.0
+  let odd = vector.of(-. 4.0, 1.0 /. 0.0, -. 1.0 /. 0.0, 5.0e-324, 0.0)
+  io.println(show(vector.sqrt(v), 0))
+  io.println(bits(vector.sqrt(odd), 0))
+  io.println(bits(vector.abs(odd), 0))
+  io.println(show32(vector.sqrt(vector.of(f(2.0), f(9.0), f(0.1))), 0) <> show32(vector.abs(vector.of(f(-. 1.5), f(-. 0.0), f(7.0))), 0))
+  io.println(show(relu(vector.of(-. 1.0, 2.0, -. 0.5, 0.0, 4.0)), 0))
+  io.println(show(vector.where_less(vector.of(1.0, nan, 3.0, 4.0, nan), vector.of(2.0, 1.0, 3.0, nan, nan), vector.splat(1.0), vector.splat(2.0)), 0))
+  io.println(float.to_string(count(vector.of(1.0, 0.0, -. 0.0, nan, 0.0), 0.0)) <> " " <> float.to_string(count(vector.splat(nan), nan)))
+  io.println(float.to_string(vector.sum(vector.sqrt(vector.abs(v *. v)) -. vector.abs(v))))
+}

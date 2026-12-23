@@ -29,7 +29,8 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   A call roots only the values used after it (spec 2026-12-23-elya-fewer-roots). Array
   and string reads are inlined (spec 2026-12-23-elya-inline-access). Arguments
   after the third go through a fixed area, not a heap record (spec
-  2026-12-23-elya-argument-area), vectors too (2026-12-23-elya-vector-registers).
+  2026-12-23-elya-argument-area), vectors too (2026-12-23-elya-vector-registers). Square
+  roots are the processor's instruction, the runtime's bits (2026-12-23-elya-vector-more).
 - **Existential types** (spec 2026-12-23-elya-existential-types): `type Drawable = any(Area, Show)`,
   expanded after linking (`selfhost/exists.elya`) into closures and instances.
 - **Must types** (spec 2026-12-23-elya-must-types): `must type File`, used on every path

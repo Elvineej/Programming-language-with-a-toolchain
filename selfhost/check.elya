@@ -3183,7 +3183,7 @@ fn vector_call(s: St, n: String, args: List(Sp(Expr)), cs: Int, ce: Int, start: 
           let v = TCon("Vector", Cons(a, Cons(if n == "of" { TCon(int.to_string(count), Nil) } else { k }, Nil)))
           let xs = TCon("Array", Cons(a, Nil))
           let params = if n == "of" { ty_copies(a, count) } else { if n == "splat" { Cons(a, Nil) } else { if n == "get" { Cons(v, Cons(TB(0), Nil)) } else { if n == "set" { Cons(v, Cons(TB(0), Cons(a, Nil))) } else {
-            if n == "load" { Cons(xs, Cons(TB(0), Nil)) } else { if n == "store" { Cons(xs, Cons(TB(0), Cons(v, Nil))) } else { if n == "neg" || n == "sum" { Cons(v, Nil) } else { Cons(v, Cons(v, Nil)) } } } } } } }
+            if n == "load" { Cons(xs, Cons(TB(0), Nil)) } else { if n == "store" { Cons(xs, Cons(TB(0), Cons(v, Nil))) } else { if n == "neg" || n == "sum" || n == "sqrt" || n == "abs" { Cons(v, Nil) } else { if n == "where_less" || n == "where_equal" { Cons(v, Cons(v, Cons(v, Cons(v, Nil)))) } else { Cons(v, Cons(v, Nil)) } } } } } } } }
           let ret = if n == "get" || n == "sum" { a } else { if n == "store" { xs } else { v } }
           let want = TFn(params, pure_row(), ret)
           let s4 = unify(s3, want, TFn(ts, pure_row(), ret), start, end)

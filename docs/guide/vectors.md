@@ -21,6 +21,9 @@ pub fn main() / {IO} {
 | `vector.splat(x)` | every element `x`; the size from where it is used |
 | `+.` `-.` `*.` `/.`, `-. v` | element by element |
 | `vector.min(a, b)`, `vector.max(a, b)` | the lesser, the greater of each pair (`b`'s when one is a NaN) |
+| `vector.sqrt(v)`, `vector.abs(v)` | each element's square root; without its sign |
+| `vector.where_less(a, b, x, y)` | `x`'s element where `a`'s is less than `b`'s, else `y`'s |
+| `vector.where_equal(a, b, x, y)` | the same where they are equal (a NaN never is) |
 | `vector.get(v, i)`, `vector.set(v, i, x)` | one element; a vector with it changed |
 | `vector.sum(v)` | the elements' sum |
 | `vector.load(xs, i)` | elements `i`, `i + 1`, … of an array |
@@ -46,7 +49,11 @@ heap.
 its last digits can differ from adding the elements in order. They are the
 same on every machine.
 
+`where_less` keeps, replaces or counts elements without a loop: the negative
+ones as zero is `vector.where_less(v, zero, zero, v)`, and how many are below
+a limit is `vector.sum(vector.where_less(v, limit, one, zero))`, each of
+`zero`, `one` and `limit` a `vector.splat`.
+
 ## Not yet
 
-Vectors of `Int`, comparisons giving a mask, square roots, and passing a
-vector to C.
+Vectors of `Int`, and passing a vector to C.

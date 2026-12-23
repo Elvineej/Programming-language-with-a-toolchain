@@ -147,10 +147,13 @@ fn ext_expr(e: CExpr, acc: List(String)) -> List(String) {
     CExpr(_, _, t, k) -> match k {
       KBuiltin(n, args) -> {
         let acc2 = ext_list(args, acc)
-        if !is_extern(n) { acc2 } else {
+        if n == "vector.sqrt" {
+          let name = "@" <> sqrt_name(vt_of(t)) <> "("
+          if ext_has_decl(acc2, name) { acc2 } else { Cons("declare " <> vt_text(vt_of(t)) <> " " <> name <> vt_text(vt_of(t)) <> ")\n", acc2) }
+        } else { if !is_extern(n) { acc2 } else {
           let key = "@" <> extern_name(n) <> "("
           if ext_has_decl(acc2, key) { acc2 } else { Cons("declare " <> c_ret(t) <> " " <> key <> commas(ext_tys(args)) <> ")\n", acc2) }
-        }
+        } }
       }
       KApp(f, args) -> ext_list(Cons(f, args), acc)
       KCtor(_, args) -> ext_list(args, acc)
@@ -857,7 +860,7 @@ fn small_builtin(cx: ECx, rs: List(String), k: String, op: String, a: String, b:
   if op == "of_bits" || op == "to_bits" { assign(em, "and i64 " <> a <> ", 65535", LI64) } else {
   if op == "neg" { assign(em, "xor i64 " <> a <> ", 32768", LI64) } else {
   match small_double(em, k, a) { Gotv(Val(x, _), em2) ->
-    if op == "sqrt" { match fresh(em2) { Fresh1(xi, em3) -> match fresh(line(em3, xi <> " = bitcast double " <> x <> " to i64")) { Fresh1(r, em4) -> assign(line(em4, r <> " = call i64 @elya_float_sqrt(i64 " <> xi <> ")"), "call i64 @elya_" <> k <> "_of_float(i64 " <> r <> ")", LI64) } } } else {
+    if op == "sqrt" { match fresh(em2) { Fresh1(xi, em3) -> match fresh(line(em3, xi <> " = bitcast double " <> x <> " to i64")) { Fresh1(r, em4) -> assign(line(em4, r <> " = call i64 @elya_in_sqrt(i64 " <> xi <> ")"), "call i64 @elya_" <> k <> "_of_float(i64 " <> r <> ")", LI64) } } } else {
     match small_double(em2, k, b) { Gotv(Val(y, _), em3) ->
       if op == "lt" { assign(em3, "fcmp olt double " <> x <> ", " <> y, LI1) } else {
       if op == "le" { assign(em3, "fcmp ole double " <> x <> ", " <> y, LI1) } else {
@@ -938,6 +941,15 @@ fn vec_op(cx: ECx, env: List(EBind), pend: List(Val), op: String, args: List(CEx
     match args {
       Cons(a, rest) -> match vec(cx, env, pend, a, em) { Gotv(Val(x, _), em2) ->
         if op == "neg" { assign(em2, "fneg " <> t <> " " <> x, LI64) } else {
+        if op == "abs" { vec_bits(em2, vt, "and", x, if e == "float" { "2147483647" } else { "9223372036854775807" }) } else {
+        if op == "sqrt" { if statics(cx) { vec_sqrt(em2, vt, x) } else { vec_sqrt_each(em2, vt, x, 0, "undef") } } else {
+        if op == "where_less" || op == "where_equal" { match vec(cx, env, pend, nth_expr(rest), em2) { Gotv(Val(y, _), em3) ->
+          match vec(cx, env, pend, nth_expr(tail_exprs(rest)), em3) { Gotv(Val(p, _), em4) -> match vec(cx, env, pend, nth_expr(tail_exprs(tail_exprs(rest))), em4) { Gotv(Val(q, _), em5) ->
+            match assign(em5, "fcmp " <> (if op == "where_less" { "olt " } else { "oeq " }) <> t <> " " <> x <> ", " <> y, LI64) {
+              Gotv(Val(c, _), em6) -> assign(em6, "select <" <> int.to_string(n) <> " x i1> " <> c <> ", " <> t <> " " <> p <> ", " <> t <> " " <> q, LI64)
+            }
+          } }
+        } } else {
         if op == "set" { match emit_args(cx, env, pend, rest, em2, Nil) { Gotvs(vs, em3) -> match lane(vec_index(em3, vtext(nth(vs, 0)), n), e, vtext(nth(vs, 1))) {
           Gotv(Val(w, _), em4) -> assign(em4, "insertelement " <> t <> " " <> x <> ", " <> e <> " " <> w <> ", i64 " <> vtext(nth(vs, 0)), LI64)
         } } } else {
@@ -945,12 +957,67 @@ fn vec_op(cx: ECx, env: List(EBind), pend: List(Val), op: String, args: List(CEx
           if op == "min" || op == "max" { match assign(em3, "fcmp " <> (if op == "min" { "olt " } else { "ogt " }) <> t <> " " <> x <> ", " <> y, LI64) {
             Gotv(Val(c, _), em4) -> assign(em4, "select <" <> int.to_string(n) <> " x i1> " <> c <> ", " <> t <> " " <> x <> ", " <> t <> " " <> y, LI64)
           } } else { assign(em3, "f" <> op <> " " <> t <> " " <> x <> ", " <> y, LI64) }
-        } } }
+        } } } } } }
       }
       Nil -> Gotv(Val("undef", LI64), em)
     } } } }
   }
 }
+// Every element's bits with `mask` (a vector's size and elements are known).
+fn vec_bits(em: Emit, vt: VT, op: String, x: String, mask: String) -> Gotv {
+  match vt { VT(e, n) -> {
+    let it = if e == "float" { "i32" } else { "i64" }
+    let ivt = "<" <> int.to_string(n) <> " x " <> it <> ">"
+    match assign(em, "bitcast " <> vt_text(vt) <> " " <> x <> " to " <> ivt, LI64) { Gotv(Val(b, _), em2) ->
+      match assign(em2, op <> " " <> ivt <> " " <> b <> ", <" <> same_lanes(n, it <> " " <> mask, "") <> ">", LI64) { Gotv(Val(c, _), em3) -> assign(em3, "bitcast " <> ivt <> " " <> c <> " to " <> vt_text(vt), LI64) }
+    }
+  } }
+}
+fn same_lanes(n: Int, x: String, acc: String) -> String { if n == 0 { acc } else { same_lanes(n - 1, x, if acc == "" { x } else { acc <> ", " <> x }) } }
+// The square roots by the processor's instruction, with `float.sqrt`'s bits:
+// of the element without its sign, which is then put back (a zero's and a
+// NaN's keep theirs), a negative one's being the positive NaN. Not
+// `x < 0 ? NaN : sqrt(x)`: LLVM makes that `sqrt(x)`, whose NaN is negative
+// on x86.
+fn vec_sqrt(em: Emit, vt: VT, x: String) -> Gotv {
+  match vt { VT(e, n) -> {
+    let t = vt_text(vt)
+    let it = if e == "float" { "i32" } else { "i64" }
+    let ivt = "<" <> int.to_string(n) <> " x " <> it <> ">"
+    let sign = if e == "float" { "-2147483648" } else { "-9223372036854775808" }
+    match vec_bits(em, vt, "and", x, if e == "float" { "2147483647" } else { "9223372036854775807" }) { Gotv(Val(a, _), em2) ->
+      match assign(em2, "call " <> t <> " @" <> sqrt_name(vt) <> "(" <> t <> " " <> a <> ")", LI64) { Gotv(Val(r, _), em3) ->
+        match assign(em3, "bitcast " <> t <> " " <> r <> " to " <> ivt, LI64) { Gotv(Val(rb, _), em4) -> match assign(em4, "bitcast " <> t <> " " <> x <> " to " <> ivt, LI64) { Gotv(Val(xb, _), em5) ->
+          match assign(em5, "and " <> ivt <> " " <> xb <> ", <" <> same_lanes(n, it <> " " <> sign, "") <> ">", LI64) { Gotv(Val(sb, _), em6) -> match assign(em6, "or " <> ivt <> " " <> rb <> ", " <> sb, LI64) { Gotv(Val(b, _), em7) ->
+            match assign(em7, "fcmp olt " <> t <> " " <> x <> ", zeroinitializer", LI64) { Gotv(Val(c, _), em8) ->
+              match assign(em8, "select <" <> int.to_string(n) <> " x i1> " <> c <> ", " <> ivt <> " <" <> same_lanes(n, it <> (if e == "float" { " 2143289344" } else { " 9221120237041090560" }), "") <> ">, " <> ivt <> " " <> b, LI64) {
+                Gotv(Val(d, _), em9) -> assign(em9, "bitcast " <> ivt <> " " <> d <> " to " <> t, LI64)
+              }
+            }
+          } }
+        } }
+      }
+    }
+  } }
+}
+fn sqrt_name(vt: VT) -> String { match vt { VT(e, n) -> "llvm.sqrt.v" <> int.to_string(n) <> (if e == "float" { "f32" } else { "f64" }) } }
+// On a board, one at a time by the runtime's.
+fn vec_sqrt_each(em: Emit, vt: VT, x: String, i: Int, acc: String) -> Gotv {
+  match vt { VT(e, n) -> if i == n { Gotv(Val(acc, LI64), em) } else {
+    match assign(em, "extractelement " <> vt_text(vt) <> " " <> x <> ", i64 " <> int.to_string(i), LI64) { Gotv(Val(a, _), em2) ->
+      match (if e == "float" { assign(em2, "fpext float " <> a <> " to double", LI64) } else { Gotv(Val(a, LI64), em2) }) { Gotv(Val(d, _), em3) ->
+        match assign(em3, "bitcast double " <> d <> " to i64", LI64) { Gotv(Val(b, _), em4) -> match assign(em4, "call i64 @elya_float_sqrt(i64 " <> b <> ")", LI64) { Gotv(Val(r, _), em5) ->
+          match assign(em5, "bitcast i64 " <> r <> " to double", LI64) { Gotv(Val(s, _), em6) ->
+            match (if e == "float" { assign(em6, "fptrunc double " <> s <> " to float", LI64) } else { Gotv(Val(s, LI64), em6) }) { Gotv(Val(f, _), em7) ->
+              match assign(em7, "insertelement " <> vt_text(vt) <> " " <> acc <> ", " <> e <> " " <> f <> ", i64 " <> int.to_string(i), LI64) { Gotv(Val(v, _), em8) -> vec_sqrt_each(em8, vt, x, i + 1, v) }
+            }
+          }
+        } }
+      }
+    }
+  } }
+}
+fn statics(cx: ECx) -> Bool { match cx { ECx(_, _, _, _, _, static) -> static } }
 fn vec_of(cx: ECx, env: List(EBind), pend: List(Val), args: List(CExpr), vt: VT, i: Int, acc: String, em: Emit) -> Gotv {
   match args {
     Nil -> Gotv(Val(acc, LI64), em)
@@ -1053,7 +1120,7 @@ fn float32_builtin(n: String, a: String, b: String, em: Emit) -> Gotv {
   if n == "float32.of_bits" { assign(em, "and i64 " <> a <> ", 4294967295", LI64) } else {
   if n == "float32.to_bits" { assign(em, "and i64 " <> a <> ", 4294967295", LI64) } else {
   if n == "float32.neg" { assign(em, "xor i64 " <> a <> ", 2147483648", LI64) } else {
-  if n == "float32.sqrt" { match f32_unpack(em, a) { Gotv(Val(f, _), em2) -> match fresh(em2) { Fresh1(d, em3) -> match fresh(line(em3, d <> " = fpext float " <> f <> " to double")) { Fresh1(di, em4) -> match fresh(line(em4, di <> " = bitcast double " <> d <> " to i64")) { Fresh1(r, em5) -> match fresh(line(em5, r <> " = call i64 @elya_float_sqrt(i64 " <> di <> ")")) { Fresh1(rd, em6) -> match fresh(line(em6, rd <> " = bitcast i64 " <> r <> " to double")) { Fresh1(rf, em7) -> f32_pack(line(em7, rf <> " = fptrunc double " <> rd <> " to float"), rf) } } } } } } } else {
+  if n == "float32.sqrt" { match f32_unpack(em, a) { Gotv(Val(f, _), em2) -> match fresh(em2) { Fresh1(d, em3) -> match fresh(line(em3, d <> " = fpext float " <> f <> " to double")) { Fresh1(di, em4) -> match fresh(line(em4, di <> " = bitcast double " <> d <> " to i64")) { Fresh1(r, em5) -> match fresh(line(em5, r <> " = call i64 @elya_in_sqrt(i64 " <> di <> ")")) { Fresh1(rd, em6) -> match fresh(line(em6, rd <> " = bitcast i64 " <> r <> " to double")) { Fresh1(rf, em7) -> f32_pack(line(em7, rf <> " = fptrunc double " <> rd <> " to float"), rf) } } } } } } } else {
   match f32_unpack(em, a) { Gotv(Val(x, _), em2) -> match f32_unpack(em2, b) { Gotv(Val(y, _), em3) ->
     if n == "float32.lt" { assign(em3, "fcmp olt float " <> x <> ", " <> y, LI1) } else {
     if n == "float32.le" { assign(em3, "fcmp ole float " <> x <> ", " <> y, LI1) } else {
@@ -1083,7 +1150,7 @@ fn float_builtin(cx: ECx, rs: List(String), n: String, a: String, em: Emit) -> G
   if n == "float.parse" { assign(em, "call i64 @elya_float_parse(ptr " <> a <> ")", LI64) } else {
   if n == "float.to_bits" || n == "float.of_bits" { Gotv(Val(a, LI64), em) } else {
   // The runtime's correctly rounded square root (spec 2026-12-12-elya-float-sqrt).
-  if n == "float.sqrt" { assign(em, "call i64 @elya_float_sqrt(i64 " <> a <> ")", LI64) } else { unknown(em, n) } } } } } } }
+  if n == "float.sqrt" { assign(em, "call i64 @elya_in_sqrt(i64 " <> a <> ")", LI64) } else { unknown(em, n) } } } } } } }
 }
 // `with any`'s builtins (E5b, Rust's `any_builtin`): the value as a word,
 // the type's node in the reflection table, the literal texts as C strings.
@@ -1733,6 +1800,15 @@ fn in_line() -> String {
   in_fn("ptr @elya_in_set4(ptr %a, i64 %i, i64 %x)", in_at("i32") <> "  %v = trunc i64 %x to i32\n  store i32 %v, ptr %p\n  ret ptr %a\n", "call i64 @elya_array_get(ptr %a, i64 %i)") <>
   in_fn("ptr @elya_in_set2(ptr %a, i64 %i, i64 %x)", in_at("i16") <> "  %v = trunc i64 %x to i16\n  store i16 %v, ptr %p\n  ret ptr %a\n", "call i64 @elya_array_get(ptr %a, i64 %i)")
 }
+// `float.sqrt` by the processor's instruction, as `vec_sqrt` (spec
+// 2026-12-23-elya-vector-more); a board, which may have none, calls the
+// runtime's.
+fn in_sqrt(static: Bool) -> String {
+  "declare i64 @elya_float_sqrt(i64)\n" <> (if static {
+    "declare double @llvm.sqrt.f64(double)\ndefine internal i64 @elya_in_sqrt(i64 %a) alwaysinline {\n  %x = bitcast i64 %a to double\n  %m = and i64 %a, 9223372036854775807\n  %y = bitcast i64 %m to double\n  %r = call double @llvm.sqrt.f64(double %y)\n" <>
+    "  %b = bitcast double %r to i64\n  %s = and i64 %a, -9223372036854775808\n  %c = or i64 %b, %s\n  %neg = fcmp olt double %x, 0.0\n  %d = select i1 %neg, i64 9221120237041090560, i64 %c\n  ret i64 %d\n}\n"
+  } else { "define internal i64 @elya_in_sqrt(i64 %a) alwaysinline {\n  %r = call i64 @elya_float_sqrt(i64 %a)\n  ret i64 %r\n}\n" })
+}
 fn in_at(t: String) -> String { "  %b = getelementptr i64, ptr %a, i64 3\n  %p = getelementptr " <> t <> ", ptr %b, i64 %i\n" }
 // A length is not negative, so one unsigned comparison is both checks.
 fn in_fn(head: String, ok: String, stop: String) -> String {
@@ -1772,7 +1848,6 @@ fn prelude() -> String {
   "declare void @elya_irq_enable(i64)\n" <>
   "declare void @elya_irq_disable(i64)\n" <>
   "declare i64 @elya_irq_pending(i64)\n" <>
-  "declare i64 @elya_float_sqrt(i64)\n" <>
   "declare ptr @elya_io_arg(i64, i64)\n" <>
   "declare i64 @elya_io_run(ptr)\n" <>
   "declare void @elya_io_exit(i64)\n" <>
@@ -2888,7 +2963,7 @@ pub fn emit_module(m0: CModule, static: Bool) -> String {
       let rall = reflect_all(cx0, ts, fs)
       let cx = match cx0 { ECx(a, b, c, d, _, f) -> ECx(a, b, c, d, match rall { RAll(_, ns) -> ns }, f) }
       match emit_fns(cx, fs, Emit(Written(buffer.new(), Nil), 0, "entry", Mx(Nil, Nil, Nil, 0, Nil, FRows(Nil, Nil, 0)), 0)) {
-        Emit(Written(body, _), _, _, Mx(ss, _, rws, _, _, fr), _) -> buffer.finish(buffer.push(emit_strs(stag(cx), rev(ss), buffer.push(buffer.new(), prelude() <> "@elya_args = internal global [" <> int.to_string(area_size(most_fns(fs, 1), fs, vecs)) <> " x i64] zeroinitializer, align 8\n" <> extern_decls(fs) <> tables(cx, rev(rws), fr))), buffer.finish(body) <> entry(cx, match sig_of(sigs, "main") { ESig(_, _, r) -> r }, main_kind(fs), match rall { RAll(rf, _) -> rf })))
+        Emit(Written(body, _), _, _, Mx(ss, _, rws, _, _, fr), _) -> buffer.finish(buffer.push(emit_strs(stag(cx), rev(ss), buffer.push(buffer.new(), prelude() <> in_sqrt(static) <> "@elya_args = internal global [" <> int.to_string(area_size(most_fns(fs, 1), fs, vecs)) <> " x i64] zeroinitializer, align 8\n" <> extern_decls(fs) <> tables(cx, rev(rws), fr))), buffer.finish(body) <> entry(cx, match sig_of(sigs, "main") { ESig(_, _, r) -> r }, main_kind(fs), match rall { RAll(rf, _) -> rf })))
       }
     }
   }
