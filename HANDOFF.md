@@ -37,7 +37,9 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
 - **Refinement** (spec 2026-12-24-elya-refinement): `where i >= 0, result > 0`, proved by
   `selfhost/refine.elya` and `prove.elya`.
 - **Size sums** (spec 2026-12-24-elya-size-sums): `Vec(n + m, a)`, solved over the natural numbers
-  (`check.size_solve`). Next: ownership inference and the other memory items.
+  (`check.size_solve`).
+- **Generational GC** (spec 2026-12-24-elya-generations): sticky marks in `runtime/gc.c`; any new store into
+  an object already made must call `elya_gc_wrote`. Next: a concurrent collector, ownership inference.
 - **Existential types** (spec 2026-12-23-elya-existential-types): `type Drawable = any(Area, Show)`,
   expanded after linking (`selfhost/exists.elya`) into closures and instances.
 - **Must types** (spec 2026-12-23-elya-must-types): `must type File`, used on every path

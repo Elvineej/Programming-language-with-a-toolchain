@@ -1882,6 +1882,7 @@ fn prelude() -> String {
   "declare void @elya_gc_pop()\n" <>
   "declare ptr @elya_gc_reserve(i64)\n" <>
   "declare void @elya_gc_drop(i64)\n" <>
+  "declare void @elya_gc_wrote(ptr)\n" <>
   "declare ptr @elya_c_string(ptr)\n" <>
   "declare void @elya_c_free(ptr)\n" <>
   "declare ptr @elya_string_of_c(i64, ptr)\n" <>
@@ -2839,7 +2840,7 @@ fn resume_start(cx: ECx, env: List(EBind), val: Val, next: Maybe(Val), mul: Bool
               Gotv(Val(rh, _), em8) -> match fresh(em8) {
                 Fresh1(rp, em9) -> {
                   let em10 = match next { No -> em9  Yes(k) -> store_fields(em9, rhf, Cons(k, Nil), 2) }
-                  Resumed(w, rk, rc, rp, line(store_fields(line_h(em10, rp <> " = load ptr, ptr @elya_current_handler"), rhf, Cons(Val(rp, LPtr), Nil), 4), "store ptr " <> rh <> ", ptr @elya_current_handler"))
+                  Resumed(w, rk, rc, rp, line(store_fields(line_h(em10, rp <> " = load ptr, ptr @elya_current_handler"), rhf, Cons(Val(rp, LPtr), Nil), 4), "call void @elya_gc_wrote(ptr " <> rhf <> ")\n  store ptr " <> rh <> ", ptr @elya_current_handler"))
                 }
               }
             }

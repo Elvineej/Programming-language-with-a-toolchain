@@ -1,7 +1,8 @@
 // Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
 // SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
 /* The Elya collector (spec 2026-11-12-elya-paged-collector): one collector from
- * bare metal to large programs. Stop-the-world, non-moving, precise mark-sweep
+ * bare metal to large programs. Stop-the-world, non-moving, precise,
+ * generational (spec 2026-12-24-elya-generations) mark-sweep
  * over PAGES of one size class each, swept lazily, marking with a fixed
  * worklist. It asks for memory from one page source and for nothing else: this
  * file includes only <stdint.h> and <stddef.h> and calls only the
@@ -92,6 +93,8 @@ static int64_t gc_stress = 0, gc_stress_count = 0;
  * marked O(log n) times). Pinned by measurement in 5b-5: ordinary programs
  * never collect incidentally. */
 enum { GC_THRESHOLD_WORDS = 1 << 16 };
+/* Less live than this is not worth a major collection (G3). */
+enum { GC_MAJOR_WORDS = 1 << 18 };
 
 /* A fixed region's reserve (2026-11-15): on a board the budget above is more
  * than the whole region, so a collection came only when no page was left, and
@@ -389,6 +392,7 @@ typedef struct {
     Page *cur;     /* allocating from its free list */
     Page *unswept; /* its pages marked by the last collection, to sweep */
     Page *swept;   /* swept, or exhausted */
+    Page *used;    /* allocated from since the last collection (G4) */
 } Class;
 
 static Class gc_classes[GC_N_CLASSES];
@@ -448,10 +452,23 @@ static void gc_check_poison(const int64_t *s, uint32_t words) {
     }
 }
 
+/* Every slot of a page on its free list, in order. */
+static void *gc_all_free(Page *pg) {
+    void *free = NULL;
+    size_t step = pg->slot_words;
+    int64_t *s = page_slots(pg) + (size_t)pg->nslots * step;
+    for (uint32_t i = pg->nslots; i > 0; i--) {
+        s -= step;
+        *(void **)s = free;
+        free = s;
+    }
+    return free;
+}
+
 /* Sweep one page of a class (D6): what the last mark did not reach is freed
- * (or, under stress, poisoned and kept), the free list rebuilt, the marks
- * cleared. Returns the slots still in use. */
-static uint32_t gc_sweep_page(Page *pg) {
+ * (or, under stress, poisoned and kept), the free list rebuilt. The marks
+ * stay: they say which objects are old (G1). Returns the slots in use. */
+static uint32_t gc_sweep_page(Page *pg, int keep) {
     pg->unswept = 0;
     int64_t *slots = page_slots(pg);
     if (gc_stress == 0) {
@@ -463,7 +480,7 @@ static uint32_t gc_sweep_page(Page *pg) {
             live += (uint32_t)__builtin_popcountll(pg->marks[w]);
         }
         if (live == 0) {
-            pg->free = NULL;
+            pg->free = keep ? gc_all_free(pg) : NULL;
             return 0;
         }
         void *free = NULL;
@@ -474,7 +491,6 @@ static uint32_t gc_sweep_page(Page *pg) {
             if (n < 64) {
                 unmarked &= ((uint64_t)1 << n) - 1;
             }
-            pg->marks[w] = 0;
             while (unmarked) {
                 uint32_t b = 63 - (uint32_t)__builtin_clzll(unmarked);
                 unmarked &= ~((uint64_t)1 << b);
@@ -515,12 +531,12 @@ static uint32_t gc_sweep_page(Page *pg) {
             gc_check_poison(s, pg->slot_words);
         }
     }
-    for (uint32_t w = 0; w < GC_BITMAP_WORDS; w++) {
-        pg->marks[w] = 0;
-    }
     pg->free = free;
     return live;
 }
+
+/* Whether the last collection was a minor one. */
+static int gc_last_minor = 0;
 
 static int gc_page_has_dead(Page *pg) {
     for (uint32_t w = 0; w < GC_BITMAP_WORDS; w++) {
@@ -537,16 +553,21 @@ static Page *gc_next_page_of(Class *c) {
     while (c->unswept) {
         Page *pg = c->unswept;
         c->unswept = pg->next;
-        uint32_t live = gc_sweep_page(pg);
-        if (live == 0 && !gc_page_has_dead(pg)) {
+        /* After a minor collection an empty page is this class's still: its
+         * memory is warm (G4). */
+        int keep = gc_last_minor && gc_stress == 0;
+        uint32_t live = gc_sweep_page(pg, keep);
+        if (live == 0 && !keep && !gc_page_has_dead(pg)) {
             gc_release_pages(pg, pg->npages);
             continue;
         }
-        pg->next = c->swept;
-        c->swept = pg;
         if (pg->free) {
+            pg->next = c->used;
+            c->used = pg;
             return pg;
         }
+        pg->next = c->swept;
+        c->swept = pg;
     }
     return NULL;
 }
@@ -574,16 +595,9 @@ static Page *gc_new_small_page(int cls) {
         pg->marks[w] = 0;
         pg->dead[w] = 0;
     }
-    int64_t *slots = page_slots(pg);
-    void *free = NULL;
-    for (uint32_t i = pg->nslots; i-- > 0;) {
-        int64_t *s = slots + (size_t)i * words;
-        *(void **)s = free;
-        free = s;
-    }
-    pg->free = free;
-    pg->next = gc_classes[cls].swept;
-    gc_classes[cls].swept = pg;
+    pg->free = gc_all_free(pg);
+    pg->next = gc_classes[cls].used;
+    gc_classes[cls].used = pg;
     return pg;
 }
 
@@ -701,6 +715,75 @@ void **elya_gc_reserve(int64_t k) {
 
 void elya_gc_drop(int64_t k) {
     gc_shadow_top = gc_shadow_top > k ? gc_shadow_top - k : 0;
+}
+
+/* ---- generations (spec 2026-12-24-elya-generations) ----
+ *
+ * The mark bits outlive a collection: an object with one is old. A minor
+ * collection keeps them, so marking stops at every old object and costs what
+ * the young ones reach; a major one clears them first and marks everything
+ * (G1). Elya's values do not change, so an old object names a young one only
+ * where the runtime wrote into it after it was made (G2: an array of heap
+ * values in place, a handler's frame as it is resumed): `elya_gc_wrote` puts
+ * it on this list, and a minor collection scans those too. A full list makes
+ * the next one major. */
+#ifdef ELYA_FREESTANDING
+#define ELYA_WROTE_MAX 1 /* a board's are all major: its region is small */
+#else
+#define ELYA_WROTE_MAX 4096
+#endif
+static int64_t *gc_wrote[ELYA_WROTE_MAX];
+static int64_t gc_n_wrote = 0;
+static int gc_wrote_full = 0;
+/* The live words at which the next collection is major (G3). */
+static int64_t gc_major_at = 0;
+static int64_t gc_minors = 0;
+/* The words the last collection looked at: roots, what was written into, and
+ * what it marked (G3). */
+static int64_t gc_work = 0;
+
+/* An object written into after it was made. */
+void elya_gc_wrote(void *obj) {
+#ifndef ELYA_FREESTANDING
+    if (gc_wrote_full || (gc_n_wrote > 0 && gc_wrote[gc_n_wrote - 1] == (int64_t *)obj)) {
+        return;
+    }
+    uint8_t kind;
+    Page *pg = gc_page_kind(obj, &kind);
+    if (!pg || kind == PAGE_ARENA) {
+        return;
+    }
+    uint32_t i = pg->large ? 0 : gc_slot_index(pg, obj);
+    if (!bit_get(pg->marks, i)) {
+        return; /* young: scanned if it is reached */
+    }
+    /* Once: under stress mode, whose `dead` bits are its own, perhaps more. */
+    if (gc_stress == 0) {
+        if (bit_get(pg->dead, i)) {
+            return;
+        }
+        bit_set(pg->dead, i);
+    }
+    if (gc_n_wrote == ELYA_WROTE_MAX) {
+        gc_wrote_full = 1;
+        return;
+    }
+    gc_wrote[gc_n_wrote++] = (int64_t *)obj;
+#else
+    (void)obj;
+#endif
+}
+
+/* The list is done with: each object's children are as old as it is. */
+static void gc_forget_writes(void) {
+    if (gc_stress == 0) {
+        for (int64_t i = 0; i < gc_n_wrote; i++) {
+            Page *pg = gc_page_of(gc_wrote[i]);
+            uint32_t s = pg->large ? 0 : gc_slot_index(pg, gc_wrote[i]);
+            pg->dead[s >> 6] &= ~((uint64_t)1 << (s & 63));
+        }
+    }
+    gc_n_wrote = 0;
 }
 
 /* ---- marking (D5) ---- */
@@ -858,7 +941,14 @@ static void gc_rescan(void) {
     gc_overflow = 0;
 }
 
-static void gc_mark(void) {
+static void gc_mark(int minor) {
+    if (minor) {
+        for (int64_t i = 0; i < gc_n_wrote; i++) {
+            gc_scan(gc_wrote[i]);
+            gc_drain();
+            gc_work += elya_gc_words(gc_wrote[i]);
+        }
+    }
     for (int64_t i = 0; i < gc_shadow_top; i++) {
         gc_gray_push(gc_shadow[i]);
     }
@@ -872,14 +962,14 @@ static void gc_mark(void) {
 /* Defined with the handler protocol in runtime.c. */
 extern void *elya_current_handler;
 
-/* Finish the last collection's sweeping, so every mark bit is clear. */
+/* Finish the last collection's sweeping. */
 static void gc_finish_sweeping(void) {
     for (int k = 0; k < gc_n_classes; k++) {
         Class *c = &gc_classes[k];
         while (c->unswept) {
             Page *pg = c->unswept;
             c->unswept = pg->next;
-            uint32_t live = gc_sweep_page(pg);
+            uint32_t live = gc_sweep_page(pg, 0);
             if (live == 0 && !gc_page_has_dead(pg) && pg != c->cur) {
                 gc_release_pages(pg, pg->npages);
             } else {
@@ -896,7 +986,6 @@ static void gc_sweep_large(void) {
     while (*link) {
         Page *pg = *link;
         if (bit_get(pg->marks, 0)) {
-            bit_clear(pg->marks, 0);
             link = &pg->next;
             continue;
         }
@@ -918,20 +1007,64 @@ static void gc_sweep_large(void) {
     }
 }
 
-static void gc_collect(void) {
+/* Every object young again, for a major collection. */
+static void gc_clear_marks(void) {
+    for (int k = 0; k < gc_n_classes; k++) {
+        for (Page *pg = gc_classes[k].swept; pg; pg = pg->next) {
+            memset(pg->marks, 0, sizeof pg->marks);
+        }
+        for (Page *pg = gc_classes[k].used; pg; pg = pg->next) {
+            memset(pg->marks, 0, sizeof pg->marks);
+        }
+    }
+    for (Page *pg = gc_large; pg; pg = pg->next) {
+        pg->marks[0] = 0;
+    }
+}
+
+static void gc_wait_for_sweep(Class *c, Page *all) {
+    while (all) {
+        Page *next = all->next;
+        all->unswept = 1;
+        all->next = c->unswept;
+        c->unswept = all;
+        all = next;
+    }
+}
+
+static void gc_collect_as(int minor) {
     if (gc_no_collect) {
         return;
     }
     gc_collections++;
-    gc_finish_sweeping();
-    gc_live = 0;
+    gc_last_minor = minor;
+    if (minor) {
+        gc_minors++;
+    }
+    /* A minor one leaves the pages the last left unswept as they are: what
+     * is unmarked in them stays so. Stress mode checks each page each time. */
+    if (!minor || gc_stress > 0) {
+        gc_finish_sweeping();
+    }
+    if (!minor) {
+        gc_forget_writes();
+        gc_clear_marks();
+        gc_live = 0;
+    }
     /* The current handler is a root (spec 2026-10-22-elya-multi-shot-sharing
      * D3), grayed before the shadow stack. */
     gc_gray_push(elya_current_handler);
     if (gc_in_cont_copy) {
         gc_copy_collections++;
     }
-    gc_mark();
+    gc_work = gc_shadow_top - gc_live;
+    gc_mark(minor);
+    gc_work += gc_live;
+    gc_forget_writes();
+    gc_wrote_full = 0;
+    if (!minor) {
+        gc_major_at = 2 * gc_live > GC_MAJOR_WORDS ? 2 * gc_live : GC_MAJOR_WORDS;
+    }
     gc_sweep_large();
     /* An open arena frees nothing: its marks only kept the marking finite. */
     for (int64_t d = 0; d < gc_arena_depth; d++) {
@@ -943,18 +1076,34 @@ static void gc_collect(void) {
      * free list is dropped: its unmarked slots are found again by its sweep. */
     for (int k = 0; k < gc_n_classes; k++) {
         Class *c = &gc_classes[k];
-        Page *all = c->swept;
-        c->swept = NULL;
         c->cur = NULL;
-        while (all) {
-            Page *next = all->next;
-            all->unswept = 1;
-            all->next = c->unswept;
-            c->unswept = all;
-            all = next;
+        /* A minor one frees nothing in a page not allocated from since the
+         * last: it stays swept. The ones that were go first, their memory
+         * the latest used (G4). */
+        if (!minor || gc_stress > 0) {
+            gc_wait_for_sweep(c, c->swept);
+            c->swept = NULL;
         }
+        gc_wait_for_sweep(c, c->used);
+        c->used = NULL;
     }
     gc_allocated = 0;
+}
+
+/* A full one, for whoever needs memory now. */
+static void gc_collect(void) { gc_collect_as(0); }
+
+/* The one the budget asks for: minor while what is live has not doubled since
+ * the last major one. An open arena's objects have no age, and name the
+ * heap's: major. */
+static void gc_collect_due(void) {
+#ifdef ELYA_FREESTANDING
+    gc_collect_as(0);
+#else
+    /* Under stress mode every fourth is major, so both are tried. */
+    int major = gc_stress > 0 ? gc_collections % 4 == 0 : gc_live >= gc_major_at;
+    gc_collect_as(!(major || gc_wrote_full || gc_arena_depth > 0));
+#endif
 }
 
 /* The classes' spans, and the medium classes themselves (see above). */
@@ -1068,12 +1217,14 @@ static size_t gc_free_pages(void) {
  * floor and twice the live level (spec 2026-12-12-elya-faster-roots R2: the
  * compiler in Elya checking itself spent a third of its time collecting, a
  * fifth less with this; the heap peaks near three times what is live, not
- * two). The floor stays, so a program's first collection comes as before. */
+ * two). Since the generations (G3), of 128 Ki words, which a cache holds, and
+ * twice what the last collection looked at, so collecting costs a bounded
+ * share whatever is live; what is live may double before a major one. */
 static inline int64_t gc_budget(void) {
 #ifdef ELYA_FREESTANDING
     return gc_live > GC_THRESHOLD_WORDS ? gc_live : GC_THRESHOLD_WORDS;
 #else
-    return 2 * gc_live > GC_THRESHOLD_WORDS ? 2 * gc_live : GC_THRESHOLD_WORDS;
+    return 2 * gc_work > 2 * GC_THRESHOLD_WORDS ? 2 * gc_work : 2 * GC_THRESHOLD_WORDS;
 #endif
 }
 
@@ -1089,10 +1240,10 @@ void *elya_alloc(int64_t words) {
     if (gc_no_collect) {
         /* a working block: no collection, and none counted toward the next */
     } else if (gc_allocated >= gc_budget()) {
-        gc_collect();
+        gc_collect_due();
     } else if (gc_stress > 0 && ++gc_stress_count >= gc_stress) {
         gc_stress_count = 0;
-        gc_collect();
+        gc_collect_due();
     }
     if (words < 1) {
         words = 1;

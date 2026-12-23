@@ -1,0 +1,53 @@
+// Old objects that come to hold young ones: arrays set and pushed in place,
+// handlers resumed, continuations copied, each with garbage made between
+// (spec 2026-12-24-elya-generations G2).
+type List(a) { Nil, Cons(a, List(a)) }
+effect Get { fn get(n: Int) -> String }
+effect multi Pick { fn pick(n: Int) -> Int }
+effect Put { fn put(s: String) -> Unit }
+fn junk(n: Int) -> Int { if n == 0 { 0 } else { string.length(int.to_string(n)) % 2 + junk(n - 1) } }
+fn fill(xs: Array(String), n: Int) -> Array(String) { if n == 0 { xs } else { fill(array.push(xs, "a" <> int.to_string(n)), n - 1) } }
+fn step(xs: Array(String), i: Int, n: Int) -> Array(String) {
+  if i == n { xs } else { let j = junk(40)  let k = i * 7 % array.length(xs)  step(array.set(xs, k, int.to_string(i) <> "!" <> int.to_string(j)), i + 1, n) }
+}
+fn hash(borrow xs: Array(String), i: Int, h: Int) -> Int { if i == array.length(xs) { h } else { hash(xs, i + 1, (h * 31 + string.length(array.get(xs, i)) * 7 + string.byte_at(array.get(xs, i), 0)) % 1000003) } }
+fn asks(n: Int, acc: Int) / {Get, Put} -> Int { if n == 0 { acc } else { let s = get(n)  put(s)  asks(n - 1, (acc + string.length(s) + junk(30)) % 9973) } }
+fn three(n: Int) / {Pick} -> Int { let a = pick(n)  let j = junk(30)  let b = pick(a + 1)  a * 100 + b * 10 + junk(30) * 0 + j * 0 }
+fn total(xs: List(Int), a: Int) -> Int { match xs { Nil -> a  Cons(x, r) -> total(r, a + x) } }
+fn both(n: Int) -> Int { handle three(n) with multi { Pick.pick(k) -> resume(k) + resume(k * 2) } }
+fn deep(n: Int) -> List(String) { if n == 0 { Nil } else { let s = int.to_string(n)  let r = deep(n - 1)  Cons(s, r) } }
+fn lens(xs: List(String), a: Int) -> Int { match xs { Nil -> a  Cons(x, r) -> lens(r, a + string.length(x)) } }
+fn state(n: Int) -> Int {
+  let run = handle { handle { let r = asks(n, 1)  fn(log) { r + string.length(log) } } with { Get.get(k) -> resume("g" <> int.to_string(k)) } } with {
+    Put.put(s) -> { let k = resume(Unit)  fn(log) { k(if string.length(log) > 50 { s } else { log <> s }) } }
+  }
+  run("")
+}
+// A continuation resumed under a handler made after it was old.
+effect Stop { fn stop() -> Int }
+fn work(n: Int) / {Stop, Get} -> Int { let a = string.length(get(n))  let b = stop()  let c = junk(20) * 0 + string.length(get(b))  let d = junk(20) * 0 + string.length(get(c + 100))  a * 100 + c * 10 + d }
+fn held(n: Int) / {Get} -> fn(Int) / {Get} -> Int { handle { let r = work(n)  fn(x: Int) { r + x } } with { Stop.stop() -> fn(x: Int) { let k = resume(x)  k(0) } } }
+fn answers(k: fn(Int) / {Get} -> Int, tag: String) -> Int { let t = tag <> tag  handle k(12345) with { Get.get(i) -> resume(t <> int.to_string(i)) } }
+fn later(n: Int) -> Int {
+  let k = handle held(n) with { Get.get(i) -> resume(int.to_string(i)) }
+  let j = junk(60)
+  answers(k, "ab") + j * 0
+}
+// A copy through two handlers.
+fn pair(n: Int) / {Pick} -> Int { handle { let x = three(n)  string.length(get(x)) + x } with { Get.get(i) -> { let s = "p" <> int.to_string(i)  let j = junk(20)  resume(s) } } }
+fn forked(n: Int) -> Int { handle pair(n) with multi { Pick.pick(k) -> { let a = resume(k)  let j = junk(20) * 0  a + resume(k + 3) + j } } }
+fn times(f: fn(Int) -> Int, n: Int, a: Int) -> Int { if n == 0 { a } else { times(f, n - 1, a + f(n)) } }
+// Strings set one by one into an old array, all shown at the end.
+fn chaff(n: Int, a: Int) -> Int { if n == 0 { a } else { chaff(n - 1, a + string.length("j" <> int.to_string(n))) } }
+fn renew(xs: Array(String), i: Int) -> Array(String) { if i == array.length(xs) { xs } else { let ys = array.set(xs, i, "s" <> int.to_string(i))  let j = chaff(200, 0)  renew(ys, i + 1) } }
+fn shown(borrow xs: Array(String), i: Int, a: String) -> String { if i == array.length(xs) { a } else { shown(xs, i + 1, a <> array.get(xs, i) <> " ") } }
+pub fn main() / {IO} -> Unit {
+  let xs = step(fill(array.new(), 40), 0, 300)
+  io.println(int.to_string(hash(xs, 0, 7)))
+  io.println(shown(renew(fill(array.new(), 40), 0), 0, ""))
+  io.println(int.to_string(state(60)))
+  io.println(int.to_string(both(1) + both(2) + both(3)))
+  io.println(int.to_string(lens(deep(200), 0)))
+  io.println(int.to_string(times(later, 8, 0)))
+  io.println(int.to_string(times(forked, 6, 0)))
+}

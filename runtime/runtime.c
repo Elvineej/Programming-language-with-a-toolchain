@@ -383,6 +383,9 @@ void *elya_array_push(void *array, int64_t x) {
         }
         a[3 + len] = x;
         a[1] = len + 1;
+        if (gc_descriptors[2 * a[0]] < 0) {
+            elya_gc_wrote(a);
+        }
         return a;
     }
     int64_t cap = a[2] > INT64_MAX / 2 ? INT64_MAX : 2 * a[2];
@@ -415,6 +418,9 @@ void *elya_array_set(void *array, int64_t i, int64_t x) {
         x = elya_arena_store(a, x);
     }
     a[3 + i] = x;
+    if (gc_descriptors[2 * a[0]] < 0) {
+        elya_gc_wrote(a);
+    }
     return a;
 }
 
@@ -2869,6 +2875,7 @@ void *elya_cont_copy(void *cont, int64_t hlo, int64_t hhi) {
     }
     for (i = 0; i + 1 < n; i++) {
         copy[i][CONT_PARENT] = ELYA_WORD(copy[i + 1]);
+        elya_gc_wrote(copy[i]); /* a collection may have come between them */
     }
     int64_t *fresh = (int64_t *)elya_alloc(4);
     fresh[0] = c[0];
