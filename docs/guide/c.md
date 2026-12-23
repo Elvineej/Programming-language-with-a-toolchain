@@ -136,6 +136,32 @@ pub fn main() {
 15.0
 ```
 
-C must not keep the pointer after it returns: the array may move then. It
+C must not keep the pointer after it returns: the array may be freed then. It
 must not write past the length, nor into a `borrow` array.
+
+## 7. Arrays C keeps
+
+Some libraries keep the array: a sound card's buffer, a request still
+running. Pin it first (`elya/pinned`). An extern function takes a
+`Pinned(Float)` as it takes an `Array(Float)`, and the pointer stays good
+until `unpin`:
+
+```elya
+import elya/pinned / {IO}
+
+extern fn start(borrow xs: Pinned(Float), n: Int)
+extern fn wait()
+
+fn record(xs: Array(Float), n: Int) / {IO} -> Array(Float) {
+  let p = pinned.pin(xs)
+  start(p, n)
+  wait()
+  pinned.unpin(p)
+}
+```
+
+Between the two C may read and write the array and Elya cannot, and a
+program that could forget to `unpin` is refused (E0442,
+[must types](must_types.md)). Make sure C has finished before `unpin`: the
+compiler cannot see that.
 

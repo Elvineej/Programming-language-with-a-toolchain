@@ -3390,15 +3390,19 @@ fn vec_arg(r: R(Ty), decl: String, j: Int, x: Sp(TypeAnn)) -> R(Ty) {
 }
 // `region.begin() -> Int` and `region.finish(Int, a) -> a` (spec
 // 2026-12-19-elya-arenas A1), pure: `elya/arena`'s `run` brackets a pure
-// function with them.
+// function with them. `region.pin(a) -> a` and `region.unpin(a) -> a` are
+// `elya/pinned`'s (spec 2026-12-23-elya-pinned).
 fn arena_call(s: St, n: String, args: List(Sp(Expr)), cs: Int, ce: Int, start: Int, end: Int, env: List(Entry), amb: Int) -> R(Ty) {
   match infer_args(s, args, env, Nil, amb) {
     R(ts, s1) -> match fresh(s1) {
       R(a, s2) -> {
-        let params = if n == "begin" { Nil } else { Cons(TB(0), Cons(a, Nil)) }
+        let params = if n == "begin" { Nil } else { if n == "finish" { Cons(TB(0), Cons(a, Nil)) } else { Cons(a, Nil) } }
         let ret = if n == "begin" { TB(0) } else { a }
-        let want = TFn(params, pure_row(), ret)
-        R(ret, record(unify(s2, want, TFn(ts, pure_row(), ret), start, end), cs, ce, want))
+        let s3 = unify(s2, TFn(params, pure_row(), ret), TFn(ts, pure_row(), ret), start, end)
+        // C sees what these do.
+        if n == "pin" || n == "unpin" {
+          R(ret, record(surface(add_effect(s3, amb, "IO", start, end)), cs, ce, TFn(params, Row(Cons(Lab("IO", Nil, cs, ce), Nil), RClosed), ret)))
+        } else { R(ret, record(s3, cs, ce, TFn(params, pure_row(), ret))) }
       }
     }
   }
@@ -3480,7 +3484,7 @@ fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: In
       }
       _ -> R(TB(0), diag_l(s, "E0400", "`int.of_size` takes a size of the function's signature by its name, `int.of_size(n)`", start, end, "not a size's name"))
     }
-    Sp(EQualified(m, n), cs, ce) -> if m == "array" && (n == "new" || n == "push" || n == "set" || n == "get" || n == "length") { array_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "region" && (n == "begin" || n == "finish") { arena_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "buffer" && (n == "new" || n == "push" || n == "finish" || n == "length") { buffer_call(s, n, args, cs, ce, start, end, env, amb) } else { match host_signature(m, n) {
+    Sp(EQualified(m, n), cs, ce) -> if m == "array" && (n == "new" || n == "push" || n == "set" || n == "get" || n == "length") { array_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "region" && (n == "begin" || n == "finish" || n == "pin" || n == "unpin") { arena_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "buffer" && (n == "new" || n == "push" || n == "finish" || n == "length") { buffer_call(s, n, args, cs, ce, start, end, env, amb) } else { match host_signature(m, n) {
       // The host's builtins perform `IO` (`type_builtin_call`).
       Sig(params, ret) -> match infer_args(s, args, env, Nil, amb) {
         R(ts, s2) -> {

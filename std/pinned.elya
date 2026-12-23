@@ -1,0 +1,16 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/pinned: arrays that C keeps after its call returns (spec
+// 2026-12-23-elya-pinned).
+//
+// `pinned.pin(xs)` gives the array up for a `Pinned(a)`. An extern function
+// takes one as it takes the array, a pointer to the first element, and that
+// pointer stays good until `pinned.unpin(p)` gives the array back. Meanwhile
+// Elya can neither read nor write it, so C may; and a `must` type cannot be
+// forgotten, so it is always given back.
+
+must type Pinned(a) { Pinned(Array(a)) }
+
+pub fn pin(xs: Array(a)) / {IO} -> Pinned(a) { Pinned(region.pin(xs)) }
+
+pub fn unpin(p: Pinned(a)) / {IO} -> Array(a) { match p { Pinned(xs) -> region.unpin(xs) } }

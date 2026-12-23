@@ -62,7 +62,7 @@ type Stage { InStage, Outside(String) }
 fn first(a: Stage, b: Stage) -> Stage { match a { InStage -> b  Outside(w) -> Outside(w) } }
 fn ty_ok(t: Ty) -> Stage { match lt_of(t) { LNone -> Outside("a value of a type outside the stage")  LPtr -> InStage  _ -> InStage } }
 fn builtins() -> List(String) {
-  Cons("io.println", Cons("io.eprintln", Cons("int.to_string", Cons("string.length", Cons("string.byte_at", Cons("string.slice", Cons("int.wrapping_add", Cons("int.wrapping_sub", Cons("int.wrapping_mul", Cons("int.and", Cons("int.or", Cons("int.xor", Cons("int.shl", Cons("int.shr", Cons("int.ushr", Cons("array.new", Cons("array.push", Cons("array.set", Cons("array.get", Cons("array.length", Cons("buffer.new", Cons("buffer.push", Cons("buffer.finish", Cons("buffer.length", Cons("io.read_file", Cons("io.file_exists", Cons("io.write_file", Cons("io.read_stdin", Cons("io.read_line", Cons("io.arg_count", Cons("io.arg", Cons("io.run", Cons("io.exit", Cons("io.os", Cons("io.exe_path", Cons("io.set_env", Cons("io.remove_file", Cons("float.to_string", Cons("float.of_int", Cons("float.truncate", Cons("float.round", Cons("float.parse", Cons("float.to_bits", Cons("float.of_bits", Cons("float.sqrt", Cons("time.now_ms", Cons("time.sleep_ms", Cons("region.begin", Cons("region.finish", Cons("mmio.read8", Cons("mmio.read16", Cons("mmio.read32", Cons("mmio.write8", Cons("mmio.write16", Cons("mmio.write32", Cons("irq.enable", Cons("irq.disable", Cons("irq.pending", Cons("any.show", Cons("any.decode", Cons("any.check", Cons("any.fail", Cons("float16.to_string", Cons("float16.of_float", Cons("float16.to_float", Cons("float16.of_bits", Cons("float16.to_bits", Cons("float16.add", Cons("float16.sub", Cons("float16.mul", Cons("float16.div", Cons("float16.sqrt", Cons("float16.neg", Cons("float16.lt", Cons("float16.le", Cons("float16.eq", Cons("bfloat16.to_string", Cons("bfloat16.of_float", Cons("bfloat16.to_float", Cons("bfloat16.of_bits", Cons("bfloat16.to_bits", Cons("bfloat16.add", Cons("bfloat16.sub", Cons("bfloat16.mul", Cons("bfloat16.div", Cons("bfloat16.sqrt", Cons("bfloat16.neg", Cons("bfloat16.lt", Cons("bfloat16.le", Cons("bfloat16.eq", Cons("float128.to_string", Cons("float128.of_float", Cons("float128.to_float", Cons("float128.of_int", Cons("float128.add", Cons("float128.sub", Cons("float128.mul", Cons("float128.div", Cons("float128.sqrt", Cons("float128.neg", Cons("float128.lt", Cons("float128.le", Cons("float128.eq", Cons("float128.high", Cons("float128.low", Cons("float128.of_halves", Cons("float32.to_string", Cons("float32.of_float", Cons("float32.to_float", Cons("float32.of_bits", Cons("float32.to_bits", Cons("float32.add", Cons("float32.sub", Cons("float32.mul", Cons("float32.div", Cons("float32.sqrt", Cons("float32.neg", Cons("float32.lt", Cons("float32.le", Cons("float32.eq", Nil))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  Cons("region.pin", Cons("region.unpin", Cons("io.println", Cons("io.eprintln", Cons("int.to_string", Cons("string.length", Cons("string.byte_at", Cons("string.slice", Cons("int.wrapping_add", Cons("int.wrapping_sub", Cons("int.wrapping_mul", Cons("int.and", Cons("int.or", Cons("int.xor", Cons("int.shl", Cons("int.shr", Cons("int.ushr", Cons("array.new", Cons("array.push", Cons("array.set", Cons("array.get", Cons("array.length", Cons("buffer.new", Cons("buffer.push", Cons("buffer.finish", Cons("buffer.length", Cons("io.read_file", Cons("io.file_exists", Cons("io.write_file", Cons("io.read_stdin", Cons("io.read_line", Cons("io.arg_count", Cons("io.arg", Cons("io.run", Cons("io.exit", Cons("io.os", Cons("io.exe_path", Cons("io.set_env", Cons("io.remove_file", Cons("float.to_string", Cons("float.of_int", Cons("float.truncate", Cons("float.round", Cons("float.parse", Cons("float.to_bits", Cons("float.of_bits", Cons("float.sqrt", Cons("time.now_ms", Cons("time.sleep_ms", Cons("region.begin", Cons("region.finish", Cons("mmio.read8", Cons("mmio.read16", Cons("mmio.read32", Cons("mmio.write8", Cons("mmio.write16", Cons("mmio.write32", Cons("irq.enable", Cons("irq.disable", Cons("irq.pending", Cons("any.show", Cons("any.decode", Cons("any.check", Cons("any.fail", Cons("float16.to_string", Cons("float16.of_float", Cons("float16.to_float", Cons("float16.of_bits", Cons("float16.to_bits", Cons("float16.add", Cons("float16.sub", Cons("float16.mul", Cons("float16.div", Cons("float16.sqrt", Cons("float16.neg", Cons("float16.lt", Cons("float16.le", Cons("float16.eq", Cons("bfloat16.to_string", Cons("bfloat16.of_float", Cons("bfloat16.to_float", Cons("bfloat16.of_bits", Cons("bfloat16.to_bits", Cons("bfloat16.add", Cons("bfloat16.sub", Cons("bfloat16.mul", Cons("bfloat16.div", Cons("bfloat16.sqrt", Cons("bfloat16.neg", Cons("bfloat16.lt", Cons("bfloat16.le", Cons("bfloat16.eq", Cons("float128.to_string", Cons("float128.of_float", Cons("float128.to_float", Cons("float128.of_int", Cons("float128.add", Cons("float128.sub", Cons("float128.mul", Cons("float128.div", Cons("float128.sqrt", Cons("float128.neg", Cons("float128.lt", Cons("float128.le", Cons("float128.eq", Cons("float128.high", Cons("float128.low", Cons("float128.of_halves", Cons("float32.to_string", Cons("float32.of_float", Cons("float32.to_float", Cons("float32.of_bits", Cons("float32.to_bits", Cons("float32.add", Cons("float32.sub", Cons("float32.mul", Cons("float32.div", Cons("float32.sqrt", Cons("float32.neg", Cons("float32.lt", Cons("float32.le", Cons("float32.eq", Nil))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 }
 // ---- Extern functions (spec 2026-12-12-elya-extern-functions) -------------
 // `$extern.c_name(args)`: a C call. Int is an `i64`, Float a `double`,
@@ -70,8 +70,11 @@ fn builtins() -> List(String) {
 fn is_extern(n: String) -> Bool { string.length(n) > 8 && string.slice(n, 0, 8) == "$extern." }
 fn extern_name(n: String) -> String { string.slice(n, 8, string.length(n)) }
 fn c_ty(t: Ty) -> String {
-  match t { TB(0) -> "i64"  TB(1) -> "double"  TB(3) -> "ptr"  TB(4) -> "void"  TB(6) -> "float"  _ -> if c_arr(t) { "ptr" } else { "" } }
+  match t { TB(0) -> "i64"  TB(1) -> "double"  TB(3) -> "ptr"  TB(4) -> "void"  TB(6) -> "float"  _ -> if c_arr(t) || c_pinned(t) { "ptr" } else { "" } }
 }
+// `elya/pinned`'s `Pinned(a)`, a constructor on one array: C is given the
+// array's elements too (spec 2026-12-23-elya-pinned).
+fn c_pinned(t: Ty) -> Bool { match t { TCon("Pinned", Cons(e, Nil)) -> c_arr(TCon("Array", Cons(e, Nil)))  _ -> False } }
 // An array of Int or Float goes to C as a pointer to its first element
 // (`int64_t *`, `double *`), not copied: its words are C's layout, and the
 // collector does not run during the call (spec 2026-12-15-elya-arrays-to-c).
@@ -88,7 +91,7 @@ fn first_arr(args: List(CExpr), vs: List(Val)) -> Val {
   }
 }
 fn extern_ok(n: String, args: List(CExpr), t: Ty) -> Stage {
-  if c_ty(t) == "" { Outside("extern function `" <> extern_name(n) <> "`'s result: Int, Float, Float32, String, Unit, Array(Int), Array(Float) or Array(Float32)") } else { extern_args_ok(n, args) }
+  if c_ty(t) == "" || c_pinned(t) { Outside("extern function `" <> extern_name(n) <> "`'s result: Int, Float, Float32, String, Unit, Array(Int), Array(Float) or Array(Float32)") } else { extern_args_ok(n, args) }
 }
 fn extern_args_ok(n: String, args: List(CExpr)) -> Stage {
   match args {
@@ -134,7 +137,9 @@ fn extern_args(args: List(CExpr), vs: List(Val), em: Emit, acc: List(String), te
         TB(1) -> match fresh(em) { Fresh1(d, em2) -> extern_args(rest, vrest, line(em2, d <> " = bitcast i64 " <> vtext(v) <> " to double"), Cons("double " <> d, acc), temps) }
         TB(3) -> match fresh(em) { Fresh1(c, em2) -> extern_args(rest, vrest, line(em2, c <> " = call ptr @elya_c_string(ptr " <> vtext(v) <> ")"), Cons("ptr " <> c, acc), Cons(c, temps)) }
         TB(6) -> match f32_unpack(em, vtext(v)) { Gotv(Val(f, _), em2) -> extern_args(rest, vrest, em2, Cons("float " <> f, acc), temps) }
-        _ -> if c_arr(t) { match fresh(em) { Fresh1(d, em2) -> extern_args(rest, vrest, line(em2, d <> " = getelementptr inbounds i64, ptr " <> vtext(v) <> ", i64 3"), Cons("ptr " <> d, acc), temps) } } else { extern_args(rest, vrest, em, Cons("i64 " <> vtext(v), acc), temps) }
+        _ -> if c_pinned(t) { match fresh(em) { Fresh1(p, em2) -> match fresh(em2) { Fresh1(w, em3) -> match fresh(em3) { Fresh1(a, em4) -> match fresh(em4) { Fresh1(d, em5) ->
+          extern_args(rest, vrest, line(line(line(line(em5, p <> " = getelementptr inbounds i64, ptr " <> vtext(v) <> ", i64 1"), w <> " = load i64, ptr " <> p), a <> " = inttoptr i64 " <> w <> " to ptr"), d <> " = getelementptr inbounds i64, ptr " <> a <> ", i64 3"), Cons("ptr " <> d, acc), temps) } } } } } else {
+        if c_arr(t) { match fresh(em) { Fresh1(d, em2) -> extern_args(rest, vrest, line(em2, d <> " = getelementptr inbounds i64, ptr " <> vtext(v) <> ", i64 3"), Cons("ptr " <> d, acc), temps) } } else { extern_args(rest, vrest, em, Cons("i64 " <> vtext(v), acc), temps) } }
       }
     }
   }
@@ -1242,10 +1247,13 @@ fn io_data(cx: ECx, rs: List(String), n: String, args: List(CExpr), t: Ty, vs: L
   // Arenas (spec 2026-12-19-elya-arenas A1): the result as a word, and
   // whether it is a heap value, to be copied out.
   if n == "region.begin" { assign(em, "call i64 @elya_arena_begin()", LI64) } else {
+  // An array C keeps (spec 2026-12-23-elya-pinned): that `unpin` uses it is
+  // what keeps it a root until then.
+  if n == "region.pin" || n == "region.unpin" { Gotv(nth(vs, 0), em) } else {
   if n == "region.finish" { match nth(vs, 1) { Val(x, lt) -> match to_word(em, Val(x, lt)) {
     Gotv(Val(w, _), em2) -> match rooted(em2, rs, "call i64 @elya_arena_finish(i64 " <> a <> ", i64 " <> w <> ", i64 " <> (match lt { LPtr -> "1"  _ -> "0" }) <> ")", LI64) {
       Gotv(Val(r, _), em3) -> from_word(em3, r, lt_of(t)) } } } } else {
-  if n == "time.sleep_ms" { rooted(em, rs, "call void @elya_time_sleep_ms(i64 " <> a <> ")", LNone) } else { mmio_call(em, rs, n, a, b) } } } } } } } } } } } } } } } } } } } } } } } }
+  if n == "time.sleep_ms" { rooted(em, rs, "call void @elya_time_sleep_ms(i64 " <> a <> ")", LNone) } else { mmio_call(em, rs, n, a, b) } } } } } } } } } } } } } } } } } } } } } } } } }
 }
 
 fn emit(cx: ECx, env: List(EBind), pend: List(Val), e: CExpr, em: Emit) -> Gotv {

@@ -48,6 +48,8 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   an object already made must call `elya_gc_wrote`. Next: a concurrent collector, ownership inference.
 - **Derivatives** (spec 2026-12-24-elya-derivatives): `float.derivative(f, x)`, by copies on
   (value, slope) pairs after monomorphization (`selfhost/derive.elya`); forward mode.
+- **Pinned arrays** (spec 2026-12-23-elya-pinned): `elya/pinned`, a `must` type C may keep the
+  pointer of. Phase 4 then lacks only escape analysis' later slices.
 - **Existential types** (spec 2026-12-23-elya-existential-types): `type Drawable = any(Area, Show)`,
   expanded after linking (`selfhost/exists.elya`) into closures and instances.
 - **Must types** (spec 2026-12-23-elya-must-types): `must type File`, used on every path
