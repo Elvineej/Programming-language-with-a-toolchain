@@ -1,0 +1,21 @@
+// What may not be done with them
+// (spec 2026-12-23-elya-rank-n).
+type List(a) { Nil, Cons(a, List(a)) }
+type T { T(forall a. fn(a) -> a) }
+effect Op { fn op(f: forall a. fn(a) -> a) -> Int }
+class Show(a) { fn show(x: a) -> String }
+instance Show(Int) { fn show(x) { int.to_string(x) } }
+fn len(xs: List(a)) -> Int { match xs { Nil -> 0  Cons(_, r) -> 1 + len(r) } }
+fn suml(xs: List(Int)) -> Int { match xs { Nil -> 0  Cons(x, r) -> x + suml(r) } }
+fn both(f: forall a. fn(List(a)) -> Int, xs: List(Int), ys: List(String)) -> Int { f(xs) + f(ys) }
+fn same(f: forall a. fn(a) -> b, x: b) -> b { f(1) }
+fn not_fn(x: forall a. List(a)) -> Int { 1 }
+fn result() -> forall a. fn(a) -> a { fn(x) { x } }
+fn t1() -> Int { both(suml, Nil, Nil) }
+fn t2() -> Int { let k = fn(z) { 3 }  both(k, Nil, Nil) }
+fn t3() -> Int { let k = 4  both(fn(z) { k }, Nil, Nil) }
+fn t4() -> Int { let k = both  1 }
+fn t5() -> String { same(fn(x) { x }, "s") }
+fn t7() -> Int { let g = fn(f: forall a. fn(a) -> a) { 1 }  2 }
+fn t8(both: fn(List(Int)) -> Int) -> Int { both(Nil) }
+pub fn main() -> Int { 1 }

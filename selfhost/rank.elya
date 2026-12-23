@@ -1,0 +1,231 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Parameters that are generic functions (spec 2026-12-23-elya-rank-n), before
+// monomorphization: a function with one is copied for each function given to
+// it, the parameter replaced by that function's name, so that what is left is
+// ordinary generic functions. A `fn` given is made a top-level function; the
+// checker has seen that it uses no local.
+import parse / {IO}
+import check / {IO}
+import core / {IO}
+import mono / {IO}
+
+type Ranked { Ranked(CModule), RankEndless(String) }
+// In a copy: the parameter, and the function it is.
+type RB { RB(String, String) }
+type RE { RE(Int, List(Lab)) }
+// The functions with such a parameter; every function; those done; the copies to do, with
+// what their parameters are; the names made, by what of; how many.
+type RMade { RMade(String, String) }
+type RJob { RJob(CFn, List(RB)) }
+type RSt { RSt(List(CFn), List(CFn), List(CFn), List(RJob), List(RMade), Int) }
+type RkR(a) { RkR(a, RSt) }
+
+fn rk_onto(xs: List(a), ys: List(a)) -> List(a) { match xs { Nil -> ys  Cons(x, rest) -> rk_onto(rest, Cons(x, ys)) } }
+fn rk_has(xs: List(String), n: String) -> Bool { match xs { Nil -> False  Cons(x, rest) -> x == n || rk_has(rest, n) } }
+fn rk_all(t: Ty) -> Bool { match t { TCon("$All", _) -> True  _ -> False } }
+fn rk_takes(ps: List(CParam)) -> Bool { match ps { Nil -> False  Cons(CParam(_, t), rest) -> rk_all(t) || rk_takes(rest) } }
+fn rk_find(fs: List(CFn), n: String) -> Maybe(CFn) { match fs { Nil -> No  Cons(CFn(m, ps, b), rest) -> if m == n { Yes(CFn(m, ps, b)) } else { rk_find(rest, n) } } }
+fn rk_sub(bs: List(RB), n: String) -> String { match bs { Nil -> ""  Cons(RB(p, f), rest) -> if p == n { f } else { rk_sub(rest, n) } } }
+fn rk_without(bs: List(RB), ns: List(String)) -> List(RB) { match bs { Nil -> Nil  Cons(RB(p, f), rest) -> if rk_has(ns, p) { rk_without(rest, ns) } else { Cons(RB(p, f), rk_without(rest, ns)) } } }
+fn rk_params(ps: List(CParam), acc: List(String)) -> List(String) { match ps { Nil -> acc  Cons(CParam(n, _), rest) -> rk_params(rest, Cons(n, acc)) } }
+fn rk_pat(p: CPat, acc: List(String)) -> List(String) { match p { QVar(n) -> Cons(n, acc)  QCtor(_, ps) -> rk_pats(ps, acc)  _ -> acc } }
+fn rk_pats(ps: List(CPat), acc: List(String)) -> List(String) { match ps { Nil -> acc  Cons(p, rest) -> rk_pats(rest, rk_pat(p, acc)) } }
+
+pub fn rank(m: CModule) -> Ranked {
+  match m { CModule(ts, gs, fs) -> if !rk_any(fs) { Ranked(m) } else {
+    match rk_jobs(rk_plain(fs, RSt(rk_templates(fs), fs, Nil, Nil, Nil, 0))) {
+      RSt(_, _, _, Cons(RJob(CFn(n, _, _), _), _), _, _) -> RankEndless(n)
+      RSt(_, _, out, Nil, _, _) -> Ranked(CModule(ts, gs, rk_onto(out, Nil)))
+    }
+  } }
+}
+fn rk_any(fs: List(CFn)) -> Bool { match fs { Nil -> False  Cons(CFn(_, ps, _), rest) -> rk_takes(ps) || rk_any(rest) } }
+fn rk_templates(fs: List(CFn)) -> List(CFn) { match fs { Nil -> Nil  Cons(CFn(n, ps, b), rest) -> if rk_takes(ps) { Cons(CFn(n, ps, b), rk_templates(rest)) } else { rk_templates(rest) } } }
+fn rk_plain(fs: List(CFn), st: RSt) -> RSt {
+  match fs { Nil -> st  Cons(CFn(n, ps, b), rest) -> rk_plain(rest, if rk_takes(ps) { st } else { rk_do(CFn(n, ps, b), Nil, st) }) }
+}
+fn rk_out(f: CFn, st: RSt) -> RSt { match st { RSt(ts, all, out, js, ms, k) -> RSt(ts, all, Cons(f, out), js, ms, k) } }
+fn rk_do(f: CFn, bs: List(RB), st: RSt) -> RSt {
+  match f { CFn(n, ps, b) -> match rk_expr(b, rk_params(ps, Nil), bs, st) { RkR(b2, st2) -> rk_out(CFn(n, ps, b2), st2) } }
+}
+// A copy may ask for others; past this many the program asks for ever more
+// (a function that calls itself with a new `fn` made of its parameter).
+fn rk_most() -> Int { 1000 }
+fn rk_jobs(st: RSt) -> RSt {
+  match st { RSt(ts, all, out, js, ms, k) -> match js {
+    Nil -> st
+    Cons(RJob(f, bs), rest) -> if k > rk_most() { st } else { rk_jobs(rk_do(f, bs, RSt(ts, all, out, rest, ms, k))) }
+  } }
+}
+
+fn rk_expr(e: CExpr, ls: List(String), bs: List(RB), st: RSt) -> RkR(CExpr) {
+  match e { CExpr(a, b, t, k) -> match k {
+    KVar(n) -> { let f = rk_sub(bs, n)  RkR(if f == "" { e } else { CExpr(a, b, t, KVar(f)) }, st) }
+    KApp(CExpr(fa, fb, ft, KVar(n)), args) -> match (if rk_has(ls, n) { No } else { match st { RSt(ts, _, _, _, _, _) -> rk_find(ts, n) } }) {
+      Yes(CFn(_, ps, body)) -> match rk_exprs(args, ls, bs, st) { RkR(xs, st2) -> rk_call(e, ft, CFn(n, ps, body), args, xs, bs, st2) }
+      No -> match rk_expr(CExpr(fa, fb, ft, KVar(n)), ls, bs, st) { RkR(f, st2) -> match rk_exprs(args, ls, bs, st2) { RkR(xs, st3) -> {
+        let g = rk_sub(bs, n)
+        RkR(rk_callee(CExpr(a, b, t, KApp(f, xs)), if g != "" && rk_pure(st3, g) { g } else { "" }, n), st3)
+      } } }
+    }
+    KApp(f, args) -> match rk_expr(f, ls, bs, st) { RkR(f2, st2) -> match rk_exprs(args, ls, bs, st2) { RkR(xs, st3) -> RkR(CExpr(a, b, t, KApp(f2, xs)), st3) } }
+    KBuiltin(n, args) -> match rk_exprs(args, ls, bs, st) { RkR(xs, st2) -> RkR(CExpr(a, b, t, KBuiltin(n, xs)), st2) }
+    KCtor(n, args) -> match rk_exprs(args, ls, bs, st) { RkR(xs, st2) -> RkR(CExpr(a, b, t, KCtor(n, xs)), st2) }
+    KPrim(n, args) -> match rk_exprs(args, ls, bs, st) { RkR(xs, st2) -> RkR(CExpr(a, b, t, KPrim(n, xs)), st2) }
+    KLambda(ps, body) -> { let ns = rk_params(ps, Nil)  match rk_expr(body, rk_onto(ns, ls), rk_without(bs, ns), st) { RkR(b2, st2) -> RkR(CExpr(a, b, t, KLambda(ps, b2)), st2) } }
+    KLet(n, v, body) -> match rk_expr(v, ls, bs, st) { RkR(v2, st2) -> match rk_expr(body, Cons(n, ls), rk_without(bs, Cons(n, Nil)), st2) { RkR(b2, st3) -> RkR(CExpr(a, b, t, KLet(n, v2, b2)), st3) } }
+    KIf(c, x, y) -> match rk_expr(c, ls, bs, st) { RkR(c2, st2) -> match rk_expr(x, ls, bs, st2) { RkR(x2, st3) -> match rk_expr(y, ls, bs, st3) { RkR(y2, st4) -> RkR(CExpr(a, b, t, KIf(c2, x2, y2)), st4) } } }
+    KMatch(sc, arms) -> match rk_expr(sc, ls, bs, st) { RkR(sc2, st2) -> match rk_arms(arms, ls, bs, st2) { RkR(as2, st3) -> RkR(CExpr(a, b, t, KMatch(sc2, as2)), st3) } }
+    KHandle(body, m, cs, ret) -> match rk_expr(body, ls, bs, st) { RkR(b2, st2) -> match rk_clauses(cs, ls, bs, st2) { RkR(cs2, st3) -> match ret {
+      No -> RkR(CExpr(a, b, t, KHandle(b2, m, cs2, No)), st3)
+      Yes(CRet(n, rb)) -> match rk_expr(rb, Cons(n, ls), rk_without(bs, Cons(n, Nil)), st3) { RkR(rb2, st4) -> RkR(CExpr(a, b, t, KHandle(b2, m, cs2, Yes(CRet(n, rb2)))), st4) }
+    } } }
+    KResume(v) -> match rk_expr(v, ls, bs, st) { RkR(v2, st2) -> RkR(CExpr(a, b, t, KResume(v2)), st2) }
+    KPerform(eff, op, ot, args) -> match rk_exprs(args, ls, bs, st) { RkR(xs, st2) -> RkR(CExpr(a, b, t, KPerform(eff, op, ot, xs)), st2) }
+    KLit(_) -> RkR(e, st)
+  } }
+}
+// A pure function called where the parameter may have effects: by a name
+// bound to it, so that it is adapted as any value given for such a type is.
+fn rk_callee(e: CExpr, g: String, n: String) -> CExpr {
+  match e { CExpr(a, b, t, KApp(CExpr(fa, fb, TFn(ps, Row(Cons(l, ls), tl), r), k), xs)) -> if g == "" { e } else {
+    let ft = TFn(ps, Row(Cons(l, ls), tl), r)
+    CExpr(a, b, t, KLet("$given." <> n, CExpr(fa, fb, ft, k), CExpr(a, b, t, KApp(CExpr(fa, fb, ft, KVar("$given." <> n)), xs))))
+  }  _ -> e }
+}
+fn rk_pure(st: RSt, g: String) -> Bool {
+  match st { RSt(_, all, out, _, _, _) -> match (match rk_find(all, g) { No -> rk_find(out, g)  f -> f }) {
+    No -> False
+    Yes(f) -> match mono.sig(f) { TFn(ps, Row(Nil, _), _) -> !rk_fns(ps)  _ -> False }
+  } }
+}
+fn rk_fns(ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(TFn(_, _, _), _) -> True  Cons(TCon(_, args), rest) -> rk_fns(args) || rk_fns(rest)  Cons(_, rest) -> rk_fns(rest) } }
+fn rk_exprs(es: List(CExpr), ls: List(String), bs: List(RB), st: RSt) -> RkR(List(CExpr)) {
+  match es { Nil -> RkR(Nil, st)  Cons(e, rest) -> match rk_expr(e, ls, bs, st) { RkR(x, st2) -> match rk_exprs(rest, ls, bs, st2) { RkR(xs, st3) -> RkR(Cons(x, xs), st3) } } }
+}
+fn rk_arms(arms: List(CArm), ls: List(String), bs: List(RB), st: RSt) -> RkR(List(CArm)) {
+  match arms { Nil -> RkR(Nil, st)  Cons(CArm(p, b), rest) -> { let ns = rk_pat(p, Nil)
+    match rk_expr(b, rk_onto(ns, ls), rk_without(bs, ns), st) { RkR(b2, st2) -> match rk_arms(rest, ls, bs, st2) { RkR(more, st3) -> RkR(Cons(CArm(p, b2), more), st3) } } } }
+}
+fn rk_clauses(cs: List(CClause), ls: List(String), bs: List(RB), st: RSt) -> RkR(List(CClause)) {
+  match cs { Nil -> RkR(Nil, st)  Cons(CClause(eff, op, ps, b), rest) -> { let ns = rk_params(ps, Nil)
+    match rk_expr(b, rk_onto(ns, ls), rk_without(bs, ns), st) { RkR(b2, st2) -> match rk_clauses(rest, ls, bs, st2) { RkR(more, st3) -> RkR(Cons(CClause(eff, op, ps, b2), more), st3) } } } }
+}
+
+// ---- A call of a function with such a parameter --------------------------------
+
+// `args` as written, `xs` rewritten.
+type RArgs { RArgs(List(CExpr), List(Ty), List(CParam), List(RB), String, List(RE)) }
+fn rk_call(e: CExpr, ft: Ty, f: CFn, args: List(CExpr), xs: List(CExpr), bs: List(RB), st: RSt) -> RkR(CExpr) {
+  match e { CExpr(a, b, t, _) -> match f { CFn(n, ps, body) -> match ft {
+    TFn(ts, rw, r) -> match rk_split(ps, ts, args, xs, bs, RArgs(Nil, Nil, Nil, Nil, n, Nil), st) { RkR(RArgs(xs2, ts2, ps2, subs, key, es), st2) ->
+      match rk_name(st2, key, n) {
+        RNamed(name, True, st3) -> RkR(CExpr(a, b, t, KApp(CExpr(a, b, TFn(ts2, rw, r), KVar(name)), xs2)), st3)
+        RNamed(name, False, RSt(tm, all, out, js, ms, k)) -> RkR(CExpr(a, b, t, KApp(CExpr(a, b, TFn(ts2, rw, r), KVar(name)), xs2)), RSt(tm, all, out, Cons(RJob(CFn(name, rk_free_params(es, ps2), rk_free(es, body)), subs), js), ms, k))
+      }
+    }
+    _ -> RkR(e, st)
+  } } }
+}
+// The name for `key`, and whether it was made before.
+type RNamed { RNamed(String, Bool, RSt) }
+fn rk_name(st: RSt, key: String, of: String) -> RNamed {
+  match st { RSt(ts, all, out, js, ms, k) -> match rk_made(ms, key) {
+    "" -> { let n = of <> "$with." <> int.to_string(k)  RNamed(n, False, RSt(ts, all, out, js, Cons(RMade(key, n), ms), k + 1)) }
+    n -> RNamed(n, True, st)
+  } }
+}
+fn rk_made(ms: List(RMade), key: String) -> String { match ms { Nil -> ""  Cons(RMade(k, n), rest) -> if k == key { n } else { rk_made(rest, key) } } }
+fn rk_split(ps: List(CParam), ts: List(Ty), args: List(CExpr), xs: List(CExpr), bs: List(RB), acc: RArgs, st: RSt) -> RkR(RArgs) {
+  match acc { RArgs(xs2, ts2, ps2, subs, key, es) -> match ps {
+    Cons(CParam(n, pt), prest) -> match ts { Cons(t, trest) -> match args { Cons(arg, arest) -> match xs { Cons(x, xrest) ->
+      if rk_all(pt) {
+        match rk_given(arg, x, bs, st) { RkR(g, st2) -> rk_split(prest, trest, arest, xrest, bs, RArgs(xs2, ts2, ps2, Cons(RB(n, g), subs), key <> " " <> g <> rk_labs_key(rk_given_row(x)), rk_given_effs(pt, rk_given_row(x), es)), st2) }
+      } else { rk_split(prest, trest, arest, xrest, bs, RArgs(Cons(x, xs2), Cons(t, ts2), Cons(CParam(n, pt), ps2), subs, key, es), st) }
+      Nil -> RkR(acc, st) } Nil -> RkR(acc, st) } Nil -> RkR(acc, st) }
+    Nil -> RkR(RArgs(rk_onto(xs2, Nil), rk_onto(ts2, Nil), rk_onto(ps2, Nil), subs, key, es), st)
+  } }
+}
+fn rk_given_row(x: CExpr) -> List(Lab) { match x { CExpr(_, _, TFn(_, Row(ls, _), _), _) -> rk_labs(Nil, ls)  _ -> Nil } }
+fn rk_labs_key(ls: List(Lab)) -> String { match ls { Nil -> ""  Cons(Lab(n, _, _, _), rest) -> "/" <> n <> rk_labs_key(rest) } }
+fn rk_given_effs(pt: Ty, ls: List(Lab), es: List(RE)) -> List(RE) {
+  match pt { TCon("$All", Cons(TFn(_, Row(_, ROpen(v)), _), _)) -> match rk_effs(es, v) { No -> Cons(RE(v, ls), es)  Yes(was) -> Cons(RE(v, rk_more(was, ls)), es) }  _ -> es }
+}
+// The function an argument is: a name's, or a `fn` made one, once for each
+// place it is written and each function its own parameters are there.
+fn rk_given(arg: CExpr, x: CExpr, bs: List(RB), st: RSt) -> RkR(String) {
+  match x { CExpr(a, b, _, k) -> match k {
+    KVar(n) -> RkR(n, st)
+    KLambda(ps, body) -> match rk_name(st, "fn " <> int.to_string(a) <> " " <> int.to_string(b) <> rk_used(bs, arg), "fn") {
+      RNamed(n, True, st2) -> RkR(n, st2)
+      RNamed(n, False, st2) -> RkR(n, rk_out(CFn(n, rk_free_params(Nil, ps), rk_free(Nil, body)), st2))
+    }
+    _ -> RkR("$none", st)
+  } }
+}
+fn rk_used(bs: List(RB), e: CExpr) -> String { match bs { Nil -> ""  Cons(RB(p, f), rest) -> (if rk_in(p, e) { " " <> f } else { "" }) <> rk_used(rest, e) } }
+fn rk_in(n: String, e: CExpr) -> Bool {
+  match e { CExpr(_, _, _, k) -> match k {
+    KLit(_) -> False
+    KVar(m) -> m == n
+    KApp(f, xs) -> rk_in(n, f) || rk_in_all(n, xs)
+    KBuiltin(_, xs) -> rk_in_all(n, xs)
+    KCtor(_, xs) -> rk_in_all(n, xs)
+    KPrim(_, xs) -> rk_in_all(n, xs)
+    KLambda(_, b) -> rk_in(n, b)
+    KLet(_, v, b) -> rk_in(n, v) || rk_in(n, b)
+    KIf(c, x, y) -> rk_in(n, c) || rk_in(n, x) || rk_in(n, y)
+    KMatch(sc, arms) -> rk_in(n, sc) || rk_in_arms(n, arms)
+    KHandle(b, _, cs, r) -> rk_in(n, b) || rk_in_clauses(n, cs) || (match r { No -> False  Yes(CRet(_, rb)) -> rk_in(n, rb) })
+    KResume(v) -> rk_in(n, v)
+    KPerform(_, _, _, xs) -> rk_in_all(n, xs)
+  } }
+}
+fn rk_in_all(n: String, es: List(CExpr)) -> Bool { match es { Nil -> False  Cons(e, rest) -> rk_in(n, e) || rk_in_all(n, rest) } }
+fn rk_in_arms(n: String, arms: List(CArm)) -> Bool { match arms { Nil -> False  Cons(CArm(_, b), rest) -> rk_in(n, b) || rk_in_arms(n, rest) } }
+fn rk_in_clauses(n: String, cs: List(CClause)) -> Bool { match cs { Nil -> False  Cons(CClause(_, _, _, b), rest) -> rk_in(n, b) || rk_in_clauses(n, rest) } }
+
+// ---- A copy's types ------------------------------------------------------------
+
+// `$s.12.a`, which a `fn` was checked at, is a variable; an effect variable
+// of the parameter's type is the effects given at the call (`RE`).
+fn rk_row(es: List(RE), r: Row) -> Row {
+  match r { Row(ls, ROpen(v)) -> match rk_effs(es, v) { No -> r  Yes(more) -> Row(rk_more(more, ls), RClosed) }  _ -> r }
+}
+fn rk_effs(es: List(RE), v: Int) -> Maybe(List(Lab)) { match es { Nil -> No  Cons(RE(w, ls), rest) -> if w == v { Yes(ls) } else { rk_effs(rest, v) } } }
+fn rk_more(xs: List(Lab), ls: List(Lab)) -> List(Lab) { match xs { Nil -> ls  Cons(Lab(n, args, a, b), rest) -> rk_more(rest, if rk_lab(ls, n) { ls } else { Cons(Lab(n, args, a, b), ls) }) } }
+fn rk_lab(ls: List(Lab), n: String) -> Bool { match ls { Nil -> False  Cons(Lab(m, _, _, _), rest) -> m == n || rk_lab(rest, n) } }
+
+fn rk_id(n: String) -> Int { if string.length(n) > 3 && string.slice(n, 0, 3) == "$s." { rk_num(n, 3, 0) } else { 0 - 1 } }
+fn rk_num(n: String, i: Int, acc: Int) -> Int { let c = string.byte_at(n, i)  if c < 48 || c > 57 { acc } else { rk_num(n, i + 1, acc * 10 + c - 48) } }
+fn rk_ty(es: List(RE), t: Ty) -> Ty {
+  match t {
+    TCon(n, args) -> { let v = rk_id(n)
+      if v < 0 { TCon(n, rk_tys(es, args)) } else { match args { Nil -> TVar(v)  _ -> TCon("$app", Cons(TVar(v), rk_tys(es, args))) } } }
+    TFn(ps, Row(ls, tl), r) -> TFn(rk_tys(es, ps), rk_row(es, Row(rk_labs(es, ls), tl)), rk_ty(es, r))
+    _ -> t
+  }
+}
+fn rk_tys(es: List(RE), ts: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(rk_ty(es, t), rk_tys(es, rest)) } }
+fn rk_labs(es: List(RE), ls: List(Lab)) -> List(Lab) { match ls { Nil -> Nil  Cons(Lab(n, args, a, b), rest) -> Cons(Lab(n, rk_tys(es, args), a, b), rk_labs(es, rest)) } }
+fn rk_free_params(es: List(RE), ps: List(CParam)) -> List(CParam) { match ps { Nil -> Nil  Cons(CParam(n, t), rest) -> Cons(CParam(n, rk_ty(es, t)), rk_free_params(es, rest)) } }
+fn rk_free(es: List(RE), e: CExpr) -> CExpr {
+  match e { CExpr(a, b, t, k) -> CExpr(a, b, rk_ty(es, t), match k {
+    KApp(f, xs) -> KApp(rk_free(es, f), rk_free_all(es, xs))
+    KBuiltin(n, xs) -> KBuiltin(n, rk_free_all(es, xs))
+    KCtor(n, xs) -> KCtor(n, rk_free_all(es, xs))
+    KPrim(n, xs) -> KPrim(n, rk_free_all(es, xs))
+    KLambda(ps, x) -> KLambda(rk_free_params(es, ps), rk_free(es, x))
+    KLet(n, v, x) -> KLet(n, rk_free(es, v), rk_free(es, x))
+    KIf(c, x, y) -> KIf(rk_free(es, c), rk_free(es, x), rk_free(es, y))
+    KMatch(sc, arms) -> KMatch(rk_free(es, sc), rk_free_arms(es, arms))
+    KHandle(x, m, cs, r) -> KHandle(rk_free(es, x), m, rk_free_clauses(es, cs), match r { No -> No  Yes(CRet(n, rb)) -> Yes(CRet(n, rk_free(es, rb))) })
+    KResume(v) -> KResume(rk_free(es, v))
+    KPerform(eff, op, ot, xs) -> KPerform(eff, op, rk_ty(es, ot), rk_free_all(es, xs))
+    _ -> k
+  }) }
+}
+fn rk_free_all(es: List(RE), xs: List(CExpr)) -> List(CExpr) { match xs { Nil -> Nil  Cons(e, rest) -> Cons(rk_free(es, e), rk_free_all(es, rest)) } }
+fn rk_free_arms(es: List(RE), arms: List(CArm)) -> List(CArm) { match arms { Nil -> Nil  Cons(CArm(p, b), rest) -> Cons(CArm(p, rk_free(es, b)), rk_free_arms(es, rest)) } }
+fn rk_free_clauses(es: List(RE), cs: List(CClause)) -> List(CClause) { match cs { Nil -> Nil  Cons(CClause(e, o, ps, b), rest) -> Cons(CClause(e, o, rk_free_params(es, ps), rk_free(es, b)), rk_free_clauses(es, rest)) } }

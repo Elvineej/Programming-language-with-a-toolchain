@@ -1,0 +1,25 @@
+// The same with effects, pure and effectful functions given for one parameter
+// (spec 2026-12-23-elya-rank-n).
+type List(a) { Nil, Cons(a, List(a)) }
+type P(a, b) { P(a, b) }
+effect Log { fn log(s: String) -> Int }
+effect Ask { fn ask() -> Int }
+fn each(xs: List(a), f: fn(a) / {e} -> b) / {e} -> List(b) { match xs { Nil -> Nil  Cons(x, r) -> { let y = f(x)  Cons(y, each(r, f)) } } }
+fn mix(f: forall a. fn(a) / {e} -> a, g: forall a. fn(List(a)) / {e} -> Int, xs: List(Int), ys: List(String)) / {e} -> Int { g(each(xs, f)) * 10 + g(each(ys, f)) + g(Cons(f(True), Nil)) }
+fn len(xs: List(a)) -> Int { match xs { Nil -> 0  Cons(_, r) -> 1 + len(r) } }
+fn loud(xs: List(a)) / {Log} -> Int { log("len") + len(xs) }
+fn asks(x: a) / {Ask} -> a { let _ = ask()  x }
+fn id(x: a) -> a { x }
+fn wrap(f: forall a. fn(a) / {e} -> a, n: Int) / {e} -> Int { if n == 0 { f(1) } else { wrap(fn(x) { x }, n - 1) + f(n) } }
+fn outer(h: forall a. fn(List(a)) -> List(a), xs: List(c)) -> P(List(c), List(Int)) { P(h(xs), h(Cons(1, Nil))) }
+fn apply(k: fn() / {e} -> Int) / {e} -> Int { k() }
+fn inlam(f: forall a. fn(a) / {e} -> a) / {e} -> Int { apply(fn() { if f(True) { f(3) } else { 0 } }) }
+fn drop1(xs: List(a)) -> List(a) { match xs { Nil -> Nil  Cons(_, r) -> r } }
+pub fn main() / {IO} {
+  let xs = Cons(1, Cons(2, Nil))
+  let ys = Cons("a", Nil)
+  let r = handle { handle { mix(asks, loud, xs, ys) * 1000 + mix(id, loud, xs, ys) + mix(id, len, xs, ys) } with { ask() -> resume(1) } } with { log(s) -> { io.println(s)  resume(0) } }
+  io.println(int.to_string(r) <> " " <> int.to_string(mix(id, len, xs, ys)))
+  io.println(int.to_string(wrap(id, 3)) <> " " <> int.to_string(handle { wrap(asks, 2) + inlam(asks) } with { ask() -> resume(5) }) <> " " <> int.to_string(inlam(id)))
+  match outer(drop1, Cons("q", Cons("z", Nil))) { P(a, b) -> io.println(int.to_string(len(a)) <> int.to_string(len(b))) }
+}

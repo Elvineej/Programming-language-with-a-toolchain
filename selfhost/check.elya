@@ -2183,6 +2183,7 @@ fn elaborate_inner(s: St, a: Sp(TypeAnn), cov: Bool) -> R(Ty) {
     Sp(TypeAnn(name, args, written), start, end) -> {
       let n = len(args)
       if name == "$Row" && n == 0 { R(TCon("$Row", Nil), s) } else {
+      if name == "$All" { R(TErr, diag_lh(s, "E0445", "a `forall` type is only a function's parameter's", start, end, "not a parameter of a top-level function", "write it as the type of a parameter: `fn both(f: forall a. fn(a) -> a, ..)`")) } else {
       // An instance's head as written (spec 2026-12-19-elya-higher-kinds K1):
       // `instance Functor(List)` names `List` with none of its arguments.
       if name == "$partial" && n == 1 { match args {
@@ -2249,7 +2250,7 @@ fn elaborate_inner(s: St, a: Sp(TypeAnn), cov: Bool) -> R(Ty) {
             }
           }
         }
-      } } } } } } }
+      } } } } } } } }
     }
   }
 }
@@ -2372,7 +2373,7 @@ fn elaborate_adt_inner(s: St, a: Sp(TypeAnn), cx: DeclCx) -> R(Ty) {
   match a {
     Sp(TypeAnn(name, args, written), start, end) -> {
       let n = len(args)
-      if name == "$Row" && n == 0 { R(TCon("$Row", Nil), s) } else {
+      if name == "$Row" && n == 0 { R(TCon("$Row", Nil), s) } else { if name == "$All" { R(TErr, diag_lh(s, "E0445", "a `forall` type is only a function's parameter's", start, end, "not a parameter of a top-level function", "write it as the type of a parameter: `fn both(f: forall a. fn(a) -> a, ..)`")) } else {
       if name == "Float" && n == 1 { match args { Cons(x, _) -> quantity(unit_ann(s, x, Yes(cx)))  _ -> R(TErr, s) } } else {
       if name == "$mul" || name == "$div" { a_unit_not_type(s, start, end) } else {
       if name == "fn" && n > 0 {
@@ -2434,7 +2435,7 @@ fn elaborate_adt_inner(s: St, a: Sp(TypeAnn), cx: DeclCx) -> R(Ty) {
         }
       } } } }
     }
-  }
+  } }
 }
 // A declaration's written labels: each a declared effect or `IO`, with
 // exactly its arguments (none written: the effect's own in its own
@@ -2950,7 +2951,9 @@ fn infer_inner(s: St, node: Expr, start: Int, end: Int, env: List(Entry), amb: I
     EUnit -> R(TB(4), s)
     EError -> R(TErr, s)
     EVar(name) -> match lookup(env, name) {
-      Yes(sc) -> match instantiate_at(s, sc, start, end) { R(t, s2) -> open_covariant(borrow_value(s2, start, end, t), t) }
+      Yes(sc) -> match instantiate_at(s, sc, start, end) { R(t, s2) -> if takes_all(t) {
+        R(TErr, diag_lh(s2, "E0445", "`" <> name <> "` takes a generic function, so it can only be called", start, end, "used as a value here", "wrap the call in a function: `fn(x) { " <> name <> "(.., x) }`"))
+      } else { open_covariant(borrow_value(s2, start, end, t), t) } }
       No -> R(TErr, s)
     }
     EQualified(_, _) -> R(TErr, s)
@@ -3373,7 +3376,9 @@ fn ordinary(s: St, name: String, cs: Int, ce: Int, args: List(Sp(Expr)), start: 
 // when it is a group member's row inside a lambda or a handled body, or
 // else relayed.
 fn call_with(s: St, f: Ty, args: List(Sp(Expr)), start: Int, end: Int, env: List(Entry), amb: Int) -> R(Ty) {
-  match infer_args(s, args, env, Nil, amb) {
+  match args_for(s, f, args, env, amb) {
+    // Its error is said: no other of the same call.
+    R(Cons(TNone, _), s2) -> R(TErr, s2)
     R(ts, s2) -> match fresh(s2) {
       R(result, s3) -> match fresh_phantom(s3) {
         R(cr, s4) -> {
@@ -4538,7 +4543,7 @@ fn check_anns(s: St, params: List(Sp(Param)), tys: List(Ty)) -> St {
     Nil -> s
     Cons(p, rest) -> match tys {
       Nil -> s
-      Cons(t, trest) -> match p { Sp(Param(_, ann, _), _, _) -> check_anns(check_ann(s, ann, t, False), rest, trest) }
+      Cons(t, trest) -> match p { Sp(Param(_, ann, _), _, _) -> check_anns(match ann { Yes(Sp(TypeAnn("$All", _, _), _, _)) -> s  _ -> check_ann(s, ann, t, False) }, rest, trest) }
     }
   }
 }
@@ -4576,8 +4581,9 @@ fn members_list(s: St, fns: List(FnInfo), g: List(Int), env: List(Entry), acc: L
         R(ps, s2) -> match fresh_row(s2) {
           R(amb, s2b) -> match fresh(s2b) {
             R(result, s3) -> {
+              match all_params(set_ann_rows(set_ann_vars(s3, Nil), Nil), params, ps, Nil) { R(ps, s3b) -> {
               let ft = TFn(ps, ropen(amb), result)
-              let s4a = check_ann(check_anns(set_ann_rows(set_ann_vars(s3, Nil), Nil), params, ps), ret, result, True)
+              let s4a = check_ann(check_anns(s3b, params, ps), ret, result, True)
               match declared_label_args(s4a, declared) {
                 R(dl, s4) -> match ann_vars(s4) {
                   R(avs, s4b) -> match ann_rows(s4b) {
@@ -4585,6 +4591,7 @@ fn members_list(s: St, fns: List(FnInfo), g: List(Int), env: List(Entry), acc: L
                   }
                 }
               }
+              } }
             }
           }
         }
@@ -4592,13 +4599,147 @@ fn members_list(s: St, fns: List(FnInfo), g: List(Int), env: List(Entry), acc: L
     }
   }
 }
+// ---- Parameters that are generic functions (spec 2026-12-23-elya-rank-n) ------
+//
+// `f: forall a. fn(a) -> a` has the type `$All(fn($b.a) -> $b.a)`: in the
+// body `f` is a scheme of it, and a call's argument must have the type for
+// types it knows nothing of (`$s.<n>.a`). The entry after `f`'s, `$all$f`,
+// says that the name is such a parameter.
+fn is_all(t: Ty) -> Bool { match t { TCon("$All", _) -> True  _ -> False } }
+fn any_all(ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> is_all(t) || any_all(rest) } }
+fn takes_all(t: Ty) -> Bool { match t { TFn(ps, _, _) -> any_all(ps)  _ -> False } }
+fn all_params(s: St, params: List(Sp(Param)), ts: List(Ty), acc: List(Ty)) -> R(List(Ty)) {
+  match params {
+    Nil -> R(rev(acc), s)
+    Cons(Sp(Param(_, ann, _), _, _), rest) -> match ts {
+      Nil -> R(rev(acc), s)
+      Cons(t, trest) -> match ann {
+        Yes(Sp(TypeAnn("$All", Cons(body, names), _), a, b)) -> match all_type(s, body, names, a, b) { R(u, s2) -> all_params(s2, rest, trest, Cons(u, acc)) }
+        _ -> all_params(s, rest, trest, Cons(t, acc))
+      }
+    }
+  }
+}
+fn all_type(s: St, body: Sp(TypeAnn), names: List(Sp(TypeAnn)), a: Int, b: Int) -> R(Ty) {
+  match ann_vars(s) { R(vs, s2) -> match elaborate(set_ann_vars(s2, all_names(names, vs)), body, False) { R(t, s3) -> match ann_vars(s3) { R(vs2, s4) -> {
+    let s5 = set_ann_vars(s4, not_bound(vs2))
+    match t {
+      TFn(_, _, _) -> R(TCon("$All", Cons(t, Nil)), s5)
+      TErr -> R(TErr, s5)
+      _ -> R(TErr, diag_lh(s5, "E0445", "a `forall` type is a function's", a, b, "not a function type", "write `forall a. fn(a) -> a`, or leave the `forall` out"))
+    }
+  } } } }
+}
+fn all_names(ns: List(Sp(TypeAnn)), vs: List(Named)) -> List(Named) {
+  match ns { Nil -> vs  Cons(Sp(TypeAnn(n, _, _), _, _), rest) -> all_names(rest, Cons(Named(n, TCon("$b." <> n, Nil)), vs)) }
+}
+fn is_bound_ty(t: Ty) -> Bool { match t { TCon(n, Nil) -> string.length(n) > 3 && string.slice(n, 0, 3) == "$b."  _ -> False } }
+fn not_bound(vs: List(Named)) -> List(Named) {
+  match vs { Nil -> Nil  Cons(Named(n, t), rest) -> if is_bound_ty(t) { not_bound(rest) } else { Cons(Named(n, t), not_bound(rest)) } }
+}
+// The bound names of a type, each once.
+fn bound_in(t: Ty, acc: List(String)) -> List(String) {
+  match t {
+    TCon(n, args) -> bound_all(args, if is_bound_ty(TCon(n, Nil)) && !has_str(acc, n) { Cons(n, acc) } else { acc })
+    TFn(ps, Row(ls, _), r) -> bound_in(r, bound_labs(ls, bound_all(ps, acc)))
+    _ -> acc
+  }
+}
+fn bound_all(ts: List(Ty), acc: List(String)) -> List(String) { match ts { Nil -> acc  Cons(t, rest) -> bound_all(rest, bound_in(t, acc)) } }
+fn bound_labs(ls: List(Lab), acc: List(String)) -> List(String) { match ls { Nil -> acc  Cons(Lab(_, args, _, _), rest) -> bound_labs(rest, bound_all(args, acc)) } }
+fn put_bound(t: Ty, m: List(Named)) -> Ty {
+  match t {
+    TCon(n, Nil) -> match named_get(m, n) { Yes(u) -> u  No -> t }
+    TCon(n, args) -> TCon(n, put_bound_all(args, m))
+    TFn(ps, Row(ls, tl), r) -> TFn(put_bound_all(ps, m), Row(put_bound_labs(ls, m), tl), put_bound(r, m))
+    _ -> t
+  }
+}
+fn put_bound_all(ts: List(Ty), m: List(Named)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(put_bound(t, m), put_bound_all(rest, m)) } }
+fn put_bound_labs(ls: List(Lab), m: List(Named)) -> List(Lab) { match ls { Nil -> Nil  Cons(Lab(n, args, a, b), rest) -> Cons(Lab(n, put_bound_all(args, m), a, b), put_bound_labs(rest, m)) } }
+type AllVars { AllVars(List(Named), List(Int)) }
+// A type for each bound name: a variable, or one nothing else is.
+fn all_vars(s: St, ns: List(String), rigid: Bool, m: List(Named), ids: List(Int)) -> R(AllVars) {
+  match ns {
+    Nil -> R(AllVars(m, ids), s)
+    Cons(n, rest) -> match fresh(s) { R(v, s2) -> match v {
+      TVar(i) -> all_vars(s2, rest, rigid, Cons(Named(n, if rigid { TCon("$s." <> int.to_string(i) <> string.slice(n, 2, string.length(n)), Nil) } else { v }), m), Cons(i, ids))
+      _ -> all_vars(s2, rest, rigid, m, ids)
+    } }
+  }
+}
+fn all_scheme(s: St, t: Ty) -> R(Scheme) {
+  match t {
+    TCon("$All", Cons(b, _)) -> match all_vars(s, bound_in(b, Nil), False, Nil, Nil) { R(AllVars(m, ids), s2) -> R(Scheme(ids, Nil, put_bound(b, m)), s2) }
+    _ -> R(Scheme(Nil, Nil, t), s)
+  }
+}
+// 0: a top-level name, or none; 1: a local; 2: a parameter as these.
+fn local_kind(env: List(Entry), n: String) -> Int {
+  match env {
+    Cons(Entry(m, _), rest) -> if m != n { local_kind(rest, n) } else {
+      if (match rest { Cons(Entry(a, _), _) -> a == "$all$" <> n  _ -> False }) { 2 } else { if in_scope(rest) { 1 } else { 0 } }
+    }
+    _ -> 0
+  }
+}
+fn in_scope(env: List(Entry)) -> Bool { match env { Cons(Entry("{", _), _) -> True  Cons(Entry(_, _), rest) -> in_scope(rest)  _ -> False } }
+fn any_local(env: List(Entry), ns: List(String)) -> Bool { match ns { Nil -> False  Cons(n, rest) -> local_kind(env, n) == 1 || any_local(env, rest) } }
+fn args_for(s: St, f: Ty, args: List(Sp(Expr)), env: List(Entry), amb: Int) -> R(List(Ty)) {
+  match f { TFn(ps, _, _) -> if any_all(ps) && len(ps) == len(args) { args_all(s, ps, args, env, Nil, amb) } else { infer_args(s, args, env, Nil, amb) }
+    _ -> infer_args(s, args, env, Nil, amb) }
+}
+fn args_all(s: St, ps: List(Ty), args: List(Sp(Expr)), env: List(Entry), acc: List(Ty), amb: Int) -> R(List(Ty)) {
+  match args {
+    Nil -> R(rev(acc), s)
+    Cons(x, rest) -> match ps {
+      Nil -> R(rev(acc), s)
+      Cons(p, prest) -> if is_all(p) { match all_arg(s, p, x, env, amb) { R(ok, s2) -> if ok { args_all(s2, prest, rest, env, Cons(p, acc), amb) } else { R(Cons(TNone, Nil), s2) } } } else {
+        match infer_expr(s, x, env, amb) { R(t, s2) -> args_all(s2, prest, rest, env, Cons(t, acc), amb) }
+      }
+    }
+  }
+}
+fn all_arg(s: St, p: Ty, x: Sp(Expr), env: List(Entry), amb: Int) -> R(Bool) {
+  match x { Sp(e, a, b) -> {
+    let good = match e { EVar(n) -> local_kind(env, n) != 1 && (match lookup(env, n) { Yes(_) -> True  No -> False })  ELambda(_, _) -> !any_local(env, refs_expr(x, Nil, Nil))  _ -> False }
+    match infer_expr(s, x, env, amb) { R(t, s2) -> if !good {
+      R(False, diag_lh(s2, "E0445", "a generic function is wanted here", a, b, match e { ELambda(_, _) -> "this uses a local name"  _ -> "not a top-level function" }, "give a top-level function by name, or a `fn` that uses no local name"))
+    } else { match p {
+      TCon("$All", Cons(body, _)) -> match all_vars(s2, bound_in(body, Nil), True, Nil, Nil) { R(AllVars(m, ids), s3) ->
+        match resolve(unify(s3, t, put_bound(body, m), a, b), TCon("$All", Cons(body, Nil))) { R(after, s4) -> if any_rigid(after, ids) {
+          R(False, diag_lh(s4, "E0445", "this function's type depends on the type it is used at", a, b, "a type outside the `forall` would have to be one of its own", "name that type in the `forall` too, or have the function give a type that does not vary"))
+        } else { R(True, s4) } }
+      }
+      _ -> R(True, s2)
+    } } }
+  } }
+}
+fn any_rigid(t: Ty, ids: List(Int)) -> Bool {
+  match t {
+    TCon(n, args) -> is_rigid_of(n, ids) || any_rigid_all(args, ids)
+    TFn(ps, Row(ls, _), r) -> any_rigid_all(ps, ids) || any_rigid(r, ids) || any_rigid_labs(ls, ids)
+    _ -> False
+  }
+}
+fn any_rigid_all(ts: List(Ty), ids: List(Int)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> any_rigid(t, ids) || any_rigid_all(rest, ids) } }
+fn any_rigid_labs(ls: List(Lab), ids: List(Int)) -> Bool { match ls { Nil -> False  Cons(Lab(_, args, _, _), rest) -> any_rigid_all(args, ids) || any_rigid_labs(rest, ids) } }
+fn is_rigid_of(n: String, ids: List(Int)) -> Bool { string.length(n) > 3 && string.slice(n, 0, 3) == "$s." && has_int(ids, ct_int(string.slice(n, 3, dot_after(n, 3)), 0, 0)) }
+fn dot_after(n: String, i: Int) -> Int { if i >= string.length(n) || string.byte_at(n, i) == 46 { i } else { dot_after(n, i + 1) } }
+// `a`, of `$b.a` and `$s.12.a`; "" of another.
+fn all_name(n: String) -> String {
+  if string.length(n) < 4 { "" } else { let h = string.slice(n, 0, 3)  if h == "$b." { string.slice(n, 3, string.length(n)) } else { if h == "$s." { string.slice(n, dot_after(n, 3) + 1, string.length(n)) } else { "" } } }
+}
+fn all_text(ns: List(String), acc: String) -> String { match ns { Nil -> acc  Cons(n, rest) -> all_text(rest, " " <> all_name(n) <> acc) } }
 fn bind_params(s: St, params: List(Sp(Param)), tys: List(Ty), env: List(Entry)) -> R(List(Entry)) {
   match params {
     Nil -> R(env, s)
     Cons(p, rest) -> match tys {
       Nil -> R(env, s)
       Cons(t, trest) -> match p {
-        Sp(Param(name, _, _), start, end) -> bind_params(note_binder(record(s, start, end, t), start, end, name, Scheme(Nil, Nil, t)), rest, trest, Cons(Entry(name, Scheme(Nil, Nil, t)), env))
+        Sp(Param(name, _, _), start, end) -> match all_scheme(s, t) { R(sc, s2) ->
+          bind_params(note_binder(record(s2, start, end, t), start, end, name, Scheme(Nil, Nil, t)), rest, trest, Cons(Entry(name, sc), if is_all(t) { Cons(Entry("$all$" <> name, sc), env) } else { env }))
+        }
       }
     }
   }
@@ -5104,8 +5245,9 @@ fn show(t: Ty, names: Names) -> Shown {
     TCon("$app", Cons(f, args)) -> match show(f, names) {
       Shown(fs, n2) -> match show_list(args, n2, "") { Shown(a, n3) -> Shown(fs <> "(" <> a <> ")", n3) }
     }
+    TCon("$All", Cons(b, _)) -> match show(b, names) { Shown(a, n2) -> Shown("forall" <> all_text(bound_in(b, Nil), "") <> ". " <> a, n2) }
     TCon(n, args) -> match args {
-      Nil -> Shown(n, names)
+      Nil -> Shown(match all_name(n) { "" -> n  a -> a }, names)
       _ -> match show_list(args, names, "") { Shown(a, n2) -> Shown(n <> "(" <> a <> ")", n2) }
     }
     _ -> Shown("<error>", names)

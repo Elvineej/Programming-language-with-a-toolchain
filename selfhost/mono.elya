@@ -102,7 +102,7 @@ fn param_tys(ps: List(CParam)) -> List(Ty) { match ps { Nil -> Nil  Cons(CParam(
 // A function's row is not kept in its Core: the labels its body performs
 // and calls stand in for it (E6), so a variable only in the row (`dup()
 // / {St(s)}`) makes the function generic, instantiated by the use's labels.
-fn sig(f: CFn) -> Ty { match f { CFn(_, ps, CExpr(a, b, t, k)) -> TFn(param_tys(ps), Row(body_labs(CExpr(a, b, t, k), Nil), RClosed), t) } }
+pub fn sig(f: CFn) -> Ty { match f { CFn(_, ps, CExpr(a, b, t, k)) -> TFn(param_tys(ps), Row(body_labs(CExpr(a, b, t, k), Nil), RClosed), t) } }
 fn generic(f: CFn) -> Bool { match sig(f) { TFn(ps, Row(ls, _), r) -> any_var(ps) || has_var(r) || labs_var(ls)  _ -> False } }
 fn labs_var(ls: List(Lab)) -> Bool { match ls { Nil -> False  Cons(Lab(_, args, _, _), rest) -> any_var(args) || labs_var(rest) } }
 fn add_labs(ls: List(Lab), acc: List(Lab)) -> List(Lab) {

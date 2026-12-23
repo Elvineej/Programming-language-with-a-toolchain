@@ -1,0 +1,37 @@
+// Parameters that are generic functions
+// (spec 2026-12-23-elya-rank-n).
+type List(a) { Nil, Cons(a, List(a)) }
+type Maybe(a) { No, Yes(a) }
+type Pair(a, b) { Pair(a, b) }
+class Show(a) { fn show(x: a) -> String }
+instance Show(Int) { fn show(x) { int.to_string(x) } }
+instance Show(String) { fn show(x) { "'" <> x <> "'" } }
+effect Log { fn log(s: String) -> Int }
+fn len(xs: List(a)) -> Int { match xs { Nil -> 0  Cons(_, r) -> 1 + len(r) } }
+fn rev(xs: List(a)) -> List(a) { onto(xs, Nil) }
+fn onto(xs: List(a), ys: List(a)) -> List(a) { match xs { Nil -> ys  Cons(x, r) -> onto(r, Cons(x, ys)) } }
+fn head(xs: List(a)) -> Maybe(a) { match xs { Nil -> No  Cons(x, _) -> Yes(x) } }
+fn id(x: a) -> a { x }
+fn both(f: forall a. fn(List(a)) -> Int, xs: List(Int), ys: List(String)) -> Int { f(xs) * 100 + f(ys) }
+fn change(f: forall a. fn(List(a)) -> List(a), p: Pair(List(Int), List(String))) -> Pair(List(Int), List(String)) { match p { Pair(a, b) -> Pair(f(a), f(b)) } }
+fn through(g: forall t. fn(List(t)) -> List(t), n: Int, p: Pair(List(Int), List(String))) -> Pair(List(Int), List(String)) { if n == 0 { p } else { through(g, n - 1, change(g, p)) } }
+fn two(f: forall a b. fn(a, b) -> a, x: c, y: d) -> Pair(c, d) { Pair(f(x, y), f(y, x)) }
+fn const_of(f: forall a. fn(a) -> b, x: b) -> List(b) { Cons(f(1), Cons(f("s"), Cons(x, Nil))) }
+fn told(f: forall a. fn(a) / {e} -> a) / {e} -> String { f("t") <> int.to_string(f(7)) }
+fn si(xs: List(Int)) -> String { match xs { Nil -> "."  Cons(x, r) -> show(x) <> si(r) } }
+fn ss(xs: List(String)) -> String { match xs { Nil -> "."  Cons(x, r) -> show(x) <> ss(r) } }
+fn sp(p: Pair(List(Int), List(String))) -> String { match p { Pair(a, b) -> si(a) <> ss(b) } }
+fn heads(f: forall a. fn(List(a)) -> Maybe(a), xs: List(Int), ys: List(String)) -> String { (match f(xs) { No -> "-"  Yes(x) -> show(x) }) <> (match f(ys) { No -> "-"  Yes(x) -> show(x) }) }
+pub fn main() / {IO} {
+  let xs = Cons(1, Cons(2, Cons(3, Nil)))
+  let ys = Cons("a", Cons("b", Nil))
+  io.println(int.to_string(both(len, xs, ys)))
+  io.println(int.to_string(both(fn(zs) { len(zs) + len(rev(zs)) }, xs, ys)))
+  io.println(sp(change(rev, Pair(xs, ys))) <> sp(change(id, Pair(xs, ys))) <> sp(change(fn(zs) { onto(zs, zs) }, Pair(xs, ys))))
+  io.println(sp(through(rev, 3, Pair(xs, ys))) <> sp(through(fn(z) { z }, 2, Pair(xs, ys))))
+  match two(fn(a, _) { a }, 5, "five") { Pair(a, b) -> io.println(int.to_string(a) <> b) }
+  io.println(si(const_of(fn(_) { 9 }, 4)))
+  io.println(heads(head, xs, Nil) <> heads(fn(_) { No }, xs, ys))
+  io.println(handle { told(fn(x) { let _ = log("seen")  x }) } with { log(s) -> { io.println(s)  resume(1) } })
+  io.println(told(id))
+}

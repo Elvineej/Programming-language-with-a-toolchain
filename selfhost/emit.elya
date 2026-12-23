@@ -14,6 +14,7 @@ import parse / {IO}
 import check / {IO}
 import core / {IO}
 import mono / {IO}
+import rank / {IO}
 import rows / {IO}
 import any / {IO}
 import resolve / {IO}
@@ -2942,9 +2943,12 @@ fn most_fns(fs: List(CFn), m: Int) -> Int { match fs { Nil -> m  Cons(CFn(_, ps,
 // `with any` handlers expanded last (E5b), as Rust runs `any::run` after
 // `specialize::run`.
 fn prepared(effs: CEffs, m: CModule) -> ZSpecialized {
-  match rows.specialize(mono.mono(m)) {
-    ZSpecRefused(w) -> ZSpecRefused(w)
-    ZSpec(pm) -> match any.expand(effs, pm) { AnyOk(em) -> ZSpec(any.pack_ops(em))  AnyRefused(w) -> ZSpecRefused(w) }
+  match rank.rank(m) {
+    RankEndless(f) -> ZSpecRefused("a function that calls itself with ever new functions: " <> f)
+    Ranked(m) -> match rows.specialize(mono.mono(m)) {
+      ZSpecRefused(w) -> ZSpecRefused(w)
+      ZSpec(pm) -> match any.expand(effs, pm) { AnyOk(em) -> ZSpec(any.pack_ops(em))  AnyRefused(w) -> ZSpecRefused(w) }
+    }
   }
 }
 pub fn emit_module(m0: CModule, static: Bool) -> String {

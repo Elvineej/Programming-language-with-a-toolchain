@@ -1,0 +1,4 @@
+status 0 stdout 16 stderr 94
+x2x2x2
+status 1
+elya: build: unsupported a function that calls itself with ever new functions: grow$with.1000

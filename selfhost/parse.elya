@@ -306,6 +306,17 @@ fn parse_type(borrow ts: Array(Token), src: String, s: State) -> Read(Sp(TypeAnn
     }
   }
 }
+// The names, then `.` and the function type: `$All` of the names and it.
+fn forall_type(borrow ts: Array(Token), src: String, s: State, start: Int, end: Int, names: List(Sp(TypeAnn))) -> Read(Sp(TypeAnn)) {
+  match current_token(ts, src, s) { Token(k, a, b, text) -> if k == 24 {
+    forall_type(ts, src, bump(ts, src, s), start, end, Cons(Sp(TypeAnn(text, Nil, No), a, b), names))
+  } else { if k != 56 { err(ts, src, s, "expected `.` after the names of a `forall`") } else {
+    match parse_type(ts, src, bump(ts, src, s)) {
+      Failed(s) -> Failed(s)
+      Read(t, s) -> Read(Sp(TypeAnn("$All", Cons(t, rev(names)), No), start, sp_end(t)), s)
+    }
+  } } }
+}
 fn ty_inner(borrow ts: Array(Token), src: String, s: State) -> Read(Sp(TypeAnn)) {
   match current_token(ts, src, s) { Token(k, start, end, text) -> {
     if k == 4 {
@@ -341,12 +352,14 @@ fn ty_inner(borrow ts: Array(Token), src: String, s: State) -> Read(Sp(TypeAnn))
           if k == 24 || k == 25 || k == 23 {
             let name = if k == 23 { "Unit" } else { text }
             let s = bump(ts, src, s)
+            // `forall a b. fn(..) -> ..` (spec 2026-12-23-elya-rank-n).
+            if k == 24 && text == "forall" && peek(ts, src, s) == 24 { forall_type(ts, src, s, start, end, Nil) } else {
             if peek(ts, src, s) == 59 {
               match parse_type_args(ts, src, bump(ts, src, s)) {
                 Failed(s) -> Failed(s)
                 Read(args, s) -> Read(Sp(TypeAnn(name, args, No), start, end), s)
               }
-            } else { Read(Sp(TypeAnn(name, Nil, No), start, end), s) }
+            } else { Read(Sp(TypeAnn(name, Nil, No), start, end), s) } }
           } else { err(ts, src, s, "expected a type") }
         }
       }

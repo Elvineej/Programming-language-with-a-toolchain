@@ -394,6 +394,20 @@ describes a pure function from an integer to an integer.
 The last call passes a lambda directly rather than giving it
 a name first.
 
+A parameter's function has one type in each call. To use it at
+several, say that it must be generic, with `forall`:
+
+```elya
+fn both(f: forall a. fn(List(a)) -> Int, xs: List(Int), ys: List(String)) -> Int {
+  f(xs) + f(ys)
+}
+```
+
+`both(length, xs, ys)` is allowed for a generic `length`, and a `sum`
+of `List(Int)` is not. The argument is a top-level function's name or
+a `fn` that uses no local names, and only a top-level function's
+parameter can have such a type (E0445).
+
 Functions can also have effects; their function types carry
 effect rows. See the [effects guide](effects.md) for functions
 whose effects depend on the callback they receive.
@@ -585,6 +599,7 @@ Other data errors you may meet:
 | E0442 | A value of a `must type` is not used on every path. |
 | E0443 | A value of a `must type` may be lost. |
 | E0444 | An `any` type cannot have this class, or be taken apart. |
+| E0445 | A `forall` type, or a function that takes one, is used where it cannot be. |
 
 To find the cause of an affine error, follow the binding
 from the place it is made to the place it is consumed.

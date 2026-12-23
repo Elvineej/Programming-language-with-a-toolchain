@@ -1,0 +1,6 @@
+// A generic argument may not need a class of the type it is not told
+// (spec 2026-12-23-elya-rank-n R3).
+class Show(a) { fn show(x: a) -> String }
+instance Show(Int) { fn show(x) { int.to_string(x) } }
+fn txt(f: forall a. fn(a) -> String) -> String { f(1) }
+pub fn main() / {IO} -> Unit { io.println(txt(fn(x) { show(x) })) }
