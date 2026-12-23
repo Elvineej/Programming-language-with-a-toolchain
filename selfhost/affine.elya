@@ -21,6 +21,24 @@ fn rev(xs: List(a)) -> List(a) { rev_onto(xs, Nil) }
 fn append(xs: List(a), ys: List(a)) -> List(a) { rev_onto(rev(xs), ys) }
 fn len_from(xs: List(a), n: Int) -> Int { match xs { Nil -> n  Cons(_, rest) -> len_from(rest, n + 1) } }
 fn len(xs: List(a)) -> Int { len_from(xs, 0) }
+// A map from numbers to numbers, by their bits from the lowest: for the long
+// lists of a program made of one long chain, where a list looked through for
+// each was cubic in it.
+type Ints { NoInts, OneInt(Int, Int), TwoInts(Ints, Ints) }
+pub fn ints_put(t: Ints, k: Int, v: Int) -> Ints { ints_at(t, k, v, 0) }
+fn ints_at(t: Ints, k: Int, v: Int, d: Int) -> Ints {
+  match t {
+    NoInts -> OneInt(k, v)
+    OneInt(j, w) -> if j == k { OneInt(k, v) } else { ints_at(if int.and(int.ushr(j, d), 1) == 0 { TwoInts(t, NoInts) } else { TwoInts(NoInts, t) }, k, v, d) }
+    TwoInts(l, r) -> if int.and(int.ushr(k, d), 1) == 0 { TwoInts(ints_at(l, k, v, d + 1), r) } else { TwoInts(l, ints_at(r, k, v, d + 1)) }
+  }
+}
+pub fn ints_get(t: Ints, k: Int, none: Int) -> Int { ints_from(t, k, none, 0) }
+fn ints_from(t: Ints, k: Int, none: Int, d: Int) -> Int {
+  match t { NoInts -> none  OneInt(j, v) -> if j == k { v } else { none }  TwoInts(l, r) -> ints_from(if int.and(int.ushr(k, d), 1) == 0 { l } else { r }, k, none, d + 1) }
+}
+pub fn ints_has(t: Ints, k: Int) -> Bool { ints_get(t, k, 0 - 1) >= 0 }
+pub fn longer(xs: List(a), n: Int) -> Bool { match xs { Nil -> False  Cons(_, rest) -> n <= 0 || longer(rest, n - 1) } }
 fn has_int(xs: List(Int), v: Int) -> Bool { match xs { Nil -> False  Cons(x, rest) -> x == v || has_int(rest, v) } }
 fn has_str(xs: List(String), v: String) -> Bool { match xs { Nil -> False  Cons(x, rest) -> x == v || has_str(rest, v) } }
 
@@ -138,8 +156,11 @@ fn unbind_n(r: RS, n: Int) -> RS {
 fn lookup(sc: List(Bind), name: String) -> Maybe(Bind) {
   match sc { Nil -> No  Cons(Bind(n, k, i), rest) -> if n == name { Yes(Bind(n, k, i)) } else { lookup(rest, name) } }
 }
-fn add_free(free: List(Int), xs: List(Int)) -> List(Int) {
-  match xs { Nil -> free  Cons(x, rest) -> add_free(if has_int(free, x) { free } else { Cons(x, free) }, rest) }
+// `xs` names nothing twice, so each is looked for in what was there before
+// (in all that was added too, a chain of closures was cubic in its length).
+fn add_free(free: List(Int), xs: List(Int)) -> List(Int) { add_new(free, xs, free) }
+fn add_new(old: List(Int), xs: List(Int), acc: List(Int)) -> List(Int) {
+  match xs { Nil -> acc  Cons(x, rest) -> add_new(old, rest, if has_int(old, x) { acc } else { Cons(x, acc) }) }
 }
 // The open lambdas from the innermost out, until one began inside the
 // binding's reach: each captures the binding and what it captures.
@@ -599,8 +620,16 @@ fn or_insert(g: List(KV), k: Int, v: Int) -> List(KV) {
   if has_k(g, k) { g } else { Cons(KV(k, v), g) }
 }
 fn has_k(xs: List(KV), k: Int) -> Bool { match xs { Nil -> False  Cons(KV(a, _), rest) -> a == k || has_k(rest, k) } }
+// `ks` names nothing twice, as in `add_free`.
 fn or_insert_all(g: List(KV), ks: List(Int), v: Int) -> List(KV) {
-  match ks { Nil -> g  Cons(k, rest) -> or_insert_all(or_insert(g, k, v), rest, v) }
+  if longer(ks, 12) { or_insert_set(kv_set(g, NoInts), ks, v, g) } else { or_insert_new(g, ks, v, g) }
+}
+fn kv_set(g: List(KV), acc: Ints) -> Ints { match g { Nil -> acc  Cons(KV(k, _), rest) -> kv_set(rest, ints_put(acc, k, 0)) } }
+fn or_insert_set(old: Ints, ks: List(Int), v: Int, acc: List(KV)) -> List(KV) {
+  match ks { Nil -> acc  Cons(k, rest) -> or_insert_set(old, rest, v, if ints_has(old, k) { acc } else { Cons(KV(k, v), acc) }) }
+}
+fn or_insert_new(old: List(KV), ks: List(Int), v: Int, acc: List(KV)) -> List(KV) {
+  match ks { Nil -> acc  Cons(k, rest) -> or_insert_new(old, rest, v, if has_k(old, k) { acc } else { Cons(KV(k, v), acc) }) }
 }
 fn join_gone(g: List(KV), t: List(KV)) -> List(KV) {
   match t { Nil -> g  Cons(KV(k, v), rest) -> join_gone(or_insert(g, k, v), rest) }

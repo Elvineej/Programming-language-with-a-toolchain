@@ -38,6 +38,12 @@ time building itself, with pauses of 130 ms. Most of it had not changed.
 
 The compiler's peak memory is as before (324 MB).
 
+The scale check's `chain` (types that grow with the program) failed CI after
+this: at n it was faster, at 2n the checker's own list searches, cubic there,
+took what the collector saved. Long lists are now looked up by an integer map
+(`Ints` in `selfhost/affine.elya`): 3.6 to 2.1 s at 800 links, 4.4 times what
+400 take.
+
 ## Checks
 
 Golden program `generations`; with each barrier taken out in turn it stops

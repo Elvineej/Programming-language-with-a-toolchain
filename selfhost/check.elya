@@ -1407,24 +1407,39 @@ fn free_list(xs: List(Ty), acc: List(Int)) -> List(Int) {
 }
 // The free row variables of a resolved type (`free_row_vars`): a function's
 // parameters, its tail, its result. Newest first.
-fn free_rows(t: Ty, acc: List(Int)) -> List(Int) {
+// A type's row variables, each once, the latest first: all it names, then
+// those not there yet (of a long list by `Ints`).
+fn free_rows(t: Ty, acc: List(Int)) -> List(Int) { rows_once(all_rows(t, Nil), acc) }
+fn free_rows_list(xs: List(Ty), acc: List(Int)) -> List(Int) { rows_once(all_rows_list(xs, Nil), acc) }
+fn rows_once(all: List(Int), acc: List(Int)) -> List(Int) {
+  match all {
+    Nil -> acc
+    _ -> if affine.longer(all, 12) { rows_new_set(rev(all), acc, int_set(acc, NoInts)) } else { rows_new(rev(all), acc) }
+  }
+}
+fn rows_new(vs: List(Int), acc: List(Int)) -> List(Int) { match vs { Nil -> acc  Cons(v, rest) -> rows_new(rest, if has_int(acc, v) { acc } else { Cons(v, acc) }) } }
+fn rows_new_set(vs: List(Int), acc: List(Int), seen: Ints) -> List(Int) {
+  match vs { Nil -> acc  Cons(v, rest) -> if affine.ints_has(seen, v) { rows_new_set(rest, acc, seen) } else { rows_new_set(rest, Cons(v, acc), affine.ints_put(seen, v, 0)) } }
+}
+fn int_set(vs: List(Int), acc: Ints) -> Ints { match vs { Nil -> acc  Cons(v, rest) -> int_set(rest, affine.ints_put(acc, v, 0)) } }
+fn all_rows(t: Ty, acc: List(Int)) -> List(Int) {
   match t {
     TFn(ps, rw, r) -> {
-      let a1 = free_rows_list(ps, acc)
-      let a2 = match rw { Row(_, ROpen(v)) -> if has_int(a1, v) { a1 } else { Cons(v, a1) }  _ -> a1 }
-      free_rows(r, lab_rows(row_labs(rw), a2))
+      let a1 = all_rows_list(ps, acc)
+      let a2 = match rw { Row(_, ROpen(v)) -> Cons(v, a1)  _ -> a1 }
+      all_rows(r, all_lab_rows(row_labs(rw), a2))
     }
-    TCon(_, args) -> free_rows_list(args, acc)
+    TCon(_, args) -> all_rows_list(args, acc)
     _ -> acc
   }
 }
+fn all_lab_rows(ls: List(Lab), acc: List(Int)) -> List(Int) {
+  match ls { Nil -> acc  Cons(Lab(_, args, _, _), rest) -> all_lab_rows(rest, all_rows_list(args, acc)) }
+}
+fn all_rows_list(xs: List(Ty), acc: List(Int)) -> List(Int) {
+  match xs { Nil -> acc  Cons(x, rest) -> all_rows_list(rest, all_rows(x, acc)) }
+}
 fn row_labs(r: Row) -> List(Lab) { match r { Row(ls, _) -> ls } }
-fn lab_rows(ls: List(Lab), acc: List(Int)) -> List(Int) {
-  match ls { Nil -> acc  Cons(Lab(_, args, _, _), rest) -> lab_rows(rest, free_rows_list(args, acc)) }
-}
-fn free_rows_list(xs: List(Ty), acc: List(Int)) -> List(Int) {
-  match xs { Nil -> acc  Cons(x, rest) -> free_rows_list(rest, free_rows(x, acc)) }
-}
 // The free row variables of the types `ts`, resolved.
 fn rows_in(s: St, ts: List(Ty), acc: List(Int)) -> R(List(Int)) {
   match ts {
@@ -1890,29 +1905,37 @@ fn subst_get(m: List(Pair), v: Int) -> Maybe(Ty) {
 fn rsubst_get(m: List(RPair), v: Int) -> Int {
   match m { Nil -> 0 - 1  Cons(RPair(u, w), rest) -> if u == v { w } else { rsubst_get(rest, v) } }
 }
-fn subst(t: Ty, m: List(Pair), rm: List(RPair)) -> Ty {
+// The row map as it is given, or of a long one `Ints`.
+type RMap { RList(List(RPair)), RTree(Ints) }
+fn rmap(rm: List(RPair)) -> RMap { if affine.longer(rm, 12) { RTree(rmap_tree(rm, NoInts)) } else { RList(rm) } }
+// The first of a name wins, as in the list.
+fn rmap_tree(rm: List(RPair), acc: Ints) -> Ints { match rm { Nil -> acc  Cons(RPair(u, w), rest) -> rmap_tree(rest, if affine.ints_has(acc, u) { acc } else { affine.ints_put(acc, u, w) }) } }
+fn rmap_get(rm: RMap, v: Int) -> Int { match rm { RList(l) -> rsubst_get(l, v)  RTree(t) -> affine.ints_get(t, v, 0 - 1) } }
+fn subst(t: Ty, m: List(Pair), rm: List(RPair)) -> Ty { sb(t, m, rmap(rm)) }
+fn subst_list(xs: List(Ty), m: List(Pair), rm: List(RPair), acc: List(Ty)) -> List(Ty) { sb_list(xs, m, rmap(rm), acc) }
+fn sb(t: Ty, m: List(Pair), rm: RMap) -> Ty {
   match t {
     TVar(v) -> match subst_get(m, v) { Yes(f) -> f  No -> t }
     TFn(ps, rw, r) -> {
-      let rw2 = match rw { Row(ls, ROpen(v)) -> { let w = rsubst_get(rm, v)  if w < 0 { rw } else { Row(ls, ROpen(w)) } }  _ -> rw }
-      TFn(subst_list(ps, m, rm, Nil), subst_labs(rw2, m, rm), subst(r, m, rm))
+      let rw2 = match rw { Row(ls, ROpen(v)) -> { let w = rmap_get(rm, v)  if w < 0 { rw } else { Row(ls, ROpen(w)) } }  _ -> rw }
+      TFn(sb_list(ps, m, rm, Nil), sb_labs(rw2, m, rm), sb(r, m, rm))
     }
-    TCon(n, args) -> TCon(n, subst_list(args, m, rm, Nil))
+    TCon(n, args) -> TCon(n, sb_list(args, m, rm, Nil))
     _ -> t
   }
 }
-fn subst_labs(r: Row, m: List(Pair), rm: List(RPair)) -> Row {
-  match r { Row(ls, t) -> Row(subst_labs_list(ls, m, rm), t) }
+fn sb_labs(r: Row, m: List(Pair), rm: RMap) -> Row {
+  match r { Row(ls, t) -> Row(sb_labs_list(ls, m, rm), t) }
 }
-fn subst_labs_list(ls: List(Lab), m: List(Pair), rm: List(RPair)) -> List(Lab) {
+fn sb_labs_list(ls: List(Lab), m: List(Pair), rm: RMap) -> List(Lab) {
   match ls {
     Nil -> Nil
-    Cons(Lab(n, Nil, a, b), rest) -> Cons(Lab(n, Nil, a, b), subst_labs_list(rest, m, rm))
-    Cons(Lab(n, args, a, b), rest) -> Cons(Lab(n, subst_list(args, m, rm, Nil), a, b), subst_labs_list(rest, m, rm))
+    Cons(Lab(n, Nil, a, b), rest) -> Cons(Lab(n, Nil, a, b), sb_labs_list(rest, m, rm))
+    Cons(Lab(n, args, a, b), rest) -> Cons(Lab(n, sb_list(args, m, rm, Nil), a, b), sb_labs_list(rest, m, rm))
   }
 }
-fn subst_list(xs: List(Ty), m: List(Pair), rm: List(RPair), acc: List(Ty)) -> List(Ty) {
-  match xs { Nil -> rev(acc)  Cons(x, rest) -> subst_list(rest, m, rm, Cons(subst(x, m, rm), acc)) }
+fn sb_list(xs: List(Ty), m: List(Pair), rm: RMap, acc: List(Ty)) -> List(Ty) {
+  match xs { Nil -> rev(acc)  Cons(x, rest) -> sb_list(rest, m, rm, Cons(sb(x, m, rm), acc)) }
 }
 // A quantified phantom row instantiates phantom (`instantiate`). The span
 // is the expression being typed (Rust's `cur_span`: a variable's own, or a
@@ -2157,10 +2180,14 @@ fn kept_rows_from(s: St, avs: List(Named), acc: List(Int)) -> R(List(Int)) {
   }
 }
 // What is not quantified and sits above the level comes down to it.
+// `quantified` is some of `vs`, in their order (`above`), so the two are
+// walked in step.
+fn is_first(xs: List(Int), v: Int) -> Bool { match xs { Nil -> False  Cons(x, _) -> x == v } }
+fn tail_of(xs: List(Int)) -> List(Int) { match xs { Nil -> Nil  Cons(_, rest) -> rest } }
 fn lower_unquantified(s: St, vs: List(Int), quantified: List(Int), lvl: Int) -> St {
   match vs {
     Nil -> s
-    Cons(v, rest) -> if has_int(quantified, v) { lower_unquantified(s, rest, quantified, lvl) } else {
+    Cons(v, rest) -> if is_first(quantified, v) { lower_unquantified(s, rest, tail_of(quantified), lvl) } else {
       match level_of(s, v) {
         R(l, s2) -> lower_unquantified(if l > lvl { set_level(s2, v, lvl) } else { s2 }, rest, quantified, lvl)
       }
@@ -2170,7 +2197,7 @@ fn lower_unquantified(s: St, vs: List(Int), quantified: List(Int), lvl: Int) -> 
 fn lower_unquantified_rows(s: St, vs: List(Int), quantified: List(Int), lvl: Int) -> St {
   match vs {
     Nil -> s
-    Cons(v, rest) -> lower_unquantified_rows(if has_int(quantified, v) { s } else { lower_row(s, v, lvl) }, rest, quantified, lvl)
+    Cons(v, rest) -> if is_first(quantified, v) { lower_unquantified_rows(s, rest, tail_of(quantified), lvl) } else { lower_unquantified_rows(lower_row(s, v, lvl), rest, quantified, lvl) }
   }
 }
 fn generalize(s: St, t: Ty) -> R(Scheme) {
