@@ -1,0 +1,6 @@
+// A condition is checked as any code is
+// (spec 2026-12-24-elya-refinement).
+fn f(n: Int) -> Int where n > "a" { 1 }
+fn g(n: Int) -> Int where n + 1 { 1 }
+type T { T(n: Int) where n && True }
+pub fn main() -> Int { 1 }

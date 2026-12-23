@@ -1,0 +1,457 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Conditions on functions and constructors (spec 2026-12-24-elya-refinement):
+// `fn at(xs: .., i: Int) -> a where i >= 0`. The parser makes of them
+// `needs$at(xs, i) -> Bool { i >= 0 }`, and of those that name `result`
+// `gives$at(xs, i, result)`: functions like any other to the resolver and the
+// checker, of no use after this pass. It walks each function with what is
+// known on the way (the conditions of `if`s and arms, what calls give, what
+// values are), and asks `prove` at each call and at each function's end. Run
+// only on a program that has any, once inference found no error.
+import parse / {IO}
+import check / {IO}
+import core / {IO}
+import names / {IO}
+import prove
+
+// A value as known: an integer (or, one unknown alone, anything), a truth, a
+// constructor's with its fields.
+type RfV { RfInt(PvL), RfTruth(PvF), RfCon(Int, String, List(RfV)) }
+type RfB { RfB(String, RfV) }
+// A condition's parameters and parts.
+type RfSpec { RfSpec(List(String), List(Sp(Expr))) }
+type RfFn { RfFn(Bool, Bool) }
+// What is read: the types by span, the conditions, each function's purity and
+// whether it is a constructor's name; whether a condition itself is read,
+// which runs nothing and so tells nothing.
+type RfC { RfC(Tab, Names2(RfSpec), Names2(RfSpec), Names2(Bool), Bool) }
+type RfD { RfD(Int, Int, String, String, Int, Int, String, String) }
+// The next unknown, the numbered ones by what they are, the errors.
+type RfS { RfS(Int, Names2(Int), List(RfD)) }
+type RfR { RfR(RfV, List(PvF), RfS) }
+
+fn rf_rev(xs: List(a), acc: List(a)) -> List(a) { match xs { Nil -> acc  Cons(x, rest) -> rf_rev(rest, Cons(x, acc)) } }
+fn rf_len(xs: List(a), n: Int) -> Int { match xs { Nil -> n  Cons(_, rest) -> rf_len(rest, n + 1) } }
+fn starts(n: String, w: String) -> Bool { string.length(n) >= string.length(w) && string.slice(n, 0, string.length(w)) == w }
+fn base(n: String, i: Int, from: Int) -> Int { if i == string.length(n) { from } else { base(n, i + 1, if string.byte_at(n, i) == 46 { i + 1 } else { from }) } }
+// `m.needs$f` is about `m.f`: the name without the word, "" when not one.
+fn about(n: String, w: String) -> String {
+  let k = base(n, 0, 0)
+  let b = string.slice(n, k, string.length(n))
+  if !starts(b, w) { "" } else {
+    let of = string.slice(b, string.length(w), string.length(b))
+    // A constructor's name is the program's, whatever module it is of.
+    if upper(of) { of } else { string.slice(n, 0, k) <> of }
+  }
+}
+fn upper(n: String) -> Bool { let k = base(n, 0, 0)  k < string.length(n) && string.byte_at(n, k) >= 65 && string.byte_at(n, k) <= 90 }
+fn is_marker(n: String) -> Bool { about(n, "needs$") != "" || about(n, "gives$") != "" }
+fn any_marker_in(ds: List(Sp(Decl))) -> Bool { match ds { Nil -> False  Cons(Sp(DFn(_, n, _, _, _, _), _, _), rest) -> is_marker(n) || any_marker_in(rest)  Cons(_, rest) -> any_marker_in(rest) } }
+pub fn has_any(m: Module) -> Bool { match m { Module(_, ds) -> any_marker_in(ds) } }
+// The module without them, for the back end.
+pub fn without(m: Module) -> Module { if !has_any(m) { m } else { match m { Module(is, ds) -> Module(is, plain(ds)) } } }
+fn plain(ds: List(Sp(Decl))) -> List(Sp(Decl)) {
+  match ds { Nil -> Nil  Cons(Sp(DFn(p, n, ps, r, t, b), x, y), rest) -> if is_marker(n) { plain(rest) } else { Cons(Sp(DFn(p, n, ps, r, t, b), x, y), plain(rest)) }  Cons(d, rest) -> Cons(d, plain(rest)) }
+}
+
+// ---- Unknowns --------------------------------------------------------------------
+
+fn fresh_id(st: RfS) -> Int { match st { RfS(n, _, _) -> n } }
+fn next(st: RfS) -> RfS { match st { RfS(n, ks, ds) -> RfS(n + 1, ks, ds) } }
+type RfI { RfI(Int, RfS) }
+// The unknown that is `key`: the same one each time.
+fn keyed(st: RfS, key: String) -> RfI {
+  match st { RfS(n, ks, ds) -> if key == "" || string.length(key) > 400 { RfI(n, next(st)) } else { match names.get(ks, key) { Yes(i) -> RfI(i, st)  No -> RfI(n, RfS(n + 1, names.put(ks, key, n), ds)) } } }
+}
+fn lkey(l: PvL) -> String { match l { PvL(k, ts) -> int.to_string(k) <> tkey(ts) } }
+fn tkey(ts: List(PvT)) -> String { match ts { Nil -> ""  Cons(PvT(x, c), rest) -> "+" <> int.to_string(c) <> "#" <> int.to_string(x) <> tkey(rest) } }
+fn fkey(f: PvF) -> String {
+  match f {
+    PvTrue -> "T"  PvFalse -> "F"
+    PvLe(l) -> "[" <> lkey(l) <> "<=0]"
+    PvEq(l) -> "[" <> lkey(l) <> "=0]"
+    PvNe(l) -> "[" <> lkey(l) <> "!0]"
+    PvB(i, b) -> if b { "?" <> int.to_string(i) } else { "!" <> int.to_string(i) }
+    PvAnd(a, b) -> "(" <> fkey(a) <> "&" <> fkey(b) <> ")"
+    PvOr(a, b) -> "(" <> fkey(a) <> "|" <> fkey(b) <> ")"
+  }
+}
+fn vkey(v: RfV) -> String { match v { RfInt(l) -> lkey(l)  RfTruth(f) -> fkey(f)  RfCon(i, _, _) -> lkey(prove.unknown(i)) } }
+fn vkeys(vs: List(RfV)) -> String { match vs { Nil -> ""  Cons(v, rest) -> vkey(v) <> "," <> vkeys(rest) } }
+fn lin(v: RfV) -> PvL { match v { RfInt(l) -> l  RfCon(i, _, _) -> prove.unknown(i)  _ -> prove.number(0) } }
+fn truth(v: RfV) -> PvF { match v { RfTruth(f) -> f  RfInt(PvL(0, Cons(PvT(i, 1), Nil))) -> PvB(i, True)  _ -> PvB(0 - 1, True) } }
+// A truth, a new unknown one where the value does not say.
+fn firm(r: RfR) -> RfR { match r { RfR(v, fs, st) -> if is_truth(v) { r } else { RfR(RfTruth(PvB(fresh_id(st), True)), fs, next(st)) } } }
+fn is_truth(v: RfV) -> Bool { match v { RfTruth(_) -> True  RfInt(PvL(0, Cons(PvT(_, 1), Nil))) -> True  _ -> False } }
+fn ty_of(cx: RfC, a: Int, b: Int) -> Ty { match cx { RfC(t, _, _, _, _) -> match core.lookup(t, a, b) { Yes(x) -> x  No -> TNone } } }
+fn is_bool(t: Ty) -> Bool { match t { TB(2) -> True  _ -> False } }
+// The types whose `==` is that the values are the same.
+fn exact(t: Ty) -> Bool { match t { TB(0) -> True  TB(3) -> True  _ -> False } }
+fn measured(t: Ty) -> Bool { match t { TB(3) -> True  TCon(n, _) -> n == "Array" || n == "Buffer"  _ -> False } }
+fn typed(t: Ty, i: Int) -> RfV { if is_bool(t) { RfTruth(PvB(i, True)) } else { RfInt(prove.unknown(i)) } }
+fn known(cx: RfC, a: Int, b: Int, key: String, fs: List(PvF), st: RfS) -> RfR { match keyed(st, key) { RfI(i, st2) -> RfR(typed(ty_of(cx, a, b), i), fs, st2) } }
+fn runs(cx: RfC) -> Bool { match cx { RfC(_, _, _, _, spec) -> !spec } }
+// The length of a string, an array or a buffer: at least 0.
+fn length_of(v: RfV, fs: List(PvF), st: RfS) -> RfR {
+  match keyed(st, "len(" <> vkey(v) <> ")") { RfI(i, st2) -> { let l = prove.unknown(i)  RfR(RfInt(l), Cons(prove.le(prove.number(0), l), fs), st2) } }
+}
+fn sum(a: PvL, b: PvL, st: RfS) -> RfR {
+  let s = prove.plus(a, b)
+  if prove.usable(s) { RfR(RfInt(s), Nil, st) } else { RfR(RfInt(prove.unknown(fresh_id(st))), Nil, next(st)) }
+}
+
+// ---- Expressions -----------------------------------------------------------------
+
+fn find(env: List(RfB), n: String) -> Maybe(RfV) { match env { Nil -> No  Cons(RfB(m, v), rest) -> if m == n { Yes(v) } else { find(rest, n) } } }
+fn new_ones(fs: List(PvF), k: Int, acc: List(PvF)) -> List(PvF) { if k <= 0 { rf_rev(acc, Nil) } else { match fs { Nil -> rf_rev(acc, Nil)  Cons(f, rest) -> new_ones(rest, k - 1, Cons(f, acc)) } } }
+fn since(fs: List(PvF), old: List(PvF)) -> List(PvF) { new_ones(fs, rf_len(fs, 0) - rf_len(old, 0), Nil) }
+fn has_false(fs: List(PvF)) -> Bool { match fs { Nil -> False  Cons(PvFalse, _) -> True  Cons(_, rest) -> has_false(rest) } }
+fn onto(xs: List(PvF), ys: List(PvF)) -> List(PvF) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, onto(rest, ys)) } }
+
+fn ev(cx: RfC, env: List(RfB), fs: List(PvF), st: RfS, e: Sp(Expr)) -> RfR {
+  match e { Sp(x, a, b) -> match x {
+    EInt(n) -> if prove.can_number(n) { RfR(RfInt(prove.number(n)), fs, st) } else { known(cx, a, b, "int " <> int.to_string(n), fs, st) }
+    EBool(t) -> RfR(RfTruth(if t { PvTrue } else { PvFalse }), fs, st)
+    EStr(s) -> match known(cx, a, b, "str " <> s, fs, st) { RfR(v, fs2, st2) -> if escaped(s, 0) { RfR(v, fs2, st2) } else { sized(v, number_v(string.length(s) - 2), PvTrue, fs2, st2) } }
+    EFloat(n) -> known(cx, a, b, "float " <> int.to_string(n), fs, st)
+    EUnit -> known(cx, a, b, "unit", fs, st)
+    EVar(n) -> match find(env, n) {
+      Yes(v) -> RfR(if is_bool(ty_of(cx, a, b)) && is_truth(v) { RfTruth(truth(v)) } else { v }, fs, st)
+      No -> if upper(n) { match keyed(st, "con " <> n) { RfI(i, st2) -> RfR(RfCon(i, n, Nil), fs, as_value(cx, n, a, b, st2)) } } else { known(cx, a, b, "fn " <> n, fs, as_value(cx, n, a, b, st)) }
+    }
+    ECall(f, args) -> call(cx, env, fs, st, f, args, a, b)
+    EUnary(op, y) -> match ev(cx, env, fs, st, y) { RfR(v, fs2, st2) ->
+      if op == "!" { RfR(RfTruth(if is_truth(v) { prove.not(truth(v)) } else { PvB(fresh_id(st2), True) }), fs2, next(st2)) } else {
+        if op == "-" && exact(ty_of(cx, a, b)) { RfR(RfInt(prove.times(lin(v), 0 - 1)), fs2, st2) } else { known(cx, a, b, op <> "(" <> vkey(v) <> ")", fs2, st2) } } }
+    EBinary(op, l, r) -> binary(cx, env, fs, st, op, l, r, a, b)
+    EIf(c, Sp(t, _, _), Sp(f, _, _)) -> match firm(ev(cx, env, fs, st, c)) { RfR(cv, fs2, st2) -> {
+      let ct = truth(cv)
+      match block(cx, env, Cons(ct, fs2), st2, t) { RfR(tv, tfs, st3) -> match block(cx, env, Cons(prove.not(ct), fs2), st3, f) { RfR(ev2, efs, st4) ->
+        join(cx, a, b, Cons(RfP(tv, since(tfs, fs2)), Cons(RfP(ev2, since(efs, fs2)), Nil)), fs2, st4)
+      } }
+    } }
+    EBlock(blk) -> block(cx, env, fs, st, blk)
+    EMatch(s, arms) -> match ev(cx, env, fs, st, s) { RfR(v, fs2, st2) -> match arms_of(cx, env, fs2, st2, v, arms, PvTrue, Nil) { RfPs(ps, st3) -> join(cx, a, b, rf_rev(ps, Nil), fs2, st3) } }
+    ELambda(ps, Sp(blk, _, _)) -> match params(ps, env, st) { RfEnv(env2, st2) -> match block(cx, env2, fs, st2, blk) { RfR(_, _, st3) -> known(cx, a, b, "", fs, st3) } }
+    EHandle(body, Handler(_, _, cs, ret)) -> match ev(cx, env, fs, st, body) { RfR(_, _, st2) -> {
+      let st3 = clauses(cx, env, fs, st2, cs)
+      let st4 = match ret { No -> st3  Yes(ReturnClause(n, r)) -> match ev(cx, Cons(RfB(n, RfInt(prove.unknown(fresh_id(st3)))), env), fs, next(st3), r) { RfR(_, _, s) -> s } }
+      known(cx, a, b, "", fs, st4)
+    } }
+    EResume(y) -> match ev(cx, env, fs, st, y) { RfR(_, fs2, st2) -> known(cx, a, b, "", fs2, st2) }
+    _ -> known(cx, a, b, "", fs, st)
+  } }
+}
+type RfEnv { RfEnv(List(RfB), RfS) }
+fn params(ps: List(Sp(Param)), env: List(RfB), st: RfS) -> RfEnv {
+  match ps { Nil -> RfEnv(env, st)  Cons(Sp(Param(n, _, _), _, _), rest) -> params(rest, Cons(RfB(n, RfInt(prove.unknown(fresh_id(st)))), env), next(st)) }
+}
+fn clauses(cx: RfC, env: List(RfB), fs: List(PvF), st: RfS, cs: List(Sp(OpClause))) -> RfS {
+  match cs { Nil -> st  Cons(Sp(OpClause(_, _, ps, body), _, _), rest) -> match params(ps, env, st) { RfEnv(env2, st2) -> match ev(cx, env2, fs, st2, body) { RfR(_, _, st3) -> clauses(cx, env, fs, st3, rest) } } }
+}
+fn block(cx: RfC, env: List(RfB), fs: List(PvF), st: RfS, blk: Block) -> RfR {
+  match blk { Block(ss, tail) -> match stmts(cx, env, fs, st, ss) { RfT(env2, fs2, st2) -> match tail { No -> RfR(RfInt(prove.unknown(fresh_id(st2))), fs2, next(st2))  Yes(t) -> ev(cx, env2, fs2, st2, t) } } }
+}
+type RfT { RfT(List(RfB), List(PvF), RfS) }
+fn stmts(cx: RfC, env: List(RfB), fs: List(PvF), st: RfS, ss: List(Sp(Stmt))) -> RfT {
+  match ss {
+    Nil -> RfT(env, fs, st)
+    Cons(Sp(SLet(n, _, v), _, _), rest) -> match ev(cx, env, fs, st, v) { RfR(x, fs2, st2) -> stmts(cx, Cons(RfB(n, x), env), fs2, st2, rest) }
+    Cons(Sp(SExpr(v), _, _), rest) -> match ev(cx, env, fs, st, v) { RfR(_, fs2, st2) -> stmts(cx, env, fs2, st2, rest) }
+  }
+}
+// The ways to one place, each with its value and what it knows more: one that
+// cannot be (it left with `io.exit`) is none; a single one is known as it is;
+// of more, that it was one of them.
+type RfP { RfP(RfV, List(PvF)) }
+type RfPs { RfPs(List(RfP), RfS) }
+fn can_be(ps: List(RfP)) -> List(RfP) { match ps { Nil -> Nil  Cons(RfP(v, fs), rest) -> if has_false(fs) { can_be(rest) } else { Cons(RfP(v, fs), can_be(rest)) } } }
+fn join(cx: RfC, a: Int, b: Int, ps0: List(RfP), fs: List(PvF), st: RfS) -> RfR {
+  match can_be(ps0) {
+    Nil -> known(cx, a, b, "", Cons(PvFalse, fs), st)
+    Cons(RfP(v, more), Nil) -> RfR(v, onto(more, fs), st)
+    ps -> {
+      let t = ty_of(cx, a, b)
+      let i = fresh_id(st)
+      let v = typed(t, i)
+      if rf_len(ps, 0) > 8 || !(exact(t) || is_bool(t) || measured(t)) { RfR(v, fs, next(st)) } else {
+        match one_of(ps, t, i, PvFalse, next(st)) { RfO(f, st2) -> RfR(v, Cons(f, fs), st2) }
+      }
+    }
+  }
+}
+type RfO { RfO(PvF, RfS) }
+fn one_of(ps: List(RfP), t: Ty, i: Int, acc: PvF, st: RfS) -> RfO {
+  match ps {
+    Nil -> RfO(acc, st)
+    Cons(RfP(v, more), rest) -> {
+      let known = if rf_len(more, 0) > 16 { PvTrue } else { prove.all(more) }
+      let same = if is_bool(t) { if is_truth(v) { prove.either(prove.both(PvB(i, True), truth(v)), prove.both(PvB(i, False), prove.not(truth(v)))) } else { PvTrue } } else { prove.equal(prove.unknown(i), lin(v)) }
+      if !measured(t) { one_of(rest, t, i, prove.either(acc, prove.both(known, same)), st) } else {
+        match length_of(v, Nil, st) { RfR(m, _, st2) -> match length_of(RfInt(prove.unknown(i)), Nil, st2) { RfR(n, _, st3) ->
+          one_of(rest, t, i, prove.either(acc, prove.both(known, prove.both(same, prove.equal(lin(n), lin(m))))), st3) } }
+      }
+    }
+  }
+}
+
+fn binary(cx: RfC, env: List(RfB), fs: List(PvF), st: RfS, op: String, l: Sp(Expr), r: Sp(Expr), a: Int, b: Int) -> RfR {
+  let logic = op == "&&" || op == "||"
+  match (if logic { firm(ev(cx, env, fs, st, l)) } else { ev(cx, env, fs, st, l) }) { RfR(x, fs1, st1) -> if op == "&&" || op == "||" {
+    let p = truth(x)
+    // The right side runs only where the left leaves it to.
+    match firm(ev(cx, env, Cons(if op == "&&" { p } else { prove.not(p) }, fs1), st1, r)) { RfR(y, fs2, st2) -> {
+      let q = prove.both(truth(y), if op == "&&" { told(since(fs2, fs1)) } else { PvTrue })
+      RfR(RfTruth(if op == "&&" { prove.both(p, q) } else { prove.either(p, truth(y)) }), fs1, st2)
+    } }
+  } else { match ev(cx, env, fs1, st1, r) { RfR(y, fs2, st2) -> {
+    let t = match l { Sp(_, la, lb) -> ty_of(cx, la, lb) }
+    let key = op <> "(" <> vkey(x) <> "," <> vkey(y) <> ")"
+    if op == "==" || op == "!=" {
+      let eq = if exact(t) { prove.equal(lin(x), lin(y)) } else { if is_bool(t) && is_truth(x) && is_truth(y) { prove.either(prove.both(truth(x), truth(y)), prove.both(prove.not(truth(x)), prove.not(truth(y)))) } else { PvTrue } }
+      match eq { PvTrue -> if exact(t) { RfR(RfTruth(if op == "==" { eq } else { PvFalse }), fs2, st2) } else { match keyed(st2, "==(" <> vkey(x) <> "," <> vkey(y) <> ")") { RfI(i, st3) -> RfR(RfTruth(PvB(i, op == "==")), fs2, st3) } }
+        _ -> RfR(RfTruth(if op == "==" { eq } else { prove.not(eq) }), fs2, st2) }
+    } else {
+    match t {
+      TB(0) -> {
+        let m = lin(x)
+        let n = lin(y)
+        if op == "<" { RfR(RfTruth(prove.lt(m, n)), fs2, st2) } else { if op == "<=" { RfR(RfTruth(prove.le(m, n)), fs2, st2) } else {
+        if op == ">" { RfR(RfTruth(prove.lt(n, m)), fs2, st2) } else { if op == ">=" { RfR(RfTruth(prove.le(n, m)), fs2, st2) } else {
+        if op == "+" { match sum(m, n, st2) { RfR(v, _, st3) -> RfR(v, fs2, st3) } } else { if op == "-" { match sum(m, prove.times(n, 0 - 1), st2) { RfR(v, _, st3) -> RfR(v, fs2, st3) } } else {
+        if op == "*" { product(cx, m, n, key, a, b, fs2, st2) } else { if op == "/" || op == "%" { quotient(cx, op, m, n, a, b, fs2, st2) } else { known(cx, a, b, key, fs2, st2) } }
+        } } } } } }
+      }
+      _ -> if op == "<>" {
+        match length_of(x, fs2, st2) { RfR(m, fs3, st3) -> match length_of(y, fs3, st3) { RfR(n, fs4, st4) -> match known(cx, a, b, key, fs4, st4) { RfR(v, fs5, st5) -> sized(v, RfInt(prove.plus(lin(m), lin(n))), PvTrue, fs5, st5) } } }
+      } else { known(cx, a, b, key, fs2, st2) }
+    } }
+  } } } }
+}
+// What an `&&`'s right side learnt running is known where it was true.
+fn told(fs: List(PvF)) -> PvF { if rf_len(fs, 0) > 8 { PvTrue } else { prove.all(fs) } }
+fn product(cx: RfC, m: PvL, n: PvL, key: String, a: Int, b: Int, fs: List(PvF), st: RfS) -> RfR {
+  match n {
+    PvL(k, Nil) -> if prove.can_times(k) && prove.usable(prove.times(m, k)) { RfR(RfInt(prove.times(m, k)), fs, st) } else { known(cx, a, b, key, fs, st) }
+    _ -> match m { PvL(_, Nil) -> product(cx, n, m, key, a, b, fs, st)
+      // Two of the same sign make one of 0 or more.
+      _ -> match keyed(st, key) { RfI(i, st2) -> { let p = prove.unknown(i)  let z = prove.number(0)
+        RfR(RfInt(p), Cons(sign(m, n, p, z), Cons(prove.either(prove.both(prove.le(z, m), prove.lt(n, z)), prove.either(prove.both(prove.lt(m, z), prove.le(z, n)), prove.le(z, p))), fs)), st2) } } }
+  }
+}
+// Two of 1 or more: the product is no less than either.
+fn sign(m: PvL, n: PvL, p: PvL, z: PvL) -> PvF { prove.either(prove.lt(m, prove.number(1)), prove.either(prove.lt(n, prove.number(1)), prove.both(prove.le(m, p), prove.le(n, p)))) }
+// By a number above 0, `m = k*q + r` with `r` of `m`'s sign (rounding is
+// towards 0).
+fn quotient(cx: RfC, op: String, m: PvL, n: PvL, a: Int, b: Int, fs: List(PvF), st: RfS) -> RfR {
+  let z = prove.number(0)
+  match n {
+    PvL(k, Nil) -> if k > 0 && prove.can_times(k) { match keyed(st, "/(" <> lkey(m) <> "," <> int.to_string(k) <> ")") { RfI(i, st2) -> {
+      let q = prove.unknown(i)
+      let r = prove.minus(m, prove.times(q, k))
+      let f = prove.either(prove.both(prove.le(z, m), prove.both(prove.le(z, r), prove.both(prove.lt(r, prove.number(k)), prove.le(z, q)))),
+        prove.both(prove.lt(m, z), prove.both(prove.le(r, z), prove.both(prove.lt(prove.number(0 - k), r), prove.le(q, z)))))
+      if prove.usable(r) { RfR(RfInt(if op == "/" { q } else { r }), Cons(f, fs), st2) } else { known(cx, a, b, "", fs, st2) }
+    } } } else { known(cx, a, b, op <> "(" <> lkey(m) <> "," <> lkey(n) <> ")", fs, st) }
+    // It stops the program at 0; of two of 0 or more, `r` is below `n`.
+    _ -> match keyed(st, op <> "(" <> lkey(m) <> "," <> lkey(n) <> ")") { RfI(i, st2) -> { let v = prove.unknown(i)
+      let f = prove.either(prove.lt(m, z), prove.either(prove.le(n, z), prove.both(prove.le(z, v), prove.both(prove.le(v, m), if op == "%" { prove.lt(v, n) } else { PvTrue }))))
+      RfR(RfInt(v), Cons(f, if runs(cx) { Cons(PvNe(n), fs) } else { fs }), st2) } }
+  }
+}
+
+// ---- Calls ------------------------------------------------------------------------
+
+type RfVs { RfVs(List(RfV), List(PvF), RfS) }
+fn evs(cx: RfC, env: List(RfB), fs: List(PvF), st: RfS, xs: List(Sp(Expr)), acc: List(RfV)) -> RfVs {
+  match xs { Nil -> RfVs(rf_rev(acc, Nil), fs, st)  Cons(x, rest) -> match ev(cx, env, fs, st, x) { RfR(v, fs2, st2) -> evs(cx, env, fs2, st2, rest, Cons(v, acc)) } }
+}
+fn call(cx: RfC, env: List(RfB), fs: List(PvF), st: RfS, f: Sp(Expr), args: List(Sp(Expr)), a: Int, b: Int) -> RfR {
+  match f {
+    Sp(EQualified(m, n), _, _) -> match evs(cx, env, fs, st, args, Nil) { RfVs(vs, fs2, st2) -> builtin(cx, m, n, vs, fs2, st2, a, b) }
+    Sp(EVar(n), _, _) -> match find(env, n) {
+      Yes(_) -> match evs(cx, env, fs, st, args, Nil) { RfVs(_, fs2, st2) -> known(cx, a, b, "", fs2, st2) }
+      No -> match evs(cx, env, fs, st, args, Nil) { RfVs(vs, fs2, st2) -> {
+        let st3 = asked(cx, n, vs, fs2, st2, a, b)
+        // What it needs holds from here on, unless that was the error.
+        match told_by(cx, if blames(st3) > blames(st2) { No } else { needs_of(cx, n) }, vs, fs2, st3) { RfT(_, fs3, st4) ->
+          if upper(n) { match keyed(st4, n <> "(" <> vkeys(vs) <> ")") { RfI(i, st5) -> RfR(RfCon(i, n, vs), fs3, st5) } } else {
+            match known(cx, a, b, if pure(cx, n) { n <> "(" <> vkeys(vs) <> ")" } else { "" }, fs3, st4) { RfR(v, fs4, st5) ->
+              match told_by(cx, gives_of(cx, n), snoc(vs, v), fs4, st5) { RfT(_, fs5, st6) -> RfR(v, fs5, st6) } }
+          } }
+      } }
+    }
+    _ -> match ev(cx, env, fs, st, f) { RfR(_, fs1, st1) -> match evs(cx, env, fs1, st1, args, Nil) { RfVs(_, fs2, st2) -> known(cx, a, b, "", fs2, st2) } }
+  }
+}
+fn snoc(xs: List(RfV), v: RfV) -> List(RfV) { match xs { Nil -> Cons(v, Nil)  Cons(x, rest) -> Cons(x, snoc(rest, v)) } }
+fn pure(cx: RfC, n: String) -> Bool { match cx { RfC(_, _, _, ps, _) -> names.has(ps, n) } }
+fn needs_of(cx: RfC, n: String) -> Maybe(RfSpec) { match cx { RfC(_, ns, _, _, _) -> names.get(ns, n) } }
+fn gives_of(cx: RfC, n: String) -> Maybe(RfSpec) { match cx { RfC(_, _, gs, _, _) -> names.get(gs, n) } }
+fn reading(cx: RfC) -> RfC { match cx { RfC(t, ns, gs, ps, _) -> RfC(t, ns, gs, ps, True) } }
+fn bind_all(ns: List(String), vs: List(RfV)) -> List(RfB) { match ns { Nil -> Nil  Cons(n, nr) -> match vs { Nil -> Nil  Cons(v, vr) -> Cons(RfB(n, v), bind_all(nr, vr)) } } }
+// A condition's parts, known for these values. A condition runs nothing, so
+// it says nothing of its own calls.
+fn told_by(cx: RfC, s: Maybe(RfSpec), vs: List(RfV), fs: List(PvF), st: RfS) -> RfT {
+  if !runs(cx) { RfT(Nil, fs, st) } else { match s { No -> RfT(Nil, fs, st)  Yes(RfSpec(ns, cs)) -> told_parts(reading(cx), bind_all(ns, vs), cs, fs, st) } }
+}
+fn told_parts(cx: RfC, env: List(RfB), cs: List(Sp(Expr)), fs: List(PvF), st: RfS) -> RfT {
+  match cs { Nil -> RfT(env, fs, st)  Cons(c, rest) -> match firm(ev(cx, env, fs, st, c)) { RfR(v, fs2, st2) -> told_parts(cx, env, rest, Cons(truth(v), fs2), st2) } }
+}
+fn blames(st: RfS) -> Int { match st { RfS(_, _, ds) -> rf_len(ds, 0) } }
+fn blame(st: RfS, d: RfD) -> RfS { match st { RfS(n, ks, ds) -> RfS(n, ks, Cons(d, ds)) } }
+fn asked(cx: RfC, n: String, vs: List(RfV), fs: List(PvF), st: RfS, a: Int, b: Int) -> RfS {
+  if !runs(cx) { st } else { match needs_of(cx, n) { No -> st  Yes(RfSpec(ns, cs)) -> ask(reading(cx), bind_all(ns, vs), cs, fs, st, a, b,
+    "`" <> n <> "` needs what is not known here", "the condition may not hold for this", "test it with `if` first, or say it in this function's own `where`") } }
+}
+// Each part must follow; the first that does not is the error.
+fn ask(cx: RfC, env: List(RfB), cs: List(Sp(Expr)), fs: List(PvF), st: RfS, a: Int, b: Int, msg: String, lab: String, help: String) -> RfS {
+  match cs {
+    Nil -> st
+    Cons(Sp(c, ca, cb), rest) -> match firm(ev(cx, env, fs, st, Sp(c, ca, cb))) { RfR(v, fs2, st2) ->
+      if prove.follows(fs2, truth(v)) { ask(cx, env, rest, Cons(truth(v), fs2), st2, a, b, msg, lab, help) } else {
+        blame(st2, RfD(a, b, msg, lab, ca, cb, "the condition", help))
+      } }
+  }
+}
+fn as_value(cx: RfC, n: String, a: Int, b: Int, st: RfS) -> RfS {
+  if !runs(cx) { st } else { match needs_of(cx, n) { No -> st  Yes(RfSpec(_, Cons(Sp(_, ca, cb), _))) -> blame(st, RfD(a, b, "`" <> n <> "` has a condition, so it can only be called", "used as a value here", ca, cb, "the condition", "wrap the call in a function that tests it"))  _ -> st } }
+}
+
+fn nth(vs: List(RfV), i: Int) -> RfV { match vs { Nil -> RfInt(prove.number(0))  Cons(v, rest) -> if i == 0 { v } else { nth(rest, i - 1) } } }
+fn builtin(cx: RfC, m: String, n: String, vs: List(RfV), fs: List(PvF), st: RfS, a: Int, b: Int) -> RfR {
+  let q = m <> "." <> n
+  let x = nth(vs, 0)
+  let z = prove.number(0)
+  if q == "string.length" || q == "array.length" || q == "buffer.length" { length_of(x, fs, st) } else {
+  if q == "io.exit" { known(cx, a, b, "", if runs(cx) { Cons(PvFalse, fs) } else { fs }, st) } else {
+  let key = if m == "string" || m == "array" || m == "int" || m == "float" { q <> "(" <> vkeys(vs) <> ")" } else { "" }
+  match known(cx, a, b, key, fs, st) { RfR(v, fs1, st1) ->
+    if q == "array.new" || q == "buffer.new" { sized(v, number_v(0), PvTrue, fs1, st1) } else {
+    if q == "array.push" { match length_of(x, fs1, st1) { RfR(k, fs2, st2) -> sized(v, RfInt(prove.plus(lin(k), prove.number(1))), PvTrue, fs2, st2) } } else {
+    if q == "array.set" { match length_of(x, fs1, st1) { RfR(k, fs2, st2) -> sized(v, k, if runs(cx) { in_range(lin(nth(vs, 1)), lin(k)) } else { PvTrue }, fs2, st2) } } else {
+    // It stops the program where the index is out of range.
+    if q == "array.get" || q == "string.byte_at" { match length_of(x, fs1, st1) { RfR(k, fs2, st2) ->
+      RfR(v, Cons(if runs(cx) { in_range(lin(nth(vs, 1)), lin(k)) } else { PvTrue }, if q == "array.get" { fs2 } else { if runs(cx) { Cons(prove.le(z, lin(v)), Cons(prove.lt(lin(v), prove.number(256)), fs2)) } else { fs2 } }), st2) } } else {
+    if q == "string.slice" && runs(cx) { match length_of(x, fs1, st1) { RfR(k, fs2, st2) -> { let i = lin(nth(vs, 1))  let j = lin(nth(vs, 2))
+      sized(v, RfInt(prove.minus(j, i)), prove.both(prove.le(z, i), prove.both(prove.le(i, j), prove.le(j, lin(k)))), fs2, st2) } } } else {
+    if q == "int.and" { let k = lin(nth(vs, 1))  RfR(v, Cons(prove.either(prove.lt(k, z), prove.both(prove.le(z, lin(v)), prove.le(lin(v), k))), fs1), st1) } else { RfR(v, fs1, st1) } } } } } }
+  } } }
+}
+fn escaped(s: String, i: Int) -> Bool { i < string.length(s) && (string.byte_at(s, i) == 92 || escaped(s, i + 1)) }
+fn number_v(n: Int) -> RfV { RfInt(prove.number(n)) }
+fn in_range(i: PvL, k: PvL) -> PvF { prove.both(prove.le(prove.number(0), i), prove.lt(i, k)) }
+fn sized(v: RfV, k: RfV, f: PvF, fs: List(PvF), st: RfS) -> RfR { match length_of(v, fs, st) { RfR(l, fs2, st2) -> RfR(v, Cons(f, if prove.usable(lin(k)) { Cons(prove.equal(lin(l), lin(k)), fs2) } else { fs2 }), st2) } }
+
+// ---- Matches ------------------------------------------------------------------------
+
+// What a pattern binds, what is so when it matches, what when it does not
+// (`PvTrue`: nothing).
+type RfM { RfM(List(RfB), List(PvF), PvF, RfS) }
+fn pattern(cx: RfC, p: Pattern, v: RfV, env: List(RfB), fs: List(PvF), st: RfS) -> RfM {
+  match p {
+    PWild -> RfM(env, fs, PvFalse, st)
+    PVar(n) -> RfM(Cons(RfB(n, v), env), fs, PvFalse, st)
+    PUnit -> RfM(env, fs, PvFalse, st)
+    PInt(n) -> if prove.can_number(n) { let f = prove.equal(lin(v), prove.number(n))  RfM(env, Cons(f, fs), prove.not(f), st) } else { RfM(env, fs, PvTrue, st) }
+    PBool(t) -> if is_truth(v) { let f = if t { truth(v) } else { prove.not(truth(v)) }  RfM(env, Cons(f, fs), prove.not(f), st) } else { RfM(env, fs, PvTrue, st) }
+    PStr(s) -> match keyed(st, "str " <> s) { RfI(i, st2) -> { let f = prove.equal(lin(v), prove.unknown(i))  RfM(env, Cons(f, fs), prove.not(f), st2) } }
+    PCtor(n, ps) -> match v {
+      RfCon(_, m, vs) -> if m != n { RfM(env, Cons(PvFalse, fs), PvTrue, st) } else { patterns(cx, ps, vs, env, fs, PvFalse, st) }
+      _ -> match fields(ps, n, vkey(v), 0, st, Nil) { RfVs(vs, _, st2) -> match told_by(cx, needs_of(cx, n), vs, fs, st2) { RfT(_, fs2, st3) ->
+        match patterns(cx, ps, vs, env, fs2, PvFalse, st3) { RfM(env2, fs3, _, st4) -> RfM(env2, fs3, PvTrue, st4) } } }
+    }
+  }
+}
+fn patterns(cx: RfC, ps: List(Sp(Pattern)), vs: List(RfV), env: List(RfB), fs: List(PvF), no: PvF, st: RfS) -> RfM {
+  match ps { Nil -> RfM(env, fs, no, st)  Cons(Sp(p, _, _), rest) -> match vs { Nil -> RfM(env, fs, PvTrue, st)
+    Cons(v, vr) -> match pattern(cx, p, v, env, fs, st) { RfM(env2, fs2, no2, st2) -> patterns(cx, rest, vr, env2, fs2, prove.either(no, no2), st2) } } }
+}
+fn fields(ps: List(Sp(Pattern)), n: String, key: String, i: Int, st: RfS, acc: List(RfV)) -> RfVs {
+  match ps { Nil -> RfVs(rf_rev(acc, Nil), Nil, st)  Cons(_, rest) -> match keyed(st, n <> "." <> int.to_string(i) <> "(" <> key <> ")") { RfI(k, st2) -> fields(rest, n, key, i + 1, st2, Cons(RfInt(prove.unknown(k)), acc)) } }
+}
+fn arms_of(cx: RfC, env: List(RfB), fs: List(PvF), st: RfS, v: RfV, arms: List(Sp(MatchArm)), before: PvF, acc: List(RfP)) -> RfPs {
+  match arms {
+    Nil -> RfPs(acc, st)
+    Cons(Sp(MatchArm(Sp(p, _, _), body), _, _), rest) -> match pattern(cx, p, v, env, Cons(before, fs), st) { RfM(env2, fs2, no, st2) ->
+      match ev(cx, env2, fs2, st2, body) { RfR(x, fs3, st3) -> arms_of(cx, env, fs, st3, v, rest, prove.both(before, no), Cons(RfP(x, since(fs3, fs)), acc)) } }
+  }
+}
+
+// ---- What a function gives -------------------------------------------------------------
+
+// Down each way to the function's end: what it gives must follow there.
+fn gives(cx: RfC, g: Sp(String), s: RfSpec, vs: List(RfV), env: List(RfB), fs: List(PvF), st: RfS, e: Sp(Expr)) -> RfS {
+  match e { Sp(x, a, b) -> match x {
+    EIf(c, Sp(t, ta, tb), Sp(f, fa, fb)) -> match firm(ev(cx, env, fs, st, c)) { RfR(cv, fs2, st2) ->
+      gives(cx, g, s, vs, env, Cons(prove.not(truth(cv)), fs2), gives(cx, g, s, vs, env, Cons(truth(cv), fs2), st2, Sp(EBlock(t), ta, tb)), Sp(EBlock(f), fa, fb)) }
+    EBlock(Block(ss, Yes(t))) -> match stmts(cx, env, fs, st, ss) { RfT(env2, fs2, st2) -> gives(cx, g, s, vs, env2, fs2, st2, t) }
+    EMatch(y, arms) -> match ev(cx, env, fs, st, y) { RfR(v, fs2, st2) -> gives_arms(cx, g, s, vs, env, fs2, st2, v, arms, PvTrue) }
+    _ -> match ev(cx, env, fs, st, e) { RfR(v, fs2, st2) -> match s { RfSpec(ns, cs) -> match g { Sp(n, _, _) ->
+      ask(reading(cx), bind_all(ns, snoc(vs, v)), cs, fs2, st2, a, b, "`" <> n <> "` may not give what its `where` says", "this result may not be so", "a `where` on what this calls, or an `if`, may tell what is missing") } } }
+  } }
+}
+fn gives_arms(cx: RfC, g: Sp(String), s: RfSpec, vs: List(RfV), env: List(RfB), fs: List(PvF), st: RfS, v: RfV, arms: List(Sp(MatchArm)), before: PvF) -> RfS {
+  match arms { Nil -> st  Cons(Sp(MatchArm(Sp(p, _, _), body), _, _), rest) -> match pattern(cx, p, v, env, Cons(before, fs), st) { RfM(env2, fs2, no, st2) ->
+    gives_arms(cx, g, s, vs, env, fs, gives(cx, g, s, vs, env2, fs2, st2, body), v, rest, prove.both(before, no)) } }
+}
+fn param_names(ps: List(Sp(Param))) -> List(String) { match ps { Nil -> Nil  Cons(Sp(Param(n, _, _), _, _), rest) -> Cons(n, param_names(rest)) } }
+fn values(ns: List(String), env: List(RfB)) -> List(RfV) { match ns { Nil -> Nil  Cons(n, rest) -> Cons(match find(env, n) { Yes(v) -> v  No -> number_v(0) }, values(rest, env)) } }
+fn is_extern(b: Block) -> Bool { match b { Block(Nil, Yes(Sp(ECall(Sp(EQualified("$extern", _), _, _), _), _, _))) -> True  _ -> False } }
+fn functions(cx: RfC, ds: List(Sp(Decl)), st: RfS) -> RfS {
+  match ds {
+    Nil -> st
+    Cons(Sp(DFn(_, n, ps, _, _, Sp(b, ba, bb)), a, _), rest) -> if is_marker(n) || is_extern(b) { functions(cx, rest, st) } else {
+      match params(ps, Nil, st) { RfEnv(env, st1) -> {
+        let ns = param_names(ps)
+        let vs = values(ns, env)
+        match told_by(cx, needs_of(cx, n), vs, Nil, st1) { RfT(_, fs, st2) -> {
+          let st3 = match needs_of(cx, n) { Yes(RfSpec(_, Cons(Sp(_, ca, cb), _))) -> if string.slice(n, base(n, 0, 0), string.length(n)) != "main" { st2 } else { blame(st2, RfD(ca, cb, "`main` is called by no one who could know this", "the condition", 0 - 1, 0, "", "test it in `main`")) }  _ -> st2 }
+          functions(cx, rest, match gives_of(cx, n) {
+            No -> match block(cx, env, fs, st3, b) { RfR(_, _, s) -> s }
+            Yes(s) -> gives(cx, Sp(n, a, a), s, vs, env, fs, st3, Sp(EBlock(b), ba, bb))
+          })
+        } }
+      } }
+    }
+    Cons(_, rest) -> functions(cx, rest, st)
+  }
+}
+
+// ---- The module -------------------------------------------------------------------------
+
+fn parts(e: Sp(Expr), acc: List(Sp(Expr))) -> List(Sp(Expr)) { match e { Sp(EBinary("&&", l, r), _, _) -> parts(l, parts(r, acc))  _ -> Cons(e, acc) } }
+fn specs(ds: List(Sp(Decl)), w: String, acc: Names2(RfSpec)) -> Names2(RfSpec) {
+  match ds {
+    Nil -> acc
+    Cons(Sp(DFn(_, n, ps, _, _, Sp(Block(_, Yes(c)), _, _)), _, _), rest) -> { let f = about(n, w)  specs(rest, w, if f == "" { acc } else { names.put(acc, f, RfSpec(param_names(ps), parts(c, Nil))) }) }
+    Cons(_, rest) -> specs(rest, w, acc)
+  }
+}
+// The functions that perform nothing: the same arguments, the same result.
+fn pures(ds: List(Sp(Decl)), acc: Names2(Bool)) -> Names2(Bool) {
+  match ds {
+    Nil -> acc
+    Cons(Sp(DFn(_, n, _, r, _, Sp(b, _, _)), _, _), rest) -> pures(rest, if (match r { No -> True  Yes(RowAnn(Nil, No)) -> True  _ -> False }) && !is_extern(b) { names.put(acc, n, True) } else { acc })
+    Cons(_, rest) -> pures(rest, acc)
+  }
+}
+fn rec_count(rs: List(Rec), n: Int) -> Int { match rs { Nil -> n  Cons(_, rest) -> rec_count(rest, n + 1) } }
+fn quote(t: String) -> String { "\"" <> t <> "\"" }
+fn span(a: Int, b: Int) -> String { int.to_string(a) <> " " <> int.to_string(b) <> " " }
+fn dump(ds: List(RfD), b: Buffer, full: Bool) -> Buffer {
+  match ds {
+    Nil -> b
+    Cons(RfD(x, y, msg, lab, ca, cb, clab, help), rest) -> {
+      let b1 = buffer.push(b, "error E0447 " <> span(x, y) <> quote(msg) <> "\n")
+      dump(rest, if !full { b1 } else { buffer.push(b1, "  label " <> span(x, y) <> quote(lab) <> "\n" <> (if ca < 0 { "" } else { "  label " <> span(ca, cb) <> quote(clab) <> "\n" }) <> "  help " <> quote(help) <> "\n") }, full)
+    }
+  }
+}
+// Its diagnostics in the dump form, for the driver: "" for none.
+pub fn diagnostics(m: Module, recs: List(Rec), full: Bool) -> String {
+  if !has_any(m) { "" } else { match m { Module(_, ds) -> match core.build(recs, rec_count(recs, 0)) { Built(tab, _) -> {
+    let cx = RfC(tab, specs(ds, "needs$", names.empty()), specs(ds, "gives$", names.empty()), pures(ds, names.empty()), False)
+    match functions(cx, ds, RfS(0, names.empty(), Nil)) { RfS(_, _, out) -> buffer.finish(dump(rf_rev(out, Nil), buffer.new(), full)) }
+  } } } }
+}

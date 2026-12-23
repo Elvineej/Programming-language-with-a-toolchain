@@ -1,0 +1,19 @@
+// Conditions that are not known to hold
+// (spec 2026-12-24-elya-refinement).
+type Range { Range(lo: Int, hi: Int) where lo <= hi }
+fn at(borrow xs: Array(a), i: Int) -> a where i >= 0, i < array.length(xs) { array.get(xs, i) }
+fn div(a: Int, b: Int) -> Int where b != 0 { a / b }
+fn untested(n: Int) -> Int { div(1, n) }
+fn past_the_end() -> Int { let xs = array.push(array.new(), 1)  at(xs, 1) }
+fn off_by_one(n: Int) -> Int where result >= 0 { if n > 0 { n } else { n + 1 } }
+fn unordered(a: Int, b: Int) -> Range { Range(a, b) }
+fn apply(g: fn(Int, Int) -> Int) -> Int { g(1, 0) }
+fn as_value() -> Int { apply(div) }
+fn in_a_closure(n: Int) -> Int { let g = fn(k) { div(n, k) }  if n > 0 { div(1, n) + g(0) } else { 0 } }
+fn after_a_join(n: Int) -> Int { let r = if n > 5 { n } else { 6 }  div(1, r - 6) }
+fn no_nan(x: Float) -> Int where x == x { 1 }
+fn nan() -> Int { no_nan(0.0 /. 0.0) }
+fn first(s: String) -> Int where string.length(s) > 0 { string.byte_at(s, 0) }
+fn empty() -> Int { first("" <> "") }
+fn wide(r: Range) -> Int where result > 0 { match r { Range(a, b) -> b - a } }
+pub fn main() -> Int where 1 > 2 { 1 }

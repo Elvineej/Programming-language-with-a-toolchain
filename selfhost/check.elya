@@ -5540,7 +5540,7 @@ pub fn check_parts_full(m: Module, size: Int, grants: F6Grants, full: Bool, keep
           let ds0 = at_source(ds0, made)
           Parts(buffer.finish(dump_diags_with(rev(ds0), buffer.new(), full)), ibad, buffer.finish(dump_diags_with(affine, buffer.new(), full)), any_error(affine),
             buffer.finish(dump_diags_with(gds, buffer.new(), full)), any_error(gds),
-            if (keep || has_gadt(m)) && !ibad { match typed_of(St(sub, lv, cur, Nil, rs, cx, rw, gx, eq, Hx(h1, h2, h3, h4, h5, h6, h7, h8, Af(a1, a2, a3, a4, a5, Nil, a7)))) { Typed(recs, _) -> recs } } else { Nil })
+            if (keep || has_gadt(m) || has_conditions(m)) && !ibad { match typed_of(St(sub, lv, cur, Nil, rs, cx, rw, gx, eq, Hx(h1, h2, h3, h4, h5, h6, h7, h8, Af(a1, a2, a3, a4, a5, Nil, a7)))) { Typed(recs, _) -> recs } } else { Nil })
         }
       }
     }
@@ -6594,6 +6594,12 @@ fn gd_decls(ds: List(Sp(Decl))) -> Bool {
 }
 fn gd_variants(vs: List(Sp(VariantDecl))) -> Bool {
   match vs { Nil -> False  Cons(Sp(VariantDecl(_, Cons(Sp(TypeAnn("$Is", _, _), _, _), _)), _, _), _) -> True  Cons(_, rest) -> gd_variants(rest) }
+}
+// A condition's function, `m.needs$f` or `m.gives$f` (spec
+// 2026-12-24-elya-refinement): its pass reads the types too.
+fn has_conditions(m: Module) -> Bool { match m { Module(_, ds) -> condition_in(ds) } }
+fn condition_in(ds: List(Sp(Decl))) -> Bool {
+  match ds { Nil -> False  Cons(Sp(DFn(_, n, _, _, _, _), _, _), rest) -> { let b = mu_base(n, 0, 0)  mu_starts(b, "needs$") || mu_starts(b, "gives$") || condition_in(rest) }  Cons(_, rest) -> condition_in(rest) }
 }
 fn gd_on(env: List(Entry)) -> Bool { match lookup(env, "$gadts") { No -> False  Yes(_) -> True } }
 

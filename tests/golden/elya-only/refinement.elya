@@ -1,0 +1,49 @@
+// Conditions on functions and constructors, proved where they are needed
+// (spec 2026-12-24-elya-refinement).
+type List(a) { Nil, Cons(a, List(a)) }
+type Range { Range(lo: Int, hi: Int) where lo <= hi }
+type Pct { Pct(n: Int) where n >= 0 && n <= 100, Unknown }
+type Show2(a) { S2(a) }
+class Num(a) { fn plus(x: a, y: a) -> a }
+instance Num(Int) { fn plus(x, y) { x + y } }
+fn at(borrow xs: Array(a), i: Int) -> a where i >= 0, i < array.length(xs) { array.get(xs, i) }
+fn sum(borrow xs: Array(Int), i: Int, acc: Int) -> Int where i >= 0, i <= array.length(xs) {
+  if i == array.length(xs) { acc } else { sum(xs, i + 1, acc + at(xs, i)) }
+}
+fn abs(n: Int) -> Int where result >= 0, result >= n { if n < 0 { 0 - n } else { n } }
+fn max(a: Int, b: Int) -> Int where result >= a, result >= b, result == a || result == b { if a > b { a } else { b } }
+fn clamp(n: Int, lo: Int, hi: Int) -> Int where lo <= hi, result >= lo, result <= hi { if n < lo { lo } else { if n > hi { hi } else { n } } }
+fn width(r: Range) -> Int where result >= 0 { match r { Range(a, b) -> b - a } }
+fn half(n: Int) -> Int where n >= 0, result >= 0, result <= n { n / 2 }
+fn div(a: Int, b: Int) -> Int where b != 0 { a / b }
+fn fill(xs: Array(Int), n: Int, k: Int) -> Array(Int) where n >= 0, array.length(result) == array.length(xs) + n {
+  if n == 0 { xs } else { fill(array.push(xs, k), n - 1, k) }
+}
+fn search(borrow xs: Array(Int), x: Int, lo: Int, hi: Int) -> Int where lo >= 0, lo <= hi, hi <= array.length(xs), result >= -1, result < array.length(xs) {
+  if lo == hi { -1 } else {
+    let mid = lo + (hi - lo) / 2
+    let v = at(xs, mid)
+    if v == x { mid } else { if v < x { search(xs, x, mid + 1, hi) } else { search(xs, x, lo, mid) } }
+  }
+}
+fn len(xs: List(a)) -> Int where result >= 0 { match xs { Nil -> 0  Cons(_, r) -> 1 + len(r) } }
+fn take(xs: List(a), n: Int) -> List(a) where n >= 0 && n <= len(xs) { if n == 0 { Nil } else { match xs { Nil -> Nil  Cons(x, r) -> Cons(x, Nil) } } }
+fn first_char(s: String) -> Int where string.length(s) > 0, result >= 0, result < 256 { string.byte_at(s, 0) }
+fn twice(x: a, n: Int) -> a where Num(a), n > 0 { if n == 1 { plus(x, x) } else { twice(plus(x, x), n - 1) } }
+fn pct(n: Int) -> Pct { if n >= 0 && n <= 100 { Pct(n) } else { Unknown } }
+fn show(p: Pct) -> String { match p { Pct(n) -> int.to_string(div(1000, n + 1))  Unknown -> "?" } }
+fn day(d: Int) -> String where d >= 0, d < 7 { match d { 0 -> "sun"  6 -> "sat"  _ -> "week" } }
+fn safe(n: Int) / {IO} -> Unit {
+  if n == 0 { io.println("bye")  io.exit(3) } else { Unit }
+  io.println(int.to_string(div(10, n)))
+}
+pub fn main() / {IO} -> Unit {
+  let xs = fill(array.new(), 5, 3)
+  io.println(int.to_string(at(xs, 4)) <> " " <> int.to_string(sum(xs, 0, 0)) <> " " <> int.to_string(search(xs, 4, 0, array.length(xs))))
+  io.println(int.to_string(width(Range(3, 9))) <> int.to_string(abs(-4)) <> int.to_string(div(7, max(1, half(3)))))
+  io.println(show(pct(9)) <> show(pct(101)) <> day(abs(-15) % 7) <> int.to_string(first_char("A" <> "")))
+  io.println(int.to_string(twice(3, 4)) <> int.to_string(clamp(50, 0, 9)))
+  let i = search(xs, 3, 0, 5)
+  if i >= 0 { io.println(int.to_string(at(xs, i))) } else { Unit }
+  safe(2)
+}

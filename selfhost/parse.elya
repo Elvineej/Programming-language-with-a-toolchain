@@ -1293,7 +1293,7 @@ fn parse_module(borrow ts: Array(Token), src: String, s: State, imports: List(Sp
       if at_extern(ts, src, before) || (k == 3 && at_extern(ts, src, before + 1)) {
         let fs = if k == 3 { bump(ts, src, s) } else { s }
         match parse_extern(ts, src, fs, k == 3, start_at(ts, src, s)) {
-          Read(d, s) -> module_continue(ts, src, s, before, imports, Cons(d, decls))
+          Read(d, s) -> module_continue(ts, src, s, before, imports, where_markers(d, Cons(without_where(d), decls)))
           Failed(s) -> module_continue(ts, src, module_failed(ts, src, s, reported), before, imports, decls)
         }
       } else {
@@ -1319,7 +1319,7 @@ fn parse_module(borrow ts: Array(Token), src: String, s: State, imports: List(Sp
           if k == 9 || k == 10 { parse_type_decl(ts, src, s) } else { err(ts, src, s, "expected `import`, `fn`, `pub fn`, `effect`, or `type`") }
         }
         match result {
-          Read(d, s) -> module_continue(ts, src, s, before, imports, any_marker(d, decls))
+          Read(d, s2) -> module_continue(ts, src, s2, before, imports, any_marker(d, if (k == 9 || k == 10) && has_where(ts, src, before, state_pos(s2)) { ctor_conditions(ts, src, s, before, state_pos(s2), decls) } else { decls }))
           Failed(s) -> module_continue(ts, src, module_failed(ts, src, s, reported), before, imports, decls)
         }
       }
@@ -1615,7 +1615,11 @@ fn parse_extern(borrow ts: Array(Token), src: String, s: State, is_pub: Bool, st
                 // argument its parameter's.
                 let call = Sp(ECall(Sp(EQualified("$extern", c), sp_start(name), sp_end(name)), param_vars(params)), sp_start(ret), end)
                 let body = Sp(Block(Nil, Yes(call)), sp_start(ret), end)
-                Read(Sp(DFn(is_pub, sp_node(name), params, No, Yes(ret), body), start, end), s)
+                // Its conditions are believed: C is not read.
+                match parse_where(ts, src, s, Nil) {
+                  Failed(s) -> Failed(s)
+                  Read(cs, s) -> Read(Sp(DFn(is_pub, sp_node(name), params, No, Yes(ret), with_where(cs, body)), start, end), s)
+                }
               }
             }
           }
@@ -1687,6 +1691,16 @@ fn parse_fn(borrow ts: Array(Token), src: String, s: State, is_pub: Bool) -> Rea
 fn parse_where(borrow ts: Array(Token), src: String, s: State, acc: List(Sp(Stmt))) -> Read(List(Sp(Stmt))) {
   if no_stmts(acc) && !(peek(ts, src, s) == 24 && text_at(ts, src, s) == "where") { Read(Nil, s) } else {
     let s = bump(ts, src, s)
+    // Not `Num(a)`: a condition on values (spec 2026-12-24-elya-refinement).
+    if !(peek(ts, src, s) == 25 && tk(ts, src, state_pos(s) + 1) == 59 && tk(ts, src, state_pos(s) + 2) == 24 && tk(ts, src, state_pos(s) + 3) == 60) {
+      match parse_expr(ts, src, s, 0, False) {
+        Failed(s) -> Failed(s)
+        Read(e, s) -> {
+          let st = Sp(SExpr(Sp(ECall(Sp(EQualified("$cond", "test"), sp_start(e), sp_end(e)), Cons(e, Nil)), sp_start(e), sp_end(e))), sp_start(e), sp_end(e))
+          if peek(ts, src, s) == 57 { parse_where(ts, src, s, Cons(st, acc)) } else { Read(rev(Cons(st, acc)), s) }
+        }
+      }
+    } else {
     match decl_upper(ts, src, s, "expected a class's name after `where`") {
       Failed(s) -> Failed(s)
       Read(c, s) -> match decl_expect(ts, src, s, 59, "expected `(`") {
@@ -1702,7 +1716,7 @@ fn parse_where(borrow ts: Array(Token), src: String, s: State, acc: List(Sp(Stmt
           }
         }
       }
-    }
+    } }
   }
 }
 fn no_stmts(xs: List(Sp(Stmt))) -> Bool { match xs { Nil -> True  _ -> False } }
@@ -1710,13 +1724,96 @@ fn with_where(cs: List(Sp(Stmt)), body: Sp(Block)) -> Sp(Block) {
   match cs { Nil -> body  _ -> match body { Sp(Block(ss, t), a, b) -> Sp(Block(append_stmts(cs, ss), t), a, b) } }
 }
 fn append_stmts(xs: List(Sp(Stmt)), ys: List(Sp(Stmt))) -> List(Sp(Stmt)) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, append_stmts(rest, ys)) } }
-fn is_where(st: Sp(Stmt)) -> Bool { match st { Sp(SExpr(Sp(ECall(Sp(EQualified("$where", _), _, _), Nil), _, _)), _, _) -> True  _ -> False } }
+fn is_where(st: Sp(Stmt)) -> Bool { match st { Sp(SExpr(Sp(ECall(Sp(EQualified("$where", _), _, _), Nil), _, _)), _, _) -> True  Sp(SExpr(Sp(ECall(Sp(EQualified("$cond", _), _, _), _), _, _)), _, _) -> True  _ -> False } }
 fn drop_where(ss: List(Sp(Stmt))) -> List(Sp(Stmt)) { match ss { Cons(x, rest) -> if is_where(x) { drop_where(rest) } else { ss }  Nil -> Nil } }
 fn without_where(d: Sp(Decl)) -> Sp(Decl) {
   match d { Sp(DFn(p, n, ps, r, t, Sp(Block(ss, tl), a, b)), x, y) -> Sp(DFn(p, n, ps, r, t, Sp(Block(drop_where(ss), tl), a, b)), x, y)  _ -> d }
 }
 fn where_markers(d: Sp(Decl), acc: List(Sp(Decl))) -> List(Sp(Decl)) {
-  match d { Sp(DFn(_, n, _, _, _, Sp(Block(ss, _), _, _)), _, _) -> markers_of(n, ss, acc)  _ -> acc }
+  match d { Sp(DFn(_, n, ps, _, ret, Sp(Block(ss, _), _, _)), _, _) -> {
+    let cs = conditions(ss)
+    let named = has_param(ps, "result")
+    condition_marker("gives$" <> n, ps, Yes(ret), if named { Nil } else { about_result(cs, True) }, condition_marker("needs$" <> n, ps, No, if named { cs } else { about_result(cs, False) }, markers_of(n, ss, acc)))
+  }  _ -> acc }
+}
+// ---- Conditions (spec 2026-12-24-elya-refinement C1) -----------------------
+// Carried out of parse_fn as `$cond.test(e)` statements, each then a part of
+// `needs$f`, with f's parameters, or of `gives$f`, with `result` too, whose
+// body is them all. The parameters' spans are the conditions' own (from where
+// the first starts, ending before it), as the checker records types by span.
+fn conditions(ss: List(Sp(Stmt))) -> List(Sp(Expr)) {
+  match ss { Nil -> Nil  Cons(Sp(SExpr(Sp(ECall(Sp(EQualified("$cond", _), _, _), Cons(e, _)), _, _)), _, _), rest) -> Cons(e, conditions(rest))  Cons(st, rest) -> if is_where(st) { conditions(rest) } else { Nil } }
+}
+fn has_param(ps: List(Sp(Param)), n: String) -> Bool { match ps { Nil -> False  Cons(Sp(Param(m, _, _), _, _), rest) -> m == n || has_param(rest, n) } }
+fn about_result(cs: List(Sp(Expr)), want: Bool) -> List(Sp(Expr)) { match cs { Nil -> Nil  Cons(c, rest) -> if says_result(c) == want { Cons(c, about_result(rest, want)) } else { about_result(rest, want) } } }
+fn says_result(e: Sp(Expr)) -> Bool {
+  match e {
+    Sp(EVar(n), _, _) -> n == "result"
+    Sp(ECall(f, xs), _, _) -> says_result(f) || any_result(xs)
+    Sp(EUnary(_, x), _, _) -> says_result(x)
+    Sp(EBinary(_, l, r), _, _) -> says_result(l) || says_result(r)
+    Sp(EIf(c, t, f), _, _) -> says_result(c) || block_result(t) || block_result(f)
+    Sp(EBlock(b), x, y) -> block_result(Sp(b, x, y))
+    Sp(EMatch(x, arms), _, _) -> says_result(x) || arms_result(arms)
+    _ -> False
+  }
+}
+fn any_result(xs: List(Sp(Expr))) -> Bool { match xs { Nil -> False  Cons(x, rest) -> says_result(x) || any_result(rest) } }
+fn arms_result(xs: List(Sp(MatchArm))) -> Bool { match xs { Nil -> False  Cons(Sp(MatchArm(_, b), _, _), rest) -> says_result(b) || arms_result(rest) } }
+fn block_result(b: Sp(Block)) -> Bool { match b { Sp(Block(ss, t), _, _) -> stmts_result(ss) || (match t { No -> False  Yes(x) -> says_result(x) }) } }
+fn stmts_result(ss: List(Sp(Stmt))) -> Bool { match ss { Nil -> False  Cons(Sp(SLet(_, _, v), _, _), rest) -> says_result(v) || stmts_result(rest)  Cons(Sp(SExpr(x), _, _), rest) -> says_result(x) || stmts_result(rest) } }
+fn all_conditions(cs: List(Sp(Expr)), e: Sp(Expr)) -> Sp(Expr) { match cs { Nil -> e  Cons(c, rest) -> all_conditions(rest, Sp(EBinary("&&", e, c), sp_start(e), sp_end(c))) } }
+fn condition_marker(name: String, ps: List(Sp(Param)), ret: Maybe(Maybe(Sp(TypeAnn))), cs: List(Sp(Expr)), acc: List(Sp(Decl))) -> List(Sp(Decl)) {
+  match cs {
+    Nil -> acc
+    Cons(c, rest) -> {
+      let e = all_conditions(rest, c)
+      let w = sp_start(c)
+      let ps2 = respan_params(match ret { No -> ps  Yes(t) -> append_params(ps, Sp(Param("result", t, False), w, w)) }, w, w - 1)
+      Cons(Sp(DFn(True, name, ps2, pure_row(), Yes(Sp(TypeAnn("Bool", Nil, No), w, w)), Sp(Block(Nil, Yes(e)), sp_start(e), sp_end(e))), w, w), acc)
+    }
+  }
+}
+fn append_params(ps: List(Sp(Param)), p: Sp(Param)) -> List(Sp(Param)) { match ps { Nil -> Cons(p, Nil)  Cons(q, rest) -> Cons(q, append_params(rest, p)) } }
+fn respan_params(ps: List(Sp(Param)), w: Int, e: Int) -> List(Sp(Param)) { match ps { Nil -> Nil  Cons(Sp(p, _, _), rest) -> Cons(Sp(p, w, e), respan_params(rest, w, e - 1)) } }
+// A constructor's, `Range(lo: Int, hi: Int) where lo <= hi`: the type's
+// tokens are read a second time for them.
+fn ctor_conditions(borrow ts: Array(Token), src: String, s: State, i: Int, end: Int, acc: List(Sp(Decl))) -> List(Sp(Decl)) {
+  if i >= end { acc } else {
+    if tk(ts, src, i) == 61 { variant_conditions(ts, src, set_pos(s, i + 1), acc) } else { ctor_conditions(ts, src, s, i + 1, end, acc) }
+  }
+}
+fn has_where(borrow ts: Array(Token), src: String, i: Int, end: Int) -> Bool { i < end && ((tk(ts, src, i) == 24 && payload(ts, src, i) == "where") || has_where(ts, src, i + 1, end)) }
+fn variant_conditions(borrow ts: Array(Token), src: String, s: State, acc: List(Sp(Decl))) -> List(Sp(Decl)) {
+  match decl_upper(ts, src, s, "") {
+    Failed(_) -> acc
+    Read(name, s) -> match (if peek(ts, src, s) == 59 { named_fields(ts, src, bump(ts, src, s), 0, Nil) } else { Read(Nil, s) }) {
+      Failed(_) -> acc
+      Read(ps, s) -> match (if peek(ts, src, s) == 38 { match parse_type(ts, src, bump(ts, src, s)) { Failed(s) -> Failed(s)  Read(_, s) -> Read(Unit, s) } } else { Read(Unit, s) }) {
+        Failed(_) -> acc
+        Read(_, s) -> if peek(ts, src, s) == 24 && text_at(ts, src, s) == "where" {
+          match parse_expr(ts, src, bump(ts, src, s), 0, False) {
+            Failed(_) -> acc
+            Read(e, s) -> { let more = condition_marker("needs$" <> sp_node(name), ps, No, Cons(e, Nil), acc)  if peek(ts, src, s) == 57 { variant_conditions(ts, src, bump(ts, src, s), more) } else { more } }
+          }
+        } else { if peek(ts, src, s) == 57 { variant_conditions(ts, src, bump(ts, src, s), acc) } else { acc } }
+      }
+    }
+  }
+}
+fn named_fields(borrow ts: Array(Token), src: String, s: State, i: Int, acc: List(Sp(Param))) -> Read(List(Sp(Param))) {
+  if peek(ts, src, s) == 60 { Read(rev(acc), bump(ts, src, s)) } else {
+    let named = field_named(ts, src, s)
+    let n = if named { text_at(ts, src, s) } else { "$" <> int.to_string(i) }
+    match parse_type(ts, src, if named { bump(ts, src, bump(ts, src, s)) } else { s }) {
+      Failed(s) -> Failed(s)
+      Read(t, s) -> named_fields(ts, src, if peek(ts, src, s) == 57 { bump(ts, src, s) } else { s }, i + 1, Cons(Sp(Param(n, Yes(t), False), 0, 0), acc))
+    }
+  }
+}
+fn field_named(borrow ts: Array(Token), src: String, s: State) -> Bool { peek(ts, src, s) == 24 && tk(ts, src, state_pos(s) + 1) == 58 }
+fn skip_condition(borrow ts: Array(Token), src: String, s: State) -> Read(Unit) {
+  if peek(ts, src, s) == 24 && text_at(ts, src, s) == "where" { match parse_expr(ts, src, bump(ts, src, s), 0, False) { Failed(s) -> Failed(s)  Read(_, s) -> Read(Unit, s) } } else { Read(Unit, s) }
 }
 fn markers_of(f: String, ss: List(Sp(Stmt)), acc: List(Sp(Decl))) -> List(Sp(Decl)) {
   match ss {
@@ -2175,11 +2272,12 @@ fn variant_says(borrow ts: Array(Token), src: String, s: State, name: String, fi
   }
 }
 fn variant_after(borrow ts: Array(Token), src: String, s: State, vs: List(Sp(VariantDecl))) -> Read(List(Sp(VariantDecl))) {
-  if peek(ts, src, s) == 57 { parse_variants(ts, src, bump(ts, src, s), vs, False) } else { Read(rev(vs), s) }
+  match skip_condition(ts, src, s) { Failed(s) -> Failed(s)  Read(_, s) -> if peek(ts, src, s) == 57 { parse_variants(ts, src, bump(ts, src, s), vs, False) } else { Read(rev(vs), s) } }
 }
 fn parse_variant_fields(borrow ts: Array(Token), src: String, s: State, fields: List(Sp(TypeAnn)), first: Bool) -> Read(List(Sp(TypeAnn))) {
   if first && peek(ts, src, s) == 60 { Read(rev(fields), s) } else {
-    match parse_type(ts, src, s) {
+    // A field may have a name, for a `where` after it.
+    match parse_type(ts, src, if field_named(ts, src, s) { bump(ts, src, bump(ts, src, s)) } else { s }) {
       Failed(s) -> Failed(s)
       Read(ty, s) -> {
         if peek(ts, src, s) == 57 { parse_variant_fields(ts, src, bump(ts, src, s), Cons(ty, fields), False) } else { Read(rev(Cons(ty, fields)), s) }

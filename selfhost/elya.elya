@@ -21,6 +21,7 @@
 // Rust back end's flags). `main`'s value is the status: 0 built, 1 not.
 import parse / {IO}
 import check / {IO}
+import refine / {IO}
 import exhaust / {IO}
 import resolve / {IO}
 import emit / {IO}
@@ -150,15 +151,18 @@ fn made(o: Opts, quiet: Bool, dump: Bool, check: Bool) -> Made {
           Parts(itext, ibad, atext, abad, gtext, gbad, recs) -> if ibad { show(itext, files, dump)
             Made(1, "") } else {
             match exhaust.diagnostics_with(m, recs, !dump) {
-              Exhausted(etext, ebad) -> {
-                let all = itext <> etext <> atext <> gtext
+              Exhausted(etext, ebad0) -> {
+                // Conditions, once nothing else is wrong.
+                let rtext2 = if ebad0 || abad || gbad { "" } else { refine.diagnostics(m, recs, !dump) }
+                let ebad = ebad0 || rtext2 != ""
+                let all = itext <> etext <> atext <> gtext <> rtext2
                 let held = if quiet && !(ebad || abad || gbad) { shown(all, files, dump) } else {
                   show(all, files, dump)
                   ""
                 }
                 if ebad || abad || gbad { Made(1, "") } else { if check { io.println("ok")
                   Made(0, "") } else {
-                  match emit.compile(m, recs, target() == "host" || target() == "wasm32") {
+                  match emit.compile(refine.without(m), recs, target() == "host" || target() == "wasm32") {
                     NotBuilt(w) -> { io.eprintln("elya: build: unsupported " <> w)
                       Made(1, "") }
                     BuiltIr(ir) -> if target() != "host" { for_board(ir, out, runtime) } else {

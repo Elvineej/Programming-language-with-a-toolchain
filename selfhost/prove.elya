@@ -1,0 +1,258 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Whether a condition follows from others (spec 2026-12-24-elya-refinement
+// P1): linear arithmetic on integers, and facts that are only true or false.
+// `follows` answers True only when it does; it gives up, answering False, on
+// numbers too large to calculate with here and on too much work.
+
+import parse / {IO}
+
+// `k + c1*x1 + ..`, the unknowns by number, in order.
+type PvT { PvT(Int, Int) }
+type PvL { PvL(Int, List(PvT)) }
+// `l <= 0`, `l = 0`, `l != 0`; a fact by number, or its opposite.
+type PvF { PvTrue, PvFalse, PvLe(PvL), PvEq(PvL), PvNe(PvL), PvB(Int, Bool), PvAnd(PvF, PvF), PvOr(PvF, PvF) }
+
+fn cap() -> Int { 1099511627776 }
+fn small_cap() -> Int { 1048576 }
+fn within(n: Int, c: Int) -> Bool { n <= c && n >= 0 - c }
+fn all_within(ts: List(PvT), c: Int) -> Bool { match ts { Nil -> True  Cons(PvT(_, k), rest) -> within(k, c) && all_within(rest, c) } }
+pub fn usable(l: PvL) -> Bool { match l { PvL(k, ts) -> within(k, cap()) && all_within(ts, cap()) } }
+pub fn number(n: Int) -> PvL { PvL(n, Nil) }
+pub fn can_number(n: Int) -> Bool { within(n, cap()) }
+pub fn unknown(id: Int) -> PvL { PvL(0, Cons(PvT(id, 1), Nil)) }
+fn add_terms(xs: List(PvT), ys: List(PvT)) -> List(PvT) {
+  match xs {
+    Nil -> ys
+    Cons(PvT(a, m), xr) -> match ys {
+      Nil -> xs
+      Cons(PvT(b, n), yr) -> if a < b { Cons(PvT(a, m), add_terms(xr, ys)) } else { if b < a { Cons(PvT(b, n), add_terms(xs, yr)) } else {
+        if m + n == 0 { add_terms(xr, yr) } else { Cons(PvT(a, m + n), add_terms(xr, yr)) } } }
+    }
+  }
+}
+// Of usable ones; the sum may be past the cap, and is then not usable.
+pub fn plus(a: PvL, b: PvL) -> PvL { match a { PvL(k, xs) -> match b { PvL(m, ys) -> PvL(k + m, add_terms(xs, ys)) } } }
+fn times_terms(ts: List(PvT), c: Int) -> List(PvT) { match ts { Nil -> Nil  Cons(PvT(a, k), rest) -> Cons(PvT(a, k * c), times_terms(rest, c)) } }
+pub fn can_times(c: Int) -> Bool { within(c, small_cap()) }
+pub fn times(a: PvL, c: Int) -> PvL { if c == 0 { number(0) } else { match a { PvL(k, ts) -> PvL(k * c, times_terms(ts, c)) } } }
+pub fn minus(a: PvL, b: PvL) -> PvL { plus(a, times(b, 0 - 1)) }
+pub fn constant(l: PvL) -> Bool { match l { PvL(_, Nil) -> True  _ -> False } }
+
+// `a <= b`, `a < b`, `a = b`.
+pub fn le(a: PvL, b: PvL) -> PvF { PvLe(minus(a, b)) }
+pub fn lt(a: PvL, b: PvL) -> PvF { PvLe(plus(minus(a, b), number(1))) }
+pub fn equal(a: PvL, b: PvL) -> PvF { PvEq(minus(a, b)) }
+pub fn both(a: PvF, b: PvF) -> PvF { match a { PvTrue -> b  PvFalse -> a  _ -> match b { PvTrue -> a  PvFalse -> b  _ -> PvAnd(a, b) } } }
+pub fn either(a: PvF, b: PvF) -> PvF { match a { PvTrue -> a  PvFalse -> b  _ -> match b { PvTrue -> b  PvFalse -> a  _ -> PvOr(a, b) } } }
+pub fn not(f: PvF) -> PvF {
+  match f {
+    PvTrue -> PvFalse
+    PvFalse -> PvTrue
+    PvLe(l) -> PvLe(plus(times(l, 0 - 1), number(1)))
+    PvEq(l) -> PvNe(l)
+    PvNe(l) -> PvEq(l)
+    PvB(i, b) -> PvB(i, !b)
+    PvAnd(a, b) -> either(not(a), not(b))
+    PvOr(a, b) -> both(not(a), not(b))
+  }
+}
+pub fn all(fs: List(PvF)) -> PvF { match fs { Nil -> PvTrue  Cons(f, rest) -> both(f, all(rest)) } }
+
+// ---- The search ---------------------------------------------------------------
+
+type PvU { PvU(Bool, Int) }
+// Whether `fs` cannot all be: the plain ones gathered, then each choice of an
+// `or` tried. `n` is the work left.
+fn never(fs: List(PvF), lits: List(PvF), ors: List(PvF), n: Int) -> PvU {
+  if n <= 0 { PvU(False, 0) } else {
+    match fs {
+      Cons(f, rest) -> match f {
+        PvTrue -> never(rest, lits, ors, n)
+        PvFalse -> PvU(True, n)
+        PvAnd(a, b) -> never(Cons(a, Cons(b, rest)), lits, ors, n - 1)
+        PvOr(_, _) -> never(rest, lits, Cons(f, ors), n - 1)
+        _ -> never(rest, Cons(f, lits), ors, n - 1)
+      }
+      Nil -> if clash(lits) || no_numbers(lits) { PvU(True, n) } else {
+        match ors {
+          Nil -> PvU(apart(lits), n - 1)
+          Cons(PvOr(a, b), rest) -> match never(Cons(a, Nil), lits, rest, n - 1) { PvU(x, m) -> if x { never(Cons(b, Nil), lits, rest, m) } else { PvU(False, m) } }
+          Cons(_, rest) -> never(Nil, lits, rest, n)
+        }
+      }
+    }
+  }
+}
+fn clash(lits: List(PvF)) -> Bool {
+  match lits { Nil -> False  Cons(PvB(i, b), rest) -> has_b(rest, i, !b) || clash(rest)  Cons(_, rest) -> clash(rest) }
+}
+fn has_b(lits: List(PvF), i: Int, b: Bool) -> Bool {
+  match lits { Nil -> False  Cons(PvB(j, c), rest) -> (i == j && b == c) || has_b(rest, i, b)  Cons(_, rest) -> has_b(rest, i, b) }
+}
+// What must differ: where one side cannot be, the other holds, which may
+// close the next; where neither can, there is no answer.
+fn apart(lits: List(PvF)) -> Bool { apart_from(lits, lits, False) }
+fn apart_from(todo: List(PvF), lits: List(PvF), more: Bool) -> Bool {
+  match todo {
+    Nil -> if more { apart_from(lits, lits, False) } else { False }
+    Cons(PvNe(l), rest) -> {
+      let below = PvLe(plus(l, number(1)))
+      let above = PvLe(plus(times(l, 0 - 1), number(1)))
+      if no_numbers(Cons(below, lits)) { no_numbers(Cons(above, lits)) || apart_from(rest, Cons(above, without(lits, l)), True) } else {
+        if no_numbers(Cons(above, lits)) { apart_from(rest, Cons(below, without(lits, l)), True) } else { apart_from(rest, lits, more) } }
+    }
+    Cons(_, rest) -> apart_from(rest, lits, more)
+  }
+}
+fn without(lits: List(PvF), l: PvL) -> List(PvF) {
+  match lits { Nil -> Nil  Cons(PvNe(m), rest) -> if m == l { rest } else { Cons(PvNe(m), without(rest, l)) }  Cons(f, rest) -> Cons(f, without(rest, l)) }
+}
+
+// ---- Linear arithmetic ----------------------------------------------------------
+
+// Whether no integers satisfy the `<=` and `=` of `lits`. An unknown an
+// equation gives is put in the others; then each is taken out by adding a
+// bound above to a bound below (Fourier and Motzkin), each sum tightened to
+// integers.
+fn no_numbers(lits: List(PvF)) -> Bool { equations(lits, Nil, Nil) }
+fn equations(lits: List(PvF), eqs: List(PvL), les: List(PvL)) -> Bool {
+  match lits {
+    Nil -> solve(eqs, les, len(eqs, 0) + 1)
+    Cons(PvLe(l), rest) -> equations(rest, eqs, if usable(l) { Cons(l, les) } else { les })
+    Cons(PvEq(l), rest) -> equations(rest, if usable(l) { Cons(l, eqs) } else { eqs }, les)
+    Cons(_, rest) -> equations(rest, eqs, les)
+  }
+}
+fn len(xs: List(a), n: Int) -> Int { match xs { Nil -> n  Cons(_, rest) -> len(rest, n + 1) } }
+fn solve(eqs: List(PvL), les: List(PvL), n: Int) -> Bool {
+  match eqs {
+    Nil -> bounds(tight_all(les, Nil), 40)
+    Cons(l, rest) -> match l {
+      PvL(k, Nil) -> k != 0 || solve(rest, les, n)
+      PvL(k, ts) -> {
+        let g = gcd_terms(ts, 0)
+        if k % g != 0 { True } else {
+          match unit_term(ts, g) {
+            PvT(_, 0) -> solve(rest, Cons(l, Cons(times(l, 0 - 1), les)), n)
+            PvT(x, c) -> { let e = if g == 1 { l } else { shrink(l, g) }  let s = if c > 0 { 1 } else { 0 - 1 }  solve(put_all(rest, x, e, s, Nil), put_all(les, x, e, s, Nil), n) }
+          }
+        }
+      }
+    }
+  }
+}
+fn abs(n: Int) -> Int { if n < 0 { 0 - n } else { n } }
+fn gcd(a: Int, b: Int) -> Int { if b == 0 { abs(a) } else { gcd(b, a % b) } }
+fn gcd_terms(ts: List(PvT), g: Int) -> Int { match ts { Nil -> g  Cons(PvT(_, c), rest) -> if g == 1 { 1 } else { gcd_terms(rest, gcd(c, g)) } } }
+fn unit_term(ts: List(PvT), g: Int) -> PvT { match ts { Nil -> PvT(0, 0)  Cons(PvT(x, c), rest) -> if abs(c) == g { PvT(x, c) } else { unit_term(rest, g) } } }
+fn shrink(l: PvL, g: Int) -> PvL { match l { PvL(k, ts) -> PvL(k / g, shrink_terms(ts, g)) } }
+fn shrink_terms(ts: List(PvT), g: Int) -> List(PvT) { match ts { Nil -> Nil  Cons(PvT(x, c), rest) -> Cons(PvT(x, c / g), shrink_terms(rest, g)) } }
+fn coef(ts: List(PvT), x: Int) -> Int { match ts { Nil -> 0  Cons(PvT(y, c), rest) -> if x == y { c } else { coef(rest, x) } } }
+fn coef_of(l: PvL, x: Int) -> Int { match l { PvL(_, ts) -> coef(ts, x) } }
+// `x` out of each by the equation `e`, where its coefficient is `s`, 1 or -1;
+// one too large to calculate is left out, which only knows less.
+fn put_all(ls: List(PvL), x: Int, e: PvL, s: Int, acc: List(PvL)) -> List(PvL) {
+  match ls {
+    Nil -> acc
+    Cons(l, rest) -> {
+      let c = coef_of(l, x)
+      if c == 0 { put_all(rest, x, e, s, Cons(l, acc)) } else {
+        if !can_times(c) { put_all(rest, x, e, s, acc) } else {
+          let m = plus(l, times(e, 0 - c * s))
+          put_all(rest, x, e, s, if usable(m) { Cons(m, acc) } else { acc })
+        } }
+    }
+  }
+}
+// `k + g*r <= 0` is `ceil(k/g) + r <= 0`.
+fn tight(l: PvL) -> PvL {
+  match l { PvL(k, ts) -> { let g = gcd_terms(ts, 0)  if g <= 1 { l } else { PvL(if k > 0 { (k + g - 1) / g } else { k / g }, shrink_terms(ts, g)) } } }
+}
+fn tight_all(ls: List(PvL), acc: List(PvL)) -> List(PvL) { match ls { Nil -> acc  Cons(l, rest) -> tight_all(rest, keep(tight(l), acc)) } }
+// With the ones there: not when one says as much, and without those it does.
+fn keep(l: PvL, ls: List(PvL)) -> List(PvL) {
+  match l { PvL(k, ts) -> match same_terms(ls, ts) {
+    PvL(m, Nil) -> if ts == Nil { Cons(l, ls) } else { if m == 0 - cap() - cap() || k > m { Cons(l, drop_terms(ls, ts)) } else { ls } }
+    _ -> ls
+  } }
+}
+fn same_terms(ls: List(PvL), ts: List(PvT)) -> PvL { match ls { Nil -> PvL(0 - cap() - cap(), Nil)  Cons(PvL(k, us), rest) -> if us == ts { PvL(k, Nil) } else { same_terms(rest, ts) } } }
+fn drop_terms(ls: List(PvL), ts: List(PvT)) -> List(PvL) { match ls { Nil -> Nil  Cons(PvL(k, us), rest) -> if us == ts { rest } else { Cons(PvL(k, us), drop_terms(rest, ts)) } } }
+fn bounds(ls: List(PvL), n: Int) -> Bool {
+  if false_one(ls) { True } else {
+    if n <= 0 || len(ls, 0) > 160 { False } else {
+      match best(ls, ls, PvT(0, 0 - 1)) {
+        PvT(_, -1) -> False
+        PvT(x, _) -> bounds(sums(above(ls, x, Nil), below(ls, x, Nil), x, free(ls, x, Nil)), n - 1)
+      }
+    }
+  }
+}
+fn false_one(ls: List(PvL)) -> Bool { match ls { Nil -> False  Cons(PvL(k, Nil), rest) -> k > 0 || false_one(rest)  Cons(_, rest) -> false_one(rest) } }
+// The unknown with the fewest sums, with their number.
+fn best(ls: List(PvL), all: List(PvL), b: PvT) -> PvT { match ls { Nil -> b  Cons(PvL(_, ts), rest) -> best(rest, all, best_of(ts, all, b)) } }
+fn best_of(ts: List(PvT), all: List(PvL), b: PvT) -> PvT {
+  match ts { Nil -> b  Cons(PvT(x, _), rest) -> match b { PvT(y, m) -> if m >= 0 && x == y { best_of(rest, all, b) } else {
+    let n = len(above(all, x, Nil), 0) * len(below(all, x, Nil), 0)
+    best_of(rest, all, if m < 0 || n < m { PvT(x, n) } else { b })
+  } } }
+}
+fn above(ls: List(PvL), x: Int, acc: List(PvL)) -> List(PvL) { match ls { Nil -> acc  Cons(l, rest) -> above(rest, x, if coef_of(l, x) > 0 { Cons(l, acc) } else { acc }) } }
+fn below(ls: List(PvL), x: Int, acc: List(PvL)) -> List(PvL) { match ls { Nil -> acc  Cons(l, rest) -> below(rest, x, if coef_of(l, x) < 0 { Cons(l, acc) } else { acc }) } }
+fn free(ls: List(PvL), x: Int, acc: List(PvL)) -> List(PvL) { match ls { Nil -> acc  Cons(l, rest) -> free(rest, x, if coef_of(l, x) == 0 { Cons(l, acc) } else { acc }) } }
+fn sums(us: List(PvL), ds: List(PvL), x: Int, acc: List(PvL)) -> List(PvL) { match us { Nil -> acc  Cons(u, rest) -> sums(rest, ds, x, sums_of(u, ds, x, acc)) } }
+fn sums_of(u: PvL, ds: List(PvL), x: Int, acc: List(PvL)) -> List(PvL) {
+  match ds {
+    Nil -> acc
+    Cons(d, rest) -> {
+      let a = coef_of(u, x)
+      let b = 0 - coef_of(d, x)
+      if !can_times(a) || !can_times(b) { sums_of(u, rest, x, acc) } else {
+        let g = gcd(a, b)
+        let m = plus(times(u, b / g), times(d, a / g))
+        sums_of(u, rest, x, if usable(m) { keep(tight(m), acc) } else { acc })
+      }
+    }
+  }
+}
+
+// ---- What bears on a question -----------------------------------------------------
+
+fn has_int(xs: List(Int), n: Int) -> Bool { match xs { Nil -> False  Cons(x, rest) -> x == n || has_int(rest, n) } }
+fn terms_in(ts: List(PvT), acc: List(Int)) -> List(Int) { match ts { Nil -> acc  Cons(PvT(x, _), rest) -> terms_in(rest, if has_int(acc, x) { acc } else { Cons(x, acc) }) } }
+fn linear_in(l: PvL, acc: List(Int)) -> List(Int) { match l { PvL(_, ts) -> terms_in(ts, acc) } }
+fn unknowns(f: PvF, acc: List(Int)) -> List(Int) {
+  match f {
+    PvLe(l) -> linear_in(l, acc)
+    PvEq(l) -> linear_in(l, acc)
+    PvNe(l) -> linear_in(l, acc)
+    PvB(i, _) -> if has_int(acc, i) { acc } else { Cons(i, acc) }
+    PvAnd(a, b) -> unknowns(b, unknowns(a, acc))
+    PvOr(a, b) -> unknowns(b, unknowns(a, acc))
+    _ -> acc
+  }
+}
+fn meets(xs: List(Int), ys: List(Int)) -> Bool { match xs { Nil -> False  Cons(x, rest) -> has_int(ys, x) || meets(rest, ys) } }
+// The facts that share an unknown with the question, or with one that does.
+type PvR { PvR(List(PvF), List(PvF), List(Int), Bool) }
+fn relevant(fs: List(PvF), r: PvR) -> PvR {
+  match fs {
+    Nil -> r
+    Cons(f, rest) -> match r { PvR(yes, no, us, more) -> {
+      let mine = unknowns(f, Nil)
+      if mine == Nil || meets(mine, us) { relevant(rest, PvR(Cons(f, yes), no, unknowns(f, us), True)) } else { relevant(rest, PvR(yes, Cons(f, no), us, more)) }
+    } }
+  }
+}
+fn relevant_all(fs: List(PvF), yes: List(PvF), us: List(Int)) -> List(PvF) {
+  match relevant(fs, PvR(yes, Nil, us, False)) { PvR(y, no, us2, more) -> if more && no != Nil { relevant_all(no, y, us2) } else { y } }
+}
+pub fn follows(facts: List(PvF), goal: PvF) -> Bool {
+  match goal {
+    PvTrue -> True
+    // Each part by itself, so that a hard one does not lose an easy one.
+    PvAnd(a, b) -> follows(facts, a) && follows(facts, b)
+    _ -> match never(Cons(not(goal), relevant_all(facts, Nil, unknowns(goal, Nil))), Nil, Nil, 4000) { PvU(x, _) -> x }
+  }
+}
