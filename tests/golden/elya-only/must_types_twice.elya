@@ -1,0 +1,6 @@
+// A must type is linear too: at most once. `must` is still a name.
+must type File { File(Int) }
+fn close(f: File) -> Int { match f { File(n) -> n } }
+fn twice(f: File) -> Int { close(f) + close(f) }
+fn later(f: File) -> fn() -> Int { fn() { close(f) } }
+pub fn main() -> Int { let must = 1  must }

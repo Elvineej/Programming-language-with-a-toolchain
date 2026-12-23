@@ -1265,6 +1265,12 @@ fn parse_module(borrow ts: Array(Token), src: String, s: State, imports: List(Sp
           Failed(s) -> module_continue(ts, src, module_failed(ts, src, s, reported), before, imports, decls)
         }
       } else {
+      if k == 24 && payload(ts, src, before) == "must" && tk(ts, src, before + 1) == 9 {
+        match parse_type_decl(ts, src, s) {
+          Read(d, s) -> module_continue(ts, src, s, before, imports, must_marker(d, size_markers(d, Cons(without_sizes(d), decls))))
+          Failed(s) -> module_continue(ts, src, module_failed(ts, src, s, reported), before, imports, decls)
+        }
+      } else {
       if at_word(ts, src, before, "instance") {
         match parse_instance(ts, src, s) {
           Read(ds, s) -> module_continue(ts, src, s, before, imports, reverse_into(ds, decls))
@@ -1303,6 +1309,7 @@ fn parse_module(borrow ts: Array(Token), src: String, s: State, imports: List(Sp
           Read(d, s) -> module_continue(ts, src, s, before, imports, size_markers(d, Cons(without_sizes(d), decls)))
           Failed(s) -> module_continue(ts, src, module_failed(ts, src, s, reported), before, imports, decls)
         }
+      }
       }
       }
       }
@@ -1760,6 +1767,9 @@ fn bare_params(ps: List(String)) -> List(String) { match ps { Nil -> Nil  Cons(p
 fn without_sizes(d: Sp(Decl)) -> Sp(Decl) {
   match d { Sp(DType(n, ps, l, vs), a, b) -> Sp(DType(n, bare_params(ps), l, vs), a, b)  _ -> d }
 }
+fn must_marker(d: Sp(Decl), acc: List(Sp(Decl))) -> List(Sp(Decl)) {
+  match d { Sp(DType(n, _, _, _), a, b) -> Cons(Sp(DFn(True, "must$" <> n, Nil, pure_row(), No, Sp(Block(Nil, Yes(Sp(EInt(0), a, b))), a, b)), a, b), acc)  _ -> acc }
+}
 fn size_markers(d: Sp(Decl), acc: List(Sp(Decl))) -> List(Sp(Decl)) {
   match d { Sp(DType(n, ps, _, _), a, b) -> sizes_of(n, ps, a, b, acc)  _ -> acc }
 }
@@ -2056,7 +2066,8 @@ fn parse_op(borrow ts: Array(Token), src: String, s: State) -> Read(Sp(OpSig)) {
 }
 fn parse_type_decl(borrow ts: Array(Token), src: String, s: State) -> Read(Sp(Decl)) {
   let start = start_at(ts, src, s)
-  let is_linear = peek(ts, src, s) == 10
+  // `must type` (spec 2026-12-23-elya-must-types) is linear too.
+  let is_linear = peek(ts, src, s) != 9
   let s = bump(ts, src, s)
   let head = if is_linear { decl_expect(ts, src, s, 9, "expected `type` after `linear`") } else { Read(Unit, s) }
   match head {

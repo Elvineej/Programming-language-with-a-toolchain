@@ -40,6 +40,7 @@
     },
     "keyword": {
       "patterns": [
+        { "match": "\\bmust(?=\\s+type\\b)", "name": "keyword.declaration.elya" },
         { "name": "keyword.control.elya", "match": "\\b(if|else|match|case|handle|with|return|resume|multi)\\b" },
         { "name": "keyword.other.elya", "match": "\\b(pub|fn|let|type|linear|effect|trait|impl|const|import|class|instance|where|borrow)\\b" }
       ]

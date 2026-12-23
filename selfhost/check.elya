@@ -5267,7 +5267,7 @@ pub fn check_parts(m: Module, size: Int, grants: F6Grants) -> Parts { check_part
 // With `full`, each diagnostic's labels and helps too, for the renderer.
 pub fn check_parts_full(m: Module, size: Int, grants: F6Grants, full: Bool) -> Parts {
   match infer_module(m, size) {
-    Ran(_, env, s0) -> match f6_pass(m, class_check(m, s0), env, grants) {
+    Ran(_, env, s0) -> match f6_pass(m, must_check(m, class_check(m, s0)), env, grants) {
       F6Diags(gds, s) -> match s {
         St(_, _, _, ds0, _, _, _, _, _, Hx(_, _, _, _, _, _, _, _, Af(_, _, _, _, _, ad, _))) -> {
           let ibad = any_error(ds0)
@@ -5497,6 +5497,546 @@ fn class_check(m: Module, s: St) -> St {
   }
 }
 fn class_none(cts: List(String)) -> Bool { match cts { Nil -> True  _ -> False } }
+
+// ---- Types that must be used (spec 2026-12-23-elya-must-types) --------------
+// `must type File { .. }`: linear (at most once, the affine pass's), and here
+// at least once: on every path a value holding one is given away, returned or
+// taken apart. A pass of its own over the typed tree, after inference found
+// no error, and only in a program that declares such a type. Conservative
+// where a path may be cut short: an effect whose handler may not come back,
+// a closure that may not run.
+
+// The program: types by span, declared types, constructors, the must types,
+// the functions, each operation's effect.
+type MuT { MuTip, MuBin(MuT, Int, Ty, MuT) }
+type MuBuilt { MuBuilt(MuT, List(Rec)) }
+type MuC { MuC(String, String, Int) }
+type MuF { MuF(String, Ty, List(Sp(Param)), Sp(Block), Bool) }
+type MuO { MuO(String, String) }
+// By name: the must type each declared type holds ("" for none), and the
+// functions; trees on the names' hashes, so a use costs no walk of either.
+type MuD { MuDTip, MuDBin(Int, String, String, MuD, MuD) }
+type MuG { MuGTip, MuGBin(Int, String, MuF, MuG, MuG) }
+type Mu { Mu(MuT, List(Adt), List(MuC), MuD, List(MuF), List(MuO), MuG) }
+// What a type holds: a must type's name ("" for none), and the type
+// variables that may stand for one.
+type MuH { MuH(String, List(Int)) }
+// A binding in scope: its name, what it holds, its type, whether it is only
+// read (`borrow`), the effects that come back to it (`*`: every one), its
+// span (its key).
+type MuB { MuB(String, MuH, Ty, Bool, List(String), Int, Int) }
+// A function's type variable that its function may drop, and where; `lost?`:
+// only when its own row variable has an effect (`map(files, g)`, `g` pure,
+// loses nothing).
+type MuN { MuN(Int, String, Int, Int) }
+type MuW { MuW(List(Diag), List(MuN)) }
+// After an expression: the bindings not used yet, whether it never ends
+// (`io.exit`), the findings.
+type MuR { MuR(List(MuB), Bool, MuW) }
+
+fn mu_build(rs: List(Rec), n: Int) -> MuBuilt {
+  if n == 0 { MuBuilt(MuTip, rs) } else {
+    match mu_build(rs, n / 2) { MuBuilt(l, more) -> match more {
+      Nil -> MuBuilt(l, Nil)
+      Cons(Rec(a, b, t), rest) -> match mu_build(rest, n - n / 2 - 1) { MuBuilt(r, left) -> MuBuilt(MuBin(l, skey(a, b), t, r), left) }
+    } }
+  }
+}
+fn mu_get(t: MuT, k: Int) -> Ty {
+  match t { MuTip -> TErr  MuBin(l, x, ty, r) -> if x == k { ty } else { if k < x { mu_get(l, k) } else { mu_get(r, k) } } }
+}
+fn mu_ty(mu: Mu, a: Int, b: Int) -> Ty { match mu { Mu(t, _, _, _, _, _, _) -> mu_get(t, skey(a, b)) } }
+
+// A name after its module's `m.`: `m.must$File` is `must$File`.
+fn mu_base(n: String, i: Int, from: Int) -> String {
+  if i == string.length(n) { string.slice(n, from, i) } else { mu_base(n, i + 1, if string.byte_at(n, i) == 46 { i + 1 } else { from }) }
+}
+fn mu_starts(n: String, w: String) -> Bool { string.length(n) >= string.length(w) && string.slice(n, 0, string.length(w)) == w }
+fn must_names(ds: List(Sp(Decl)), acc: List(String)) -> List(String) {
+  match ds {
+    Nil -> acc
+    Cons(Sp(DFn(_, n, _, _, _, _), _, _), rest) -> {
+      let b = mu_base(n, 0, 0)
+      must_names(rest, if mu_starts(b, "must$") { Cons(string.slice(b, 5, string.length(b)), acc) } else { acc })
+    }
+    Cons(_, rest) -> must_names(rest, acc)
+  }
+}
+fn mu_ctors(ds: List(Sp(Decl)), acc: List(MuC)) -> List(MuC) {
+  match ds { Nil -> acc  Cons(Sp(DType(n, _, _, vs), _, _), rest) -> mu_ctors(rest, mu_variants(n, vs, 0, acc))  Cons(_, rest) -> mu_ctors(rest, acc) }
+}
+fn mu_variants(t: String, vs: List(Sp(VariantDecl)), i: Int, acc: List(MuC)) -> List(MuC) {
+  match vs { Nil -> acc  Cons(Sp(VariantDecl(c, _), _, _), rest) -> mu_variants(t, rest, i + 1, Cons(MuC(c, t, i), acc)) }
+}
+fn mu_ops(ds: List(Sp(Decl)), acc: List(MuO)) -> List(MuO) {
+  match ds { Nil -> acc  Cons(Sp(DEffect(e, _, _, sigs), _, _), rest) -> mu_ops(rest, mu_sigs(e, sigs, acc))  Cons(_, rest) -> mu_ops(rest, acc) }
+}
+fn mu_sigs(e: String, sigs: List(Sp(OpSig)), acc: List(MuO)) -> List(MuO) {
+  match sigs { Nil -> acc  Cons(Sp(OpSig(n, _, _, _), _, _), rest) -> mu_sigs(e, rest, Cons(MuO(n, e), acc)) }
+}
+// The functions to look at: not the parser's own, and not a class method's
+// body, the instance's call.
+fn mu_fns(t: MuT, ds: List(Sp(Decl)), acc: List(MuF)) -> List(MuF) {
+  match ds {
+    Nil -> rev(acc)
+    Cons(Sp(DFn(_, n, ps, _, _, body), a, b), rest) -> mu_fns(t, rest, Cons(MuF(n, mu_get(t, skey(a, b)), ps, body, match body {
+      Sp(Block(Nil, Yes(Sp(ECall(Sp(EQualified("$class", _), _, _), _), _, _))), _, _) -> False
+      Sp(Block(Nil, Yes(Sp(ECall(Sp(EQualified("$extern", _), _, _), _), _, _))), _, _) -> False
+      _ -> True
+    }), acc))
+    Cons(_, rest) -> mu_fns(t, rest, acc)
+  }
+}
+
+// ---- What a type holds ------------------------------------------------------
+
+fn mu_none() -> MuH { MuH("", Nil) }
+fn mu_holds(mu: Mu, t: Ty) -> MuH { mu_hold(mu, t, Nil, mu_none()) }
+fn mu_hold(mu: Mu, t: Ty, seen: List(String), acc: MuH) -> MuH {
+  match acc { MuH(w, vs) -> match t {
+    TVar(v) -> MuH(w, if has_int(vs, v) { vs } else { Cons(v, vs) })
+    // An array's elements are copied out, so they are never must types (E0437).
+    TCon(n, args) -> if n == "Array" || n == "$Op" { acc } else {
+      let w2 = if w == "" { mu_decl(mu, n, Nil) } else { w }
+      mu_hold_all(mu, args, seen, MuH(w2, vs))
+    }
+    _ -> acc
+  } }
+}
+fn mu_hold_all(mu: Mu, ts: List(Ty), seen: List(String), acc: MuH) -> MuH { match ts { Nil -> acc  Cons(t, rest) -> mu_hold_all(mu, rest, seen, mu_hold(mu, t, seen, acc)) } }
+// The must type a declared type is, or has in its fields.
+fn mu_decl(mu: Mu, n: String, seen: List(String)) -> String { match mu { Mu(_, _, _, d, _, _, _) -> mu_d_get(d, name_hash(n, 0, 5381), n) } }
+fn mu_d_get(t: MuD, h: Int, n: String) -> String {
+  match t { MuDTip -> ""  MuDBin(k, m, w, l, r) -> if h < k { mu_d_get(l, h, n) } else { if h == k && m == n { w } else { mu_d_get(r, h, n) } } }
+}
+fn mu_d_put(t: MuD, h: Int, n: String, w: String) -> MuD {
+  match t { MuDTip -> MuDBin(h, n, w, MuDTip, MuDTip)  MuDBin(k, m, x, l, r) -> if h < k { MuDBin(k, m, x, mu_d_put(l, h, n, w), r) } else { MuDBin(k, m, x, l, mu_d_put(r, h, n, w)) } }
+}
+fn mu_decls(adts: List(Adt), all: List(Adt), must: List(String), acc: MuD) -> MuD {
+  match adts { Nil -> acc  Cons(Adt(n, _, _), rest) -> {
+    let w = mu_search(Cons(n, Nil), all, must, Nil)
+    mu_decls(rest, all, must, if w == "" { acc } else { mu_d_put(acc, name_hash(n, 0, 5381), n, w) })
+  } }
+}
+// The first must type reached from the types named, through their fields.
+fn mu_search(todo: List(String), adts: List(Adt), must: List(String), seen: List(String)) -> String {
+  match todo {
+    Nil -> ""
+    Cons(n, rest) -> if has_str(must, n) { n } else {
+      if has_str(seen, n) || n == "Array" { mu_search(rest, adts, must, seen) } else {
+        mu_search(match adt_of(adts, n) { No -> rest  Yes(Adt(_, _, cs)) -> mu_named(flatten_tys(cs), rest) }, adts, must, Cons(n, seen))
+      }
+    }
+  }
+}
+fn mu_named(ts: List(Ty), acc: List(String)) -> List(String) {
+  match ts { Nil -> acc  Cons(TCon(n, args), rest) -> mu_named(rest, if n == "Array" { acc } else { mu_named(args, Cons(n, acc)) })  Cons(_, rest) -> mu_named(rest, acc) }
+}
+fn mu_g_put(t: MuG, h: Int, n: String, f: MuF) -> MuG {
+  match t { MuGTip -> MuGBin(h, n, f, MuGTip, MuGTip)  MuGBin(k, m, x, l, r) -> if h < k { MuGBin(k, m, x, mu_g_put(l, h, n, f), r) } else { MuGBin(k, m, x, l, mu_g_put(r, h, n, f)) } }
+}
+fn mu_g_all(fs: List(MuF), acc: MuG) -> MuG { match fs { Nil -> acc  Cons(MuF(n, t, ps, b, k), rest) -> mu_g_all(rest, mu_g_put(acc, name_hash(n, 0, 5381), n, MuF(n, t, ps, b, k))) } }
+fn mu_any(h: MuH) -> Bool { match h { MuH("", Nil) -> False  _ -> True } }
+
+// ---- Findings ---------------------------------------------------------------
+
+fn mu_an(w: String) -> String {
+  // A finding against a type variable alone has no name, and is not shown.
+  if w == "" { "" } else {
+  let c = string.byte_at(w, 0)
+  (if c == 65 || c == 69 || c == 73 || c == 79 || c == 85 { "an `" } else { "a `" }) <> w <> "`"
+  }
+}
+fn mu_who(name: String, h: MuH) -> String { if name == "" || name == "_" { match h { MuH(w, _) -> mu_an(w) } } else { "`" <> name <> "`" } }
+fn mu_holding(name: String, h: MuH) -> String { match h { MuH(w, _) -> if name == "" { "it" } else { "`" <> name <> "`" } <> " holds " <> mu_an(w) <> ", which is a `must type`" } }
+// One finding: an error where a must type is known, a note against each type
+// variable that may stand for one.
+fn mu_find(w: MuW, h: MuH, d: Diag, why: String, a: Int, b: Int) -> MuW {
+  match w { MuW(ds, ns) -> match h { MuH(x, vs) -> MuW(if x == "" { ds } else { Cons(d, ds) }, mu_notes(vs, why, a, b, ns)) } }
+}
+fn mu_notes(vs: List(Int), why: String, a: Int, b: Int, ns: List(MuN)) -> List(MuN) {
+  match vs { Nil -> ns  Cons(v, rest) -> mu_notes(rest, why, a, b, if mu_noted(ns, v, why == "lost?") { ns } else { Cons(MuN(v, why, a, b), ns) }) }
+}
+fn mu_noted(ns: List(MuN), v: Int, tail: Bool) -> Bool { match ns { Nil -> False  Cons(MuN(u, y, _, _), rest) -> u == v && (y == "lost?") == tail || mu_noted(rest, v, tail) } }
+fn mu_dropped(w: MuW, h: MuH, a: Int, b: Int, label: String) -> MuW {
+  match h { MuH(x, _) -> mu_find(w, h, Diag("error", "E0442", mu_an(x) <> " must be used", a, b,
+    DLab(a, b, label, DHelp("this holds " <> mu_an(x) <> ", which is a `must type`: give it to a function, return it, or take it apart with `match`", DXEnd))), "dropped", a, b) }
+}
+fn mu_unused(w: MuW, x: MuB) -> MuW {
+  match x { MuB(name, h, _, _, _, a, b) -> mu_find(w, h, Diag("error", "E0442", mu_who(name, h) <> " must be used", a, b,
+    DLab(a, b, "never used", DHelp(mu_holding(name, h) <> ": on every path, give it to a function, return it, or take it apart with `match`", DXEnd))), "dropped", a, b) }
+}
+fn mu_missed(w: MuW, x: MuB, a: Int, b: Int) -> MuW {
+  match x { MuB(name, h, _, _, _, xa, xb) -> mu_find(w, h, Diag("error", "E0442", mu_who(name, h) <> " must be used on every path", a, b,
+    DLab(a, b, "not used on this path", DLab(xa, xb, "bound here", DHelp(mu_holding(name, h) <> ", and another path uses it", DXEnd)))), "dropped on one path", a, b) }
+}
+fn mu_lost(w: MuW, x: MuB, a: Int, b: Int, why: String, help: String) -> MuW {
+  match x { MuB(name, h, _, _, _, xa, xb) -> mu_find(w, h, Diag("error", "E0443", mu_who(name, h) <> " may be lost here", a, b,
+    DLab(a, b, why, if name == "" { DHelp(mu_holding(name, h) <> ": " <> help, DXEnd) } else { DLab(xa, xb, "bound here", DHelp(mu_holding(name, h) <> ": " <> help, DXEnd)) })), if why == mu_any_effect() { "lost?" } else { "lost" }, a, b) }
+}
+
+// ---- Bindings ---------------------------------------------------------------
+
+fn mu_bind(mu: Mu, name: String, t: Ty, borrowed: Bool, a: Int, b: Int, live: List(MuB)) -> List(MuB) {
+  Cons(MuB(name, if borrowed { mu_none() } else { mu_holds(mu, t) }, t, borrowed, Nil, a, b), live)
+}
+fn mu_same(x: MuB, y: MuB) -> Bool { match x { MuB(n, _, _, _, _, a, b) -> match y { MuB(m, _, _, _, _, c, d) -> a == c && b == d && n == m } } }
+fn mu_has(xs: List(MuB), x: MuB) -> Bool { match xs { Nil -> False  Cons(y, rest) -> mu_same(x, y) || mu_has(rest, x) } }
+fn mu_find_name(xs: List(MuB), n: String) -> Maybe(MuB) {
+  match xs { Nil -> No  Cons(MuB(m, h, t, br, sf, a, b), rest) -> if m == n { Yes(MuB(m, h, t, br, sf, a, b)) } else { mu_find_name(rest, n) } }
+}
+// A binding used: it holds nothing any more (it stays, for its name's scope).
+fn mu_use(xs: List(MuB), n: String) -> List(MuB) {
+  match xs { Nil -> Nil  Cons(MuB(m, h, t, br, sf, a, b), rest) -> if m == n { Cons(MuB(m, mu_none(), t, br, sf, a, b), rest) } else { Cons(MuB(m, h, t, br, sf, a, b), mu_use(rest, n)) } }
+}
+fn mu_open(x: MuB) -> Bool { match x { MuB(_, h, _, _, _, _, _) -> mu_any(h) } }
+fn mu_len(xs: List(MuB), n: Int) -> Int { match xs { Nil -> n  Cons(_, rest) -> mu_len(rest, n + 1) } }
+// The end of the scope of the `n` innermost bindings.
+fn mu_close(r: MuR, n: Int) -> MuR {
+  if n == 0 { r } else { match r { MuR(live, div, w) -> match live {
+    Nil -> MuR(Nil, div, w)
+    Cons(x, rest) -> mu_close(MuR(rest, div, if mu_open(x) && !div { mu_unused(w, x) } else { w }), n - 1)
+  } } }
+}
+fn mu_safe(xs: List(MuB), labels: List(String)) -> List(MuB) {
+  match xs { Nil -> Nil  Cons(MuB(n, h, t, br, sf, a, b), rest) -> Cons(MuB(n, h, t, br, append(labels, sf), a, b), mu_safe(rest, labels)) }
+}
+// `labels` come back to the bindings still open after the handled body.
+fn mu_safe_kept(xs: List(MuB), after: List(MuB), labels: List(String)) -> List(MuB) {
+  match xs { Nil -> Nil  Cons(MuB(n, h, t, br, sf, a, b), rest) -> match after {
+    Cons(y, more) -> Cons(MuB(n, h, t, br, if mu_open(y) { append(labels, sf) } else { sf }, a, b), mu_safe_kept(rest, more, labels))
+    Nil -> Cons(MuB(n, h, t, br, sf, a, b), mu_safe_kept(rest, Nil, labels))
+  } }
+}
+// Safety as it was before a scope, what is held as after it.
+fn mu_restore(after: List(MuB), before: List(MuB)) -> List(MuB) {
+  match after { Nil -> Nil  Cons(MuB(n, h, t, br, sf, a, b), rest) -> match before {
+    Cons(MuB(_, _, _, _, sf0, _, _), more) -> Cons(MuB(n, h, t, br, sf0, a, b), mu_restore(rest, more))
+    Nil -> Cons(MuB(n, h, t, br, sf, a, b), rest)
+  } }
+}
+// The open bindings of `before` that `after` has used.
+fn mu_taken(before: List(MuB), after: List(MuB)) -> List(MuB) {
+  match before { Nil -> Nil  Cons(x, rest) -> match after {
+    Nil -> Nil
+    Cons(y, more) -> if mu_open(x) && !mu_open(y) { Cons(x, mu_taken(rest, more)) } else { mu_taken(rest, more) }
+  } }
+}
+
+// ---- Paths ------------------------------------------------------------------
+
+type MuP { MuP(MuR, Int, Int) }
+// Several paths, one of which runs: a binding one of them uses, all must.
+fn mu_join(before: List(MuB), ps: List(MuP), w: MuW) -> MuR {
+  if mu_all_end(ps) { MuR(before, True, w) } else {
+    let used = mu_used(before, ps, Nil)
+    MuR(mu_mark(before, used), False, mu_missing(ps, used, w))
+  }
+}
+fn mu_all_end(ps: List(MuP)) -> Bool { match ps { Nil -> True  Cons(MuP(MuR(_, d, _), _, _), rest) -> d && mu_all_end(rest) } }
+fn mu_used(before: List(MuB), ps: List(MuP), acc: List(MuB)) -> List(MuB) {
+  match ps { Nil -> acc  Cons(MuP(MuR(live, d, _), _, _), rest) -> mu_used(before, rest, if d { acc } else { mu_union(mu_taken(before, live), acc) }) }
+}
+fn mu_union(xs: List(MuB), acc: List(MuB)) -> List(MuB) { match xs { Nil -> acc  Cons(x, rest) -> mu_union(rest, if mu_has(acc, x) { acc } else { Cons(x, acc) }) } }
+fn mu_mark(xs: List(MuB), used: List(MuB)) -> List(MuB) {
+  match xs { Nil -> Nil  Cons(x, rest) -> Cons(if mu_has(used, x) { match x { MuB(n, _, t, br, sf, a, b) -> MuB(n, mu_none(), t, br, sf, a, b) } } else { x }, mu_mark(rest, used)) }
+}
+fn mu_missing(ps: List(MuP), used: List(MuB), w: MuW) -> MuW {
+  match ps { Nil -> w  Cons(MuP(MuR(live, d, _), a, b), rest) -> mu_missing(rest, used, if d { w } else { mu_miss(live, used, a, b, w) }) }
+}
+fn mu_miss(live: List(MuB), used: List(MuB), a: Int, b: Int, w: MuW) -> MuW {
+  match live { Nil -> w  Cons(x, rest) -> mu_miss(rest, used, a, b, if mu_open(x) && mu_has(used, x) { mu_missed(w, x, a, b) } else { w }) }
+}
+fn mu_w(r: MuR) -> MuW { match r { MuR(_, _, w) -> w } }
+
+// ---- Effects ----------------------------------------------------------------
+
+// The effects a row has whose handler may not come back: every one but IO;
+// `?` for a row variable's.
+fn mu_labels(row: Row) -> List(String) {
+  match row { Row(ls, t) -> mu_labs(ls, match t { ROpen(_) -> Cons("?", Nil)  _ -> Nil }) }
+}
+fn mu_labs(ls: List(Lab), acc: List(String)) -> List(String) { match ls { Nil -> acc  Cons(Lab(n, _, _, _), rest) -> mu_labs(rest, if n == "IO" { acc } else { Cons(n, acc) }) } }
+fn mu_any_effect() -> String { "this may perform any effect, and its handler may never come back" }
+fn mu_unsafe(ls: List(String), safe: List(String)) -> String {
+  match ls { Nil -> ""  Cons(l, rest) -> if has_str(safe, l) || has_str(safe, "*") { mu_unsafe(rest, safe) } else { l } }
+}
+fn mu_perform(r: MuR, ls: List(String), a: Int, b: Int) -> MuR {
+  match r { MuR(live, div, w) -> if div || ls == Nil { MuR(live, div, w) } else { mu_perform_each(live, ls, a, b, Nil, w) } }
+}
+fn mu_perform_each(live: List(MuB), ls: List(String), a: Int, b: Int, acc: List(MuB), w: MuW) -> MuR {
+  match live {
+    Nil -> MuR(rev(acc), False, w)
+    Cons(MuB(n, h, t, br, sf, xa, xb), rest) -> {
+      let l = if mu_any(h) { mu_unsafe(ls, sf) } else { "" }
+      let x = MuB(n, h, t, br, sf, xa, xb)
+      if l == "" { mu_perform_each(rest, ls, a, b, Cons(x, acc), w) } else {
+        let why = if l == "?" { mu_any_effect() } else { "this performs `" <> l <> "`, and its handler may never come back" }
+        mu_perform_each(rest, ls, a, b, Cons(MuB(n, h, t, br, Cons("*", sf), xa, xb), acc), mu_lost(w, x, a, b, why, "use it before this, or handle the effect while it is held"))
+      }
+    }
+  }
+}
+
+// ---- Uses of functions at must types ----------------------------------------
+
+// Each variable of `t` that a function may drop, against what stands for it
+// in `u`, the type it is used at.
+fn mu_inst(mu: Mu, name: String, t: Ty, u: Ty, a: Int, b: Int, w: MuW) -> MuW {
+  mu_inst_in(mu, name, t, u, match u { TFn(_, row, _) -> mu_labels(row) != Nil  _ -> False }, a, b, w)
+}
+fn mu_inst_in(mu: Mu, name: String, t: Ty, u: Ty, eff: Bool, a: Int, b: Int, w: MuW) -> MuW {
+  match t {
+    TVar(v) -> match w { MuW(ds, ns) -> match mu_note(ns, v, eff) {
+      Yes(MuN(_, why, na, nb)) -> match u { TVar(x) -> if x == v { w } else { mu_inst_at(mu, name, u, why, na, nb, a, b, w) }  _ -> mu_inst_at(mu, name, u, why, na, nb, a, b, w) }
+      No -> w
+    } }
+    TFn(ps, _, r) -> match u { TFn(qs, _, q) -> mu_inst_in(mu, name, r, q, eff, a, b, mu_insts(mu, name, ps, qs, eff, a, b, w))  _ -> w }
+    TCon("$app", Cons(f, xs)) -> match u { TCon(n, ys) -> {
+      let k = len(ys) - len(xs)
+      if n == "$app" || k < 0 { w } else { mu_insts(mu, name, xs, drop_tys(ys, k), eff, a, b, w) }
+    }  _ -> w }
+    TCon(_, xs) -> match u { TCon(_, ys) -> mu_insts(mu, name, xs, ys, eff, a, b, w)  _ -> w }
+    _ -> w
+  }
+}
+fn mu_insts(mu: Mu, name: String, ts: List(Ty), us: List(Ty), eff: Bool, a: Int, b: Int, w: MuW) -> MuW {
+  match ts { Nil -> w  Cons(t, rest) -> match us { Nil -> w  Cons(u, more) -> mu_insts(mu, name, rest, more, eff, a, b, mu_inst_in(mu, name, t, u, eff, a, b, w)) } }
+}
+fn mu_note(ns: List(MuN), v: Int, eff: Bool) -> Maybe(MuN) { match ns { Nil -> No  Cons(MuN(u, y, a, b), rest) -> if u == v && (eff || y != "lost?") { Yes(MuN(u, y, a, b)) } else { mu_note(rest, v, eff) } } }
+fn mu_inst_at(mu: Mu, name: String, u: Ty, why: String, na: Int, nb: Int, a: Int, b: Int, w: MuW) -> MuW {
+  let h = mu_holds(mu, u)
+  match h { MuH(x, _) -> mu_find(w, h, Diag("error", "E0443", mu_an(x) <> " may be lost in `" <> name <> "`", a, b,
+    DLab(a, b, mu_an(x) <> " reaches a generic function here", DLab(na, nb, if why == "lost" || why == "lost?" { "it may be lost here" } else { why <> " here" },
+      DHelp("`" <> x <> "` is a `must type`, and this function (or one it calls) does not use every value it is given", DXEnd)))), why, a, b) }
+}
+fn mu_fn(mu: Mu, n: String) -> Maybe(MuF) { match mu { Mu(_, _, _, _, _, _, g) -> mu_g_get(g, name_hash(n, 0, 5381), n) } }
+fn mu_g_get(t: MuG, h: Int, n: String) -> Maybe(MuF) {
+  match t { MuGTip -> No  MuGBin(k, m, f, l, r) -> if h < k { mu_g_get(l, h, n) } else { if h == k && m == n { Yes(f) } else { mu_g_get(r, h, n) } } }
+}
+// A class method is its instance's, or the class's default.
+fn mu_defaults(mu: Mu, fs: List(MuF), n: String, u: Ty, a: Int, b: Int, w: MuW) -> MuW {
+  match fs { Nil -> w  Cons(MuF(m, t, _, _, _), rest) -> {
+    let d = mu_base(m, 0, 0)
+    let k = string.length(d) - string.length(n)
+    let is = k > 8 && mu_starts(d, "default$") && string.slice(d, k - 1, string.length(d)) == "$" <> n
+    mu_defaults(mu, rest, n, u, a, b, if is { mu_inst(mu, n, t, u, a, b, w) } else { w })
+  } }
+}
+fn mu_name(mu: Mu, r: MuR, n: String, a: Int, b: Int) -> MuR {
+  match r { MuR(live, div, w) -> {
+    let u = mu_ty(mu, a, b)
+    match mu_find_name(live, n) {
+      Yes(MuB(_, _, t, _, _, _, _)) -> MuR(mu_use(live, n), div, mu_inst(mu, n, t, u, a, b, w))
+      No -> match mu { Mu(_, _, _, _, fs, _, _) -> match mu_fn(mu, n) {
+        No -> MuR(live, div, w)
+        Yes(MuF(_, t, _, _, real)) -> MuR(live, div, if real { mu_inst(mu, n, t, u, a, b, w) } else { mu_defaults(mu, fs, mu_base(n, 0, 0), u, a, b, w) })
+      } }
+    }
+  } }
+}
+
+// ---- The walk ---------------------------------------------------------------
+
+fn mu_flags(mu: Mu, live: List(MuB), f: Sp(Expr)) -> List(Bool) {
+  match f {
+    Sp(EVar(n), _, _) -> match mu_find_name(live, n) { Yes(_) -> Nil  No -> match mu_fn(mu, n) { Yes(MuF(_, _, ps, _, _)) -> mu_borrows(ps)  No -> Nil } }
+    _ -> Nil
+  }
+}
+fn mu_borrows(ps: List(Sp(Param))) -> List(Bool) { match ps { Nil -> Nil  Cons(Sp(Param(_, _, b), _, _), rest) -> Cons(b, mu_borrows(rest)) } }
+// The arguments in order; a value computed for one waits, unnamed, while the
+// next are.
+fn mu_args(mu: Mu, amb: List(String), xs: List(Sp(Expr)), fl: List(Bool), n: Int, r: MuR) -> MuR {
+  match xs {
+    Nil -> mu_forget(r, n)
+    Cons(Sp(x, a, b), rest) -> {
+      let br = match fl { Cons(f, _) -> f  Nil -> False }
+      let more = match fl { Cons(_, m) -> m  Nil -> Nil }
+      let h = mu_holds(mu, mu_ty(mu, a, b))
+      if br && mu_is_name(x, r) { mu_args(mu, amb, rest, more, n, r) } else {
+        match mu_expr(mu, amb, Sp(x, a, b), r) { MuR(live, div, w) ->
+          if br { mu_args(mu, amb, rest, more, n, MuR(live, div, if mu_any(h) && !div { mu_dropped(w, h, a, b, "only read here, then dropped") } else { w })) } else {
+            mu_args(mu, amb, rest, more, n + 1, MuR(Cons(MuB("", h, TErr, False, Nil, a, b), live), div, w))
+          }
+        }
+      }
+    }
+  }
+}
+fn mu_is_name(x: Expr, r: MuR) -> Bool { match x { EVar(n) -> match r { MuR(live, _, _) -> match mu_find_name(live, n) { Yes(_) -> True  No -> False } }  _ -> False } }
+fn mu_forget(r: MuR, n: Int) -> MuR { if n == 0 { r } else { match r { MuR(live, d, w) -> match live { Cons(_, rest) -> mu_forget(MuR(rest, d, w), n - 1)  Nil -> r } } } }
+
+fn mu_expr(mu: Mu, amb: List(String), e: Sp(Expr), r: MuR) -> MuR {
+  match e {
+    Sp(EVar(n), a, b) -> mu_name(mu, r, n, a, b)
+    Sp(ECall(f, args), a, b) -> {
+      let fl = match r { MuR(live, _, _) -> mu_flags(mu, live, f) }
+      let r1 = match f { Sp(EQualified(_, _), _, _) -> r  _ -> mu_expr(mu, amb, f, r) }
+      match f {
+        Sp(EQualified("io", "exit"), _, _) -> match mu_args(mu, amb, args, fl, 0, r1) { MuR(live, _, w) -> MuR(live, True, w) }
+        Sp(_, fa, fb) -> mu_perform(mu_args(mu, amb, args, fl, 0, r1), match mu_ty(mu, fa, fb) { TFn(_, row, _) -> mu_labels(row)  _ -> Nil }, a, b)
+      }
+    }
+    Sp(EUnary(_, x), _, _) -> mu_expr(mu, amb, x, r)
+    Sp(EBinary(op, x, y), a, b) -> if op == "&&" || op == "||" {
+      match mu_expr(mu, amb, x, r) { MuR(live, d, w) -> match y { Sp(_, ya, yb) -> {
+        let r2 = mu_expr(mu, amb, y, MuR(live, d, w))
+        mu_join(live, Cons(MuP(r2, ya, yb), Cons(MuP(MuR(live, d, w), a, b), Nil)), mu_w(r2))
+      } } }
+    } else {
+      match mu_args(mu, amb, Cons(x, Cons(y, Nil)), Nil, 0, r) { MuR(live, d, w) -> match x { Sp(_, xa, xb) -> {
+        let h = mu_holds(mu, mu_ty(mu, xa, xb))
+        MuR(live, d, if op == "==" || op == "!=" { if mu_any(h) && !d { mu_dropped(w, h, a, b, "compared, then dropped") } else { w } } else { w })
+      } } }
+    }
+    Sp(EIf(c, Sp(t, ta, tb), Sp(f, fa, fb)), _, _) -> match mu_expr(mu, amb, c, r) { MuR(live, d, w) -> {
+      let r1 = mu_block(mu, amb, t, MuR(live, d, w))
+      let r2 = mu_block(mu, amb, f, MuR(live, d, mu_w(r1)))
+      mu_join(live, Cons(MuP(r1, ta, tb), Cons(MuP(r2, fa, fb), Nil)), mu_w(r2))
+    } }
+    Sp(EBlock(b), _, _) -> mu_block(mu, amb, b, r)
+    Sp(EMatch(x, arms), _, _) -> match mu_expr(mu, amb, x, r) { MuR(live, d, w) -> match x { Sp(_, xa, xb) -> mu_arms(mu, amb, arms, mu_ty(mu, xa, xb), live, d, w, Nil) } }
+    Sp(ELambda(ps, Sp(body, ba, bb)), a, b) -> match r { MuR(live, d, w) -> {
+      let inner = match mu_ty(mu, a, b) { TFn(_, row, _) -> mu_labels(row)  _ -> Nil }
+      let scope = mu_params(mu, ps, mu_safe(live, Cons("*", Nil)))
+      match mu_close(mu_block(mu, inner, body, MuR(scope, False, w)), len(ps)) { MuR(after, _, w2) -> {
+        let took = mu_taken(live, after)
+        MuR(mu_mark(live, took), d, mu_closure(took, a, b, w2))
+      } }
+    } }
+    Sp(EHandle(body, Handler(_, any, cls, ret)), a, b) -> mu_handle(mu, amb, body, any, cls, ret, a, b, r)
+    Sp(EResume(x), a, b) -> mu_perform(mu_expr(mu, amb, x, r), amb, a, b)
+    _ -> r
+  }
+}
+fn mu_closure(took: List(MuB), a: Int, b: Int, w: MuW) -> MuW {
+  match took { Nil -> w  Cons(x, rest) -> mu_closure(rest, a, b, mu_lost(w, x, a, b, "used inside a function that may never be called", "use it outside, or give it to the function as an argument")) }
+}
+fn mu_params(mu: Mu, ps: List(Sp(Param)), live: List(MuB)) -> List(MuB) {
+  match ps { Nil -> live  Cons(Sp(Param(n, _, br), a, b), rest) -> mu_params(mu, rest, mu_bind(mu, n, mu_ty(mu, a, b), br, a, b, live)) }
+}
+fn mu_block(mu: Mu, amb: List(String), b: Block, r: MuR) -> MuR { match b { Block(ss, tail) -> mu_stmts(mu, amb, ss, tail, 0, r) } }
+fn mu_stmts(mu: Mu, amb: List(String), ss: List(Sp(Stmt)), tail: Maybe(Sp(Expr)), n: Int, r: MuR) -> MuR {
+  match ss {
+    Nil -> mu_close(match tail { No -> r  Yes(x) -> mu_expr(mu, amb, x, r) }, n)
+    Cons(Sp(SLet(name, _, Sp(v, a, b)), _, _), rest) -> match mu_expr(mu, amb, Sp(v, a, b), r) {
+      MuR(live, d, w) -> mu_stmts(mu, amb, rest, tail, n + 1, MuR(mu_bind(mu, name, mu_ty(mu, a, b), False, a, b, live), d, w))
+    }
+    Cons(Sp(SExpr(Sp(x, a, b)), _, _), rest) -> match mu_expr(mu, amb, Sp(x, a, b), r) {
+      MuR(live, d, w) -> {
+        let h = mu_holds(mu, mu_ty(mu, a, b))
+        mu_stmts(mu, amb, rest, tail, n, MuR(live, d, if mu_any(h) && !d { mu_dropped(w, h, a, b, "its value is dropped here") } else { w }))
+      }
+    }
+  }
+}
+// Each arm from the same bindings, its pattern's added.
+fn mu_arms(mu: Mu, amb: List(String), arms: List(Sp(MatchArm)), t: Ty, live: List(MuB), d: Bool, w: MuW, acc: List(MuP)) -> MuR {
+  match arms {
+    Nil -> if acc == Nil { MuR(live, d, w) } else { mu_join(live, acc, w) }
+    Cons(Sp(MatchArm(p, x), _, _), rest) -> match mu_pat(mu, p, t, live, if d { MuW(Nil, Nil) } else { w }) { MuR(scope, _, w2) -> match x { Sp(_, a, b) -> {
+      let r = mu_close(mu_expr(mu, amb, x, MuR(scope, d, if d { w } else { w2 })), mu_len(scope, 0) - mu_len(live, 0))
+      mu_arms(mu, amb, rest, t, live, d, mu_w(r), Cons(MuP(r, a, b), acc))
+    } } }
+  }
+}
+fn mu_pat(mu: Mu, p: Sp(Pattern), t: Ty, live: List(MuB), w: MuW) -> MuR {
+  match p {
+    Sp(PVar(n), a, b) -> MuR(mu_bind(mu, n, t, False, a, b, live), False, w)
+    Sp(PWild, a, b) -> { let h = mu_holds(mu, t)  MuR(live, False, if mu_any(h) { mu_dropped(w, h, a, b, "`_` drops it") } else { w }) }
+    Sp(PCtor(c, ps), _, _) -> mu_pats(mu, ps, mu_ctor_tys(mu, c, t), live, w)
+    _ -> MuR(live, False, w)
+  }
+}
+fn mu_pats(mu: Mu, ps: List(Sp(Pattern)), ts: List(Ty), live: List(MuB), w: MuW) -> MuR {
+  match ps { Nil -> MuR(live, False, w)  Cons(p, rest) -> match mu_pat(mu, p, match ts { Cons(t, _) -> t  Nil -> TErr }, live, w) {
+    MuR(live2, _, w2) -> mu_pats(mu, rest, match ts { Cons(_, more) -> more  Nil -> Nil }, live2, w2)
+  } }
+}
+fn mu_ctor_tys(mu: Mu, c: String, t: Ty) -> List(Ty) {
+  match mu { Mu(_, adts, cs, _, _, _, _) -> match mu_ctor(cs, c) { No -> Nil  Yes(MuC(_, n, i)) -> match adt_of(adts, n) {
+    No -> Nil
+    Yes(Adt(_, ps, fs)) -> match t { TCon(_, args) -> mu_subst(mu_nth(fs, i), mu_pairs(ps, args))  _ -> Nil }
+  } } }
+}
+fn mu_ctor(cs: List(MuC), c: String) -> Maybe(MuC) { match cs { Nil -> No  Cons(MuC(n, t, i), rest) -> if n == c { Yes(MuC(n, t, i)) } else { mu_ctor(rest, c) } } }
+fn mu_nth(fs: List(List(Ty)), i: Int) -> List(Ty) { match fs { Nil -> Nil  Cons(x, rest) -> if i == 0 { x } else { mu_nth(rest, i - 1) } } }
+fn mu_pairs(ps: List(Int), args: List(Ty)) -> List(Pair) { match ps { Nil -> Nil  Cons(p, rest) -> match args { Nil -> Nil  Cons(t, more) -> Cons(Pair(p, t), mu_pairs(rest, more)) } } }
+fn mu_subst(ts: List(Ty), m: List(Pair)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(subst(t, m, Nil), mu_subst(rest, m)) } }
+
+// `handle`: an effect it handles comes back to what is still held after it,
+// not to what its body uses. A clause runs any number of times, the return
+// clause not at all when a clause never resumes: neither may use a binding of
+// outside.
+fn mu_handle(mu: Mu, amb: List(String), body: Sp(Expr), any: Bool, cls: List(Sp(OpClause)), ret: Maybe(ReturnClause), a: Int, b: Int, r: MuR) -> MuR {
+  match r { MuR(live, d, w) -> {
+    let labels = if any { Cons("*", Nil) } else { mu_handled(mu, cls, Nil) }
+    let inner = append(labels, amb)
+    let first = match mu_expr(mu, inner, body, r) { MuR(after, _, _) -> after }
+    match mu_expr(mu, inner, body, MuR(mu_safe_kept(live, first, labels), d, w)) { MuR(after, d2, w2) -> {
+      let live2 = mu_restore(after, live)
+      let r3 = mu_clauses(mu, amb, cls, MuR(live2, d2, w2))
+      match ret {
+        No -> r3
+        Yes(ReturnClause(n, Sp(x, xa, xb))) -> match body { Sp(_, ba, bb) -> match r3 { MuR(live3, _, w3) -> mu_outer(mu, live3, mu_bind(mu, n, mu_ty(mu, ba, bb), False, ba, bb, live3), 1, amb, Sp(x, xa, xb), d2, w3) } }
+      }
+    } }
+  } }
+}
+fn mu_handled(mu: Mu, cls: List(Sp(OpClause)), acc: List(String)) -> List(String) {
+  match cls { Nil -> acc  Cons(Sp(OpClause(_, op, _, _), _, _), rest) -> mu_handled(mu, rest, match mu { Mu(_, _, _, _, _, os, _) -> mu_op_effs(os, op, acc) }) }
+}
+fn mu_op_effs(os: List(MuO), op: String, acc: List(String)) -> List(String) { match os { Nil -> acc  Cons(MuO(n, e), rest) -> mu_op_effs(rest, op, if n == op { Cons(e, acc) } else { acc }) } }
+fn mu_clauses(mu: Mu, amb: List(String), cls: List(Sp(OpClause)), r: MuR) -> MuR {
+  match cls { Nil -> r  Cons(Sp(OpClause(_, _, ps, x), _, _), rest) -> match r { MuR(live, d, w) -> mu_clauses(mu, amb, rest, mu_outer(mu, live, mu_params(mu, ps, live), len(ps), amb, x, d, w)) } }
+}
+fn mu_outer(mu: Mu, live: List(MuB), scope: List(MuB), n: Int, amb: List(String), x: Sp(Expr), d: Bool, w: MuW) -> MuR {
+  match mu_close(mu_expr(mu, amb, x, MuR(scope, False, w)), n) { MuR(after, _, w2) -> match x { Sp(_, a, b) -> {
+    let took = mu_taken(live, after)
+    MuR(mu_mark(live, took), d, mu_clause_took(took, a, b, w2))
+  } } }
+}
+fn mu_clause_took(took: List(MuB), a: Int, b: Int, w: MuW) -> MuW {
+  match took { Nil -> w  Cons(x, rest) -> mu_clause_took(rest, a, b, mu_lost(w, x, a, b, "used in a handler's clause, which may never run", "use it after the `handle`")) }
+}
+
+// ---- The program ------------------------------------------------------------
+
+fn mu_program(mu: Mu, fs: List(MuF), w: MuW) -> MuW {
+  match fs {
+    Nil -> w
+    Cons(MuF(n, t, ps, Sp(body, a, b), real), rest) -> mu_program(mu, rest, if !real { w } else {
+      let amb = match t { TFn(_, row, _) -> mu_labels(row)  _ -> Nil }
+      mu_w(mu_close(mu_block(mu, amb, body, MuR(mu_params(mu, ps, Nil), False, w)), len(ps)))
+    })
+  }
+}
+fn mu_note_count(ns: List(MuN), n: Int) -> Int { match ns { Nil -> n  Cons(_, rest) -> mu_note_count(rest, n + 1) } }
+// What each function drops, until nothing new is found; the findings then.
+fn mu_fix(mu: Mu, fs: List(MuF), ns: List(MuN)) -> List(Diag) {
+  match mu_program(mu, fs, MuW(Nil, ns)) { MuW(ds, ns2) -> if mu_note_count(ns2, 0) == mu_note_count(ns, 0) { ds } else { mu_fix(mu, fs, ns2) } }
+}
+fn mu_once(ds: List(Diag), acc: List(Diag)) -> List(Diag) {
+  match ds { Nil -> acc  Cons(Diag(k, c, m, a, b, dx), rest) -> mu_once(rest, if mu_said(rest, m, a, b) { acc } else { Cons(Diag(k, c, m, a, b, dx), acc) }) }
+}
+fn mu_said(ds: List(Diag), m: String, a: Int, b: Int) -> Bool { match ds { Nil -> False  Cons(Diag(_, _, n, c, d, _), rest) -> (a == c && b == d && m == n) || mu_said(rest, m, a, b) } }
+fn must_check(m: Module, s: St) -> St {
+  match m { Module(_, ds) -> {
+    let must = must_names(ds, Nil)
+    match s { St(sub, lv, cur, ds0, rs, cx, rw, gx, eq, hx) -> match hx { Hx(_, _, _, _, _, _, _, _, Af(_, _, _, _, _, ad, _)) ->
+      if must == Nil || any_error(ds0) || any_error(ad) { St(sub, lv, cur, ds0, rs, cx, rw, gx, eq, hx) } else {
+        let recs = last_per_span(sort_by(rs, rec_le), 0 - 1, 0 - 1, Nil)
+        match resolve_keep(St(sub, lv, cur, Nil, Nil, cx, rw, gx, eq, hx), recs, Nil) { KeptRecs(typed_recs, St(sub2, lv2, cur2, _, _, cx2, rw2, gx2, eq2, hx2)) -> match eq2 { Eqs(e1, e2, adts) -> {
+          let t = match mu_build(typed_recs, len(typed_recs)) { MuBuilt(t, _) -> t }
+          let fs = mu_fns(t, ds, Nil)
+          let found = mu_once(mu_fix(Mu(t, adts, mu_ctors(ds, Nil), mu_decls(adts, adts, must, MuDTip), fs, mu_ops(ds, Nil), mu_g_all(fs, MuGTip)), fs, Nil), Nil)
+          St(sub2, lv2, cur2, append(rev(found), ds0), rs, cx2, rw2, gx2, Eqs(e1, e2, adts), hx2)
+        } } }
+      }
+    } }
+  } }
+}
 
 // One file, parsed alone; or with the standard modules' directory as the
 // second argument, a program of modules through the resolver (F6). A first

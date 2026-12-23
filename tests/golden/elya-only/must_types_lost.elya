@@ -1,0 +1,34 @@
+// Each way to lose a value that must be used.
+type List(a) { Nil, Cons(a, List(a)) }
+type Maybe(a) { No, Yes(a) }
+must type File { File(Int) }
+type Box { Box(File) }
+effect Fail { fn fail(why: String) -> Int }
+effect Yield { fn yield(f: File) -> Int }
+fn open() -> File { File(0) }
+fn close(f: File) / {IO} -> Unit { match f { File(n) -> io.println("closed") } }
+fn size(borrow f: File) -> Int { 0 }
+fn never(f: File) -> Int { 1 }
+fn one_path(f: File, c: Bool) / {IO} -> Unit { if c { close(f) } else { io.println("oops") } }
+fn arm(f: File, n: Int) / {IO} -> Unit { match n { 0 -> close(f)  1 -> io.println("x")  _ -> close(f) } }
+fn statement() -> Int { open()  1 }
+fn bound() -> Int { let f = open()  2 }
+fn wild(b: Box) -> Int { match b { Box(_) -> 1 } }
+fn boxed() -> Int { let b = Box(open())  3 }
+fn listed(xs: List(File)) / {IO} -> Unit { match xs { Nil -> Unit  Cons(f, rest) -> close(f) } }
+fn read() -> Int { size(open()) }
+fn failing(f: File) / {IO, Fail} -> Unit { let n = fail("no")  close(f) }
+fn failing_later(n: Int) / {Fail} -> Pair { Pair(open(), fail("x")) }
+type Pair { Pair(File, Int) }
+fn closure(f: File) / {IO} -> Unit { let g = fn() { close(f) }  g() }
+fn drop(x: a) -> Int { 1 }
+fn count(xs: List(a)) -> Int { match xs { Nil -> 0  Cons(_, rest) -> 1 + count(rest) } }
+fn indirect(x: b) -> Int { drop(x) }
+fn generic() -> Int { indirect(open()) + count(Cons(open(), Nil)) }
+fn local() -> Int { let d = fn(x) { 1 }  d(open()) }
+fn apply(f: fn(a) / {e} -> Int, x: a, y: File) / {IO | e} -> Int { let n = f(x)  close(y)  n }
+fn returned(f: File) / {IO} -> Int { handle fail("a") with { fail(why) -> 1  return(x) -> { close(f)  x } } }
+fn dropped_op() -> Int { handle yield(open()) with { yield(f) -> resume(1)  return(x) -> x } }
+fn half(f: File, c: Bool) / {IO} -> Bool { c && { close(f)  True } }
+fn inside(f: File) / {IO} -> Int { handle { let n = fail("a")  close(f)  n } with { fail(why) -> 1  return(x) -> x } }
+pub fn main() -> Int { 1 }

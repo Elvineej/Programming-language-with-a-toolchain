@@ -1,0 +1,9 @@
+// A generic function that is safe with a pure function, not with one that may fail.
+type List(a) { Nil, Cons(a, List(a)) }
+must type File { File(Int) }
+effect Fail { fn fail(why: String) -> Int }
+fn map(xs: List(a), g: fn(a) / {e} -> b) / {e} -> List(b) { match xs { Nil -> Nil  Cons(x, rest) -> Cons(g(x), map(rest, g)) } }
+fn mine(xs: List(a), g: fn(a) / {e} -> b) / {e} -> List(b) { map(xs, g) }
+fn close(f: File) / {Fail} -> Int { match f { File(n) -> if n > 1 { fail("bad") } else { n } } }
+fn each(fs: List(File)) / {Fail} -> List(Int) { mine(fs, close) }
+pub fn main() -> Int { 1 }

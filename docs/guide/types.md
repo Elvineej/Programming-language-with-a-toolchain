@@ -560,7 +560,8 @@ the program then answers the string `"ab"`.
 
 Elya calls these types `linear`, but the discipline is
 affine: a value may be consumed at most once, not
-necessarily exactly once. An unused value can be dropped.
+necessarily exactly once. An unused value can be dropped;
+a [`must type`](must_types.md) cannot.
 
 A programmer can also declare a `linear type`. A value
 holding a linear value is itself not duplicable, and the
@@ -581,6 +582,8 @@ Other data errors you may meet:
 | E0437 | A value is required to be duplicable but is not. |
 | E0438 | An affine binding is read after being given away. |
 | E0439 | A borrow would violate the borrowing rules. |
+| E0442 | A value of a `must type` is not used on every path. |
+| E0443 | A value of a `must type` may be lost. |
 
 To find the cause of an affine error, follow the binding
 from the place it is made to the place it is consumed.

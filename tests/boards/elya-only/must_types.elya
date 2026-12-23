@@ -1,0 +1,46 @@
+// Types that must be used, used (spec 2026-12-23-elya-must-types).
+type List(a) { Nil, Cons(a, List(a)) }
+type Maybe(a) { No, Yes(a) }
+must type File { File(String, Int) }
+type Pair { Pair(File, File) }
+effect Fail { fn fail(why: String) -> Int }
+effect Ask { fn ask(q: String) -> Int }
+
+fn open(name: String) -> File { File(name, 0) }
+fn write(f: File, n: Int) -> File { match f { File(name, k) -> File(name, k + n) } }
+fn close(f: File) / {IO} -> Unit { match f { File(name, n) -> io.println("closed " <> name <> " at " <> int.to_string(n)) } }
+fn size(borrow f: File) -> Int { 0 }
+fn both(p: Pair) / {IO} -> Unit { match p { Pair(a, b) -> { close(a)  close(b) } } }
+fn close_all(fs: List(File)) / {IO} -> Unit { match fs { Nil -> Unit  Cons(f, rest) -> { close(f)  close_all(rest) } } }
+fn map(xs: List(a), g: fn(a) / {e} -> b) / {e} -> List(b) { match xs { Nil -> Nil  Cons(x, rest) -> Cons(g(x), map(rest, g)) } }
+fn swap(x: a, y: b, k: fn(b, a) / {e} -> c) / {e} -> c { k(y, x) }
+fn choose(c: Bool, f: File) / {IO} -> Unit { if c { close(f) } else { let g = write(f, 5)  close(g) } }
+fn loop(f: File, n: Int) -> File { if n == 0 { f } else { loop(write(f, 1), n - 1) } }
+fn maybe(m: Maybe(File)) / {IO} -> Int { match m { Yes(f) -> { close(f)  1 }  No -> 0 } }
+fn safe(n: Int) / {Fail} -> Int { if n > 2 { fail("big") } else { n } }
+fn risky(f: File, n: Int) / {IO} -> Unit {
+  let k = handle safe(n) with { fail(why) -> 100  return(x) -> x }
+  close(write(f, k))
+}
+fn asks(f: File) / {IO, Ask} -> Int { close(f)  ask("after") }
+fn quit(f: File, stop: Bool) / {IO} -> Unit { if stop { io.exit(3) } else { close(f) } }
+fn first(borrow f: File, g: File) / {IO} -> Unit { io.println(int.to_string(size(f)))  close(g) }
+
+pub fn main() / {IO} -> Unit {
+  let f = loop(open("a"), 3)
+  io.println(int.to_string(size(f)))
+  close(f)
+  both(Pair(open("b"), open("c")))
+  close_all(map(Cons(open("d"), Cons(open("e"), Nil)), fn(x: File) { write(x, 7) }))
+  choose(True, open("f"))
+  choose(False, open("g"))
+  swap(open("h"), open("i"), fn(x: File, y: File) { close(x)  close(y) })
+  io.println(int.to_string(maybe(Yes(open("j")))))
+  risky(open("k"), 1)
+  risky(open("l"), 5)
+  io.println(int.to_string(handle asks(open("m")) with { ask(q) -> resume(4)  return(x) -> x }))
+  let z = open("z")
+  first(z, open("n"))
+  close(z)
+  quit(open("o"), False)
+}

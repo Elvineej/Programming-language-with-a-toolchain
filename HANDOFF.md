@@ -20,7 +20,9 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   Windows gate describe that time; the gate now is release.yml, green.
 - **Sizes in types** (spec 2026-12-23-elya-const-generics): `type Vec(n: Int, a)`,
   `Vec(3, Float)`, `int.of_size(n)`; a size is a type named by its number. Not yet:
-  arithmetic on sizes, constants as sizes. Next: linear types, existential types, incremental compilation.
+  arithmetic on sizes, constants as sizes. Next: existential types, incremental compilation.
+- **Must types** (spec 2026-12-23-elya-must-types): `must type File`, used on every path
+  (E0442, E0443); a pass of its own (`must_check`), only when a program declares one.
 - **Units** (spec 2026-12-23-elya-units): `unit Metre`, `Metre(5.0)`, `Float(Metre / Second)`;
   solved in the checker (`u_unify`), erased before Core.
 - **Vectors** (spec 2026-12-23-elya-vectors): `Vector(Float, 4)`, `vector.*`, the float

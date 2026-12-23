@@ -1,0 +1,14 @@
+// In class methods, defaults, nested patterns, shadowed names.
+must type File { File(Int) }
+type Maybe(a) { No, Yes(a) }
+class Eq(a) { fn same(x: a, y: a) -> Bool  fn odd(x: a) -> Int { 3 } }
+instance Eq(File) { fn same(x, y) { match x { File(a) -> match y { File(b) -> a == b } } } }
+class Show(a) { fn show(x: a) -> String }
+instance Show(File) { fn show(x) { "file" } }
+fn shadow(f: File) -> Int { match f { File(f) -> f } }
+fn again(f: File) -> Int { let f = match f { File(n) -> File(n + 1) }  match f { File(n) -> n } }
+fn bad_default() -> Int { odd(File(1)) }
+fn nested(m: Maybe(Maybe(File))) -> Int { match m { Yes(Yes(File(n))) -> n  Yes(No) -> 1  No -> 0 } }
+fn part(m: Maybe(File)) -> Int { match m { Yes(File(n)) -> n  _ -> 0 } }
+fn exits(f: File) / {IO} -> Int { io.exit(1)  0 }
+pub fn main() -> Int { if same(File(1), File(1)) { shadow(File(4)) + again(File(5)) } else { 0 } }
