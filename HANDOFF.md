@@ -26,9 +26,8 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   Windows gate describe that time; the gate now is release.yml, green.
 - **Sizes in types** (spec 2026-12-23-elya-const-generics): `type Vec(n: Int, a)`,
   `Vec(3, Float)`, `int.of_size(n)`; a size is a type named by its number. Not yet:
-  arithmetic on sizes, constants as sizes. Next: incremental compilation (measured, with what it needs, in spec
-  2026-12-23-elya-quick-build: the heap tags are numbered across the program), then the
-  research-sized items. `--quick` builds the program at -O0. The compiler
+  arithmetic on sizes, constants as sizes. `--incremental` keeps the compiled parts of a program (spec
+  2026-12-23-elya-incremental, `selfhost/parts.elya`). Next: the research-sized items. `--quick` builds the program at -O0. The compiler
   and the collector are faster (spec 2026-12-23-elya-faster-collector): the compiler
   builds itself in 30 s (was 40), with `--quick` in 8 (was 14). Pending effect inclusions wake
   when their rows change (spec 2026-12-23-elya-inclusions-wake); every `scale.sh` shape is in bound.

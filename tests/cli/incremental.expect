@@ -1,0 +1,27 @@
+status 0 stdout 198 stderr 0
+built p
+status 0
+box3 3
+8008000
+not
+built p
+status 0
+nothing new
+built p
+status 0
+crate3 3
+8008000
+not
+as many
+one new
+built p
+status 0
+crate3 3
+8008000
+not
+status 1
+0
+crate3 3
+8008000
+not
+status 0

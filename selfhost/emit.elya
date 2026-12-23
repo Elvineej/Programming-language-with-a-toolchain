@@ -3018,7 +3018,14 @@ fn prepared(effs: CEffs, m: CModule) -> ZSpecialized {
     }
   }
 }
-pub fn emit_module(m0: CModule, static: Bool) -> String {
+// With `room` (spec 2026-12-23-elya-incremental) the bounds the tags after the
+// constructors' start from are rounded up: an edit that makes a few more
+// closures or frames moves no other tag, the strings' above all.
+fn roomy(n: Int, room: Bool) -> Int { if !room || n == 0 { n } else { up_to(n, pow_over(n / 8, 16)) } }
+fn up_to(n: Int, g: Int) -> Int { (n + g - 1) / g * g }
+fn pow_over(n: Int, g: Int) -> Int { if g >= n { g } else { pow_over(n, g * 2) } }
+fn roomy_effs(e: EffCx, room: Bool) -> EffCx { match e { EffCx(ns, ops, a, b) -> EffCx(ns, ops, roomy(a, room), roomy(b, room)) } }
+pub fn emit_module(m0: CModule, static: Bool, room: Bool) -> String {
   let m1 = inline_module(m0)
   match returns.run(m1, match m1 { CModule(_, _, fs) -> cps_names(fs, Nil) }) {
     CModule(ts, gs, fs0) -> {
@@ -3031,7 +3038,7 @@ pub fn emit_module(m0: CModule, static: Bool) -> String {
       let cs = match use_fns(gs, fs, use_closure(gs, ground_fields(ground_cs, Nil), Insts(ground_cs, n, 0, names.empty()))) { Insts(insts, _, _, _) -> rev_onto(rev(ground_cs), rev(instances_only(insts))) }
       let vecs = vecregs.params(fs, match eff_cx(fs) { EffCx(cps, _, _, _) -> cps })
       let sigs = ESigs(sigs_of(fs, vecs, names.empty()), ctor_ix(cs, names.empty()), vecs)
-      let cx0 = ECx(sigs, cs, len_infos(cs, 0) + sites_fns(fs, 0), eff_cx(fs), Nil, static)
+      let cx0 = ECx(sigs, cs, (if room { roomy(sites_fns(fs, 0) + len_infos(cs, 0), True) } else { len_infos(cs, 0) + sites_fns(fs, 0) }), roomy_effs(eff_cx(fs), room), Nil, static)
       let rall = reflect_all(cx0, ts, fs)
       let cx = match cx0 { ECx(a, b, c, d, _, f) -> ECx(a, b, c, d, match rall { RAll(_, ns) -> ns }, f) }
       match emit_fns(cx, fs, Emit(Written(buffer.new(), Nil), 0, "entry", Mx(Nil, Nil, Nil, 0, Nil, FRows(Nil, Nil, 0)), 0)) {
@@ -3224,14 +3231,14 @@ fn inline_module(m: CModule) -> CModule {
 }
 
 // `recs`: the types the checker found.
-pub fn compile(m: Module, recs: List(Rec), static: Bool) -> EBuilt {
+pub fn compile(m: Module, recs: List(Rec), static: Bool, room: Bool) -> EBuilt {
   match core.lower_typed(m, recs) {
     Refused(w) -> NotBuilt(w)
     Ok(cm) -> match prepared(core.effects(m), cm) {
       ZSpecRefused(w) -> NotBuilt(w)
       ZSpec(pm) -> match check_module(pm) {
         Outside(w) -> NotBuilt(w)
-        InStage -> BuiltIr(emit_module(pm, static))
+        InStage -> BuiltIr(emit_module(pm, static, room))
       }
     }
   }
@@ -3247,7 +3254,7 @@ pub fn main() / {IO} {
           ZSpecRefused(w) -> io.println("unsupported " <> w)
           ZSpec(pm) -> match check_module(pm) {
             Outside(w) -> io.println("unsupported " <> w)
-            InStage -> io.println(emit_module(pm, True))
+            InStage -> io.println(emit_module(pm, True, False))
           }
         }
       }

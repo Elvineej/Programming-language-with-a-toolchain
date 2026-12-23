@@ -29,6 +29,7 @@ import render / {IO}
 import affine / {IO}
 import core / {IO}
 import board / {IO}
+import parts / {IO}
 
 type Opts { Opts(String, String, String, String) }
 
@@ -51,6 +52,7 @@ fn usage() -> String {
     "  -- <args>...       The program's arguments (run only).\n" <>
     "  -o <out>           The built program's path.\n" <>
     "  --quick            Compile faster, the program not optimised (build, run).\n" <>
+    "  --incremental      Keep the compiled parts beside the output; next time, only what changed.\n" <>
     "  --native           For this computer's processor: faster, may not run on others.\n" <>
     "  --board-io <how>   A board program's output: semihosting (default) or uart.\n" <>
     "  --link <arg>       Also to the linker: -lfoo, foo.o, -L<dir> (build, run).\n" <>
@@ -108,7 +110,7 @@ fn stem(p: String) -> String {
 fn flags_ok(i: Int, end: Int, c: String) -> Bool {
   if i >= end { True } else {
     let a = io.arg(i)
-    if a == "--dump" || ((a == "--quick" || a == "--native") && (c == "build" || c == "run" || c == "check")) { flags_ok(i + 1, end, c) } else {
+    if a == "--dump" || ((a == "--quick" || a == "--native" || a == "--incremental") && (c == "build" || c == "run" || c == "check")) { flags_ok(i + 1, end, c) } else {
       if (a == "--runtime" || a == "--std" || a == "--target" || a == "--link" || (c == "build" && (a == "-o" || a == "--board-io"))) && i + 1 < end { flags_ok(i + 2, end, c) } else { False }
     }
   }
@@ -163,17 +165,19 @@ fn made(o: Opts, quiet: Bool, dump: Bool, check: Bool) -> Made {
                 }
                 if ebad || abad || gbad { Made(1, "") } else { if check { io.println("ok")
                   Made(0, "") } else {
-                  match emit.compile(refine.without(m), recs, target() == "host" || target() == "wasm32") {
+                  match emit.compile(refine.without(m), recs, target() == "host" || target() == "wasm32", target() == "host" && has_flag(2, "--incremental")) {
                     NotBuilt(w) -> { io.eprintln("elya: build: unsupported " <> w)
                       Made(1, "") }
                     BuiltIr(ir) -> if target() != "host" { for_board(ir, out, runtime) } else {
+                      if has_flag(2, "--incremental") { let status = in_parts(ir, out, runtime)
+                        if status == 0 { if quiet { Made(0, held) } else { io.println("built " <> out)
+                          Made(0, "") } } else { failed(status) } } else {
                       let ll = out <> ".ll"
                       io.write_file(ll, ir)
                       let rt = runtime_object(runtime)
                       let status = io.run("clang\n-w\n" <> (if has_flag(2, "--quick") { "-O0" } else { "-O2" }) <> (if has_flag(2, "--native") { "\n-march=native" } else { "" }) <> "\n" <> ll <> "\n" <> (if rt == "" { runtime <> "/runtime.c" } else { rt }) <> "\n-o\n" <> out <> link_flags(io.os()))
                       if status == 0 { if quiet { Made(0, held) } else { io.println("built " <> out)
-                        Made(0, "") } } else { io.eprintln("elya: build: clang exited " <> int.to_string(status) <> (if io.os() == "windows" { "\nelya: if clang cannot find `stdio.h` or a linker, install Visual Studio's C++ Build Tools (docs/try-elya.md)" } else { "" }))
-                        Made(1, "") }
+                        Made(0, "") } } else { failed(status) } }
                     }
                   }
                 } }
@@ -185,6 +189,57 @@ fn made(o: Opts, quiet: Bool, dump: Bool, check: Bool) -> Made {
     }
   }
 }
+fn failed(status: Int) -> Made {
+  io.eprintln("elya: build: clang exited " <> int.to_string(status) <> (if io.os() == "windows" { "\nelya: if clang cannot find `stdio.h` or a linker, install Visual Studio's C++ Build Tools (docs/try-elya.md)" } else { "" }))
+  Made(1, "")
+}
+// `--incremental` (spec 2026-12-23-elya-incremental): each part of the program
+// is compiled to an object beside the output, named by the hash of its text
+// and flags; one that is there already is taken as it is. `<out>.parts` lists
+// them, so those no longer used are removed.
+fn in_parts(ir: String, out: String, runtime: String) -> Int {
+  let flags = (if has_flag(2, "--quick") { "-O0" } else { "-O2" }) <> (if has_flag(2, "--native") { "\n-march=native" } else { "" })
+  let rt0 = runtime_object(runtime)
+  let rt = if rt0 == "" { runtime <> "/runtime.c" } else { rt0 }
+  match part_objects(parts.split(ir), out, flags, "") {
+    Objs(status, objs) -> if status != 0 { status } else {
+      let list = objs <> rt <> link_flags(io.os()) <> "\n"
+      let was = if io.file_exists(out <> ".parts") { io.read_file(out <> ".parts") } else { "" }
+      // Always linked: `out` may be another build's by now.
+      let linked = io.run("clang\n-w\n" <> objs <> rt <> "\n-o\n" <> out <> link_flags(io.os()))
+      if linked == 0 { drop_old(was, 0, list, out)
+        io.write_file(out <> ".parts", list)
+        0 } else { linked }
+    }
+  }
+}
+type Objs { Objs(Int, String) }
+fn part_objects(ps: List(String), out: String, flags: String, acc: String) -> Objs {
+  match ps { Nil -> Objs(0, acc)  Cons(p, rest) -> {
+    let o = out <> ".part-" <> parts.hex(parts.hash(io.os() <> flags <> p)) <> ".o"
+    if io.file_exists(o) { part_objects(rest, out, flags, acc <> o <> "\n") } else {
+      let ll = out <> ".part.ll"
+      io.write_file(ll, p)
+      // One that failed is not left to be taken next time.
+      let status = io.run("clang\n-w\n" <> flags <> "\n-c\n" <> ll <> "\n-o\n" <> o)
+      if status != 0 { if io.file_exists(o) { io.remove_file(o) } else { Unit }
+        Objs(status, acc) } else { io.remove_file(ll)
+        part_objects(rest, out, flags, acc <> o <> "\n") }
+    }
+  } }
+}
+// Each line of `was` that is one of this program's parts and not in `now`.
+fn drop_old(was: String, i: Int, now: String, out: String) -> Unit {
+  if i >= string.length(was) { Unit } else {
+    let e = eol(was, i)
+    let l = string.slice(was, i, e)
+    let mine = out <> ".part-"
+    if string.length(l) > string.length(mine) && string.slice(l, 0, string.length(mine)) == mine && !has_line(now, 0, l) && io.file_exists(l) { io.remove_file(l) } else { Unit }
+    drop_old(was, e + 1, now, out)
+  }
+}
+fn eol(s: String, i: Int) -> Int { if i >= string.length(s) || string.byte_at(s, i) == 10 { i } else { eol(s, i + 1) } }
+fn has_line(s: String, i: Int, l: String) -> Bool { if i >= string.length(s) { False } else { let e = eol(s, i)  string.slice(s, i, e) == l || has_line(s, e + 1, l) } }
 
 // The Rust back end's link flags (`elya_codegen::link`), by platform (spec
 // 2026-11-28-elya-io-os D4): non-PIE on Linux (the IR addresses its strings
@@ -252,7 +307,7 @@ fn run_from(file: String, at: Int, var: String, trace: String) -> Int {
       let status = io.run(out <> (if var == "ELYA_REPLAY" { "" } else { program_args(args_end(0) + 1) }))
       // Nothing left behind, as Rust's `elya run` (spec 2026-12-12-elya-cli-tests C2).
       io.remove_file(out)
-      io.remove_file(out <> ".ll")
+      if io.file_exists(out <> ".ll") { io.remove_file(out <> ".ll") } else { Unit }
       if status == 0 { esay(held) } else { Unit }
       status
     }

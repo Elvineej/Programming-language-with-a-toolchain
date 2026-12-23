@@ -1,0 +1,179 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// A program's IR in parts (spec 2026-12-23-elya-incremental): each function
+// goes by its name's hash to one of so many, each part is a module of its own
+// that declares what it uses of the others, and a part whose text is as it
+// was need not be compiled again. String constants are named by their text,
+// so one more elsewhere renames none. It reads the text the back end writes:
+// a global, a declaration and a `define` each start a line, and a function
+// ends in a line `}`.
+import parse / {IO}
+import names / {IO}
+
+// A function: its name, the line that defines it, its text, what it names.
+type PtFn { PtFn(String, String, String, List(String)) }
+// A global: its text in the part that has it, in one that uses it, and what
+// it names. `Main`'s are the tables, in one part only.
+type PtG { PtOwn(String, List(String)), PtMain(String, String) }
+// The lines every part has; the functions; the entry's; the globals; the
+// tables' names.
+type PtIn { PtIn(List(String), List(PtFn), List(PtFn), Names2(PtG), List(String)) }
+
+fn pt_rev(xs: List(a), acc: List(a)) -> List(a) { match xs { Nil -> acc  Cons(x, r) -> pt_rev(r, Cons(x, acc)) } }
+fn at_text(s: String, i: Int, w: String) -> Bool { i + string.length(w) <= string.length(s) && same_from(s, i, w, 0) }
+fn same_from(s: String, i: Int, w: String, k: Int) -> Bool { k == string.length(w) || string.byte_at(s, i + k) == string.byte_at(w, k) && same_from(s, i, w, k + 1) }
+fn line_end(s: String, i: Int) -> Int { if i >= string.length(s) || string.byte_at(s, i) == 10 { i } else { line_end(s, i + 1) } }
+// Past the function that starts at `i`: after its line `}`.
+fn body_end(s: String, i: Int) -> Int {
+  let e = line_end(s, i)
+  if e >= string.length(s) { e } else { if e == i + 1 && string.byte_at(s, i) == 125 { e + 1 } else { body_end(s, e + 1) } }
+}
+fn find(s: String, i: Int, w: String) -> Int { if i >= string.length(s) || at_text(s, i, w) { i } else { find(s, i + 1, w) } }
+fn name_byte(b: Int) -> Bool { b >= 48 && b <= 57 || b >= 97 && b <= 122 || b >= 65 && b <= 90 || b == 95 || b == 46 || b == 36 }
+fn name_end(s: String, i: Int) -> Int { if i < string.length(s) && name_byte(string.byte_at(s, i)) { name_end(s, i + 1) } else { i } }
+
+// The hash the runtime's object goes by too, 64-bit FNV-1a.
+pub fn hash(s: String) -> Int { hash_from(s, 0, 0 - 3750763034362895579) }
+fn hash_from(s: String, i: Int, h: Int) -> Int { if i >= string.length(s) { h } else { hash_from(s, i + 1, int.wrapping_mul(int.xor(h, string.byte_at(s, i)), 1099511628211)) } }
+pub fn hex(h: Int) -> String { hex_from(h, 16, "") }
+fn hex_from(h: Int, k: Int, acc: String) -> String { if k == 0 { acc } else { hex_from(int.ushr(h, 4), k - 1, string.slice("0123456789abcdef", int.and(h, 15), int.and(h, 15) + 1) <> acc) } }
+
+// ---- Reading -----------------------------------------------------------------------
+
+// `@.sl.12`, `@.cs.3`: named by a number.
+fn numbered(n: String) -> Bool { string.length(n) > 5 && string.byte_at(n, 1) == 46 && all_digits(n, find(n, 2, ".") + 1) }
+fn all_digits(s: String, i: Int) -> Bool { i < string.length(s) && digits_on(s, i) }
+fn digits_on(s: String, i: Int) -> Bool { i >= string.length(s) || string.byte_at(s, i) >= 48 && string.byte_at(s, i) <= 57 && digits_on(s, i + 1) }
+
+// The strings first: each one's name by its text.
+fn strings(s: String, i: Int, acc: Names2(String)) -> Names2(String) {
+  if i >= string.length(s) { acc } else {
+    let e = line_end(s, i)
+    if string.byte_at(s, i) != 64 { strings(s, e + 1, acc) } else {
+      let n = string.slice(s, i, name_end(s, i + 1))
+      strings(s, e + 1, if numbered(n) { names.put(acc, n, string.slice(n, 0, find(n, 2, ".") + 1) <> "h" <> hex(hash(string.slice(s, i + string.length(n), e)))) } else { acc })
+    }
+  }
+}
+// A text with its strings renamed, and what it names, each once.
+type PtT { PtT(String, List(String)) }
+fn has_name(xs: List(String), n: String) -> Bool { match xs { Nil -> False  Cons(x, r) -> x == n || has_name(r, n) } }
+// The back end numbers temporaries and labels (`%t12`, `%L13`, `L13:`, and
+// `.w14` after a name) through the whole program: they are counted from the
+// function's first here, `base`, so one more elsewhere moves none.
+fn digits_end(s: String, i: Int) -> Int { if i < string.length(s) && string.byte_at(s, i) >= 48 && string.byte_at(s, i) <= 57 { digits_end(s, i + 1) } else { i } }
+fn number(s: String, i: Int, e: Int, n: Int) -> Int { if i == e { n } else { number(s, i + 1, e, n * 10 + string.byte_at(s, i) - 48) } }
+fn counted(s: String, i: Int) -> Bool {
+  let b = string.byte_at(s, i)
+  (b == 116 || b == 76) && i + 1 < string.length(s) && string.byte_at(s, i + 1) >= 48 && string.byte_at(s, i + 1) <= 57
+}
+fn named(s: String, i: Int, end: Int, from: Int, base: Int, strs: Names2(String), b: Buffer, seen: Names2(Bool), acc: List(String)) -> PtT {
+  if i >= end { PtT(buffer.finish(buffer.push(b, string.slice(s, from, end))), acc) } else {
+    let c = string.byte_at(s, i)
+    if c == 37 && counted(s, i + 1) { renumber(s, i + 2, end, from, base, strs, b, seen, acc) } else {
+    if c == 10 && i + 2 < end && string.byte_at(s, i + 1) == 76 && counted(s, i + 1) { renumber(s, i + 2, end, from, base, strs, b, seen, acc) } else {
+    if c == 46 && i + 2 < end && string.byte_at(s, i + 1) == 119 && digits_end(s, i + 2) > i + 2 { renumber(s, i + 2, end, from, base, strs, b, seen, acc) } else {
+    if c != 64 { named(s, i + 1, end, from, base, strs, b, seen, acc) } else {
+      let e = name_end(s, i + 1)
+      let n = string.slice(s, i, e)
+      match names.get(strs, n) {
+        Yes(m) -> named(s, e, end, e, base, strs, buffer.push(buffer.push(b, string.slice(s, from, i)), m), if names.has(seen, m) { seen } else { names.put(seen, m, True) }, if names.has(seen, m) { acc } else { Cons(m, acc) })
+        No -> if names.has(seen, n) { named(s, e, end, from, base, strs, b, seen, acc) } else { named(s, e, end, from, base, strs, b, names.put(seen, n, True), Cons(n, acc)) }
+      }
+    } } } }
+  }
+}
+// The number from `i`.
+fn renumber(s: String, i: Int, end: Int, from: Int, base0: Int, strs: Names2(String), b: Buffer, seen: Names2(Bool), acc: List(String)) -> PtT {
+  let e = digits_end(s, i)
+  let n = number(s, i, e, 0)
+  let base = if base0 < 0 { n } else { base0 }
+  let b2 = buffer.push(buffer.push(b, string.slice(s, from, i)), int.to_string(n - base + 1000000))
+  named(s, e, end, e, base, strs, b2, seen, acc)
+}
+fn names_of(s: String, i: Int, end: Int, strs: Names2(String)) -> PtT { named(s, i, end, i, 0 - 1, strs, buffer.new(), names.empty(), Nil) }
+
+fn put_g(p: PtIn, n: String, g: PtG) -> PtIn {
+  match p { PtIn(sh, fs, ms, gs, ts) -> PtIn(sh, fs, ms, if names.has(gs, n) { gs } else { names.put(gs, n, g) }, match g { PtMain(_, _) -> Cons(n, ts)  _ -> ts }) }
+}
+fn share(p: PtIn, x: String) -> PtIn { match p { PtIn(sh, fs, ms, gs, ts) -> PtIn(Cons(x, sh), fs, ms, gs, ts) } }
+// The global on the line from `i` to `e`.
+fn global(p: PtIn, s: String, i: Int, e: Int, strs: Names2(String)) -> PtIn {
+  let n = string.slice(s, i, name_end(s, i + 1))
+  let after = i + string.length(n)
+  if n == "@elya_args" || n == "@elya_ret" {
+    // One for the program: ` = internal global [4 x i64] zeroinitializer, ..`.
+    let t = string.slice(s, find(s, after, "["), find(s, after, "]") + 1)
+    put_g(p, n, PtMain(n <> " = global " <> t <> " zeroinitializer, align 8\n", n <> " = external global " <> t <> ", align 8\n"))
+  } else {
+  if n == "@.gc_desc" || n == "@.eq_float" || n == "@.any_table" || n == "@.any_names" {
+    put_g(p, n, PtMain(n <> " = constant " <> string.slice(s, find(s, after, "["), e) <> "\n", n <> " = external constant i8\n"))
+  } else {
+  match names.get(strs, n) {
+    Yes(m) -> put_g(p, m, PtOwn(m <> string.slice(s, after, e) <> "\n", Nil))
+    No -> if at_text(s, i, "@elya$") { match names_of(s, after, e, strs) { PtT(t, ns) -> put_g(p, n, PtOwn(n <> t <> "\n", ns)) } } else { share(p, string.slice(s, i, e) <> "\n") }
+  } } }
+}
+fn read(s: String, i: Int, strs: Names2(String), p: PtIn) -> PtIn {
+  if i >= string.length(s) { p } else {
+    if at_text(s, i, "define internal ") { let e = body_end(s, i)  read(s, e, strs, share(p, string.slice(s, i, e))) } else {
+    if at_text(s, i, "define ") {
+      let e = body_end(s, i)
+      let h = line_end(s, i)
+      let at = find(s, i, "@")
+      match names_of(s, i, e, strs) { PtT(t, ns) -> {
+        // `define tailcc ptr @elya.f(ptr %p0) {` is `declare ptr @elya.f(ptr %p0)`.
+        let f = PtFn(string.slice(s, at, name_end(s, at + 1)), "declare" <> string.slice(s, i + 6, h - 2) <> "\n", t, ns)
+        read(s, e, strs, match p { PtIn(sh, fs, ms, gs, ts) -> if at_text(s, i, "define tailcc ") { PtIn(sh, Cons(f, fs), ms, gs, ts) } else { PtIn(sh, fs, Cons(f, ms), gs, ts) } })
+      } }
+    } else {
+      let e = line_end(s, i)
+      read(s, e + 1, strs, if e == i { p } else { if string.byte_at(s, i) == 64 { global(p, s, i, e, strs) } else { share(p, string.slice(s, i, e) <> "\n") } })
+    } }
+  }
+}
+
+// ---- Writing ------------------------------------------------------------------------
+
+fn heads(fs: List(PtFn), acc: Names2(String)) -> Names2(String) { match fs { Nil -> acc  Cons(PtFn(n, h, _, _), r) -> heads(r, names.put(acc, n, h)) } }
+fn own(fs: List(PtFn), acc: Names2(Bool)) -> Names2(Bool) { match fs { Nil -> acc  Cons(PtFn(n, _, _, _), r) -> own(r, names.put(acc, n, True)) } }
+// What `ns` need: the globals' lines, then a declaration of each function
+// that is another part's.
+type PtW { PtW(Buffer, Names2(Bool)) }
+fn need(ns: List(String), gs: Names2(PtG), hs: Names2(String), main: Bool, w: PtW) -> PtW {
+  match ns { Nil -> w  Cons(n, r) -> need(r, gs, hs, main, match w { PtW(b, done) -> if names.has(done, n) { PtW(b, done) } else {
+    let done2 = names.put(done, n, True)
+    match names.get(gs, n) {
+      Yes(PtOwn(t, more)) -> need(more, gs, hs, main, PtW(buffer.push(b, t), done2))
+      Yes(PtMain(_, there)) -> PtW(if main { b } else { buffer.push(b, there) }, done2)
+      No -> match names.get(hs, n) { Yes(h) -> PtW(buffer.push(b, h), done2)  No -> PtW(b, done) }
+    }
+  } }) }
+}
+fn need_all(fs: List(PtFn), gs: Names2(PtG), hs: Names2(String), main: Bool, w: PtW) -> PtW { match fs { Nil -> w  Cons(PtFn(_, _, _, ns), r) -> need_all(r, gs, hs, main, need(ns, gs, hs, main, w)) } }
+fn texts(xs: List(String), b: Buffer) -> Buffer { match xs { Nil -> b  Cons(x, r) -> texts(r, buffer.push(b, x)) } }
+fn bodies(fs: List(PtFn), b: Buffer) -> Buffer { match fs { Nil -> b  Cons(PtFn(_, _, t, _), r) -> bodies(r, buffer.push(buffer.push(b, t), "\n")) } }
+fn tables(ts: List(String), gs: Names2(PtG), b: Buffer) -> Buffer { match ts { Nil -> b  Cons(n, r) -> tables(r, gs, match names.get(gs, n) { Yes(PtMain(t, _)) -> buffer.push(b, t)  _ -> b }) } }
+fn part(shared: List(String), fs: List(PtFn), gs: Names2(PtG), hs: Names2(String), ts: List(String), main: Bool) -> String {
+  let b = texts(shared, buffer.new())
+  match need_all(fs, gs, hs, main, PtW(if main { tables(ts, gs, b) } else { b }, own(fs, names.empty()))) { PtW(b2, _) -> buffer.finish(bodies(fs, buffer.push(b2, "\n"))) }
+}
+fn mine(fs: List(PtFn), k: Int, of: Int, acc: List(PtFn)) -> List(PtFn) { match fs { Nil -> acc  Cons(PtFn(n, h, t, ns), r) -> mine(r, k, of, if int.and(int.ushr(hash(n), 20), of - 1) == k { Cons(PtFn(n, h, t, ns), acc) } else { acc }) } }
+fn each(k: Int, of: Int, shared: List(String), fs: List(PtFn), gs: Names2(PtG), hs: Names2(String), acc: List(String)) -> List(String) {
+  if k == of { pt_rev(acc, Nil) } else {
+    // `fs` is last first, and `mine` turns it round.
+    each(k + 1, of, shared, fs, gs, hs, match mine(fs, k, of, Nil) { Nil -> acc  xs -> Cons(part(shared, xs, gs, hs, Nil, False), acc) })
+  }
+}
+// How many: a power of two, so that a program that grows a little keeps it;
+// a part is about a megabyte.
+fn many(bytes: Int, k: Int) -> Int { if k >= 64 || bytes <= k * 1500000 { k } else { many(bytes, k * 2) } }
+
+// The parts of `ir`, each a module; the first has the entry and the tables.
+pub fn split(ir: String) -> List(String) {
+  match read(ir, 0, strings(ir, 0, names.empty()), PtIn(Nil, Nil, Nil, names.empty(), Nil)) { PtIn(sh, fs, ms, gs, ts) -> {
+    let shared = pt_rev(sh, Nil)
+    let hs = heads(fs, names.empty())
+    Cons(part(shared, pt_rev(ms, Nil), gs, hs, ts, True), each(0, many(string.length(ir), 1), shared, fs, gs, hs, Nil))
+  } }
+}

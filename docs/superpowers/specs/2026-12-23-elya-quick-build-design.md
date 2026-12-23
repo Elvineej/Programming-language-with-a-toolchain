@@ -1,7 +1,7 @@
 # Faster builds: `--quick`, and what incremental compilation needs
 
-Date: 2026-12-23. Status: `--quick` done; incremental compilation measured,
-not started (phase 5's last item).
+Date: 2026-12-23. Status: `--quick` done; incremental compilation measured
+here, done in spec 2026-12-23-elya-incremental.
 
 ## Q1 `--quick`
 
