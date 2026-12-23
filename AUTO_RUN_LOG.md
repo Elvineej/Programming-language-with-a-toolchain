@@ -1247,3 +1247,5 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-23: `--quick`: a build at -O0, the compiler's 41 s to 13 s; incremental compilation measured.
 - 2026-12-23: a faster collector, constant string literals, inference once, tables by name: the compiler builds itself in 30 s (was 40), `--quick` in 8 (was 14).
 - 2026-12-23: pending inclusions wait on their rows: many closures in one body no longer cost their square (`scale.sh` KNOWN is empty); golden.sh and wasm.sh keep tools' messages out of the report.
+- 2026-12-23: a call roots only what is used after it: the generated code is a third smaller.
+- 2026-12-23: array and string reads are inlined: loops over arrays 2.5 times as fast.

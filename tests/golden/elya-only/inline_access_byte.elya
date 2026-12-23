@@ -1,0 +1,5 @@
+// A read past the end of a string stops by name (spec 2026-12-23-elya-inline-access).
+pub fn main() / {IO} -> Unit {
+  io.println("before")
+  io.println(int.to_string(string.byte_at("abc", 3)))
+}

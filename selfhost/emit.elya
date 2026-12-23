@@ -350,7 +350,13 @@ type LJob {
 type FRows { FRows(List(Row2), List(Row2), Int) }
 type Mx { Mx(List(SConst), List(LJob), List(Row2), Int, List(String), FRows) }
 type Row2 { Row2(Int, List(Int)) }
-linear type Emit { Emit(Buffer, Int, String, Mx, Int) }
+// What is written: the text of the finished definitions, and the lines of
+// the one being written, last first. A line; one that reads or sets the
+// current handler; a label; a call that may collect, with the roots in
+// scope, a name for their place, its result's name (or none) and its text.
+type Ln { LnT(String), LnH(String), LnB(String), LnC(List(String), String, String, String) }
+linear type Written { Written(Buffer, List(Ln)) }
+linear type Emit { Emit(Written, Int, String, Mx, Int) }
 type Val { Val(String, LTy) }
 linear type Gotv { Gotv(Val, Emit) }
 type EBind { EBind(String, Val) }
@@ -377,8 +383,12 @@ fn cx_sigs(cx: ECx) -> ESigs { match cx { ECx(ss, _, _, _, _, _) -> ss } }
 fn stag(cx: ECx) -> String { match cx { ECx(_, _, t, _, _, _) -> int.to_string(t) } }
 
 fn line(em: Emit, s: String) -> Emit {
-  match em { Emit(b, n, l, ss, k) -> Emit(buffer.push(b, "  " <> s <> "\n"), n, l, ss, k) }
+  put_line(em, LnT(s))
 }
+fn put_line(em: Emit, x: Ln) -> Emit { match em { Emit(Written(b, ls), n, l, ss, k) -> Emit(Written(b, Cons(x, ls)), n, l, ss, k) } }
+// A line that reads or sets `elya_current_handler`: the values its function
+// holds are not all in its lines' names, so it keeps every root (`end_fn`).
+fn line_h(em: Emit, s: String) -> Emit { put_line(em, LnH(s)) }
 fn fresh(em: Emit) -> Fresh1 {
   match em { Emit(b, n, l, ss, k) -> Fresh1("%t" <> int.to_string(n), Emit(b, n + 1, l, ss, k)) }
 }
@@ -387,7 +397,7 @@ fn new_label(em: Emit) -> Fresh1 {
   match em { Emit(b, n, l, ss, k) -> Fresh1("L" <> int.to_string(n), Emit(b, n + 1, l, ss, k)) }
 }
 fn start_block(em: Emit, label: String) -> Emit {
-  match em { Emit(b, n, _, ss, k) -> Emit(buffer.push(b, label <> ":\n"), n, label, ss, k) }
+  match em { Emit(Written(b, ls), n, _, ss, k) -> Emit(Written(b, Cons(LnB(label), ls)), n, label, ss, k) }
 }
 fn label_of(em: Emit) -> AtLabel {
   match em { Emit(b, n, l, ss, k) -> AtLabel(l, Emit(b, n, l, ss, k)) }
@@ -481,8 +491,9 @@ fn names_before(xs: List(String), own: List(String)) -> List(String) {
 fn env_vals(env: List(EBind), acc: List(Val)) -> List(Val) {
   match env { Nil -> acc  Cons(EBind(_, v), rest) -> env_vals(rest, Cons(v, acc)) }
 }
-// A constant of the program (`@.sl.3`) is never collected: no root.
-fn with_root(v: String, acc: List(String)) -> List(String) { if string.byte_at(v, 0) == 64 { acc } else { Cons(v, acc) } }
+// A constant of the program (`@.sl.3`) is never collected: no root. A value
+// with two names, or both named and pending, is one root.
+fn with_root(v: String, acc: List(String)) -> List(String) { if string.byte_at(v, 0) == 64 || has(acc, v) { acc } else { Cons(v, acc) } }
 fn env_roots(env: List(EBind), acc: List(String)) -> List(String) {
   match env { Nil -> acc  Cons(EBind(_, Val(v, LPtr)), rest) -> env_roots(rest, with_root(v, acc))  Cons(_, rest) -> env_roots(rest, acc) }
 }
@@ -491,38 +502,145 @@ fn val_roots(vs: List(Val), acc: List(String)) -> List(String) {
 }
 // One root by `elya_gc_push`; more by one `elya_gc_reserve` and a store
 // each, dropped by one `elya_gc_drop` (spec 2026-12-12-elya-faster-roots:
-// a call per root each way was a third of the compiler's own time).
-fn push_roots(em: Emit, rs: List(String)) -> Emit {
+// a call per root each way was a third of the compiler's own time). `at`
+// names their place; the text goes before `out`.
+fn push_roots(rs: List(String), at: String, out: List(String)) -> List(String) {
   match rs {
-    Nil -> em
-    Cons(r, Nil) -> line(em, "call void @elya_gc_push(ptr " <> r <> ")")
-    _ -> match fresh(em) { Fresh1(b, em2) -> store_roots(line(em2, b <> " = call ptr @elya_gc_reserve(i64 " <> int.to_string(len_s(rs)) <> ")"), b, rs, 0) }
+    Nil -> out
+    Cons(r, Nil) -> Cons("  call void @elya_gc_push(ptr " <> r <> ")\n", out)
+    _ -> Cons("  " <> at <> " = call ptr @elya_gc_reserve(i64 " <> int.to_string(len_s(rs)) <> ")\n", store_roots(at, rs, 0, out))
   }
 }
-fn store_roots(em: Emit, b: String, rs: List(String), i: Int) -> Emit {
+fn store_roots(at: String, rs: List(String), i: Int, out: List(String)) -> List(String) {
   match rs {
-    Nil -> em
-    Cons(r, rest) -> if i == 0 { store_roots(line(em, "store ptr " <> r <> ", ptr " <> b), b, rest, 1) } else {
-      match fresh(em) { Fresh1(p, em2) -> store_roots(line(line(em2, p <> " = getelementptr ptr, ptr " <> b <> ", i64 " <> int.to_string(i)), "store ptr " <> r <> ", ptr " <> p), b, rest, i + 1) }
+    Nil -> out
+    Cons(r, rest) -> if i == 0 { Cons("  store ptr " <> r <> ", ptr " <> at <> "\n", store_roots(at, rest, 1, out)) } else {
+      let p = at <> "." <> int.to_string(i)
+      Cons("  " <> p <> " = getelementptr ptr, ptr " <> at <> ", i64 " <> int.to_string(i) <> "\n  store ptr " <> r <> ", ptr " <> p <> "\n", store_roots(at, rest, i + 1, out))
     }
   }
 }
 fn len_s(xs: List(String)) -> Int { match xs { Nil -> 0  Cons(_, rest) -> 1 + len_s(rest) } }
-fn pop_roots(em: Emit, rs: List(String)) -> Emit {
+fn pop_roots(rs: List(String), out: List(String)) -> List(String) {
   match rs {
-    Nil -> em
-    Cons(_, Nil) -> line(em, "call void @elya_gc_pop()")
-    _ -> line(em, "call void @elya_gc_drop(i64 " <> int.to_string(len_s(rs)) <> ")")
+    Nil -> out
+    Cons(_, Nil) -> Cons("  call void @elya_gc_pop()\n", out)
+    _ -> Cons("  call void @elya_gc_drop(i64 " <> int.to_string(len_s(rs)) <> ")\n", out)
   }
 }
+
+// ---- Only the roots still needed (spec 2026-12-23-elya-fewer-roots) -----------
+//
+// The emitter gives a call every pointer in scope. When a definition is
+// done, its lines are read backward with the values used after each, and a
+// call keeps the roots used after it, or by it when the runtime is called:
+// a function of the program roots its own parameters. Every branch goes
+// forward, so a label's values are known before the branches to it.
+//
+// A value is the number of its name `%t12` or `%p3`; the values are a list,
+// the greatest first. A word made of a pointer has the pointer's name in
+// its own (`%t12.w40`, `to_word`): its use is the pointer's.
+type LabT { LabTip, LabBin(Int, List(Int), LabT, LabT) }
+fn lab_put(t: LabT, k: Int, h: Int, v: List(Int)) -> LabT {
+  match t { LabTip -> LabBin(k, v, LabTip, LabTip)  LabBin(m, w, a, b) -> if h % 2 == 0 { LabBin(m, w, lab_put(a, k, h / 2, v), b) } else { LabBin(m, w, a, lab_put(b, k, h / 2, v)) } }
+}
+fn lab_at(t: LabT, k: Int, h: Int) -> Maybe(List(Int)) {
+  match t { LabTip -> No  LabBin(m, w, a, b) -> if m == k { Yes(w) } else { if h % 2 == 0 { lab_at(a, k, h / 2) } else { lab_at(b, k, h / 2) } } }
+}
+fn val_add(xs: List(Int), v: Int) -> List(Int) {
+  match xs { Nil -> Cons(v, Nil)  Cons(x, rest) -> if x > v { Cons(x, val_add(rest, v)) } else { if x == v { xs } else { Cons(v, xs) } } }
+}
+fn val_del(xs: List(Int), v: Int) -> List(Int) {
+  match xs { Nil -> Nil  Cons(x, rest) -> if x > v { Cons(x, val_del(rest, v)) } else { if x == v { rest } else { xs } } }
+}
+fn val_in(xs: List(Int), v: Int) -> Bool { match xs { Nil -> False  Cons(x, rest) -> if x > v { val_in(rest, v) } else { x == v } } }
+fn val_join(xs: List(Int), ys: List(Int)) -> List(Int) {
+  match xs { Nil -> ys  Cons(x, xr) -> match ys { Nil -> xs  Cons(y, yr) -> if x == y { Cons(x, val_join(xr, yr)) } else { if x > y { Cons(x, val_join(xr, ys)) } else { Cons(y, val_join(xs, yr)) } } } }
+}
+fn digits_at(s: String, i: Int, n: Int) -> Int {
+  if i >= string.length(s) { n } else { let c = string.byte_at(s, i)  if c >= 48 && c <= 57 { digits_at(s, i + 1, n * 10 + c - 48) } else { n } }
+}
+// The value named at the `%` at `i`; -1 for another name (`%clo`, `%L4`).
+fn value_at(s: String, i: Int) -> Int {
+  if i + 2 >= string.length(s) { 0 - 1 } else {
+    let c = string.byte_at(s, i + 1)
+    let d = string.byte_at(s, i + 2)
+    if (c == 116 || c == 112) && d >= 48 && d <= 57 { digits_at(s, i + 2, 0) * 2 + (if c == 112 { 1 } else { 0 }) } else { 0 - 1 }
+  }
+}
+fn uses(s: String, i: Int, live: List(Int)) -> List(Int) {
+  if i >= string.length(s) { live } else {
+    if string.byte_at(s, i) != 37 { uses(s, i + 1, live) } else {
+      let v = value_at(s, i)
+      uses(s, i + 2, if v < 0 { live } else { val_add(live, v) })
+    }
+  }
+}
+// What is live at the labels a branch goes to; `No` when one is not after it.
+fn at_targets(s: String, i: Int, labs: LabT, live: List(Int)) -> Maybe(List(Int)) {
+  if i + 1 >= string.length(s) { Yes(live) } else {
+    if string.byte_at(s, i) == 37 && string.byte_at(s, i + 1) == 76 {
+      let k = digits_at(s, i + 2, 0)
+      match lab_at(labs, k, k) { No -> No  Yes(w) -> at_targets(s, i + 2, labs, val_join(live, w)) }
+    } else { at_targets(s, i + 1, labs, live) }
+  }
+}
+fn starts2(s: String, a: Int, b: Int) -> Bool { string.length(s) > 2 && string.byte_at(s, 0) == a && string.byte_at(s, 1) == b }
+// Live before a line, given live after it.
+fn before(s: String, labs: LabT, live: List(Int)) -> Maybe(List(Int)) {
+  if starts2(s, 98, 114) { match at_targets(s, 2, labs, Nil) { No -> No  Yes(l) -> Yes(uses(s, 2, l)) } } else {
+    if starts2(s, 114, 101) || starts2(s, 117, 110) { Yes(uses(s, 2, Nil)) } else {
+      if starts2(s, 37, 116) { let d = value_at(s, 0)  Yes(uses(s, 2, if d < 0 { live } else { val_del(live, d) })) } else { Yes(uses(s, 0, live)) }
+    }
+  }
+}
+fn needed(rs: List(String), live: List(Int)) -> List(String) {
+  match rs { Nil -> Nil  Cons(r, rest) -> { let v = value_at(r, 0)  if v < 0 || val_in(live, v) { Cons(r, needed(rest, live)) } else { needed(rest, live) } } }
+}
+fn call_text(rs: List(String), at: String, v: String, call: String, out: List(String)) -> List(String) {
+  push_roots(rs, at, Cons("  " <> (if v == "" { call } else { v <> " = " <> call }) <> "\n", pop_roots(rs, out)))
+}
+// The lines, last first, as text in order; `No` when the roots must stay.
+fn fewer(ls: List(Ln), live: List(Int), labs: LabT, out: List(String)) -> Maybe(List(String)) {
+  match ls {
+    Nil -> Yes(out)
+    Cons(LnH(_), _) -> No
+    Cons(LnB(l), rest) -> { let k = digits_at(l, 1, 0)  fewer(rest, live, lab_put(labs, k, k, live), Cons(l <> ":\n", out)) }
+    Cons(LnT(s), rest) -> match before(s, labs, live) { No -> No  Yes(l) -> fewer(rest, l, labs, Cons("  " <> s <> "\n", out)) }
+    Cons(LnC(rs, at, v, call), rest) -> {
+      let after = if v == "" { live } else { val_del(live, value_at(v, 0)) }
+      let all = uses(call, 0, after)
+      // `call tailcc`: a function of the program.
+      let kept = needed(rs, if string.byte_at(call, 5) == 116 { after } else { all })
+      fewer(rest, all, labs, call_text(kept, at, v, call, out))
+    }
+  }
+}
+fn as_written(ls: List(Ln), out: List(String)) -> List(String) {
+  match ls {
+    Nil -> out
+    Cons(LnT(s), rest) -> as_written(rest, Cons("  " <> s <> "\n", out))
+    Cons(LnH(s), rest) -> as_written(rest, Cons("  " <> s <> "\n", out))
+    Cons(LnB(l), rest) -> as_written(rest, Cons(l <> ":\n", out))
+    Cons(LnC(rs, at, v, call), rest) -> as_written(rest, call_text(rs, at, v, call, out))
+  }
+}
+// A definition's end: its lines go to the text.
+fn end_fn(o: Written, direct: Bool) -> Written {
+  match o { Written(b, ls) -> Written(buffer.push(push_pieces(b, match if direct { fewer(ls, Nil, LabTip, Nil) } else { No } { Yes(t) -> t  No -> as_written(ls, Nil) }), "}\n\n"), Nil) }
+}
+fn text_out(o: Written, s: String) -> Written { match o { Written(b, ls) -> Written(buffer.push(b, s), ls) } }
+
 fn roots(env: List(EBind), pend: List(Val), args: List(Val)) -> List(String) {
   val_roots(args, val_roots(pend, env_roots(env, Nil)))
 }
 // A call that may allocate, its result `t` (a void call when `LNone`).
 fn rooted(em: Emit, rs: List(String), call: String, t: LTy) -> Gotv {
-  match t {
-    LNone -> Gotv(Val("0", LI64), pop_roots(line(push_roots(em, rs), call), rs))
-    _ -> match fresh(push_roots(em, rs)) { Fresh1(v, em2) -> Gotv(Val(v, t), pop_roots(line(em2, v <> " = " <> call), rs)) }
+  match fresh(em) {
+    Fresh1(at, em1) -> match t {
+      LNone -> Gotv(Val("0", LI64), put_line(em1, LnC(rs, at, "", call)))
+      _ -> match fresh(em1) { Fresh1(v, em2) -> Gotv(Val(v, t), put_line(em2, LnC(rs, at, v, call))) }
+    }
   }
 }
 
@@ -678,8 +796,8 @@ fn builtin(cx: ECx, env: List(EBind), pend: List(Val), n: String, args: List(CEx
   if n == "int.to_string" { rooted(em, roots(env, pend, vs), "call ptr @elya_int_to_string(i64 " <> stag(cx) <> ", i64 " <> a <> ")", LPtr) } else {
   if n == "io.println" { rooted(em, roots(env, pend, vs), "call void @elya_println(ptr " <> a <> ")", LNone) } else {
   if n == "io.eprintln" { rooted(em, roots(env, pend, vs), "call void @elya_eprintln(ptr " <> a <> ")", LNone) } else {
-  if n == "string.length" { assign(em, "call i64 @elya_str_length(ptr " <> a <> ")", LI64) } else {
-  if n == "string.byte_at" { assign(em, "call i64 @elya_str_byte_at(ptr " <> a <> ", i64 " <> b <> ")", LI64) } else {
+  if n == "string.length" { assign(em, "call i64 @elya_in_length(ptr " <> a <> ")", LI64) } else {
+  if n == "string.byte_at" { assign(em, "call i64 @elya_in_byte_at(ptr " <> a <> ", i64 " <> b <> ")", LI64) } else {
   if n == "string.slice" { rooted(em, roots(env, pend, vs), "call ptr @elya_str_slice(i64 " <> stag(cx) <> ", ptr " <> a <> ", i64 " <> b <> ", i64 " <> vtext(nth(vs, 2)) <> ")", LPtr) } else {
   if n == "int.wrapping_add" { assign(em, "add i64 " <> a <> ", " <> b, LI64) } else {
   if n == "int.wrapping_sub" { assign(em, "sub i64 " <> a <> ", " <> b, LI64) } else {
@@ -967,9 +1085,11 @@ fn io_data(cx: ECx, rs: List(String), n: String, args: List(CExpr), t: Ty, vs: L
   let st = stag(cx)
   if n == "array.new" { rooted(em, rs, if packed_w(elem_of(t)) == 8 { "call ptr @elya_array_new(i64 " <> array_tag(cx, t) <> ")" } else { "call ptr @elya_array_new_w(i64 " <> array_tag(cx, t) <> ", i64 " <> int.to_string(packed_w(elem_of(t))) <> ")" }, LPtr) } else {
   if n == "array.push" { match to_word(em, nth(vs, 1)) { Gotv(Val(w, _), em2) -> rooted(em2, rs, if packed_w(elem_of(arg_ty(args))) == 8 { "call ptr @elya_array_push(ptr " <> a <> ", i64 " <> w <> ")" } else { "call ptr @elya_array_push_w(ptr " <> a <> ", i64 " <> w <> ", i64 " <> int.to_string(packed_w(elem_of(arg_ty(args)))) <> ")" }, LPtr) } } else {
-  if n == "array.set" { match to_word(em, nth(vs, 2)) { Gotv(Val(w, _), em2) -> rooted(em2, rs, if packed_w(elem_of(arg_ty(args))) == 8 { "call ptr @elya_array_set(ptr " <> a <> ", i64 " <> b <> ", i64 " <> w <> ")" } else { "call ptr @elya_array_set_w(ptr " <> a <> ", i64 " <> b <> ", i64 " <> w <> ", i64 " <> int.to_string(packed_w(elem_of(arg_ty(args)))) <> ")" }, LPtr) } } else {
-  if n == "array.get" { match assign(em, if packed_w(elem_of(arg_ty(args))) == 8 { "call i64 @elya_array_get(ptr " <> a <> ", i64 " <> b <> ")" } else { "call i64 @elya_array_get_w(ptr " <> a <> ", i64 " <> b <> ", i64 " <> int.to_string(packed_w(elem_of(arg_ty(args)))) <> ")" }, LI64) { Gotv(Val(w, _), em2) -> from_word(em2, w, lt_of(t)) } } else {
-  if n == "array.length" || n == "buffer.length" { assign(em, "call i64 @elya_array_length(ptr " <> a <> ")", LI64) } else {
+  if n == "array.set" { match to_word(em, nth(vs, 2)) { Gotv(Val(w, _), em2) -> if lt_of(elem_of(arg_ty(args))) != LPtr {
+    assign(em2, "call ptr @elya_in_set" <> int.to_string(packed_w(elem_of(arg_ty(args)))) <> "(ptr " <> a <> ", i64 " <> b <> ", i64 " <> w <> ")", LPtr)
+  } else { rooted(em2, rs, if packed_w(elem_of(arg_ty(args))) == 8 { "call ptr @elya_array_set(ptr " <> a <> ", i64 " <> b <> ", i64 " <> w <> ")" } else { "call ptr @elya_array_set_w(ptr " <> a <> ", i64 " <> b <> ", i64 " <> w <> ", i64 " <> int.to_string(packed_w(elem_of(arg_ty(args)))) <> ")" }, LPtr) } } } else {
+  if n == "array.get" { match assign(em, if packed_w(elem_of(arg_ty(args))) == 8 { "call i64 @elya_in_get8(ptr " <> a <> ", i64 " <> b <> ")" } else { "call i64 @elya_in_get" <> int.to_string(packed_w(elem_of(arg_ty(args)))) <> "(ptr " <> a <> ", i64 " <> b <> ")" }, LI64) { Gotv(Val(w, _), em2) -> from_word(em2, w, lt_of(t)) } } else {
+  if n == "array.length" || n == "buffer.length" { assign(em, "call i64 @elya_in_length(ptr " <> a <> ")", LI64) } else {
   if n == "buffer.new" { rooted(em, rs, "call ptr @elya_buffer_new(i64 " <> st <> ")", LPtr) } else {
   if n == "buffer.push" { rooted(em, rs, "call ptr @elya_buffer_push(i64 " <> st <> ", ptr " <> a <> ", ptr " <> b <> ")", LPtr) } else {
   if n == "buffer.finish" { rooted(em, rs, "call ptr @elya_buffer_finish(i64 " <> st <> ", ptr " <> a <> ")", LPtr) } else {
@@ -1052,7 +1172,7 @@ fn emit(cx: ECx, env: List(EBind), pend: List(Val), e: CExpr, em: Emit) -> Gotv 
       KResume(v) -> match emit(cx, env, pend, unmulti(v), em) {
         Gotv(val, em2) -> match resume_start(cx, env, val, No, is_multi_arg(v), roots(env, pend, Cons(val, Nil)), em2) {
           Resumed(w, rk, rc, rp, em3) -> match rooted(em3, roots(env, pend, Nil), "call tailcc i64 " <> rc <> "(i64 " <> w <> ", ptr " <> rk <> ")", LI64) {
-            Gotv(Val(r, _), em4) -> from_word(line(em4, "store ptr " <> rp <> ", ptr @elya_current_handler"), r, lt_of(t))
+            Gotv(Val(r, _), em4) -> from_word(line_h(em4, "store ptr " <> rp <> ", ptr @elya_current_handler"), r, lt_of(t))
           }
         }
       }
@@ -1259,7 +1379,10 @@ fn len_vals(vs: List(Val), n: Int) -> Int { match vs { Nil -> n  Cons(_, rest) -
 fn to_word(em: Emit, v: Val) -> Gotv {
   match v {
     Val(x, LI1) -> assign(em, "zext i1 " <> x <> " to i64", LI64)
-    Val(x, LPtr) -> assign(em, "ptrtoint ptr " <> x <> " to i64", LI64)
+    // Named after the pointer, whose root the word needs (`fewer`).
+    Val(x, LPtr) -> if string.byte_at(x, 0) != 37 { assign(em, "ptrtoint ptr " <> x <> " to i64", LI64) } else {
+      match fresh(em) { Fresh1(v, em2) -> { let w = x <> ".w" <> int.to_string(digits_at(v, 2, 0))  Gotv(Val(w, LI64), line(em2, w <> " = ptrtoint ptr " <> x <> " to i64")) } }
+    }
     Val(x, t) -> Gotv(Val(x, t), em)
   }
 }
@@ -1392,9 +1515,9 @@ fn header(ps: List(CParam), i: Int, text: String, env: List(EBind)) -> Hdr {
 fn define(cx: ECx, name: String, text: String, r: LTy, env: List(EBind), body: CExpr, pre: List(String), em: Emit) -> Emit {
   match em {
     Emit(b, k, _, mx, sk) -> {
-      let em2 = lines(Emit(buffer.push(b, "define tailcc " <> lt_text(r) <> " @" <> name <> "(" <> text <> ") {\nentry:\n"), k, "entry", mx, sk), pre)
+      let em2 = lines(Emit(text_out(b, "define tailcc " <> lt_text(r) <> " @" <> name <> "(" <> text <> ") {\nentry:\n"), k, "entry", mx, sk), pre)
       match emit_tail(cx, env, body, em2, r) {
-        Emit(b2, k2, l2, mx2, sk2) -> Emit(buffer.push(b2, "}\n\n"), k2, l2, mx2, sk2)
+        Emit(b2, k2, l2, mx2, sk2) -> Emit(end_fn(b2, True), k2, l2, mx2, sk2)
       }
     }
   }
@@ -1402,9 +1525,9 @@ fn define(cx: ECx, name: String, text: String, r: LTy, env: List(EBind), body: C
 fn define_mode(cx: ECx, name: String, text: String, r: LTy, env: List(EBind), body: CExpr, pre: List(String), em: Emit, mode: TMode) -> Emit {
   match em {
     Emit(b, k, _, mx, sk) -> {
-      let em2 = lines(Emit(buffer.push(b, "define tailcc " <> lt_text(r) <> " @" <> name <> "(" <> text <> ") {\nentry:\n"), k, "entry", mx, sk), pre)
+      let em2 = lines(Emit(text_out(b, "define tailcc " <> lt_text(r) <> " @" <> name <> "(" <> text <> ") {\nentry:\n"), k, "entry", mx, sk), pre)
       match tail_by(cx, env, body, em2, mode) {
-        Emit(b2, k2, l2, mx2, sk2) -> Emit(buffer.push(b2, "}\n\n"), k2, l2, mx2, sk2)
+        Emit(b2, k2, l2, mx2, sk2) -> Emit(end_fn(b2, False), k2, l2, mx2, sk2)
       }
     }
   }
@@ -1480,8 +1603,8 @@ fn drain_jobs(cx: ECx, em: Emit) -> Emit {
         Hdr2(text, args) -> match em2 {
           // A CPS function's wrapper passes the continuation on.
           Emit(b, k, l, mx, sk) -> if is_cps(cx, f) {
-            drain_jobs(cx, Emit(buffer.push(b, "define tailcc i64 @elya$wrap." <> f <> "(" <> text <> ", ptr %k) {\nentry:\n  %r = musttail call tailcc i64 @elya." <> f <> "(" <> arg_list(rev_onto(rev(args), Cons(Val("%k", LPtr), Nil))) <> ")\n  ret i64 %r\n}\n\n"), k, l, mx, sk))
-          } else { drain_jobs(cx, Emit(buffer.push(b, "define tailcc " <> lt_text(r) <> " @elya$wrap." <> f <> "(" <> text <> ") {\nentry:\n  %r = musttail call tailcc " <> lt_text(r) <> " @elya." <> f <> "(" <> arg_list(args) <> ")\n  ret " <> lt_text(r) <> " %r\n}\n\n"), k, l, mx, sk)) }
+            drain_jobs(cx, Emit(text_out(b, "define tailcc i64 @elya$wrap." <> f <> "(" <> text <> ", ptr %k) {\nentry:\n  %r = musttail call tailcc i64 @elya." <> f <> "(" <> arg_list(rev_onto(rev(args), Cons(Val("%k", LPtr), Nil))) <> ")\n  ret i64 %r\n}\n\n"), k, l, mx, sk))
+          } else { drain_jobs(cx, Emit(text_out(b, "define tailcc " <> lt_text(r) <> " @elya$wrap." <> f <> "(" <> text <> ") {\nentry:\n  %r = musttail call tailcc " <> lt_text(r) <> " @elya." <> f <> "(" <> arg_list(args) <> ")\n  ret " <> lt_text(r) <> " %r\n}\n\n"), k, l, mx, sk)) }
         }
       }
     }
@@ -1517,8 +1640,27 @@ fn emit_strs(tag: String, ss: List(SConst), b: Buffer) -> Buffer {
     }
   }
 }
+// The reads of a string's and an array's words, and an array's writes of
+// what is not a pointer, in the program's own code (spec
+// 2026-12-23-elya-inline-access). Out of range they call the runtime's,
+// which stops the program by name.
+fn in_line() -> String {
+  "define internal i64 @elya_in_length(ptr %a) alwaysinline {\n  %p = getelementptr i64, ptr %a, i64 1\n  %n = load i64, ptr %p\n  ret i64 %n\n}\n" <>
+  in_fn("i64 @elya_in_byte_at(ptr %a, i64 %i)", "  %b = getelementptr i64, ptr %a, i64 2\n  %p = getelementptr i8, ptr %b, i64 %i\n  %v = load i8, ptr %p\n  %w = zext i8 %v to i64\n  ret i64 %w\n", "call i64 @elya_str_byte_at(ptr %a, i64 %i)") <>
+  in_fn("i64 @elya_in_get8(ptr %a, i64 %i)", in_at("i64") <> "  %w = load i64, ptr %p\n  ret i64 %w\n", "call i64 @elya_array_get(ptr %a, i64 %i)") <>
+  in_fn("i64 @elya_in_get4(ptr %a, i64 %i)", in_at("i32") <> "  %v = load i32, ptr %p\n  %w = zext i32 %v to i64\n  ret i64 %w\n", "call i64 @elya_array_get(ptr %a, i64 %i)") <>
+  in_fn("i64 @elya_in_get2(ptr %a, i64 %i)", in_at("i16") <> "  %v = load i16, ptr %p\n  %w = zext i16 %v to i64\n  ret i64 %w\n", "call i64 @elya_array_get(ptr %a, i64 %i)") <>
+  in_fn("ptr @elya_in_set8(ptr %a, i64 %i, i64 %x)", in_at("i64") <> "  store i64 %x, ptr %p\n  ret ptr %a\n", "call i64 @elya_array_get(ptr %a, i64 %i)") <>
+  in_fn("ptr @elya_in_set4(ptr %a, i64 %i, i64 %x)", in_at("i32") <> "  %v = trunc i64 %x to i32\n  store i32 %v, ptr %p\n  ret ptr %a\n", "call i64 @elya_array_get(ptr %a, i64 %i)") <>
+  in_fn("ptr @elya_in_set2(ptr %a, i64 %i, i64 %x)", in_at("i16") <> "  %v = trunc i64 %x to i16\n  store i16 %v, ptr %p\n  ret ptr %a\n", "call i64 @elya_array_get(ptr %a, i64 %i)")
+}
+fn in_at(t: String) -> String { "  %b = getelementptr i64, ptr %a, i64 3\n  %p = getelementptr " <> t <> ", ptr %b, i64 %i\n" }
+// A length is not negative, so one unsigned comparison is both checks.
+fn in_fn(head: String, ok: String, stop: String) -> String {
+  "define internal " <> head <> " alwaysinline {\n  %lp = getelementptr i64, ptr %a, i64 1\n  %n = load i64, ptr %lp\n  %in = icmp ult i64 %i, %n\n  br i1 %in, label %ok, label %out\nok:\n" <> ok <> "out:\n  %s = " <> stop <> "\n  unreachable\n}\n"
+}
 fn prelude() -> String {
-  "; The back end in Elya, stage B6.\n" <>
+  "; The back end in Elya, stage B6.\n" <> in_line() <>
   "declare ptr @elya_alloc(i64)\n" <>
   "declare i64 @elya_eq(ptr, ptr, i64, i64)\n" <>
   "declare void @elya_match_fail()\n" <>
@@ -2233,7 +2375,7 @@ fn any_cps_lambda(xs: List(CExpr)) -> Bool { match xs { Nil -> False  Cons(x, re
 
 // ---- CPS emission ---------------------------------------------------------------
 
-fn raw(em: Emit, s: String) -> Emit { match em { Emit(b, n, l, ss, k) -> Emit(buffer.push(b, s), n, l, ss, k) } }
+fn raw(em: Emit, s: String) -> Emit { match em { Emit(b, n, l, ss, k) -> Emit(text_out(b, s), n, l, ss, k) } }
 // A value given to a continuation: `code = k[1]; musttail code(word, k)`.
 fn return_to(em: Emit, k: Val, v: Val) -> Emit {
   match to_word(em, v) {
@@ -2353,7 +2495,7 @@ fn load_as(em: Emit, obj: String, i: Int, name: String) -> Emit {
 fn perform(cx: ECx, env: List(EBind), eff: String, op: String, vs: List(Val), em: Emit) -> Emit {
   match rooted(em, roots(env, Nil, vs), "call ptr @elya_alloc(i64 4)", LPtr) {
     Gotv(Val(c, _), em2) -> match fresh(store_fields(line(em2, "store i64 " <> int.to_string(cont_tag(cx)) <> ", ptr " <> c), c, Cons(lookup(env, "$kont"), Nil), 1)) {
-      Fresh1(h, em3) -> match label_of(line(em3, h <> " = load ptr, ptr @elya_current_handler")) {
+      Fresh1(h, em3) -> match label_of(line_h(em3, h <> " = load ptr, ptr @elya_current_handler")) {
         AtLabel(l0, em4) -> match new_label(em4) {
           Fresh1(find, em5) -> match new_label(em5) {
             Fresh1(none, em6) -> match new_label(em6) {
@@ -2396,8 +2538,8 @@ fn perform(cx: ECx, env: List(EBind), eff: String, op: String, vs: List(Val), em
 // A direct handle: its frame made current around a nested call of its body.
 fn emit_handle(cx: ECx, env: List(EBind), pend: List(Val), body: CExpr, cs: List(CClause), ret: Maybe(CRet), t: Ty, em: Emit) -> Gotv {
   match handler_frame(cx, env, pend, False, body, cs, ret, Val("0", LI64), em) {
-    HFrame(fr, oh, hn, em5) -> match rooted(line(em5, "store ptr " <> fr <> ", ptr @elya_current_handler"), roots(env, pend, Nil), "call tailcc i64 " <> hn <> ".body(ptr " <> fr <> ")", LI64) {
-      Gotv(Val(hb, _), em6) -> from_word(line(em6, "store ptr " <> oh <> ", ptr @elya_current_handler"), hb, lt_of(t))
+    HFrame(fr, oh, hn, em5) -> match rooted(line_h(em5, "store ptr " <> fr <> ", ptr @elya_current_handler"), roots(env, pend, Nil), "call tailcc i64 " <> hn <> ".body(ptr " <> fr <> ")", LI64) {
+      Gotv(Val(hb, _), em6) -> from_word(line_h(em6, "store ptr " <> oh <> ", ptr @elya_current_handler"), hb, lt_of(t))
     }
   }
 }
@@ -2406,7 +2548,7 @@ fn emit_handle(cx: ECx, env: List(EBind), pend: List(Val), body: CExpr, cs: List
 // clause or a clause.
 fn cps_handle(cx: ECx, env: List(EBind), body: CExpr, cs: List(CClause), ret: Maybe(CRet), em: Emit) -> Emit {
   match handler_frame(cx, env, Nil, True, body, cs, ret, lookup(env, "$kont"), em) {
-    HFrame(fr, _, hn, em5) -> match fresh(line(em5, "store ptr " <> fr <> ", ptr @elya_current_handler")) {
+    HFrame(fr, _, hn, em5) -> match fresh(line_h(em5, "store ptr " <> fr <> ", ptr @elya_current_handler")) {
       Fresh1(r, em6) -> line(line(em6, r <> " = musttail call tailcc i64 " <> hn <> ".body(ptr " <> fr <> ")"), "ret i64 " <> r)
     }
   }
@@ -2424,7 +2566,7 @@ fn handler_frame(cx: ECx, env: List(EBind), pend: List(Val), cps: Bool, body: CE
       let em2 = Emit(b, c, l, Mx(scs, Cons(HandJob(i, cps, body, cs, ret, saved, ty_of(body)), js), rws, lk, ws, FRows(sr, Cons(Row2(4 + n, cap_mask(saved, MB(Nil, 10, 16, 4))), hr), nk)), sk)
       match rooted(em2, roots(env, pend, Nil), "call ptr @elya_alloc(i64 " <> int.to_string(5 + n) <> ")", LPtr) {
         Gotv(Val(fr, _), em3) -> match fresh(line(em3, "store i64 " <> int.to_string(handler_base(cx) + i) <> ", ptr " <> fr)) {
-          Fresh1(oh, em4) -> HFrame(fr, oh, hn, store_fields(line(em4, oh <> " = load ptr, ptr @elya_current_handler"), fr, Cons(Val("ptrtoint (ptr " <> hn <> ".ret to i64)", LI64), Cons(next, Cons(Val("ptrtoint (ptr " <> hn <> ".tab to i64)", LI64), Cons(Val(oh, LPtr), cap_vals(saved))))), 1))
+          Fresh1(oh, em4) -> HFrame(fr, oh, hn, store_fields(line_h(em4, oh <> " = load ptr, ptr @elya_current_handler"), fr, Cons(Val("ptrtoint (ptr " <> hn <> ".ret to i64)", LI64), Cons(next, Cons(Val("ptrtoint (ptr " <> hn <> ".tab to i64)", LI64), Cons(Val(oh, LPtr), cap_vals(saved))))), 1))
         }
       }
     }
@@ -2538,7 +2680,7 @@ fn resume_start(cx: ECx, env: List(EBind), val: Val, next: Maybe(Val), mul: Bool
               Gotv(Val(rh, _), em8) -> match fresh(em8) {
                 Fresh1(rp, em9) -> {
                   let em10 = match next { No -> em9  Yes(k) -> store_fields(em9, rhf, Cons(k, Nil), 2) }
-                  Resumed(w, rk, rc, rp, line(store_fields(line(em10, rp <> " = load ptr, ptr @elya_current_handler"), rhf, Cons(Val(rp, LPtr), Nil), 4), "store ptr " <> rh <> ", ptr @elya_current_handler"))
+                  Resumed(w, rk, rc, rp, line(store_fields(line_h(em10, rp <> " = load ptr, ptr @elya_current_handler"), rhf, Cons(Val(rp, LPtr), Nil), 4), "store ptr " <> rh <> ", ptr @elya_current_handler"))
                 }
               }
             }
@@ -2798,8 +2940,8 @@ pub fn emit_module(m0: CModule, static: Bool) -> String {
       let cx0 = ECx(sigs, cs, len_infos(cs, 0) + sites_fns(fs, 0), eff_cx(fs), Nil, static)
       let rall = reflect_all(cx0, ts, fs)
       let cx = match cx0 { ECx(a, b, c, d, _, f) -> ECx(a, b, c, d, match rall { RAll(_, ns) -> ns }, f) }
-      match emit_fns(cx, fs, Emit(buffer.new(), 0, "entry", Mx(Nil, Nil, Nil, 0, Nil, FRows(Nil, Nil, 0)), 0)) {
-        Emit(body, _, _, Mx(ss, _, rws, _, _, fr), _) -> buffer.finish(buffer.push(emit_strs(stag(cx), rev(ss), buffer.push(buffer.new(), prelude() <> extern_decls(fs) <> tables(cx, rev(rws), fr))), buffer.finish(body) <> entry(cx, match sig_of(sigs, "main") { ESig(_, _, r) -> r }, main_kind(fs), match rall { RAll(rf, _) -> rf })))
+      match emit_fns(cx, fs, Emit(Written(buffer.new(), Nil), 0, "entry", Mx(Nil, Nil, Nil, 0, Nil, FRows(Nil, Nil, 0)), 0)) {
+        Emit(Written(body, _), _, _, Mx(ss, _, rws, _, _, fr), _) -> buffer.finish(buffer.push(emit_strs(stag(cx), rev(ss), buffer.push(buffer.new(), prelude() <> extern_decls(fs) <> tables(cx, rev(rws), fr))), buffer.finish(body) <> entry(cx, match sig_of(sigs, "main") { ESig(_, _, r) -> r }, main_kind(fs), match rall { RAll(rf, _) -> rf })))
       }
     }
   }

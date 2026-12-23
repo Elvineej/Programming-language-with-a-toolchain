@@ -1,0 +1,5 @@
+// A read past the end of an array of Float32 stops by name (spec 2026-12-23-elya-inline-access).
+pub fn main() / {IO} -> Unit {
+  io.println("before")
+  io.println(float32.to_string(array.get(array.push(array.new(), float32.of_float(1.0)), 1)))
+}

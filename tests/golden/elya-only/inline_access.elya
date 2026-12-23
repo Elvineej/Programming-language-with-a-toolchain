@@ -1,0 +1,18 @@
+// Reads and writes of arrays of each width, and of a string's bytes, are in
+// the program's own code (spec 2026-12-23-elya-inline-access).
+fn fill(a: Array(Float32), i: Int) -> Array(Float32) { if i == 5 { a } else { fill(array.push(a, float32.of_float(float.of_int(i) *. 1.5)), i + 1) } }
+fn fill16(a: Array(Float16), i: Int) -> Array(Float16) { if i == 5 { a } else { fill16(array.push(a, float16.of_float(float.of_int(i) *. 0.5)), i + 1) } }
+fn ints(a: Array(Int), i: Int) -> Array(Int) { if i == 5 { a } else { ints(array.push(a, 0 - i), i + 1) } }
+fn bools(a: Array(Bool), i: Int) -> Array(Bool) { if i == 5 { a } else { bools(array.push(a, i % 2 == 0), i + 1) } }
+fn bytes(s: String, i: Int, acc: Int) -> Int { if i == string.length(s) { acc } else { bytes(s, i + 1, acc * 3 + string.byte_at(s, i)) } }
+pub fn main() / {IO} -> Unit {
+  let a = array.set(fill(array.new(), 0), 4, float32.of_float(0.0 -. 2.5))
+  io.println(float32.to_string(array.get(a, 0)) <> " " <> float32.to_string(array.get(a, 3)) <> " " <> float32.to_string(array.get(a, 4)))
+  let b = array.set(fill16(array.new(), 0), 0, float16.of_float(0.0 -. 8.0))
+  io.println(float16.to_string(array.get(b, 0)) <> " " <> float16.to_string(array.get(b, 1)) <> " " <> float16.to_string(array.get(b, 4)))
+  let c = array.set(ints(array.new(), 0), 2, 0 - 9223372036854775807)
+  io.println(int.to_string(array.get(c, 1)) <> " " <> int.to_string(array.get(c, 2)) <> " " <> int.to_string(array.length(c)))
+  let d = array.set(bools(array.new(), 0), 1, True)
+  io.println(if array.get(d, 1) && !array.get(d, 3) { "bools" } else { "wrong" })
+  io.println(int.to_string(bytes("héllo", 0, 0)))
+}

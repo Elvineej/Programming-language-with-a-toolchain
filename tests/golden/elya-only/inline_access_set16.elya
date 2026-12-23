@@ -1,0 +1,5 @@
+// A write before an array of Float16 stops by name (spec 2026-12-23-elya-inline-access).
+pub fn main() / {IO} -> Unit {
+  io.println("before")
+  io.println(int.to_string(array.length(array.set(array.push(array.new(), float16.of_float(1.0)), 0 - 1, float16.of_float(2.0)))))
+}

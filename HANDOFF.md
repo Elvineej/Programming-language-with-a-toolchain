@@ -26,6 +26,9 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   and the collector are faster (spec 2026-12-23-elya-faster-collector): the compiler
   builds itself in 30 s (was 40), with `--quick` in 8 (was 14). Pending effect inclusions wake
   when their rows change (spec 2026-12-23-elya-inclusions-wake); every `scale.sh` shape is in bound.
+  A call roots only the values used after it (spec 2026-12-23-elya-fewer-roots). Array
+  and string reads are inlined (spec 2026-12-23-elya-inline-access). Seen and not done: a
+  `Vector` is boxed at each call.
 - **Existential types** (spec 2026-12-23-elya-existential-types): `type Drawable = any(Area, Show)`,
   expanded after linking (`selfhost/exists.elya`) into closures and instances.
 - **Must types** (spec 2026-12-23-elya-must-types): `must type File`, used on every path
