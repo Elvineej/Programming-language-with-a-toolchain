@@ -171,7 +171,7 @@ fn made(o: Opts, quiet: Bool, dump: Bool, check: Bool) -> Made {
                       let rt = runtime_object(runtime)
                       let status = io.run("clang\n-w\n" <> (if has_flag(2, "--quick") { "-O0" } else { "-O2" }) <> "\n" <> ll <> "\n" <> (if rt == "" { runtime <> "/runtime.c" } else { rt }) <> "\n-o\n" <> out <> link_flags(io.os()))
                       if status == 0 { if quiet { Made(0, held) } else { io.println("built " <> out)
-                        Made(0, "") } } else { io.eprintln("elya: build: clang exited " <> int.to_string(status))
+                        Made(0, "") } } else { io.eprintln("elya: build: clang exited " <> int.to_string(status) <> (if io.os() == "windows" { "\nelya: if clang cannot find `stdio.h` or a linker, install Visual Studio's C++ Build Tools (docs/try-elya.md)" } else { "" }))
                         Made(1, "") }
                     }
                   }

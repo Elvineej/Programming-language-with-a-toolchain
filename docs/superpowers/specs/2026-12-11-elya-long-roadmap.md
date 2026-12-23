@@ -7,6 +7,10 @@ becomes its own spec when its turn comes, and lands as every slice does.
 
 ## Order (decided by the maintainer, 2026-12-11)
 
+**2026-12-23, the maintainer:** what is open in phases 4 and 5 first; then phase 6
+from the item that takes longest to build; then v0.2.0. This replaces "fastest
+first" for phase 6.
+
 1. **Self-hosting finished**: Rust retired (spec 2026-11-28-elya-retiring-
    rust), with the driver parity items: stderr, `run --record`/`--replay`,
    the board targets, the `--dump` passes.

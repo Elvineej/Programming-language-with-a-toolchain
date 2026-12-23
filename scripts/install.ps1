@@ -77,7 +77,38 @@ if (-not (($userPath -split ';') -contains $bin)) {
 }
 $env:Path = "$env:Path;$bin"
 
-if (-not (Get-Command clang -ErrorAction SilentlyContinue)) {
-    Say 'note: clang is not on your PATH; install LLVM (winget install LLVM.LLVM) before building programs'
+# LLVM's installer, run by winget, does not put clang on the PATH.
+$llvm = Join-Path $env:ProgramFiles 'LLVM\bin'
+if (-not (Get-Command clang -ErrorAction SilentlyContinue) -and (Test-Path (Join-Path $llvm 'clang.exe'))) {
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if (-not (($userPath -split ';') -contains $llvm)) {
+        [Environment]::SetEnvironmentVariable('Path', "$userPath;$llvm", 'User')
+        Say "added $llvm (clang) to your user PATH (open a new terminal to use it)"
+    }
+    $env:Path = "$env:Path;$llvm"
 }
-Say "ready: run 'elya run hello.elya'"
+
+# clang alone is not enough on Windows: the C headers and libraries come with
+# Visual Studio's Build Tools. So build a program and see.
+function Test-Clang {
+    $ErrorActionPreference = 'Continue'  # clang's stderr is not this script's failure
+    $dir = Join-Path ([IO.Path]::GetTempPath()) ("elya-clang-" + [Guid]::NewGuid())
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    try {
+        $c = Join-Path $dir 't.c'
+        Set-Content -Path $c -Encoding ascii -Value "#include <stdio.h>`nint main(void) { return puts(`"ok`") < 0; }"
+        & clang $c -o (Join-Path $dir 't.exe') 2>&1 | Out-Null
+        return ($LASTEXITCODE -eq 0)
+    } catch { return $false } finally { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+if (-not (Get-Command clang -ErrorAction SilentlyContinue)) {
+    Say 'NOT READY: clang is missing. Install LLVM, then run this script again:'
+    Say '  winget install LLVM.LLVM'
+} elseif (-not (Test-Clang)) {
+    Say 'NOT READY: clang cannot build a C program here. On Windows it needs the C++ Build Tools (free, a few GB):'
+    Say '  winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"'
+    Say 'then run this script again.'
+} else {
+    Say "ready: run 'elya run hello.elya'"
+}

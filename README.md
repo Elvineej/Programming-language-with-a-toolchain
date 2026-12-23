@@ -17,9 +17,18 @@ implement. Design specs and implementation plans live under
 
 ## Install
 
-Elya compiles to native code through clang, so install LLVM first
-(`winget install LLVM.LLVM` on Windows, `apt install clang lld` on
-Debian/Ubuntu), then:
+New here? [Try Elya](docs/try-elya.md) goes from nothing to your own program.
+
+Elya compiles to native code through clang, so install that first:
+`apt install clang lld` on Debian/Ubuntu; on Windows LLVM and the C++ Build
+Tools (the C headers and libraries clang needs there):
+
+```powershell
+winget install LLVM.LLVM
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+```
+
+Then:
 
 ```sh
 # Linux x86_64: installs to ~/.elya
@@ -39,10 +48,10 @@ Releases page and unzip it yourself.
 
 `editors/vscode` is an extension for `.elya` files: syntax colours, brackets
 and comments, `elya check`'s errors in the Problems panel when a file is
-opened or saved, and a ▷ button that runs the file. Package it with
-`sh scripts/vscode.sh` and install it with
-`code --install-extension elya-0.1.0.vsix` (or Extensions → … → Install from
-VSIX).
+opened or saved, and a ▷ button that runs the file. Download
+[elya-vscode.vsix](https://github.com/Elvineej/Programming-language-with-a-toolchain/releases/latest/download/elya-vscode.vsix)
+and install it from Extensions → … → Install from VSIX
+(`sh scripts/vscode.sh` packages it from the source).
 
 ## Use
 

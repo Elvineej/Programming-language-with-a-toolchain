@@ -155,6 +155,28 @@ jobs:
           echo "$out"
           case "$out" in "Hello, Elya!"*) ;; *) echo "the installed compiler did not run 01_hello"; exit 1 ;; esac
 
+      - name: The install script says when clang cannot build
+        run: |
+          for f in dist/*.tar.gz dist/*.zip; do [ -f "$f" ] && a="$f"; done
+          mkdir -p no-clang
+          if [ "$RUNNER_OS" = Windows ]; then
+            printf '@exit /b 1\r\n' > no-clang/clang.cmd
+            said="$(PATH="$PWD/no-clang:$PATH" ELYA_ARCHIVE="$(cygpath -w "$PWD/$a")" ELYA_HOME="$(cygpath -w "$RUNNER_TEMP/elya-installed")" \
+              pwsh -NoProfile -File scripts/install.ps1)"
+          else
+            printf '#!/bin/sh\nexit 1\n' > no-clang/clang && chmod +x no-clang/clang
+            said="$(PATH="$PWD/no-clang:$PATH" ELYA_ARCHIVE="$PWD/$a" ELYA_HOME="$RUNNER_TEMP/elya-installed" sh scripts/install.sh)"
+          fi
+          echo "$said"
+          case "$said" in *"NOT READY: clang cannot build"*) ;; *) echo "a broken clang was not reported"; exit 1 ;; esac
+
+      - name: The VS Code extension, for the release (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p vsix && sh scripts/vscode.sh "$PWD/vsix"
+          # One name for every version, so releases/latest/download finds it.
+          cp vsix/elya-*.vsix dist/elya-vscode.vsix
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.archive.outputs.name }}

@@ -1257,3 +1257,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-23: Refinement: conditions on functions and constructors, proved at compile time.
 - 2026-12-23: Sums of sizes in types: `Vec(n + m, a)`, vectors that know their length.
 - 2026-12-23: Generational collector: minor collections by keeping the marks; three write barriers.
+- 2026-12-23: For testers: `docs/try-elya.md`, installers that test clang, the extension in the release.

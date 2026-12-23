@@ -74,10 +74,21 @@ mv "$tmp/unpack/elya" "$HOME_DIR"
 rm -rf "$HOME_DIR.old"
 say "installed to $HOME_DIR"
 
-command -v clang > /dev/null || say "note: clang is not on your PATH; install it (e.g. apt install clang) before building programs"
+# clang needs the C library's headers and a linker too: build a program and see.
+works=no
+if command -v clang > /dev/null; then
+  check="$(mktemp -d)"
+  printf '#include <stdio.h>\nint main(void) { return puts("ok") < 0; }\n' > "$check/t.c"
+  if clang "$check/t.c" -o "$check/t" > /dev/null 2>&1; then works=yes; fi
+  rm -rf "$check"
+  [ "$works" = yes ] || say "NOT READY: clang cannot build a C program here; install the C library's headers and a linker (e.g. apt install clang lld libc6-dev)"
+else
+  say "NOT READY: clang is missing; install it (e.g. apt install clang lld)"
+fi
 
 case ":$PATH:" in
-  *":$HOME_DIR/bin:"*) say "ready: run 'elya run hello.elya'" ;;
+  *":$HOME_DIR/bin:"*) [ "$works" = no ] || say "ready: run 'elya run hello.elya'" ;;
   *) say "add Elya to your PATH, e.g. in ~/.profile:"
-     printf '\n  export PATH="%s/bin:$PATH"\n\n' "$HOME_DIR" ;;
+     printf '\n  export PATH="%s/bin:$PATH"\n\n' "$HOME_DIR"
+     [ "$works" = no ] || say "then it is ready: run 'elya run hello.elya'" ;;
 esac

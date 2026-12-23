@@ -5,6 +5,12 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
 
 ## State at handoff (updated 2026-12-23, an interactive session on `main`)
 
+- **The order now (the maintainer, 2026-12-23):** finish every open item of the
+  roadmap page's phases 4 and 5 (escape analysis, pinned memory, SIMD, incremental
+  compilation), then phase 6 (the research items) from the one that takes longest,
+  then release v0.2.0. **v0.2.0 is not tagged before that.**
+- **Testers**: `docs/try-elya.md`; the install scripts build a C program with clang
+  and say `NOT READY` and why; a release carries `elya-vscode.vsix`.
 - **Rust is retired (2026-12-19, spec 2026-12-19-elya-no-rust; the maintainer:
   "i dont want use it in rust i want it self host it like a normal laugage like
   python and rust", and yes to deleting all the Rust code).** The repository is
