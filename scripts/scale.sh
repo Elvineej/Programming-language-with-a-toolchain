@@ -77,10 +77,19 @@ for spec in "long_block check 2000" "long_block build 2000" "many_functions chec
     shape=$1 cmd=$2 size=$3
     gen "$shape" "$size"
     gen "$shape" $((2 * size))
-    t1=$(best "$cmd" "$shape-$size.elya")
-    t2=$(best "$cmd" "$shape-$((2 * size)).elya")
-    # t2 <= 3 * t1 + 150 ms (6 * t1 for chain)
+    # t2 <= 3 * t1 + 150 ms (6 * t1 for chain). Over it, both are measured
+    # again, up to twice: a real growth fails every time, a busy machine's
+    # one bad measure does not (chain does 4.6 times the instructions, and
+    # took 5.2 to 6.5 times the time over nine measures).
     k=3; [ "$shape" = chain ] && k=6
+    tries=0
+    while :; do
+        t1=$(best "$cmd" "$shape-$size.elya")
+        t2=$(best "$cmd" "$shape-$((2 * size)).elya")
+        tries=$((tries + 1))
+        [ "$t2" -le $((k * t1 + 150)) ] && break
+        [ $tries = 3 ] && break
+    done
     known=no
     case " $KNOWN " in *" $shape "*|*" $shape:$cmd "*) known=yes ;; esac
     if [ "$t2" -le $((k * t1 + 150)) ]; then

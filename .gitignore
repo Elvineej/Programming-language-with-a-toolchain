@@ -7,3 +7,4 @@
 
 # The runtime compiled once by `elya run` / `elya build` (runtime-<hash>.o)
 /runtime/runtime-*.o
+*.vsix
