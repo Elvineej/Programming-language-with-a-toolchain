@@ -1,0 +1,44 @@
+status 1 stdout 0 diagnostics 5240
+[31m[E0432] Error:[0m unknown class `Nothing`
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0many_types_refused.elya:9:1[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m9 │[0m [31mt[0m[31my[0m[31mp[0m[31me[0m[31m [0m[31mN[0m[31m [0m[31m=[0m[31m [0m[31ma[0m[31mn[0m[31my[0m[31m([0m[31mN[0m[31mo[0m[31mt[0m[31mh[0m[31mi[0m[31mn[0m[31mg[0m[31m)[0m
+ [38;5;240m  │[0m [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m           [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m no such class
+[38;5;246m───╯[0m
+[31m[E0444] Error:[0m `M` cannot have `Many`'s `fold`
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0many_types_refused.elya:8:1[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m8 │[0m [31mt[0m[31my[0m[31mp[0m[31me[0m[31m [0m[31mM[0m[31m [0m[31m=[0m[31m [0m[31ma[0m[31mn[0m[31my[0m[31m([0m[31mM[0m[31ma[0m[31mn[0m[31my[0m[31m)[0m
+ [38;5;240m  │[0m [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m          [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m `fold` has a type variable of its own
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: the type inside an `any` is not known, so each method takes one value of it, `fn fold(x: a, …)`, and gives it back alone or not at all; put `fold` in another class
+[38;5;246m───╯[0m
+[31m[E0444] Error:[0m `M` cannot have `Many`'s `many`
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0many_types_refused.elya:8:1[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m8 │[0m [31mt[0m[31my[0m[31mp[0m[31me[0m[31m [0m[31mM[0m[31m [0m[31m=[0m[31m [0m[31ma[0m[31mn[0m[31my[0m[31m([0m[31mM[0m[31ma[0m[31mn[0m[31my[0m[31m)[0m
+ [38;5;240m  │[0m [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m          [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m `many` gives the type inside another
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: the type inside an `any` is not known, so each method takes one value of it, `fn many(x: a, …)`, and gives it back alone or not at all; put `many` in another class
+[38;5;246m───╯[0m
+[31m[E0444] Error:[0m `Z` cannot have `Zero`'s `zero`
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0many_types_refused.elya:7:1[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m7 │[0m [31mt[0m[31my[0m[31mp[0m[31me[0m[31m [0m[31mZ[0m[31m [0m[31m=[0m[31m [0m[31ma[0m[31mn[0m[31my[0m[31m([0m[31mZ[0m[31me[0m[31mr[0m[31mo[0m[31m)[0m
+ [38;5;240m  │[0m [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m          [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m `zero` takes no value of the type, so nothing says which instance
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: the type inside an `any` is not known, so each method takes one value of it, `fn zero(x: a, …)`, and gives it back alone or not at all; put `zero` in another class
+[38;5;246m───╯[0m
+[31m[E0444] Error:[0m `E` cannot have `Eq`'s `same`
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0many_types_refused.elya:6:1[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m6 │[0m [31mt[0m[31my[0m[31mp[0m[31me[0m[31m [0m[31mE[0m[31m [0m[31m=[0m[31m [0m[31ma[0m[31mn[0m[31my[0m[31m([0m[31mE[0m[31mq[0m[31m)[0m
+ [38;5;240m  │[0m [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m         [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m `same` takes two values of the type, which may be of different ones here
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: the type inside an `any` is not known, so each method takes one value of it, `fn same(x: a, …)`, and gives it back alone or not at all; put `same` in another class
+[38;5;246m───╯[0m

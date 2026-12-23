@@ -1,0 +1,9 @@
+status 0 stdout 76 diagnostics 0
+7.0
+circle 2.0
+square 4.0
+7
+square 1.5
+1
+2
+a shape ...circle 1.0 circle 4.0

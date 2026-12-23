@@ -1,0 +1,9 @@
+// A method that gives the type back, 300,000 times.
+class Step(a) { fn step(x: a) -> a  fn value(x: a) -> Int }
+type Up { Up(Int) }
+type Down { Down(Int) }
+instance Step(Up) { fn step(x) { match x { Up(n) -> Up(n + 1) } }  fn value(x) { match x { Up(n) -> n } } }
+instance Step(Down) { fn step(x) { match x { Down(n) -> Down(n - 1) } }  fn value(x) { match x { Down(n) -> n } } }
+type Counter = any(Step)
+fn run(c: Counter, n: Int) -> Counter { if n == 0 { c } else { run(step(c), n - 1) } }
+pub fn main() / {IO} { io.println(int.to_string(value(run(Counter(Up(0)), 300000)) + value(run(Counter(Down(5)), 3)))) }

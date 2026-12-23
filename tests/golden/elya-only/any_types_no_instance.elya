@@ -1,0 +1,6 @@
+// The value must have the instances.
+class Show(a) { fn show(x: a) -> String }
+instance Show(Int) { fn show(x) { int.to_string(x) } }
+type P = any(Show)
+fn g() -> P { P(True) }
+pub fn main() -> Int { 1 }

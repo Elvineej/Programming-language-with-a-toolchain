@@ -1,0 +1,6 @@
+// No linear value inside, and an instance for what is.
+linear type L { L(Int) }
+class Show(a) { fn show(x: a) -> String  fn more(x: a) -> Int }
+instance Show(L) { fn show(x) { match x { L(n) -> "l" } }  fn more(x) { match x { L(n) -> n } } }
+type P = any(Show)
+pub fn main() -> Int { more(P(L(4))) }

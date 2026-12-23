@@ -1,0 +1,7 @@
+// Not taken apart, and no comparison.
+class Show(a) { fn show(x: a) -> String }
+instance Show(Int) { fn show(x) { int.to_string(x) } }
+type P = any(Show)
+fn f(p: P) -> Int { match p { P(x) -> 1 } }
+fn eq(p: P, q: P) -> Bool { p == q }
+pub fn main() -> Int { 1 }

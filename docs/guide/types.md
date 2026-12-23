@@ -584,6 +584,7 @@ Other data errors you may meet:
 | E0439 | A borrow would violate the borrowing rules. |
 | E0442 | A value of a `must type` is not used on every path. |
 | E0443 | A value of a `must type` may be lost. |
+| E0444 | An `any` type cannot have this class, or be taken apart. |
 
 To find the cause of an affine error, follow the binding
 from the place it is made to the place it is consumed.

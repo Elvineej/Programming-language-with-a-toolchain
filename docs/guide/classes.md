@@ -152,10 +152,36 @@ elya: build: unsupported class method `show`: no instance Show(Bool)
 An instance whose method has another type than the class says is refused
 when built the same way.
 
+## Values of different types
+
+A `List(a)` holds values of one type. To hold several types that share
+classes, name them together with `any`:
+
+```elya
+class Area(a) { fn area(x: a) -> Float  fn scale(x: a, k: Float) -> a }
+class Show(a) { fn show(x: a) -> String }
+
+type Drawable = any(Area, Show)
+
+let shapes = Cons(Drawable(Circle(1.0)), Cons(Drawable(Square(2.0)), Nil))
+```
+
+`Drawable(x)` takes a value of any type with those instances. A
+`Drawable` has the instances itself, so `area(d)`, `show(d)` and functions
+that want them work on it; `scale(d, 2.0)` is a `Drawable` again. A
+superclass comes with its class.
+
+What it holds is not known afterwards: it cannot be taken apart with
+`match` or compared with `==`, and it cannot hold a `linear` value. Each
+method must take one value of the class's type, and give it back alone or
+not at all, so a class with `same(x: a, y: a)` cannot be in an `any`
+(E0444): the two might be of different types.
+
 ## Not yet
 
 Constraints that are required (a class method used at a type variable
-without one is accepted), classes with more than one type, and operators
+without one is accepted), methods with type variables of their own in an
+`any`, classes with more than one type, and operators
 (`+`) through a class.
 
 ## Classes over type constructors

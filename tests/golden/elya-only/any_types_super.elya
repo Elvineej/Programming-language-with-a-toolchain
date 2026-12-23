@@ -1,0 +1,7 @@
+// The superclass comes with the class.
+class Eq(a) { fn same(x: a, y: Int) -> Bool }
+class Ord(a) : Eq(a) { fn less(x: a, y: Int) -> Bool }
+instance Eq(Int) { fn same(x, y) { x == y } }
+instance Ord(Int) { fn less(x, y) { x < y } }
+type O = any(Ord)
+pub fn main() -> Int { if less(O(1), 2) { 1 } else { 0 } }

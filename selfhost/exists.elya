@@ -1,0 +1,211 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Existential types, `type Drawable = any(Area, Show)` (spec
+// docs/superpowers/specs/2026-12-23-elya-existential-types-design.md): over
+// the linked program, before the checker, each becomes a type of closures,
+// one a method, a function that makes one from any type with the classes'
+// instances, and its own instances of them. Nothing later knows of it.
+import parse / {IO}
+
+type ExAny { ExAny(String, List(String), Int, Int) }
+// A class's method: its class, its name in the class and in the program, its
+// parameters, its result, the class's variable's parameter (-1: only the
+// result has it).
+type ExM { ExM(String, String, String, List(Sp(Param)), Sp(TypeAnn), Int) }
+type Expanded { Expanded(Module, List(ParseDiag)) }
+
+fn ex_rev(xs: List(a), acc: List(a)) -> List(a) { match xs { Nil -> acc  Cons(x, rest) -> ex_rev(rest, Cons(x, acc)) } }
+fn ex_append(xs: List(a), ys: List(a)) -> List(a) { ex_rev(ex_rev(xs, Nil), ys) }
+fn ex_has(xs: List(String), n: String) -> Bool { match xs { Nil -> False  Cons(x, rest) -> x == n || ex_has(rest, n) } }
+
+pub fn expand(m: Module) -> Expanded {
+  match m { Module(imps, ds) -> match ex_anys(ds, Nil) {
+    Nil -> Expanded(m, Nil)
+    anys -> match ex_each(ex_rev(anys, Nil), ds, Nil, Nil) { ExOut(made, bad) -> Expanded(Module(imps, ex_append(parse.rename_values(ex_others(ds), ex_names(anys)), made)), bad) }
+  } }
+}
+type ExOut { ExOut(List(Sp(Decl)), List(ParseDiag)) }
+// The parser's `any$Drawable`, after its module's `m.`, its parameters'
+// types the classes.
+fn ex_name(n: String) -> String {
+  let b = parse.last_dot(n, string.length(n) - 1)
+  if string.length(b) > 4 && string.slice(b, 0, 4) == "any$" { string.slice(b, 4, string.length(b)) } else { "" }
+}
+fn ex_anys(ds: List(Sp(Decl)), acc: List(ExAny)) -> List(ExAny) {
+  match ds { Nil -> acc  Cons(Sp(DFn(_, n, ps, _, _, _), a, b), rest) -> ex_anys(rest, if ex_name(n) == "" { acc } else { Cons(ExAny(ex_name(n), ex_classes(ps), a, b), acc) })  Cons(_, rest) -> ex_anys(rest, acc) }
+}
+fn ex_classes(ps: List(Sp(Param))) -> List(String) { match ps { Nil -> Nil  Cons(Sp(Param(_, Yes(Sp(TypeAnn(c, _, _), _, _)), _), _, _), rest) -> Cons(c, ex_classes(rest))  Cons(_, rest) -> ex_classes(rest) } }
+fn ex_names(xs: List(ExAny)) -> List(String) { match xs { Nil -> Nil  Cons(ExAny(n, _, _, _), rest) -> Cons(n, ex_names(rest)) } }
+// The declarations but these: a type declared so is the one made for it.
+fn ex_others(ds: List(Sp(Decl))) -> List(Sp(Decl)) {
+  let names = ex_names(ex_anys(ds, Nil))
+  ex_keep(ds, names)
+}
+fn ex_keep(ds: List(Sp(Decl)), names: List(String)) -> List(Sp(Decl)) {
+  match ds {
+    Nil -> Nil
+    Cons(Sp(DType(n, ps, l, vs), a, b), rest) -> if ex_has(names, n) { ex_keep(rest, names) } else { Cons(Sp(DType(n, ps, l, vs), a, b), ex_keep(rest, names)) }
+    Cons(Sp(DFn(p, n, ps, r, t, x), a, b), rest) -> if ex_name(n) != "" { ex_keep(rest, names) } else { Cons(Sp(DFn(p, n, ps, r, t, x), a, b), ex_keep(rest, names)) }
+    Cons(d, rest) -> Cons(d, ex_keep(rest, names))
+  }
+}
+fn ex_each(xs: List(ExAny), ds: List(Sp(Decl)), made: List(Sp(Decl)), bad: List(ParseDiag)) -> ExOut {
+  match xs {
+    Nil -> ExOut(made, bad)
+    Cons(ExAny(n, named, a, b), rest) -> ex_one(n, ex_supers(named, ds, Nil), a, b, rest, ds, made, bad)
+  }
+}
+fn ex_one(n: String, cs: List(String), a: Int, b: Int, rest: List(ExAny), ds: List(Sp(Decl)), made: List(Sp(Decl)), bad: List(ParseDiag)) -> ExOut {
+  match ex_methods_of(cs, ds, a, b, Nil, Nil) { ExMs(ms, b1) -> {
+      let b2 = ex_unsafe(ms, n, a, b, b1)
+      ex_each(rest, ds, if b2 == Nil { ex_append(ex_make(n, cs, ms, a, b), made) } else { made }, ex_append(b2, bad))
+  } }
+}
+// The classes and their superclasses (the parser's `super$Ord$Eq`), once each.
+fn ex_supers(todo: List(String), ds: List(Sp(Decl)), acc: List(String)) -> List(String) {
+  match todo {
+    Nil -> ex_rev(acc, Nil)
+    Cons(c, rest) -> if ex_has(acc, c) { ex_supers(rest, ds, acc) } else { ex_supers(ex_supers_of(ds, "super$" <> c <> "$", rest), ds, Cons(c, acc)) }
+  }
+}
+fn ex_supers_of(ds: List(Sp(Decl)), pre: String, acc: List(String)) -> List(String) {
+  match ds {
+    Nil -> acc
+    Cons(Sp(DFn(_, n, _, _, _, _), _, _), rest) -> {
+      let b = parse.last_dot(n, string.length(n) - 1)
+      let k = string.length(pre)
+      ex_supers_of(rest, pre, if string.length(b) > k && string.slice(b, 0, k) == pre { Cons(string.slice(b, k, string.length(b)), acc) } else { acc })
+    }
+    Cons(_, rest) -> ex_supers_of(rest, pre, acc)
+  }
+}
+type ExMs { ExMs(List(ExM), List(ParseDiag)) }
+fn ex_methods_of(cs: List(String), ds: List(Sp(Decl)), a: Int, b: Int, acc: List(ExM), bad: List(ParseDiag)) -> ExMs {
+  match cs {
+    Nil -> ExMs(acc, ex_rev(bad, Nil))
+    Cons(c, rest) -> match ex_methods(ds, c, Nil) {
+      Nil -> ex_methods_of(rest, ds, a, b, acc, Cons(ParseDiag("E0432", a, b, "unknown class `" <> c <> "`", PLab(a, b, "no such class", PXEnd)), bad))
+      ms -> ex_methods_of(rest, ds, a, b, ex_append(acc, ex_rev(ms, Nil)), bad)
+    }
+  }
+}
+// The class's methods: functions whose body is `$class.Class.method.w`.
+fn ex_methods(ds: List(Sp(Decl)), c: String, acc: List(ExM)) -> List(ExM) {
+  match ds {
+    Nil -> acc
+    Cons(Sp(DFn(_, n, ps, _, Yes(ret), Sp(Block(Nil, Yes(Sp(ECall(Sp(EQualified("$class", t), _, _), _), _, _))), _, _)), _, _), rest) -> {
+      let k = string.length(c) + 1
+      ex_methods(rest, c, if string.length(t) > k && string.slice(t, 0, k) == c <> "." {
+        let w = parse.last_dot(t, string.length(t) - 1)
+        Cons(ExM(c, string.slice(t, k, string.length(t) - string.length(w) - 1), n, ps, ret, if w == "r" { 0 - 1 } else { parse.digits_of(w, 0, 0) }), acc)
+      } else { acc })
+    }
+    Cons(_, rest) -> ex_methods(rest, c, acc)
+  }
+}
+// A method an `any` can have: the class's variable alone as one parameter,
+// and nowhere else but as the whole result; no other type variable.
+fn ex_unsafe(ms: List(ExM), n: String, a: Int, b: Int, acc: List(ParseDiag)) -> List(ParseDiag) {
+  match ms {
+    Nil -> acc
+    Cons(ExM(c, m, _, ps, ret, w), rest) -> {
+      let why = if w < 0 { "takes no value of the type, so nothing says which instance" } else {
+        let v = ex_var(ps, w)
+        if v == "" { "takes the type inside another" } else {
+          if ex_lower(ex_others_of(ps, w), v) { "takes two values of the type, which may be of different ones here" } else {
+            if ex_ann(ret) != v && ex_lower(Cons(ret, Nil), v) { "gives the type inside another" } else {
+              if ex_lower(if ex_ann(ret) == v { ex_others_of(ps, w) } else { Cons(ret, ex_others_of(ps, w)) }, "") { "has a type variable of its own" } else { "" }
+            }
+          }
+        }
+      }
+      ex_unsafe(rest, n, a, b, if why == "" { acc } else {
+        Cons(ParseDiag("E0444", a, b, "`" <> n <> "` cannot have `" <> c <> "`'s `" <> m <> "`", PLab(a, b, "`" <> m <> "` " <> why,
+          PHelp("the type inside an `any` is not known, so each method takes one value of it, `fn " <> m <> "(x: a, …)`, and gives it back alone or not at all; put `" <> m <> "` in another class", PXEnd))), acc)
+      })
+    }
+  }
+}
+fn ex_ann(t: Sp(TypeAnn)) -> String { match t { Sp(TypeAnn(n, Nil, _), _, _) -> n  _ -> "" } }
+fn ex_is_lower(n: String) -> Bool { string.length(n) > 0 && string.byte_at(n, 0) >= 97 && string.byte_at(n, 0) <= 122 }
+fn ex_var(ps: List(Sp(Param)), w: Int) -> String {
+  match ps { Nil -> ""  Cons(Sp(Param(_, t, _), _, _), rest) -> if w > 0 { ex_var(rest, w - 1) } else { match t { Yes(x) -> { let n = ex_ann(x)  if ex_is_lower(n) { n } else { "" } }  No -> "" } } }
+}
+fn ex_others_of(ps: List(Sp(Param)), w: Int) -> List(Sp(TypeAnn)) {
+  match ps { Nil -> Nil  Cons(Sp(Param(_, t, _), _, _), rest) -> { let more = ex_others_of(rest, w - 1)  if w == 0 { more } else { match t { Yes(x) -> Cons(x, more)  No -> more } } } }
+}
+// Whether the variable `v` is in one of the types; any variable, for `""`.
+fn ex_lower(ts: List(Sp(TypeAnn)), v: String) -> Bool {
+  match ts { Nil -> False  Cons(Sp(TypeAnn(n, args, _), _, _), rest) -> (if v == "" { ex_is_lower(n) && n != "fn" } else { n == v }) || ex_lower(args, v) || ex_lower(rest, v) }
+}
+
+// ---- What is made -----------------------------------------------------------
+
+// Every node made has a span of its own, the checker's tables being by span:
+// from the declaration's start to past its end, by as many as the node's
+// number.
+type ExAt { ExAt(Int, Int) }
+fn ex_sp(at: ExAt, k: Int, x: a) -> Sp(a) { match at { ExAt(a, b) -> Sp(x, a, b + 1 + k) } }
+fn ex_ty(at: ExAt, n: String) -> Sp(TypeAnn) { match at { ExAt(a, b) -> Sp(TypeAnn(n, Nil, No), a, b) } }
+fn ex_body(at: ExAt, k: Int, e: Expr) -> Sp(Block) { ex_sp(at, k, Block(Nil, Yes(ex_sp(at, k + 1, e)))) }
+fn ex_make(n: String, cs: List(String), ms: List(ExM), a: Int, b: Int) -> List(Sp(Decl)) {
+  let at = ExAt(a, b)
+  let ctor = n <> "$"
+  let me = ex_ty(at, n)
+  let pack = DFn(True, "pack$" <> n, Cons(ex_sp(at, 1, Param("x$", Yes(ex_ty(at, "a")), False)), Nil), parse.pure_row(), Yes(me),
+    ex_body(at, 2, ECall(ex_sp(at, 4, EVar(ctor)), ex_thunks(ms, n, at, 100))))
+  Cons(Sp(DType(n, Nil, False, Cons(Sp(VariantDecl(ctor, ex_fields(ms, me, at)), a, b), Nil)), a, b),
+    Cons(ex_sp(at, 0, pack), ex_append(ex_markers(cs, n, me, at, 5), ex_insts(ms, n, me, at, 0, ex_len(ms, 0), 100 + 64 * ex_len(ms, 0)))))
+}
+fn ex_len(xs: List(a), n: Int) -> Int { match xs { Nil -> n  Cons(_, rest) -> ex_len(rest, n + 1) } }
+// Each method as a field: its other parameters' types to its result's.
+fn ex_fields(ms: List(ExM), me: Sp(TypeAnn), at: ExAt) -> List(Sp(TypeAnn)) {
+  match ms { Nil -> Nil  Cons(ExM(_, _, _, ps, ret, w), rest) -> match at { ExAt(a, b) ->
+    Cons(Sp(TypeAnn("fn", ex_append(ex_others_of(ps, w), Cons(parse.subst_ann(ret, ex_var(ps, w), me), Nil)), parse.pure_row()), a, b), ex_fields(rest, me, at))
+  } }
+}
+// `fn(p1, ..) { m(p1, x$, ..) }` for each method, its result packed again
+// when it is the type.
+fn ex_thunks(ms: List(ExM), n: String, at: ExAt, k: Int) -> List(Sp(Expr)) {
+  match ms { Nil -> Nil  Cons(ExM(_, _, f, ps, ret, w), rest) -> {
+    let call = ECall(ex_sp(at, k + 2, EVar(f)), ex_args(ps, w, "x$", at, k + 20))
+    let body = if ex_ann(ret) == ex_var(ps, w) { ECall(ex_sp(at, k + 3, EVar("pack$" <> n)), Cons(ex_sp(at, k + 4, call), Nil)) } else { call }
+    Cons(ex_sp(at, k + 5, ELambda(ex_params(ps, w, Nil, at, k + 40), ex_body(at, k, body))), ex_thunks(rest, n, at, k + 64))
+  } }
+}
+fn ex_params(ps: List(Sp(Param)), w: Int, me: List(Sp(TypeAnn)), at: ExAt, k: Int) -> List(Sp(Param)) {
+  match ps { Nil -> Nil  Cons(Sp(Param(_, t, _), _, _), rest) -> {
+    let more = ex_params(rest, w - 1, me, at, k + 1)
+    if w == 0 { match me { Nil -> more  Cons(d, _) -> Cons(ex_sp(at, k, Param("p$" <> int.to_string(ex_len(rest, 0)), Yes(d), False)), more) } } else {
+      Cons(ex_sp(at, k, Param("p$" <> int.to_string(ex_len(rest, 0)), t, False)), more)
+    }
+  } }
+}
+// The arguments in order, `x` where the type's value goes (none for `""`).
+fn ex_args(ps: List(Sp(Param)), w: Int, x: String, at: ExAt, k: Int) -> List(Sp(Expr)) {
+  match ps { Nil -> Nil  Cons(_, rest) -> {
+    let more = ex_args(rest, w - 1, x, at, k + 1)
+    if w == 0 { if x == "" { more } else { Cons(ex_sp(at, k, EVar(x)), more) } } else { Cons(ex_sp(at, k, EVar("p$" <> int.to_string(ex_len(rest, 0)))), more) }
+  } }
+}
+// `inst$Class$Name$`, that the instance exists, and `where$pack$Name$Class$a`,
+// that a value packed must have one.
+fn ex_markers(cs: List(String), n: String, me: Sp(TypeAnn), at: ExAt, k: Int) -> List(Sp(Decl)) {
+  match cs { Nil -> Nil  Cons(c, rest) ->
+    Cons(ex_sp(at, k, DFn(True, "inst$" <> c <> "$" <> n <> "$", Cons(ex_sp(at, k + 1, Param("it", Yes(me), False)), Nil), parse.pure_row(), No, ex_body(at, k + 2, EInt(0)))),
+      Cons(ex_sp(at, k + 4, DFn(True, "where$pack$" <> n <> "$" <> c <> "$a", Nil, parse.pure_row(), No, ex_body(at, k + 5, EInt(0)))), ex_markers(rest, n, me, at, k + 8)))
+  }
+}
+// Its own instances: `match x { Name$(_, f$, _) -> f$(p1, ..) }`.
+fn ex_insts(ms: List(ExM), n: String, me: Sp(TypeAnn), at: ExAt, i: Int, count: Int, k: Int) -> List(Sp(Decl)) {
+  match ms { Nil -> Nil  Cons(ExM(c, m, _, ps, ret, w), rest) -> {
+    let self = "p$" <> int.to_string(ex_len(ps, 0) - 1 - w)
+    let arm = MatchArm(ex_sp(at, k + 4, PCtor(n <> "$", ex_picks(i, count, at, k + 200))), ex_sp(at, k + 5, ECall(ex_sp(at, k + 6, EVar("f$")), ex_args(ps, w, "", at, k + 20))))
+    let body = EMatch(ex_sp(at, k + 2, EVar(self)), Cons(ex_sp(at, k + 3, arm), Nil))
+    Cons(ex_sp(at, k + 7, DFn(True, "inst$" <> c <> "$" <> n <> "$" <> m, ex_params(ps, w, Cons(me, Nil), at, k + 40), parse.pure_row(), Yes(parse.subst_ann(ret, ex_var(ps, w), me)), ex_body(at, k, body))),
+      ex_insts(rest, n, me, at, i + 1, count, k + 300))
+  } }
+}
+fn ex_picks(i: Int, count: Int, at: ExAt, k: Int) -> List(Sp(Pattern)) {
+  if count == 0 { Nil } else { Cons(ex_sp(at, k, if i == 0 { PVar("f$") } else { PWild }), ex_picks(i - 1, count - 1, at, k + 1)) }
+}

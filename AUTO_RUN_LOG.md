@@ -1243,3 +1243,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-23: `Vector(T, N)` on SIMD: a dot product over arrays 3.8 times as fast.
 - 2026-12-23: units of measurement: `Float(Metre / Second)`, inferred and checked, erased.
 - 2026-12-23: `must type`: a value that has to be used on every path, checked through effects and generic functions.
+- 2026-12-23: existential types (`type Drawable = any(Area, Show)`); missing instances found across files.

@@ -1,0 +1,28 @@
+// Existential types (spec 2026-12-23-elya-existential-types).
+type List(a) { Nil, Cons(a, List(a)) }
+class Area(a) { fn area(x: a) -> Float  fn scale(x: a, k: Float) -> a  fn name(x: a) -> String { "a shape" } }
+class Show(a) { fn show(x: a) -> String  fn pad(n: Int, x: a, c: String) -> String { if n == 0 { show(x) } else { c <> pad(n - 1, x, c) } } }
+type Circle { Circle(Float) }
+type Square { Square(Float) }
+instance Area(Circle) { fn area(x) { match x { Circle(r) -> 3.0 *. r *. r } }  fn scale(x, k) { match x { Circle(r) -> Circle(r *. k) } } }
+instance Area(Square) { fn area(x) { match x { Square(s) -> s *. s } }  fn scale(x, k) { match x { Square(s) -> Square(s *. k) } }  fn name(x) { "a square" } }
+instance Show(Circle) { fn show(x) { match x { Circle(r) -> "circle " <> float.to_string(r) } } }
+instance Show(Square) { fn show(x) { match x { Square(s) -> "square " <> float.to_string(s) } } }
+instance Show(Int) { fn show(x) { int.to_string(x) } }
+
+type Drawable = any(Area, Show)
+type Printable = any(Show)
+
+fn map(xs: List(a), f: fn(a) -> b) -> List(b) { match xs { Nil -> Nil  Cons(x, rest) -> Cons(f(x), map(rest, f)) } }
+fn total(xs: List(Drawable)) -> Float { match xs { Nil -> 0.0  Cons(x, rest) -> area(x) +. total(rest) } }
+fn each(xs: List(a)) / {IO} -> Unit where Show(a) { match xs { Nil -> Unit  Cons(x, rest) -> { io.println(show(x))  each(rest) } } }
+fn twice(x: a) -> a where Area(a) { scale(x, 2.0) }
+
+pub fn main() / {IO} -> Unit {
+  let shapes = Cons(Drawable(Circle(1.0)), Cons(Drawable(Square(2.0)), Nil))
+  io.println(float.to_string(total(shapes)))
+  each(map(shapes, twice))
+  each(Cons(Printable(7), Cons(Printable(Square(1.5)), Nil)))
+  each(map(Cons(1, Cons(2, Nil)), Printable))
+  match shapes { Cons(s, _) -> io.println(name(s) <> " " <> pad(3, s, ".") <> " " <> show(Printable(Drawable(twice(twice(s))))))  Nil -> Unit }
+}

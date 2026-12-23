@@ -481,7 +481,11 @@ fn dup_violation(s: St, m: Mark, what: String) -> St {
           let d = match k {
             KAnyOp(op) -> Diag("error", "E0437", "an operation taking an affine value cannot be handled by `with any`", a, b,
               DLab(a, b, "`" <> op <> "` is handled here generically", DHelp("`op.perform` performs an operation again, with its arguments: `" <> op <> "` takes a `" <> what <> "`, which is `linear` (used at most once); handle it by name instead", DXEnd)))
-            KMany(why) -> if via {
+            KMany(why) -> if via && name == "x$" {
+              Diag("error", "E0437", "an `any` cannot hold a `" <> what <> "`", va, vb,
+                DLab(va, vb, reaches, DLab(a, b, "its methods may each be called many times",
+                  DHelp("a `" <> what <> "` is `linear`: an affine value may be used at most once", DXEnd))))
+            } else { if via {
               Diag("error", "E0437", "this would use an affine value more than once", va, vb,
                 DLab(va, vb, reaches, DLab(a, b, "`" <> name <> "` is used more than once here",
                   DHelp(holds <> ", and the function this calls (or one it calls) uses it more than once: an affine value may be used at most once", DXEnd))))
@@ -492,7 +496,7 @@ fn dup_violation(s: St, m: Mark, what: String) -> St {
                 WClosure(l) -> DLab(a, b, "used in a closure that may run more than once", DLab(kstart(l), kend(l), "this closure is passed on, or called more than once", help))
                 WClause(c) -> DLab(a, b, "used in an operation clause", DLab(kstart(c), kend(c), "this clause runs once per perform", help))
               })
-            }
+            } }
             KHeld(pa, pb, eff) -> if via {
               let point = if eff == "" { "this call may resume more than once" } else { "this call may resume more than once: here it performs `" <> eff <> "`, a `multi` effect" }
               Diag("error", "E0437", "this would keep an affine value across a multi-shot perform", va, vb,
@@ -2983,7 +2987,12 @@ fn check_pattern(s: St, pat: Sp(Pattern), expected: Ty, env: List(Entry), acc: L
       PStr(_) -> R(acc, unify(s, expected, TB(3), start, end))
       PUnit -> R(acc, unify(s, expected, TB(4), start, end))
       PCtor(name, args) -> match lookup(env, name) {
-        No -> R(acc, s)
+        // The resolver has refused an unknown one, but for an `any`'s (spec
+        // 2026-12-23-elya-existential-types X4).
+        No -> match lookup(env, name <> "$") {
+          No -> R(acc, s)
+          Yes(_) -> R(acc, diag_lh(s, "E0444", "`" <> name <> "` cannot be taken apart", start, end, "what type it holds is not known here", "a `" <> name <> "` has its classes' methods and nothing else: call one, or add one to a class that says what this needs"))
+        }
         Yes(sc) -> match instantiate(s, sc) {
           R(t, s2) -> {
             let fields = match t { TFn(fs, _, _) -> fs  _ -> Nil }
@@ -5271,13 +5280,27 @@ pub fn check_parts_full(m: Module, size: Int, grants: F6Grants, full: Bool) -> P
       F6Diags(gds, s) -> match s {
         St(_, _, _, ds0, _, _, _, _, _, Hx(_, _, _, _, _, _, _, _, Af(_, _, _, _, _, ad, _))) -> {
           let ibad = any_error(ds0)
-          let affine = if ibad { Nil } else { rev(ad) }
+          let made = match m { Module(_, decls) -> made_spans(decls) }
+          let affine = if ibad { Nil } else { at_source(rev(ad), made) }
+          let ds0 = at_source(ds0, made)
           Parts(buffer.finish(dump_diags_with(rev(ds0), buffer.new(), full)), ibad, buffer.finish(dump_diags_with(affine, buffer.new(), full)), any_error(affine),
             buffer.finish(dump_diags_with(gds, buffer.new(), full)), any_error(gds))
         }
       }
     }
   }
+}
+// A diagnostic in what an `any` was made into is the declaration's: the
+// nodes made have spans that start where it does and end past it.
+fn made_spans(ds: List(Sp(Decl))) -> List(Span2) {
+  match ds { Nil -> Nil  Cons(Sp(DFn(_, n, _, _, _, _), a, b), rest) -> if packed_name(n) != n { Cons(Span2(a, b - 1), made_spans(rest)) } else { made_spans(rest) }  Cons(_, rest) -> made_spans(rest) }
+}
+fn at_source(ds: List(Diag), made: List(Span2)) -> List(Diag) {
+  if made == Nil { ds } else { match ds { Nil -> Nil  Cons(Diag(k, c, m, a, b, dx), rest) -> Cons(Diag(k, c, m, a, source_end(a, b, made), source_dx(dx, made)), at_source(rest, made)) } }
+}
+fn source_end(a: Int, b: Int, made: List(Span2)) -> Int { match made { Nil -> b  Cons(Span2(x, y), rest) -> if a == x && b > y { y } else { source_end(a, b, rest) } } }
+fn source_dx(dx: DX, made: List(Span2)) -> DX {
+  match dx { DXEnd -> DXEnd  DLab(a, b, t, rest) -> DLab(a, source_end(a, b, made), t, source_dx(rest, made))  DHelp(t, rest) -> DHelp(t, source_dx(rest, made)) }
 }
 pub fn no_names() -> Names { Names(Nil, 0) }
 
@@ -5287,17 +5310,19 @@ pub fn no_names() -> Names { Names(Nil, 0) }
 // Uses inside generic functions, at a variable, are left to the
 // monomorphiser, which refuses them when the program is built.
 // A class method's `$class` text, `Class.method.w`, for each method.
-fn class_texts(ds: List(Sp(Decl)), acc: List(String)) -> List(String) {
+// With the method's function, as the linked program names it (`m.show`).
+type CT { CT(String, String) }
+fn class_texts(ds: List(Sp(Decl)), acc: List(CT)) -> List(CT) {
   match ds {
     Nil -> acc
-    Cons(Sp(DFn(_, _, _, _, _, Sp(Block(Nil, Yes(Sp(ECall(Sp(EQualified("$class", t), _, _), _), _, _))), _, _)), _, _), rest) -> class_texts(rest, Cons(t, acc))
+    Cons(Sp(DFn(_, n, _, _, _, Sp(Block(Nil, Yes(Sp(ECall(Sp(EQualified("$class", t), _, _), _), _, _))), _, _)), _, _), rest) -> class_texts(rest, Cons(CT(n, t), acc))
     Cons(_, rest) -> class_texts(rest, acc)
   }
 }
 fn inst_names(ds: List(Sp(Decl)), acc: List(String)) -> List(String) {
   match ds {
     Nil -> acc
-    Cons(Sp(DFn(_, n, _, _, _, _), _, _), rest) -> inst_names(rest, if (string.length(n) > 5 && string.slice(n, 0, 5) == "inst$") || (string.length(n) > 8 && string.slice(n, 0, 8) == "default$") { Cons(n, acc) } else { acc })
+    Cons(Sp(DFn(_, n, _, _, _, _), _, _), rest) -> { let b = mu_base(n, 0, 0)  inst_names(rest, if mu_starts(b, "inst$") || mu_starts(b, "default$") { Cons(b, acc) } else { acc }) }
     Cons(_, rest) -> inst_names(rest, acc)
   }
 }
@@ -5309,8 +5334,8 @@ fn ct_parts(t: String, i: Int, from: Int, acc: List(String)) -> List(String) {
 fn ct_int(w: String, i: Int, acc: Int) -> Int { if i == string.length(w) { acc } else { ct_int(w, i + 1, acc * 10 + string.byte_at(w, i) - 48) } }
 fn ct_nth(xs: List(String), i: Int) -> String { match xs { Nil -> ""  Cons(x, rest) -> if i == 0 { x } else { ct_nth(rest, i - 1) } } }
 // The class text whose method is `n`, or "".
-fn ct_find(cts: List(String), n: String) -> String {
-  match cts { Nil -> ""  Cons(t, rest) -> if ct_nth(ct_parts(t, 0, 0, Nil), 1) == n { t } else { ct_find(rest, n) } }
+fn ct_find(cts: List(CT), n: String) -> String {
+  match cts { Nil -> ""  Cons(CT(m, t), rest) -> if m == n { t } else { ct_find(rest, n) } }
 }
 fn ground_ty(t: Ty) -> Bool {
   match t {
@@ -5338,12 +5363,17 @@ fn rec_at(rs: List(Rec), a: Int, b: Int) -> Ty {
 fn has_inst(is: List(String), n: String) -> Bool {
   match is { Nil -> False  Cons(i, rest) -> i == n || (string.length(i) > string.length(n) && string.slice(i, string.length(i) - string.length(n) - 1, string.length(i)) == "." <> n) || has_inst(rest, n) }
 }
-type CC { CC(List(String), List(String), List(Rec), List(Sp(Decl))) }
+type CC { CC(List(CT), List(String), List(Rec), List(Sp(Decl))) }
+// `m.where$sum$` of `m.sum`: a marker is in its function's module.
+fn where_mark(n: String) -> String {
+  let b = mu_base(n, 0, 0)
+  string.slice(n, 0, string.length(n) - string.length(b)) <> "where$" <> b <> "$"
+}
 fn cc_use(c: CC, s: St, n: String, a: Int, b: Int) -> St {
   match c {
     CC(cts, is, rs, ds) -> {
       let t = ct_find(cts, n)
-      if t == "" { where_check(ds, is, rs, s, n, a, b, wheres_of(ds, "where$" <> n <> "$")) } else {
+      if t == "" { where_check(ds, is, rs, s, n, a, b, wheres_of(ds, where_mark(n), False)) } else {
         let parts = ct_parts(t, 0, 0, Nil)
         let w = ct_nth(parts, 2)
         let wt = match rec_at(rs, a, b) {
@@ -5353,7 +5383,7 @@ fn cc_use(c: CC, s: St, n: String, a: Int, b: Int) -> St {
         if !ground_ty(wt) { s } else {
           let head = ct_head(wt)
           let cname = ct_nth(parts, 0)
-          if has_inst(is, "inst$" <> cname <> "$" <> head <> "$" <> n) || (has_inst(is, "inst$" <> cname <> "$" <> head <> "$") && has_inst(is, "default$" <> cname <> "$" <> n)) { s } else {
+          if has_inst(is, "inst$" <> cname <> "$" <> head <> "$" <> ct_nth(parts, 1)) || (has_inst(is, "inst$" <> cname <> "$" <> head <> "$") && has_inst(is, "default$" <> cname <> "$" <> ct_nth(parts, 1))) { s } else {
             diag_l(s, "E0440", "no instance " <> cname <> "(" <> head <> ") for `" <> n <> "`", a, b, "used at `" <> head <> "` here")
           }
         }
@@ -5363,13 +5393,20 @@ fn cc_use(c: CC, s: St, n: String, a: Int, b: Int) -> St {
 }
 // C7: a use of a function with `where` constraints, at a type where the
 // constrained variable is ground: its instance must exist.
-fn wheres_of(ds: List(Sp(Decl)), pre: String) -> List(String) {
+// With `any`, in any module.
+fn wheres_of(ds: List(Sp(Decl)), pre: String, any: Bool) -> List(String) {
   match ds {
     Nil -> Nil
-    Cons(Sp(DFn(_, n, _, _, _, _), _, _), rest) -> if string.length(n) > string.length(pre) && string.slice(n, 0, string.length(pre)) == pre { Cons(string.slice(n, string.length(pre), string.length(n)), wheres_of(rest, pre)) } else { wheres_of(rest, pre) }
-    Cons(_, rest) -> wheres_of(rest, pre)
+    Cons(Sp(DFn(_, m, _, _, _, _), _, _), rest) -> {
+      let n = if any { mu_base(m, 0, 0) } else { m }
+      let more = wheres_of(rest, pre, any)
+      if string.length(n) > string.length(pre) && string.slice(n, 0, string.length(pre)) == pre { Cons(string.slice(n, string.length(pre), string.length(n)), more) } else { more }
+    }
+    Cons(_, rest) -> wheres_of(rest, pre, any)
   }
 }
+// A name as written: an `any`'s constructor is the function `pack$Name`.
+fn packed_name(n: String) -> String { if string.length(n) > 5 && string.slice(n, 0, 5) == "pack$" { string.slice(n, 5, string.length(n)) } else { n } }
 fn where_check(ds: List(Sp(Decl)), is: List(String), rs: List(Rec), s: St, n: String, a: Int, b: Int, ws: List(String)) -> St {
   match ws {
     Nil -> s
@@ -5381,7 +5418,7 @@ fn where_check(ds: List(Sp(Decl)), is: List(String), rs: List(Rec), s: St, n: St
       let s2 = if !ground_ty(wt) { s } else {
         let head = ct_head(wt)
         if has_inst(is, "inst$" <> cname <> "$" <> head <> "$") { s } else {
-          diag_l(s, "E0440", "no instance " <> cname <> "(" <> head <> "): `" <> n <> "` needs " <> cname <> "(" <> v <> ")", a, b, "used at `" <> head <> "` here")
+          diag_l(s, "E0440", "no instance " <> cname <> "(" <> head <> "): `" <> packed_name(n) <> "` needs " <> cname <> "(" <> v <> ")", a, b, "used at `" <> head <> "` here")
         }
       }
       where_check(ds, is, rs, s2, n, a, b, rest)
@@ -5469,8 +5506,8 @@ fn resolve_keep(s: St, rs: List(Rec), acc: List(Rec)) -> KeptRecs {
 fn super_check(ds: List(Sp(Decl)), all: List(Sp(Decl)), is: List(String), s: St) -> St {
   match ds {
     Nil -> s
-    Cons(Sp(DFn(_, n, _, _, _, _), a, b), rest) -> match dollar_split(n, 0, 0, Nil) {
-      Cons("inst", Cons(c, Cons(h, Cons("", Nil)))) -> super_check(rest, all, is, supers_need(wheres_of(all, "super$" <> c <> "$"), is, c, h, a, b, s))
+    Cons(Sp(DFn(_, n, _, _, _, _), a, b), rest) -> match dollar_split(mu_base(n, 0, 0), 0, 0, Nil) {
+      Cons("inst", Cons(c, Cons(h, Cons("", Nil)))) -> super_check(rest, all, is, supers_need(wheres_of(all, "super$" <> c <> "$", True), is, c, h, a, b, s))
       _ -> super_check(rest, all, is, s)
     }
     Cons(_, rest) -> super_check(rest, all, is, s)
@@ -5496,7 +5533,7 @@ fn class_check(m: Module, s: St) -> St {
     }
   }
 }
-fn class_none(cts: List(String)) -> Bool { match cts { Nil -> True  _ -> False } }
+fn class_none(cts: List(CT)) -> Bool { match cts { Nil -> True  _ -> False } }
 
 // ---- Types that must be used (spec 2026-12-23-elya-must-types) --------------
 // `must type File { .. }`: linear (at most once, the affine pass's), and here

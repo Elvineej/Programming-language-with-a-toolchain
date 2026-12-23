@@ -1,0 +1,10 @@
+// Classes an `any` cannot have.
+class Eq(a) { fn same(x: a, y: a) -> Bool }
+class Zero(a) { fn zero(n: Int) -> a }
+type List(a) { Nil, Cons(a, List(a)) }
+class Many(a) { fn many(x: a) -> List(a)  fn fold(x: a, z: b) -> b  fn ok(x: a) -> Int }
+type E = any(Eq)
+type Z = any(Zero)
+type M = any(Many)
+type N = any(Nothing)
+pub fn main() -> Int { 1 }

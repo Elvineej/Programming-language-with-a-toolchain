@@ -8,6 +8,7 @@
 // io.arg(0) is the root file, io.arg(1) the standard modules' directory
 // (std/); a user import `a/b` is the file `a/b.elya` next to the root.
 import parse / {IO}
+import exists
 import elya/map
 
 // ---- Builtin tables (D3): twins of src/resolve.rs and src/modules.rs ----
@@ -1371,9 +1372,13 @@ pub fn resolved_full(file: String, std: String, full: Bool) -> Resolved {
           match merge(us, ds) {
             Merged(m, ds, rf) -> {
               let merged = buffer.finish(texts_joined(rev_files(texts, RvFEnd), buffer.new(), True))
-              let rds = r3(resolve_check(m), rf)
+              let rds1 = r3(resolve_check(m), rf)
+              let whole = match ds { Nil -> match rds1 { Nil -> True  _ -> False }  _ -> False }
+              match (if whole { exists.expand(m) } else { Expanded(m, Nil) }) { Expanded(m, more) -> {
+              let rds = if whole { r3(more, rf) } else { rds1 }
               let bad = match ds { Nil -> match rds { Nil -> False  _ -> True }  _ -> True }
               Resolved(m, string.length(merged), bad, buffer.finish(diag_lines(rds, diag_lines(rev(ds), buffer.new(), full), full)), gs, rev_files(texts, RvFEnd))
+              } }
             }
           }
         }

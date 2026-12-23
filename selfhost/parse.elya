@@ -1306,7 +1306,7 @@ fn parse_module(borrow ts: Array(Token), src: String, s: State, imports: List(Sp
           if k == 9 || k == 10 { parse_type_decl(ts, src, s) } else { err(ts, src, s, "expected `import`, `fn`, `pub fn`, `effect`, or `type`") }
         }
         match result {
-          Read(d, s) -> module_continue(ts, src, s, before, imports, size_markers(d, Cons(without_sizes(d), decls)))
+          Read(d, s) -> module_continue(ts, src, s, before, imports, any_marker(d, decls))
           Failed(s) -> module_continue(ts, src, module_failed(ts, src, s, reported), before, imports, decls)
         }
       }
@@ -1346,7 +1346,7 @@ fn parse_const(borrow ts: Array(Token), src: String, s: State) -> Read(Sp(Decl))
   }
 }
 // A string as the source writes it between its quotes (escapes as written).
-type CVal { CInt(Int), CFloat(Int), CStr(String), CBool(Bool), CUnit, CFailed }
+type CVal { CValue(String), CInt(Int), CFloat(Int), CStr(String), CBool(Bool), CUnit, CFailed }
 type CDef { CDef(String, Maybe(Sp(TypeAnn)), Sp(Expr), Int, Int) }
 type CRes { COk(CVal), CErr(String, Int, Int) }
 type CNamed { CNamed(String, CVal) }
@@ -1415,7 +1415,7 @@ fn const_values(all: CDefs, cs: CDefs, fns: List(String), vals: CNameds, s: Stat
 }
 fn count_name(xs: List(String), n: String) -> Int { match xs { Nil -> 0  Cons(x, rest) -> (if x == n { 1 } else { 0 }) + count_name(rest, n) } }
 fn first_def(cs: CDefs, n: String) -> Int { match cs { CDNil -> 0 - 1  CDCons(CDef(m, _, _, a, _), rest) -> if m == n { a } else { first_def(rest, n) } } }
-fn cval_type(v: CVal) -> String { match v { CInt(_) -> "Int"  CFloat(_) -> "Float"  CStr(_) -> "String"  CBool(_) -> "Bool"  CUnit -> "Unit"  CFailed -> "?" } }
+fn cval_type(v: CVal) -> String { match v { CInt(_) -> "Int"  CFloat(_) -> "Float"  CStr(_) -> "String"  CBool(_) -> "Bool"  CUnit -> "Unit"  CFailed -> "?"  CValue(_) -> "?" } }
 fn article(t: String) -> String { if t == "Int" { "an Int" } else { "a " <> t } }
 fn find_def(cs: CDefs, n: String) -> CFound { match cs { CDNil -> CNone  CDCons(CDef(m, ann, e, a, b), rest) -> if m == n { CFound(CDef(m, ann, e, a, b)) } else { find_def(rest, n) } } }
 // An expression worked out: literals, other constants (`visiting` the ones
@@ -1509,7 +1509,7 @@ fn c_binary(op: String, l: CVal, r: CVal, a: Int, b: Int) -> CRes {
       CUnit -> if op == "==" { COk(CBool(True)) } else { if op == "!=" { COk(CBool(False)) } else { CErr("`" <> op <> "` does not take Unit", a, b) } }
       _ -> CErr("`" <> op <> "` takes two values of one type", a, b)
     }
-    CFailed -> CErr("", a, b)
+    _ -> CErr("", a, b)
   }
 }
 // Each use of a constant, not hidden by a local of its name, made its value.
@@ -1517,7 +1517,7 @@ type CGot { CMiss, CGot(CVal) }
 fn cnamed_get(vs: CNameds, n: String) -> CGot { match vs { CNNil -> CMiss  CNCons(CNamed(m, v), rest) -> if m == n { CGot(v) } else { cnamed_get(rest, n) } } }
 // A constant that failed is an `EError` where it is used: its error is
 // reported once, at its definition.
-fn cval_expr(v: CVal) -> Expr { match v { CInt(n) -> EInt(n)  CFloat(f) -> EFloat(f)  CStr(t) -> EStr("\"" <> t <> "\"")  CBool(x) -> EBool(x)  CUnit -> EUnit  CFailed -> EError } }
+fn cval_expr(v: CVal) -> Expr { match v { CInt(n) -> EInt(n)  CFloat(f) -> EFloat(f)  CStr(t) -> EStr("\"" <> t <> "\"")  CBool(x) -> EBool(x)  CUnit -> EUnit  CFailed -> EError  CValue(n) -> EVar(n) } }
 fn subst_decls(ds: List(Sp(Decl)), vs: CNameds) -> List(Sp(Decl)) {
   match ds {
     Nil -> Nil
@@ -1538,6 +1538,10 @@ fn sub_stmts(ss: List(Sp(Stmt)), vs: CNameds, bound: List(String), acc: List(Sp(
     Cons(Sp(SExpr(e), a, b), rest) -> sub_stmts(rest, vs, bound, Cons(Sp(SExpr(sub_expr(e, vs, bound)), a, b), acc))
   }
 }
+// Each value named so, in every function, `pack$` it (spec
+// 2026-12-23-elya-existential-types X2).
+pub fn rename_values(ds: List(Sp(Decl)), names: List(String)) -> List(Sp(Decl)) { subst_decls(ds, packs(names)) }
+fn packs(names: List(String)) -> CNameds { match names { Nil -> CNNil  Cons(n, rest) -> CNCons(CNamed(n, CValue("pack$" <> n)), packs(rest)) } }
 fn sub_exprs(es: List(Sp(Expr)), vs: CNameds, bound: List(String)) -> List(Sp(Expr)) { match es { Nil -> Nil  Cons(e, rest) -> Cons(sub_expr(e, vs, bound), sub_exprs(rest, vs, bound)) } }
 fn pat_names(p: Sp(Pattern), bound: List(String)) -> List(String) {
   match p { Sp(PVar(n), _, _) -> Cons(n, bound)  Sp(PCtor(_, args), _, _) -> pats_names(args, bound)  _ -> bound }
@@ -1802,7 +1806,7 @@ fn typed_params(ps: List(Sp(Param)), tys: List(Sp(TypeAnn))) -> List(Sp(Param)) 
     Cons(Sp(Param(n, _, b), x, y), rest) -> match tys { Cons(t, trest) -> Cons(Sp(Param(n, Yes(t), b), x, y), typed_params(rest, trest))  Nil -> Nil }
   }
 }
-fn pure_row() -> Maybe(RowAnn) { Yes(RowAnn(Nil, No)) }
+pub fn pure_row() -> Maybe(RowAnn) { Yes(RowAnn(Nil, No)) }
 // Each member: a method's signature, then optionally a block, its default
 // (spec 2026-12-15-elya-type-classes C5): the function
 // `default$Class$method`, generic and pure like the method, used by an
@@ -1907,12 +1911,12 @@ fn class_sig(ds: List(Sp(Decl)), c: String, m: String) -> Maybe(Decl) {
     Cons(_, rest) -> class_sig(rest, c, m)
   }
 }
-fn last_dot(t: String, i: Int) -> String { if i < 0 { t } else { if string.byte_at(t, i) == 46 { string.slice(t, i + 1, string.length(t)) } else { last_dot(t, i - 1) } } }
-fn digits_of(w: String, i: Int, acc: Int) -> Int { if i == string.length(w) { acc } else { digits_of(w, i + 1, acc * 10 + string.byte_at(w, i) - 48) } }
+pub fn last_dot(t: String, i: Int) -> String { if i < 0 { t } else { if string.byte_at(t, i) == 46 { string.slice(t, i + 1, string.length(t)) } else { last_dot(t, i - 1) } } }
+pub fn digits_of(w: String, i: Int, acc: Int) -> Int { if i == string.length(w) { acc } else { digits_of(w, i + 1, acc * 10 + string.byte_at(w, i) - 48) } }
 fn param_ann_name(ps: List(Sp(Param)), i: Int) -> String {
   match ps { Nil -> ""  Cons(Sp(Param(_, t, _), _, _), rest) -> if i == 0 { match t { Yes(a) -> ann_name(a)  No -> "" } } else { param_ann_name(rest, i - 1) } }
 }
-fn subst_ann(t: Sp(TypeAnn), v: String, it: Sp(TypeAnn)) -> Sp(TypeAnn) {
+pub fn subst_ann(t: Sp(TypeAnn), v: String, it: Sp(TypeAnn)) -> Sp(TypeAnn) {
   match t { Sp(TypeAnn(n, args, r), a, b) -> match args { Nil -> if n == v { it } else { t }  _ -> if n == v {
     // `f(a)` with `f` the instance's `List`: `List(a)` (K1).
     match unpartial(it) { Sp(TypeAnn(h, hargs, _), _, _) -> Sp(TypeAnn(h, append_anns(hargs, subst_anns(args, v, it)), r), a, b) }
@@ -2064,6 +2068,42 @@ fn parse_op(borrow ts: Array(Token), src: String, s: State) -> Read(Sp(OpSig)) {
     }
   }
 }
+// `type Drawable = any(Area, Show)` (spec 2026-12-23-elya-existential-types
+// X1): held as a type whose one constructor, `any$`, has the classes, until
+// `any_marker` makes it a type of one constructor and `any$Drawable`.
+fn parse_any(borrow ts: Array(Token), src: String, s: State, name: String, params: List(String), is_linear: Bool, start: Int) -> Read(Sp(Decl)) {
+  if peek(ts, src, s) != 24 || text_at(ts, src, s) != "any" || is_linear || params != Nil {
+    err(ts, src, s, "expected `any(Class, …)`: `type Drawable = any(Area)` is any type with an instance of `Area`; other types are `type Name { … }`")
+  } else {
+    match decl_expect(ts, src, bump(ts, src, s), 59, "expected `(` after `any`") {
+      Failed(s) -> Failed(s)
+      Read(_, s) -> match any_classes(ts, src, s, Nil) {
+        Failed(s) -> Failed(s)
+        Read(cs, s) -> {
+          let end = end_at(ts, src, s)
+          match decl_expect(ts, src, s, 60, "expected `)`") { Failed(s) -> Failed(s)  Read(_, s) -> Read(Sp(DType(name, Nil, False, Cons(Sp(VariantDecl("any$", cs), start, end), Nil)), start, end), s) }
+        }
+      }
+    }
+  }
+}
+fn any_classes(borrow ts: Array(Token), src: String, s: State, acc: List(Sp(TypeAnn))) -> Read(List(Sp(TypeAnn))) {
+  match decl_upper(ts, src, s, "expected a class's name (uppercase)") {
+    Failed(s) -> Failed(s)
+    Read(Sp(n, a, b), s) -> {
+      let acc = Cons(Sp(TypeAnn(n, Nil, No), a, b), acc)
+      if peek(ts, src, s) == 57 { any_classes(ts, src, bump(ts, src, s), acc) } else { Read(rev(acc), s) }
+    }
+  }
+}
+fn any_marker(d: Sp(Decl), ds: List(Sp(Decl))) -> List(Sp(Decl)) {
+  match d {
+    Sp(DType(n, _, _, Cons(Sp(VariantDecl("any$", cs), _, _), _)), a, b) -> Cons(Sp(DType(n, Nil, False, Cons(Sp(VariantDecl(n, Cons(Sp(TypeAnn("Unit", Nil, No), a, b), Nil)), a, b), Nil)), a, b),
+      Cons(Sp(DFn(True, "any$" <> n, any_params(cs), pure_row(), No, Sp(Block(Nil, Yes(Sp(EInt(0), a, b))), a, b)), a, b), ds))
+    _ -> size_markers(d, Cons(without_sizes(d), ds))
+  }
+}
+fn any_params(cs: List(Sp(TypeAnn))) -> List(Sp(Param)) { match cs { Nil -> Nil  Cons(Sp(t, a, b), rest) -> Cons(Sp(Param("_", Yes(Sp(t, a, b)), False), a, b), any_params(rest)) } }
 fn parse_type_decl(borrow ts: Array(Token), src: String, s: State) -> Read(Sp(Decl)) {
   let start = start_at(ts, src, s)
   // `must type` (spec 2026-12-23-elya-must-types) is linear too.
@@ -2076,7 +2116,7 @@ fn parse_type_decl(borrow ts: Array(Token), src: String, s: State) -> Read(Sp(De
       Failed(s) -> Failed(s)
       Read(name, s) -> match decl_names(ts, src, s, True) {
         Failed(s) -> Failed(s)
-        Read(params, s) -> match decl_expect(ts, src, s, 61, "expected `{`") {
+        Read(params, s) -> if peek(ts, src, s) == 51 { parse_any(ts, src, bump(ts, src, s), sp_node(name), params, is_linear, start) } else { match decl_expect(ts, src, s, 61, "expected `{`") {
           Failed(s) -> Failed(s)
           Read(_, s) -> match parse_variants(ts, src, s, Nil, True) {
             Failed(s) -> Failed(s)
@@ -2085,7 +2125,7 @@ fn parse_type_decl(borrow ts: Array(Token), src: String, s: State) -> Read(Sp(De
               match close_brace(ts, src, s) { Failed(s) -> Failed(s) Read(_, s) -> Read(Sp(DType(sp_node(name), params, is_linear, variants), start, end), s) }
             }
           }
-        }
+        } }
       }
     }
   }
