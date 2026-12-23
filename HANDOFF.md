@@ -46,6 +46,8 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   (`check.size_solve`).
 - **Generational GC** (spec 2026-12-24-elya-generations): sticky marks in `runtime/gc.c`; any new store into
   an object already made must call `elya_gc_wrote`. Next: a concurrent collector, ownership inference.
+- **Derivatives** (spec 2026-12-24-elya-derivatives): `float.derivative(f, x)`, by copies on
+  (value, slope) pairs after monomorphization (`selfhost/derive.elya`); forward mode.
 - **Existential types** (spec 2026-12-23-elya-existential-types): `type Drawable = any(Area, Show)`,
   expanded after linking (`selfhost/exists.elya`) into closures and instances.
 - **Must types** (spec 2026-12-23-elya-must-types): `must type File`, used on every path

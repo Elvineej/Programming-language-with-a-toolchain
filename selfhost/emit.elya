@@ -15,6 +15,7 @@ import check / {IO}
 import core / {IO}
 import mono / {IO}
 import rank / {IO}
+import derive / {IO}
 import rows / {IO}
 import any / {IO}
 import resolve / {IO}
@@ -2950,9 +2951,12 @@ fn most_fns(fs: List(CFn), m: Int) -> Int { match fs { Nil -> m  Cons(CFn(_, ps,
 fn prepared(effs: CEffs, m: CModule) -> ZSpecialized {
   match rank.rank(m) {
     RankEndless(f) -> ZSpecRefused("a function that calls itself with ever new functions: " <> f)
-    Ranked(m) -> match rows.specialize(mono.mono(m)) {
-      ZSpecRefused(w) -> ZSpecRefused(w)
-      ZSpec(pm) -> match any.expand(effs, pm) { AnyOk(em) -> ZSpec(any.pack_ops(em))  AnyRefused(w) -> ZSpecRefused(w) }
+    Ranked(m) -> match derive.run(mono.mono(m)) {
+      NotDerived(w) -> ZSpecRefused(w)
+      Derived(dm) -> match rows.specialize(dm) {
+        ZSpecRefused(w) -> ZSpecRefused(w)
+        ZSpec(pm) -> match any.expand(effs, pm) { AnyOk(em) -> ZSpec(any.pack_ops(em))  AnyRefused(w) -> ZSpecRefused(w) }
+      }
     }
   }
 }

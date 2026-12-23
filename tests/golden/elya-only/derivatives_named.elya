@@ -1,0 +1,17 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Derivatives made by the compiler (spec 2026-12-24-elya-derivatives).
+unit Metre
+class Num(a) { fn times(x: a, y: a) -> a }
+instance Num(Float) { fn times(x, y) { x *. y } }
+fn sq(x: a) -> a where Num(a) { times(x, x) }
+fn four(x: Float) -> Float { x *. x *. x *. x }
+fn d1(x: Float) -> Float { float.derivative(four, x) }
+fn d2(x: Float) -> Float { float.derivative(d1, x) }
+fn d3(x: Float) -> Float { float.derivative(d2, x) }
+fn metres(x: Float) -> Float { float.value(Metre(x) +. Metre(2.0 *. x)) }
+pub fn main() / {IO} -> Unit {
+  io.println(float.to_string(float.derivative(d3, 1.0)))
+  io.println(float.to_string(float.derivative(fn(x: Float) { sq(x) }, 3.0)))
+  io.println(float.to_string(float.derivative(metres, 1.0)))
+}

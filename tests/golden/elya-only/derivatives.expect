@@ -1,0 +1,18 @@
+status 0 stdout 192 diagnostics 0
+cube 12.0
+sin 1.0
+cube2 12.0
+cube3 6.0
+poly 14.0
+captured 70.0
+map 24.0
+newton 0.35355339059327373
+relu 1.0
+ptest 5.0
+eff 15.0
+arr 12.0
+fn 3.0
+mix 1.0
+sqrt 0.25
+pow 6.772588722239782
+neg -1.0

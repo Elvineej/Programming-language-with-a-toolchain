@@ -1,0 +1,417 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Derivatives made by the compiler (spec 2026-12-24-elya-derivatives): after
+// monomorphization, `float.derivative(f, x)` becomes a call of a copy of `f`
+// in which each Float is a `Dual$(value, slope)`, the slope that of the value
+// in the one variable. Every function `f` reaches has such a copy (`g$d`),
+// and every declared type with a Float in it (`T$d`, its constructors `C$d`).
+// The copies are Core like any other, so a derivative inside `f` is made
+// first and then has a copy itself: a second derivative needs nothing more.
+import parse / {IO}
+import check / {IO}
+import core / {IO}
+import names / {IO}
+
+type Derived { NotDerived(String), Derived(CModule) }
+// The functions there are; the names asked for; the ones made, still to be
+// taken in and done; the types asked for; a counter; what cannot be done.
+type DvS { DvS(Names2(CFn), Names2(Bool), List(DvJob), List(CFn), List(String), Int, String) }
+type DvJob { DvCopy(String), DvLift(Ty) }
+type DvR { DvR(CExpr, DvS) }
+type DvRs { DvRs(List(CExpr), DvS) }
+// What does not change: the constructors and types with a Float in them.
+type DvC { DvC(Names2(Bool), Names2(Bool), List(CType), List(CGeneric)) }
+
+fn dv_rev(xs: List(a), acc: List(a)) -> List(a) { match xs { Nil -> acc  Cons(x, rest) -> dv_rev(rest, Cons(x, acc)) } }
+fn dv_has(xs: List(String), n: String) -> Bool { match xs { Nil -> False  Cons(x, rest) -> x == n || dv_has(rest, n) } }
+fn ends(n: String, w: String) -> Bool { let k = string.length(n) - string.length(w)  k >= 0 && string.slice(n, k, string.length(n)) == w }
+fn begins(n: String, w: String) -> Bool { string.length(n) >= string.length(w) && string.slice(n, 0, string.length(w)) == w }
+fn refuse(s: DvS, w: String) -> DvS { match s { DvS(fs, seen, js, out, ts, n, e) -> DvS(fs, seen, js, out, ts, n, if e == "" { w } else { e }) } }
+
+// ---- Types -----------------------------------------------------------------------
+
+fn dual() -> Ty { TCon("Dual$", Nil) }
+fn fl(c: DvC, n: String) -> Bool { n == "Dual$" || ends(n, "$d") || (match c { DvC(ts, _, _, _) -> names.has(ts, n) }) }
+fn ctor_fl(c: DvC, n: String) -> Bool { n == "Dual$" || ends(n, "$d") || (match c { DvC(_, cs, _, _) -> names.has(cs, n) }) }
+fn dt(c: DvC, t: Ty) -> Ty {
+  match t {
+    TB(1) -> dual()
+    TFn(ps, Row(ls, tl), r) -> TFn(dts(c, ps), Row(dt_labs(c, ls), tl), dt(c, r))
+    TCon(n, args) -> TCon(if fl(c, n) { n <> "$d" } else { n }, dts(c, args))
+    _ -> t
+  }
+}
+fn dts(c: DvC, ts: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(dt(c, t), dts(c, rest)) } }
+fn dt_labs(c: DvC, ls: List(Lab)) -> List(Lab) { match ls { Nil -> Nil  Cons(Lab(n, args, a, b), rest) -> Cons(Lab(n, dts(c, args), a, b), dt_labs(c, rest)) } }
+// Whether a type has a Float in it, so changes.
+fn has_float(c: DvC, t: Ty) -> Bool {
+  match t { TB(1) -> True  TFn(ps, _, r) -> any_float(c, ps) || has_float(c, r)  TCon(n, args) -> fl(c, n) || any_float(c, args)  _ -> False }
+}
+fn any_float(c: DvC, ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> has_float(c, t) || any_float(c, rest) } }
+fn small_float(t: Ty) -> Bool { match t { TB(6) -> True  TB(7) -> True  TB(8) -> True  TB(9) -> True  TCon("Vector", _) -> True  _ -> False } }
+
+// The declared types with a Float in them, until none is new.
+fn in_ctors(c: DvC, cs: List(CCtor)) -> Bool { match cs { Nil -> False  Cons(CCtor(_, fs), rest) -> any_float(c, fs) || in_ctors(c, rest) } }
+fn mark_ctors(cs: List(CCtor), acc: Names2(Bool)) -> Names2(Bool) { match cs { Nil -> acc  Cons(CCtor(n, _), rest) -> mark_ctors(rest, names.put(acc, n, True)) } }
+type DvF { DvF(DvC, Bool) }
+fn mark(f: DvF, n: String, cs: List(CCtor)) -> DvF {
+  match f { DvF(c, new) -> if fl(c, n) || !in_ctors(c, cs) { f } else { match c { DvC(ts, ks, gt, gg) -> DvF(DvC(names.put(ts, n, True), mark_ctors(cs, ks), gt, gg), True) } } }
+}
+fn mark_types(f: DvF, ts: List(CType)) -> DvF { match ts { Nil -> f  Cons(CType(n, cs), rest) -> mark_types(mark(f, n, cs), rest) } }
+fn mark_generics(f: DvF, gs: List(CGeneric)) -> DvF { match gs { Nil -> f  Cons(CGeneric(n, _, cs), rest) -> mark_generics(mark(f, n, cs), rest) } }
+fn marked(c: DvC) -> DvC {
+  match c { DvC(_, _, ts, gs) -> match mark_generics(mark_types(DvF(c, False), ts), gs) { DvF(c2, new) -> if new { marked(c2) } else { c2 } } }
+}
+fn d_ctors(c: DvC, cs: List(CCtor)) -> List(CCtor) { match cs { Nil -> Nil  Cons(CCtor(n, fs), rest) -> Cons(CCtor(n <> "$d", dts(c, fs)), d_ctors(c, rest)) } }
+
+// ---- Core, made ---------------------------------------------------------------------
+
+fn cx(t: Ty, k: CKind) -> CExpr { CExpr(0, 0, t, k) }
+fn num(x: Float) -> CExpr { cx(TB(1), KLit(LFloat(float.to_bits(x)))) }
+fn vr(n: String, t: Ty) -> CExpr { cx(t, KVar(n)) }
+fn fv(n: String) -> CExpr { vr(n, TB(1)) }
+fn op2(op: String, x: CExpr, y: CExpr) -> CExpr { cx(TB(1), KPrim(op, Cons(x, Cons(y, Nil)))) }
+fn ad(x: CExpr, y: CExpr) -> CExpr { op2("AddF", x, y) }
+fn sb(x: CExpr, y: CExpr) -> CExpr { op2("SubF", x, y) }
+fn mu(x: CExpr, y: CExpr) -> CExpr { op2("MulF", x, y) }
+fn di(x: CExpr, y: CExpr) -> CExpr { op2("DivF", x, y) }
+fn test(op: String, x: CExpr, y: CExpr) -> CExpr { cx(TB(2), KPrim(op, Cons(x, Cons(y, Nil)))) }
+fn iff(c: CExpr, x: CExpr, y: CExpr) -> CExpr { cx(TB(1), KIf(c, x, y)) }
+fn both_are(x: CExpr, y: CExpr) -> CExpr { cx(TB(2), KIf(x, y, cx(TB(2), KLit(LBool(False))))) }
+fn pair(v: CExpr, d: CExpr) -> CExpr { cx(dual(), KCtor("Dual$", Cons(v, Cons(d, Nil)))) }
+fn pure() -> Row { Row(Nil, RClosed) }
+fn call(n: String, args: List(CExpr), r: Ty) -> CExpr { cx(r, KApp(vr(n, TFn(types_of(args), pure(), r)), args)) }
+fn types_of(xs: List(CExpr)) -> List(Ty) { match xs { Nil -> Nil  Cons(CExpr(_, _, t, _), rest) -> Cons(t, types_of(rest)) } }
+fn ty(e: CExpr) -> Ty { match e { CExpr(_, _, t, _) -> t } }
+fn one(x: CExpr) -> List(CExpr) { Cons(x, Nil) }
+fn two(x: CExpr, y: CExpr) -> List(CExpr) { Cons(x, Cons(y, Nil)) }
+fn math(n: String, x: CExpr) -> CExpr { call("elya.math." <> n, one(x), TB(1)) }
+fn math2(n: String, x: CExpr, y: CExpr) -> CExpr { call("elya.math." <> n, two(x, y), TB(1)) }
+fn root(x: CExpr) -> CExpr { cx(TB(1), KBuiltin("float.sqrt", one(x))) }
+// `e`, a Dual, taken apart as `v` and `d` in `body`.
+fn open(e: CExpr, v: String, d: String, body: CExpr) -> CExpr { cx(ty(body), KMatch(e, Cons(CArm(QCtor("Dual$", Cons(QVar(v), Cons(QVar(d), Nil))), body), Nil))) }
+fn value(e: CExpr) -> CExpr { open(e, "$v", "$s", fv("$v")) }
+
+// ---- The rules -------------------------------------------------------------------------
+
+// A function of one Float: its slope at `v`, over `v` and its value `r`.
+fn slope(n: String) -> Maybe(CExpr) {
+  let v = fv("$v")
+  let r = fv("$r")
+  let u = num(1.0)
+  if n == "sin" { Yes(math("cos", v)) } else { if n == "cos" { Yes(sb(num(0.0), math("sin", v))) } else {
+  if n == "tan" { Yes(ad(u, mu(r, r))) } else { if n == "exp" { Yes(r) } else { if n == "log" { Yes(di(u, v)) } else {
+  if n == "log2" { Yes(di(u, mu(v, num(0.6931471805599453)))) } else { if n == "log10" { Yes(di(u, mu(v, num(2.302585092994046)))) } else {
+  if n == "exp2" { Yes(mu(r, num(0.6931471805599453))) } else { if n == "expm1" { Yes(ad(r, u)) } else { if n == "log1p" { Yes(di(u, ad(u, v))) } else {
+  if n == "atan" { Yes(di(u, ad(u, mu(v, v)))) } else { if n == "asin" { Yes(di(u, root(mu(sb(u, v), ad(u, v))))) } else { if n == "acos" { Yes(di(num(-1.0), root(mu(sb(u, v), ad(u, v))))) } else {
+  if n == "sinh" { Yes(math("cosh", v)) } else { if n == "cosh" { Yes(math("sinh", v)) } else { if n == "tanh" { Yes(sb(u, mu(r, r))) } else {
+  if n == "asinh" { Yes(di(u, root(ad(mu(v, v), u)))) } else { if n == "acosh" { Yes(di(u, root(mu(sb(v, u), ad(v, u))))) } else { if n == "atanh" { Yes(di(u, mu(sb(u, v), ad(u, v)))) } else {
+  if n == "cbrt" { Yes(di(u, mu(num(3.0), mu(r, r)))) } else { if n == "fabs" { Yes(iff(test("LtF", v, num(0.0)), num(-1.0), u)) } else {
+  if n == "floor" || n == "ceil" || n == "trunc" || n == "round" { Yes(num(0.0)) } else { No }
+  } } } } } } } } } } } } } } } } } } } } }
+}
+// Of two: the slope whole, over both values, both slopes and the value.
+fn slope2(n: String) -> Maybe(CExpr) {
+  let x = fv("$v")
+  let y = fv("$w")
+  let dx = fv("$s")
+  let dy = fv("$t")
+  let r = fv("$r")
+  let z = num(0.0)
+  if n == "atan2" { Yes(di(sb(mu(y, dx), mu(x, dy)), ad(mu(x, x), mu(y, y)))) } else {
+  if n == "hypot" { Yes(di(ad(mu(x, dx), mu(y, dy)), r)) } else {
+  if n == "fmin" || n == "fmax" { Yes(iff(test("Eq", r, x), dx, dy)) } else {
+  if n == "copysign" { Yes(mu(dx, mu(math2("copysign", num(1.0), x), math2("copysign", num(1.0), y)))) } else {
+  if n == "fmod" { Yes(sb(dx, mu(math("trunc", di(x, y)), dy))) } else {
+  // Where the base is 0 or less only the exponent's own slope has no
+  // meaning, and only if it moves.
+  if n == "fpow" { Yes(ad(
+      iff(both_are(test("Eq", x, z), test("Eq", dx, z)), z, mu(mu(y, math2("fpow", x, sb(y, num(1.0)))), dx)),
+      iff(both_are(test("LeF", x, z), test("Eq", dy, z)), z, mu(mu(r, math("log", x)), dy)))) } else { No } } } } } }
+}
+fn param(n: String) -> CParam { CParam(n, dual()) }
+fn rule1(n: String, prim: CExpr, k: CExpr) -> CFn { CFn(n, Cons(param("$a"), Nil), open(vr("$a", dual()), "$v", "$s", cx(dual(), KLet("$r", prim, pair(fv("$r"), mu(k, fv("$s"))))))) }
+fn rule2(n: String, prim: CExpr, k: CExpr) -> CFn {
+  CFn(n, Cons(param("$a"), Cons(param("$b"), Nil)), open(vr("$a", dual()), "$v", "$s", open(vr("$b", dual()), "$w", "$t", cx(dual(), KLet("$r", prim, pair(fv("$r"), k))))))
+}
+// The copy of a function whose rule is known, by the function's own name.
+fn rule(n: String) -> Maybe(CFn) {
+  let v = fv("$v")
+  let w = fv("$w")
+  let s = fv("$s")
+  let t = fv("$t")
+  let r = fv("$r")
+  let of = n <> "$d"
+  if n == "$AddF" { Yes(rule2(of, ad(v, w), ad(s, t))) } else { if n == "$SubF" { Yes(rule2(of, sb(v, w), sb(s, t))) } else {
+  if n == "$MulF" { Yes(rule2(of, mu(v, w), ad(mu(s, w), mu(v, t)))) } else { if n == "$DivF" { Yes(rule2(of, di(v, w), di(sb(s, mu(r, t)), w))) } else {
+  if n == "$sqrt" { Yes(rule1(of, root(v), di(num(0.5), r))) } else {
+  if !begins(n, "elya.math.") || ends(n, "$d") { No } else {
+    let m = string.slice(n, 10, string.length(n))
+    match slope(m) {
+      Yes(k) -> Yes(rule1(of, math(m, v), k))
+      No -> match slope2(m) {
+        Yes(k) -> Yes(rule2(of, math2(m, v, w), k))
+        No -> if m == "scalbn" { Yes(CFn(of, Cons(param("$a"), Cons(CParam("$n", TB(0)), Nil)), open(vr("$a", dual()), "$v", "$s", pair(call(n, two(v, vr("$n", TB(0))), TB(1)), call(n, two(s, vr("$n", TB(0))), TB(1)))))) } else { No }
+      }
+    }
+  } } } } } }
+}
+
+// ---- Copies ----------------------------------------------------------------------------
+
+fn want(s: DvS, key: String, j: DvJob) -> DvS {
+  match s { DvS(fs, seen, js, out, ts, n, e) -> if names.has(seen, key) { s } else { DvS(fs, names.put(seen, key, True), Cons(j, js), out, ts, n, e) } }
+}
+// The ones asked for count too, made or not yet: no local name is like theirs.
+fn is_fn(s: DvS, n: String) -> Bool { ends(n, "$d") || begins(n, "$lift.") || (match s { DvS(fs, _, _, _, _, _, _) -> names.has(fs, n) }) }
+// The copy of the function `n`, asked for.
+fn copy_of(c: DvC, s: DvS, n: String, t: Ty) -> DvR { DvR(vr(n <> "$d", dt(c, t)), want(s, "fn " <> n, DvCopy(n))) }
+
+fn d_params(c: DvC, ps: List(CParam)) -> List(CParam) { match ps { Nil -> Nil  Cons(CParam(n, t), rest) -> Cons(CParam(n, dt(c, t)), d_params(c, rest)) } }
+fn names_in(ps: List(CParam), acc: List(String)) -> List(String) { match ps { Nil -> acc  Cons(CParam(n, _), rest) -> names_in(rest, Cons(n, acc)) } }
+fn pat_in(p: CPat, acc: List(String)) -> List(String) { match p { QVar(n) -> Cons(n, acc)  QCtor(_, ps) -> pats_in(ps, acc)  _ -> acc } }
+fn pats_in(ps: List(CPat), acc: List(String)) -> List(String) { match ps { Nil -> acc  Cons(p, rest) -> pats_in(rest, pat_in(p, acc)) } }
+fn d_pat(c: DvC, p: CPat) -> CPat { match p { QCtor(n, ps) -> QCtor(if ctor_fl(c, n) { n <> "$d" } else { n }, d_pats(c, ps))  _ -> p } }
+fn d_pats(c: DvC, ps: List(CPat)) -> List(CPat) { match ps { Nil -> Nil  Cons(p, rest) -> Cons(d_pat(c, p), d_pats(c, rest)) } }
+
+fn ds(c: DvC, ls: List(String), s: DvS, xs: List(CExpr)) -> DvRs {
+  match xs { Nil -> DvRs(Nil, s)  Cons(x, rest) -> match d(c, ls, s, x) { DvR(y, s2) -> match ds(c, ls, s2, rest) { DvRs(ys, s3) -> DvRs(Cons(y, ys), s3) } } }
+}
+fn values(xs: List(CExpr), was: List(CExpr)) -> List(CExpr) { match xs { Nil -> Nil  Cons(x, rest) -> match was { Nil -> Nil  Cons(w, wr) -> Cons(match ty(w) { TB(1) -> value(x)  _ -> x }, values(rest, wr)) } } }
+fn first_ty(xs: List(CExpr)) -> Ty { match xs { Nil -> TNone  Cons(x, _) -> ty(x) } }
+// An expression of a function's body, each Float a Dual; `ls` its local names.
+fn d(c: DvC, ls: List(String), s0: DvS, e: CExpr) -> DvR {
+  match e { CExpr(a, b, t0, k) -> {
+    let t = dt(c, t0)
+    let s = if small_float(t0) { refuse(s0, "a `Float32`, another small float or a `Vector`") } else { s0 }
+    match k {
+      KLit(LFloat(_)) -> DvR(pair(e, num(0.0)), s)
+      KLit(LNegZero) -> DvR(pair(e, num(0.0)), s)
+      KVar(n) -> if !dv_has(ls, n) && is_fn(s, n) { copy_of(c, s, n, t0) } else { DvR(CExpr(a, b, t, k), s) }
+      KApp(f, xs) -> match whole(c, ls, s, f, xs) {
+        Yes(DvR(y, s2)) -> DvR(y, s2)
+        No -> match d(c, ls, s, f) { DvR(g, s2) -> match ds(c, ls, s2, xs) { DvRs(ys, s3) -> DvR(CExpr(a, b, t, KApp(g, ys)), s3) } }
+      }
+      KBuiltin(n, xs) -> match ds(c, ls, s, xs) { DvRs(ys, s2) -> d_builtin(c, s2, CExpr(a, b, t0, k), n, xs, ys, t) }
+      KCtor(n, xs) -> match ds(c, ls, s, xs) { DvRs(ys, s2) -> DvR(CExpr(a, b, t, KCtor(if ctor_fl(c, n) { n <> "$d" } else { n }, ys)), s2) }
+      KPrim(op, xs) -> match ds(c, ls, s, xs) { DvRs(ys, s2) -> match first_ty(xs) {
+        TB(1) -> if op == "AddF" || op == "SubF" || op == "MulF" || op == "DivF" { DvR(call("$" <> op <> "$d", ys, dual()), want(s2, "fn $" <> op, DvCopy("$" <> op))) } else { DvR(CExpr(a, b, t, KPrim(op, values(ys, xs))), s2) }
+        u -> DvR(CExpr(a, b, t, KPrim(op, ys)), if has_float(c, u) { refuse(s2, "`==` of values with a `Float` in them") } else { s2 })
+      } }
+      KLambda(ps, body) -> match d(c, names_in(ps, ls), s, body) { DvR(y, s2) -> DvR(CExpr(a, b, t, KLambda(d_params(c, ps), y)), s2) }
+      KLet(n, v, body) -> match d(c, ls, s, v) { DvR(x, s2) -> match d(c, Cons(n, ls), s2, body) { DvR(y, s3) -> DvR(CExpr(a, b, t, KLet(n, x, y)), s3) } }
+      KIf(x, y, z) -> match d(c, ls, s, x) { DvR(x2, s2) -> match d(c, ls, s2, y) { DvR(y2, s3) -> match d(c, ls, s3, z) { DvR(z2, s4) -> DvR(CExpr(a, b, t, KIf(x2, y2, z2)), s4) } } }
+      KMatch(x, arms) -> match d(c, ls, s, x) { DvR(x2, s2) -> match d_arms(c, ls, s2, arms, Nil) { DvAs(arms2, s3) -> DvR(CExpr(a, b, t, KMatch(x2, arms2)), s3) } }
+      KHandle(body, m, cs, ret) -> match d(c, ls, s, body) { DvR(y, s2) -> match d_clauses(c, ls, s2, cs, Nil) { DvCs(cs2, s3) -> match ret {
+        No -> DvR(CExpr(a, b, t, KHandle(y, m, cs2, No)), s3)
+        Yes(CRet(n, r)) -> match d(c, Cons(n, ls), s3, r) { DvR(r2, s4) -> DvR(CExpr(a, b, t, KHandle(y, m, cs2, Yes(CRet(n, r2)))), s4) }
+      } } }
+      KResume(v) -> match d(c, ls, s, v) { DvR(x, s2) -> DvR(CExpr(a, b, t, KResume(x)), s2) }
+      KPerform(eff, op, ot, xs) -> match ds(c, ls, s, xs) { DvRs(ys, s2) -> DvR(CExpr(a, b, t, KPerform(eff, op, dt(c, ot), ys)), s2) }
+      _ -> DvR(CExpr(a, b, t, k), s)
+    }
+  } }
+}
+// A function of the maths module that gives no Float (`is_nan`): asked of the
+// values; one that gives a Float and has no rule is refused by name.
+fn whole(c: DvC, ls: List(String), s: DvS, f: CExpr, xs: List(CExpr)) -> Maybe(DvR) {
+  match f {
+    CExpr(_, _, TFn(_, _, r), KVar(n)) -> if dv_has(ls, n) || !begins(n, "elya.math.") || ends(n, "$d") || (match rule(n) { No -> False  _ -> True }) || !any_float(c, types_of(xs)) { No } else {
+      match ds(c, ls, s, xs) { DvRs(ys, s2) -> Yes(DvR(cx(r, KApp(f, values(ys, xs))), if has_float(c, r) { refuse(s2, "`math." <> string.slice(n, 10, string.length(n)) <> "`") } else { s2 })) }
+    }
+    _ -> No
+  }
+}
+fn d_builtin(c: DvC, s: DvS, e: CExpr, n: String, xs: List(CExpr), ys: List(CExpr), t: Ty) -> DvR {
+  if n == "float.sqrt" { DvR(call("$sqrt$d", ys, dual()), want(s, "fn $sqrt", DvCopy("$sqrt"))) } else {
+  if n == "float.of_int" || n == "float.parse" { DvR(pair(cx(TB(1), KBuiltin(n, ys)), num(0.0)), s) } else {
+  if n == "float.to_string" || n == "float.truncate" || n == "float.round" { DvR(cx(t, KBuiltin(n, values(ys, xs))), s) } else {
+  if begins(n, "int.") || begins(n, "string.") || begins(n, "array.") || begins(n, "buffer.") || begins(n, "$no") { DvR(cx(t, KBuiltin(n, ys)), s) } else {
+    DvR(cx(t, KBuiltin(n, ys)), refuse(s, "`" <> n <> "`"))
+  } } } }
+}
+type DvAs { DvAs(List(CArm), DvS) }
+fn d_arms(c: DvC, ls: List(String), s: DvS, arms: List(CArm), acc: List(CArm)) -> DvAs {
+  match arms { Nil -> DvAs(dv_rev(acc, Nil), s)  Cons(CArm(p, b), rest) -> match d(c, pat_in(p, ls), s, b) { DvR(y, s2) -> d_arms(c, ls, s2, rest, Cons(CArm(d_pat(c, p), y), acc)) } }
+}
+type DvCs { DvCs(List(CClause), DvS) }
+fn d_clauses(c: DvC, ls: List(String), s: DvS, cs: List(CClause), acc: List(CClause)) -> DvCs {
+  match cs { Nil -> DvCs(dv_rev(acc, Nil), s)  Cons(CClause(eff, op, ps, b), rest) -> match d(c, names_in(ps, ls), s, b) { DvR(y, s2) -> d_clauses(c, ls, s2, rest, Cons(CClause(eff, op, d_params(c, ps), y), acc)) } }
+}
+
+// ---- The derivatives written -------------------------------------------------------------
+
+// A value from outside the function: its Floats do not move.
+fn lift(c: DvC, s: DvS, e: CExpr) -> DvR {
+  let t = ty(e)
+  if !has_float(c, t) { DvR(e, s) } else {
+    match t {
+      TB(1) -> DvR(pair(e, num(0.0)), s)
+      TCon(n, _) -> if n == "Array" || n == "Buffer" || n == "Vector" { DvR(e, refuse(s, "an `" <> n <> "` from outside the function (make it a parameter of a named one)")) } else {
+        let f = "$lift." <> lift_key(t)
+        DvR(call(f, one(e), dt(c, t)), want(s, f, DvLift(t)))
+      }
+      _ -> DvR(e, refuse(s, "a function from outside it that takes or gives a `Float`"))
+    }
+  }
+}
+fn lift_key(t: Ty) -> String { match t { TB(n) -> int.to_string(n)  TCon(n, args) -> n <> "$l" <> lift_keys(args) <> "$r"  TFn(ps, _, r) -> "$fn" <> lift_keys(ps) <> "$to" <> lift_key(r)  _ -> "$u" } }
+fn lift_keys(ts: List(Ty)) -> String { match ts { Nil -> ""  Cons(t, rest) -> lift_key(t) <> "." <> lift_keys(rest) } }
+fn ctors_of(c: DvC, t: Ty) -> List(CCtor) { match c { DvC(_, _, ts, gs) -> match t { TCon(n, Nil) -> of_type(ts, n)  TCon(n, _) -> of_generic(gs, n)  _ -> Nil } } }
+fn of_type(ts: List(CType), n: String) -> List(CCtor) { match ts { Nil -> Nil  Cons(CType(m, cs), rest) -> if m == n { cs } else { of_type(rest, n) } } }
+fn of_generic(gs: List(CGeneric), n: String) -> List(CCtor) { match gs { Nil -> Nil  Cons(CGeneric(m, _, cs), rest) -> if m == n { cs } else { of_generic(rest, n) } } }
+fn lift_arms(c: DvC, s: DvS, t: Ty, cs: List(CCtor), acc: List(CArm)) -> DvAs {
+  match cs {
+    Nil -> DvAs(dv_rev(acc, Nil), s)
+    Cons(CCtor(n, fs), rest) -> match core.ctor_at(match t { TCon(_, args) -> args  _ -> Nil }, fs) {
+      CNever -> lift_arms(c, s, t, rest, acc)
+      CFields(ts) -> match lift_fields(c, s, ts, 0) { DvRs(xs, s2) -> lift_arms(c, s2, t, rest, Cons(CArm(QCtor(n, field_pats(ts, 0)), cx(dt(c, t), KCtor(if ctor_fl(c, n) { n <> "$d" } else { n }, xs))), acc)) }
+    }
+  }
+}
+fn field_pats(ts: List(Ty), i: Int) -> List(CPat) { match ts { Nil -> Nil  Cons(_, rest) -> Cons(QVar("$f" <> int.to_string(i)), field_pats(rest, i + 1)) } }
+fn lift_fields(c: DvC, s: DvS, ts: List(Ty), i: Int) -> DvRs {
+  match ts { Nil -> DvRs(Nil, s)  Cons(t, rest) -> match lift(c, s, vr("$f" <> int.to_string(i), t)) { DvR(x, s2) -> match lift_fields(c, s2, rest, i + 1) { DvRs(xs, s3) -> DvRs(Cons(x, xs), s3) } } }
+}
+
+// The names a function value uses from outside, each once.
+type DvV { DvV(String, Ty) }
+fn vs_has(vs: List(DvV), n: String) -> Bool { match vs { Nil -> False  Cons(DvV(m, _), rest) -> m == n || vs_has(rest, n) } }
+fn free(s: DvS, ls: List(String), e: CExpr, acc: List(DvV)) -> List(DvV) {
+  match e { CExpr(_, _, t, k) -> match k {
+    KVar(n) -> if dv_has(ls, n) || vs_has(acc, n) || is_fn(s, n) { acc } else { Cons(DvV(n, t), acc) }
+    KApp(f, xs) -> frees(s, ls, xs, free(s, ls, f, acc))
+    KBuiltin(_, xs) -> frees(s, ls, xs, acc)
+    KCtor(_, xs) -> frees(s, ls, xs, acc)
+    KPrim(_, xs) -> frees(s, ls, xs, acc)
+    KLambda(ps, b) -> free(s, names_in(ps, ls), b, acc)
+    KLet(n, v, b) -> free(s, Cons(n, ls), b, free(s, ls, v, acc))
+    KIf(x, y, z) -> free(s, ls, z, free(s, ls, y, free(s, ls, x, acc)))
+    KMatch(x, arms) -> free_arms(s, ls, arms, free(s, ls, x, acc))
+    KHandle(b, _, cs, ret) -> { let a1 = free_clauses(s, ls, cs, free(s, ls, b, acc))  match ret { No -> a1  Yes(CRet(n, r)) -> free(s, Cons(n, ls), r, a1) } }
+    KResume(v) -> free(s, ls, v, acc)
+    KPerform(_, _, _, xs) -> frees(s, ls, xs, acc)
+    _ -> acc
+  } }
+}
+fn frees(s: DvS, ls: List(String), xs: List(CExpr), acc: List(DvV)) -> List(DvV) { match xs { Nil -> acc  Cons(x, rest) -> frees(s, ls, rest, free(s, ls, x, acc)) } }
+fn free_arms(s: DvS, ls: List(String), arms: List(CArm), acc: List(DvV)) -> List(DvV) { match arms { Nil -> acc  Cons(CArm(p, b), rest) -> free_arms(s, ls, rest, free(s, pat_in(p, ls), b, acc)) } }
+fn free_clauses(s: DvS, ls: List(String), cs: List(CClause), acc: List(DvV)) -> List(DvV) { match cs { Nil -> acc  Cons(CClause(_, _, ps, b), rest) -> free_clauses(s, ls, rest, free(s, names_in(ps, ls), b, acc)) } }
+fn lets(c: DvC, s: DvS, vs: List(DvV), body: CExpr) -> DvR {
+  match vs { Nil -> DvR(body, s)  Cons(DvV(n, t), rest) -> if !has_float(c, t) { lets(c, s, rest, body) } else { match lift(c, s, vr(n, t)) { DvR(x, s2) -> lets(c, s2, rest, cx(ty(body), KLet(n, x, body))) } } }
+}
+fn vs_names(vs: List(DvV)) -> List(String) { match vs { Nil -> Nil  Cons(DvV(n, _), rest) -> Cons(n, vs_names(rest)) } }
+// `float.derivative(f, x)`, both done already: the slope of `f`'s copy at
+// `x`, moving as itself. `x` first, outside what stands for `f`'s names.
+fn derivative(c: DvC, s: DvS, f: CExpr, x: CExpr) -> DvR {
+  match s { DvS(fs, seen, js, out, ts, n, er) -> {
+    let at = "$x" <> int.to_string(n)
+    let s1 = DvS(fs, seen, js, out, ts, n + 1, er)
+    let vs = free(s1, Nil, f, Nil)
+    let s2 = match f { CExpr(_, _, _, KVar(g)) -> if is_fn(s1, g) { s1 } else { refuse(s1, "a function value (give a function by name, or a `fn`)") }  _ -> s1 }
+    match d(c, vs_names(vs), s2, f) { DvR(g, s3) -> {
+      let run = open(cx(dual(), KApp(g, one(pair(fv(at), num(1.0))))), "$v", "$s", fv("$s"))
+      match lets(c, s3, vs, run) { DvR(y, s4) -> DvR(cx(TB(1), KLet(at, x, y)), s4) }
+    } }
+  } }
+}
+fn xs_(c: DvC, s: DvS, xs: List(CExpr)) -> DvRs { match xs { Nil -> DvRs(Nil, s)  Cons(x, rest) -> match x_(c, s, x) { DvR(y, s2) -> match xs_(c, s2, rest) { DvRs(ys, s3) -> DvRs(Cons(y, ys), s3) } } } }
+// Every derivative in an expression, the inmost first.
+fn x_(c: DvC, s: DvS, e: CExpr) -> DvR {
+  match e { CExpr(a, b, t, k) -> match k {
+    KBuiltin(n, xs) -> match xs_(c, s, xs) { DvRs(ys, s2) -> match ys {
+      Cons(f, Cons(x, Nil)) -> if n == "float.derivative" { derivative(c, s2, f, x) } else { DvR(CExpr(a, b, t, KBuiltin(n, ys)), s2) }
+      _ -> DvR(CExpr(a, b, t, KBuiltin(n, ys)), s2)
+    } }
+    KApp(f, xs) -> match x_(c, s, f) { DvR(g, s2) -> match xs_(c, s2, xs) { DvRs(ys, s3) -> DvR(CExpr(a, b, t, KApp(g, ys)), s3) } }
+    KCtor(n, xs) -> match xs_(c, s, xs) { DvRs(ys, s2) -> DvR(CExpr(a, b, t, KCtor(n, ys)), s2) }
+    KPrim(op, xs) -> match xs_(c, s, xs) { DvRs(ys, s2) -> DvR(CExpr(a, b, t, KPrim(op, ys)), s2) }
+    KLambda(ps, y) -> match x_(c, s, y) { DvR(z, s2) -> DvR(CExpr(a, b, t, KLambda(ps, z)), s2) }
+    KLet(n, v, y) -> match x_(c, s, v) { DvR(w, s2) -> match x_(c, s2, y) { DvR(z, s3) -> DvR(CExpr(a, b, t, KLet(n, w, z)), s3) } }
+    KIf(x, y, z) -> match x_(c, s, x) { DvR(x2, s2) -> match x_(c, s2, y) { DvR(y2, s3) -> match x_(c, s3, z) { DvR(z2, s4) -> DvR(CExpr(a, b, t, KIf(x2, y2, z2)), s4) } } }
+    KMatch(x, arms) -> match x_(c, s, x) { DvR(x2, s2) -> match x_arms(c, s2, arms, Nil) { DvAs(arms2, s3) -> DvR(CExpr(a, b, t, KMatch(x2, arms2)), s3) } }
+    KHandle(y, m, cs, ret) -> match x_(c, s, y) { DvR(z, s2) -> match x_clauses(c, s2, cs, Nil) { DvCs(cs2, s3) -> match ret {
+      No -> DvR(CExpr(a, b, t, KHandle(z, m, cs2, No)), s3)
+      Yes(CRet(n, r)) -> match x_(c, s3, r) { DvR(r2, s4) -> DvR(CExpr(a, b, t, KHandle(z, m, cs2, Yes(CRet(n, r2)))), s4) }
+    } } }
+    KResume(v) -> match x_(c, s, v) { DvR(w, s2) -> DvR(CExpr(a, b, t, KResume(w)), s2) }
+    KPerform(eff, op, ot, xs) -> match xs_(c, s, xs) { DvRs(ys, s2) -> DvR(CExpr(a, b, t, KPerform(eff, op, ot, ys)), s2) }
+    _ -> DvR(e, s)
+  } }
+}
+fn x_arms(c: DvC, s: DvS, arms: List(CArm), acc: List(CArm)) -> DvAs { match arms { Nil -> DvAs(dv_rev(acc, Nil), s)  Cons(CArm(p, b), rest) -> match x_(c, s, b) { DvR(y, s2) -> x_arms(c, s2, rest, Cons(CArm(p, y), acc)) } } }
+fn x_clauses(c: DvC, s: DvS, cs: List(CClause), acc: List(CClause)) -> DvCs { match cs { Nil -> DvCs(dv_rev(acc, Nil), s)  Cons(CClause(eff, op, ps, b), rest) -> match x_(c, s, b) { DvR(y, s2) -> x_clauses(c, s2, rest, Cons(CClause(eff, op, ps, y), acc)) } } }
+
+// ---- The module ----------------------------------------------------------------------------
+
+// How deep derivatives are written in derivatives: 0, and a program pays only
+// this look.
+fn more(x: Int, y: Int) -> Int { if x > y { x } else { y } }
+fn deep(e: CExpr) -> Int {
+  match e { CExpr(_, _, _, k) -> match k {
+    KBuiltin(n, xs) -> deep_all(xs) + (if n == "float.derivative" { 1 } else { 0 })
+    KApp(f, xs) -> more(deep(f), deep_all(xs))
+    KCtor(_, xs) -> deep_all(xs)
+    KPrim(_, xs) -> deep_all(xs)
+    KLambda(_, b) -> deep(b)
+    KLet(_, v, b) -> more(deep(v), deep(b))
+    KIf(x, y, z) -> more(deep(x), more(deep(y), deep(z)))
+    KMatch(x, arms) -> more(deep(x), deep_arms(arms))
+    KHandle(b, _, cs, ret) -> more(deep(b), more(deep_clauses(cs), match ret { No -> 0  Yes(CRet(_, r)) -> deep(r) }))
+    KResume(v) -> deep(v)
+    KPerform(_, _, _, xs) -> deep_all(xs)
+    _ -> 0
+  } }
+}
+fn deep_all(xs: List(CExpr)) -> Int { match xs { Nil -> 0  Cons(x, rest) -> more(deep(x), deep_all(rest)) } }
+fn deep_arms(arms: List(CArm)) -> Int { match arms { Nil -> 0  Cons(CArm(_, b), rest) -> more(deep(b), deep_arms(rest)) } }
+fn deep_clauses(cs: List(CClause)) -> Int { match cs { Nil -> 0  Cons(CClause(_, _, _, b), rest) -> more(deep(b), deep_clauses(rest)) } }
+fn deep_fns(fs: List(CFn), k: Int) -> Int { match fs { Nil -> k  Cons(CFn(_, _, b), rest) -> deep_fns(rest, more(k, deep(b))) } }
+fn table(fs: List(CFn), acc: Names2(CFn)) -> Names2(CFn) { match fs { Nil -> acc  Cons(CFn(n, ps, b), rest) -> table(rest, names.put(acc, n, CFn(n, ps, b))) } }
+fn written(c: DvC, s: DvS, fs: List(CFn), acc: List(CFn)) -> DvO { match fs { Nil -> DvO(dv_rev(acc, Nil), s)  Cons(CFn(n, ps, b), rest) -> match x_(c, s, b) { DvR(y, s2) -> written(c, s2, rest, Cons(CFn(n, ps, y), acc)) } } }
+type DvO { DvO(List(CFn), DvS) }
+fn put_fn(s: DvS, f: CFn) -> DvS { match f { CFn(name, _, _) -> match s { DvS(fs, seen, js, out, ts, n, e) -> DvS(names.put(fs, name, f), seen, js, out, ts, n, e) } } }
+// The table of the functions as they now stand, for the copies.
+fn done(s: DvS, fs: List(CFn)) -> DvS { match s { DvS(_, seen, js, out, ts, n, e) -> DvS(table(fs, names.empty()), seen, js, out, ts, n, e) } }
+fn made(s: DvS, f: CFn) -> DvS { match put_fn(s, f) { DvS(fs, seen, js, out, ts, n, e) -> DvS(fs, seen, js, Cons(f, out), ts, n, e) } }
+// The copies asked for, until none is left. Copies of copies come of
+// derivatives in derivatives, as deep as they are written, so this ends.
+fn jobs(c: DvC, s: DvS) -> DvS {
+  match s { DvS(fs, seen, js, out, ts, n, e) -> match js {
+    Nil -> s
+    Cons(j, rest) -> if e != "" { s } else {
+      let s1 = DvS(fs, seen, rest, out, ts, n, e)
+      jobs(c, match j {
+        DvCopy(f) -> match rule(f) {
+          Yes(g) -> made(s1, g)
+          // Itself still to be made: after the others.
+          No -> match names.get(fs, f) { No -> DvS(fs, seen, dv_rev(dv_rev(rest, Nil), Cons(j, Nil)), out, ts, n, e)  Yes(CFn(_, ps, b)) -> match d(c, names_in(ps, Nil), s1, b) { DvR(y, s2) -> made(s2, CFn(f <> "$d", d_params(c, ps), y)) } }
+        }
+        DvLift(t) -> match lift_arms(c, s1, t, ctors_of(c, t), Nil) { DvAs(arms, s2) -> made(s2, CFn("$lift." <> lift_key(t), Cons(CParam("$a", t), Nil), cx(dt(c, t), KMatch(vr("$a", t), arms)))) }
+      })
+    }
+  } }
+}
+// Every copy a type may need, `k` deep.
+fn d_types(c: DvC, ts: List(CType), k: Int) -> List(CType) { if k == 0 { Nil } else { let more = d_types_1(c, ts)  t_onto(more, d_types(c, more, k - 1)) } }
+fn d_types_1(c: DvC, ts: List(CType)) -> List(CType) { match ts { Nil -> Nil  Cons(CType(n, cs), rest) -> if fl(c, n) { Cons(CType(n <> "$d", d_ctors(c, cs)), d_types_1(c, rest)) } else { d_types_1(c, rest) } } }
+fn t_onto(xs: List(CType), ys: List(CType)) -> List(CType) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, t_onto(rest, ys)) } }
+fn d_generics(c: DvC, gs: List(CGeneric), k: Int) -> List(CGeneric) { if k == 0 { Nil } else { let more = d_generics_1(c, gs)  g_onto(more, d_generics(c, more, k - 1)) } }
+fn d_generics_1(c: DvC, gs: List(CGeneric)) -> List(CGeneric) { match gs { Nil -> Nil  Cons(CGeneric(n, k, cs), rest) -> if fl(c, n) { Cons(CGeneric(n <> "$d", k, d_ctors(c, cs)), d_generics_1(c, rest)) } else { d_generics_1(c, rest) } } }
+fn g_onto(xs: List(CGeneric), ys: List(CGeneric)) -> List(CGeneric) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, g_onto(rest, ys)) } }
+// How deep the copies went: the most `$d` a made function's name ends in.
+fn depth(n: String) -> Int { if ends(n, "$d") { 1 + depth(string.slice(n, 0, string.length(n) - 2)) } else { 0 } }
+fn deepest(fs: List(CFn), k: Int) -> Int { match fs { Nil -> k  Cons(CFn(n, _, _), rest) -> { let j = depth(n)  deepest(rest, if j > k { j } else { k }) } } }
+
+pub fn run(m: CModule) -> Derived {
+  match m { CModule(ts, gs, fs) -> { let nest = deep_fns(fs, 0)  if nest == 0 { Derived(m) } else {
+    let ts1 = Cons(CType("Dual$", Cons(CCtor("Dual$", Cons(TB(1), Cons(TB(1), Nil))), Nil)), ts)
+    let c = marked(DvC(names.empty(), names.empty(), ts1, gs))
+    match written(c, DvS(table(fs, names.empty()), names.empty(), Nil, Nil, Nil, 0, ""), fs, Nil) { DvO(fs1, s1) -> match jobs(c, done(s1, fs1)) { DvS(_, _, _, out, _, _, e) ->
+      if e != "" { NotDerived("a derivative of a function that uses " <> e) } else {
+        let k = deepest(out, 0) + nest
+        Derived(CModule(t_onto(ts1, d_types(c, ts1, k)), g_onto(gs, d_generics(c, gs, k)), dv_rev(out, dv_rev(fs1, Nil))))
+      }
+    } }
+  } } }
+}

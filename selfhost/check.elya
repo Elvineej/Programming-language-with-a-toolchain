@@ -3465,6 +3465,14 @@ fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: In
         }
       }
     }
+    // The slope of a pure function of one Float, made by the compiler after
+    // monomorphization (spec 2026-12-24-elya-derivatives).
+    Sp(EQualified("float", "derivative"), cs, ce) -> match infer_args(s, args, env, Nil, amb) {
+      R(ts, s2) -> {
+        let want = TFn(Cons(TFn(Cons(TB(1), Nil), pure_row(), TB(1)), Cons(TB(1), Nil)), pure_row(), TB(1))
+        R(TB(1), record(unify(s2, want, TFn(ts, pure_row(), TB(1)), start, end), cs, ce, want))
+      }
+    }
     Sp(EQualified("vector", n), cs, ce) -> vector_call(s, n, args, cs, ce, start, end, env, amb)
     Sp(EQualified("int", "of_size"), cs, ce) -> match args {
       Cons(Sp(ELambda(_, _), _, _), Nil) -> match infer_args(s, args, env, Nil, amb) {

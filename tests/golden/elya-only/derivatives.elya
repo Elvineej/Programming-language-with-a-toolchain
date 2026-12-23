@@ -1,0 +1,43 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Derivatives made by the compiler (spec 2026-12-24-elya-derivatives).
+import elya/math
+type List(a) { Nil, Cons(a, List(a)) }
+type P { P(Float, Int) }
+type Tree(a) { Leaf(a), Node(Tree(a), Tree(a)) }
+effect Tick { fn tick(x: Float) -> Float }
+const two = 2.0
+fn show(n: String, x: Float) / {IO} -> Unit { io.println(n <> " " <> float.to_string(x)) }
+fn cube(x: Float) -> Float { x *. x *. x }
+fn sum(xs: List(Float)) -> Float { match xs { Nil -> 0.0  Cons(x, r) -> x +. sum(r) } }
+fn map(f: fn(a) -> b, xs: List(a)) -> List(b) { match xs { Nil -> Nil  Cons(x, r) -> Cons(f(x), map(f, r)) } }
+fn poly(cs: List(Float), x: Float) -> Float { match cs { Nil -> 0.0  Cons(c, r) -> c +. x *. poly(r, x) } }
+fn newton(x: Float, n: Int, a: Float) -> Float { if n == 0 { x } else { newton((x +. a /. x) /. two, n - 1, a) } }
+fn relu(x: Float) -> Float { if x >. 0.0 { x } else { 0.0 } }
+fn ptest(x: Float) -> Float { match P(x *. x, 3) { P(a, 3) -> a +. x  P(_, _) -> 0.0 } }
+fn eff(x: Float) -> Float { handle { tick(x) +. tick(x *. x) } with { Tick.tick(v) -> resume(v *. 3.0) } }
+fn arr(x: Float) -> Float { let a = array.push(array.push(array.new(), x), x *. x)  array.get(a, 0) *. array.get(a, 1) }
+fn pick(c: Bool) -> fn(Float) -> Float { if c { fn(x: Float) { x *. x } } else { fn(x: Float) { 0.0 -. x } } }
+fn uses_fn(x: Float) -> Float { pick(True)(x) +. pick(False)(x) }
+pub fn main() / {IO} -> Unit {
+  show("cube", float.derivative(cube, 2.0))
+  show("sin", float.derivative(math.sin, 0.0))
+  show("cube2", float.derivative(fn(x: Float) { float.derivative(cube, x) }, 2.0))
+  show("cube3", float.derivative(fn(y: Float) { float.derivative(fn(x: Float) { float.derivative(cube, x) }, y) }, 2.0))
+  show("poly", float.derivative(fn(x: Float) { poly(Cons(1.0, Cons(2.0, Cons(3.0, Nil))), x) }, 2.0))
+  let cs = Cons(1.0, Cons(2.0, Cons(3.0, Nil)))
+  let k = 5.0
+  show("captured", float.derivative(fn(x: Float) { k *. poly(cs, x) }, 2.0))
+  show("map", float.derivative(fn(x: Float) { sum(map(fn(c: Float) { c *. x *. x }, cs)) }, 2.0))
+  show("newton", float.derivative(fn(a: Float) { newton(1.0, 8, a) }, 2.0))
+  show("relu", float.derivative(relu, 3.0) +. float.derivative(relu, 0.0 -. 3.0))
+  show("ptest", float.derivative(ptest, 2.0))
+  show("eff", float.derivative(eff, 2.0))
+  show("arr", float.derivative(arr, 2.0))
+  show("fn", float.derivative(uses_fn, 2.0))
+  // Perturbations must not mix: d/dx x * (d/dy (x + y)) is 1.
+  show("mix", float.derivative(fn(x: Float) { x *. float.derivative(fn(y: Float) { x +. y }, 1.0) }, 1.0))
+  show("sqrt", float.derivative(fn(x: Float) { float.sqrt(x) }, 4.0))
+  show("pow", float.derivative(fn(x: Float) { math.fpow(x, x) }, 2.0))
+  show("neg", float.derivative(fn(x: Float) { -. x }, 2.0))
+}

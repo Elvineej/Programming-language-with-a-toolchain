@@ -1,0 +1,19 @@
+status 0 stdout 45 stderr 1988
+status 1
+status 1
+status 1
+status 1
+status 1
+[31m[E0423] Error:[0m effect row mismatch
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mp.elya:3:26[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m3 │[0m [38;5;249mp[0m[38;5;249mu[0m[38;5;249mb[0m[38;5;249m [0m[38;5;249mf[0m[38;5;249mn[0m[38;5;249m [0m[38;5;249mm[0m[38;5;249ma[0m[38;5;249mi[0m[38;5;249mn[0m[38;5;249m([0m[38;5;249m)[0m[38;5;249m [0m[38;5;249m-[0m[38;5;249m>[0m[38;5;249m [0m[38;5;249mF[0m[38;5;249ml[0m[38;5;249mo[0m[38;5;249ma[0m[38;5;249mt[0m[38;5;249m [0m[38;5;249m{[0m[38;5;249m [0m[31mf[0m[31ml[0m[31mo[0m[31ma[0m[31mt[0m[31m.[0m[31md[0m[31me[0m[31mr[0m[31mi[0m[31mv[0m[31ma[0m[31mt[0m[31mi[0m[31mv[0m[31me[0m[31m([0m[31mf[0m[31m,[0m[31m [0m[31m1[0m[31m.[0m[31m0[0m[31m)[0m[38;5;249m [0m[38;5;249m}[0m
+ [38;5;240m  │[0m                          [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m                                      [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m these function values perform different effects
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: the rows differ by exactly: {IO}
+[38;5;246m───╯[0m
+elya: build: unsupported a derivative of a function that uses a function value (give a function by name, or a `fn`)
+elya: build: unsupported a derivative of a function that uses `float.to_bits`
+elya: build: unsupported a derivative of a function that uses a `Float32`, another small float or a `Vector`
+elya: build: unsupported a derivative of a function that uses `==` of values with a `Float` in them
