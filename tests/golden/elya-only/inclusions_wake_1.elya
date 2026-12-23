@@ -1,0 +1,27 @@
+// A pending effect inclusion wakes when its row is bound after the call
+// (spec 2026-12-23-elya-inclusions-wake; made by its random comparison, seed 272).
+effect A { fn a() -> Int }
+effect B { fn b(x: Int) -> Int }
+effect C { fn c() -> Int }
+fn apply(k: fn() / {} -> Int) -> Int { k() }
+fn twice(k: fn() / {e} -> Int) / {e} -> Int { k() + k() }
+fn both(k: fn() / {e} -> Int, j: fn() / {e} -> Int) / {e} -> Int { k() + j() }
+fn f0(p0) {
+  let g0 = fn() { twice(p0) }
+  let q1 = if True { fn() { 1 } } else { fn() { 0 } }
+  let c2 = q1() + q1()
+  if True { twice(fn() { twice(fn() { p0() }) }) } else { f0(g0) }
+}
+fn f1() {
+  let g0 = fn() { twice(fn() { twice(fn() { 1 }) }) }
+  let q1 = if True { fn() { 1 } } else { fn() { 0 } }
+  let c2 = q1() + q1()
+  let q3 = if True { fn() { 3 } } else { fn() { q1() } }
+  let c4 = q1()
+  let q5 = if True { fn() { 5 } } else { fn() { q3() } }
+  let q6 = if True { q3 } else { q1 }
+  let j7 = if q5() == 1 { q5 } else { g0 }
+  let k8 = fn(h) { let z = if True { h } else { q3 }  h() + handle { z() } with { c() -> resume(4) } }
+  twice(fn() { (q1() + g0()) })
+}
+pub fn main() / {IO} -> Unit { io.println("x") }

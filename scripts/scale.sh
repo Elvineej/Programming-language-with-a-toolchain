@@ -65,11 +65,8 @@ best() {
     echo "$b"
 }
 
-# The checker in Elya flushes every pending inclusion after each lambda (Rust's
-# flushes those whose rows changed: spec 2026-10-31-elya-scalability D4), so
-# many closures in one body cost n^2 (measured 2026-12-12: 431 ms at 400,
-# 1799 ms at 800).
-KNOWN="closures"
+# None since 2026-12-23 (`closures` was: spec 2026-12-23-elya-inclusions-wake).
+KNOWN=""
 bad=0
 for spec in "long_block check 2000" "long_block build 2000" "many_functions check 400" \
             "closures check 400" "chain check 400" "lets_under_a_parameter check 400"; do
