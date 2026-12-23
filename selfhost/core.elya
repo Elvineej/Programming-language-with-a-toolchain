@@ -186,8 +186,10 @@ fn ann_to_ty(a: TypeAnn, ps: List(String)) -> Ty {
   }
 }
 fn ctors_of(vs: List(Sp(VariantDecl)), ps: List(String)) -> List(CCtor) {
-  match vs { Nil -> Nil  Cons(Sp(VariantDecl(n, fs), _, _), rest) -> Cons(CCtor(n, ann_list(fs, match fs { Cons(Sp(TypeAnn("$Is", rs, _), _, _), _) -> own_names(rs, Nil)  _ -> ps })), ctors_of(rest, ps)) }
+  match vs { Nil -> Nil  Cons(Sp(VariantDecl(n, fs), _, _), rest) -> Cons(CCtor(n, ann_list(fs, match fs { Cons(Sp(TypeAnn("$Is", rs, _), _, _), _) -> own_names(int_names(fs), own_names(rs, Nil))  _ -> ps })), ctors_of(rest, ps)) }
 }
+// The names of its fields that are sizes, `$Int(n)`.
+fn int_names(fs: List(Sp(TypeAnn))) -> List(Sp(TypeAnn)) { match fs { Nil -> Nil  Cons(Sp(TypeAnn("$Int", Cons(n, _), _), _, _), rest) -> Cons(n, int_names(rest))  Cons(_, rest) -> int_names(rest) } }
 // A constructor that says its type keeps it, `$Is(T(..))`, before its fields,
 // both in its own variables.
 fn own_names(xs: List(Sp(TypeAnn)), acc: List(String)) -> List(String) {

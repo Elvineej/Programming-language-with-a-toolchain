@@ -22,6 +22,7 @@ import resolve / {IO}
 import names / {IO}
 import vecregs / {IO}
 import returns / {IO}
+import sized / {IO}
 
 fn rev_onto(xs: List(a), acc: List(a)) -> List(a) {
   match xs { Nil -> acc  Cons(x, rest) -> rev_onto(rest, Cons(x, acc)) }
@@ -205,7 +206,7 @@ fn ext_clauses(cs: List(CClause), acc: List(String)) -> List(String) { match cs 
 fn ext_arms(arms: List(CArm), acc: List(String)) -> List(String) { match arms { Nil -> acc  Cons(CArm(_, b), rest) -> ext_arms(rest, ext_expr(b, acc)) } }
 
 fn builtin_ok(n: String) -> Stage {
-  if has(builtins(), n) { InStage } else { class_refusal(n) }
+  if has(builtins(), n) || n == "$size.look" { InStage } else { class_refusal(n) }
 }
 // A class method used at a type with no instance, or with one whose method
 // does not have the class's type (spec 2026-12-15-elya-type-classes).
@@ -851,6 +852,7 @@ fn builtin(cx: ECx, env: List(EBind), pend: List(Val), n: String, args: List(CEx
   if is_extern(n) { extern_call(cx, rs, n, args, t, vs, em) } else {
   // A result's fields, left where the caller reads them at once (spec
   // 2026-12-23-elya-returned-values).
+  if n == "$size.look" { match assign(em, "icmp slt i64 " <> a <> ", 0", LI1) { Gotv(Val(bad, _), em2) -> Gotv(Val(a, LI64), trap_with(em2, bad, "elya_size_below(i64 " <> a <> ")")) } } else {
   if n == "$ret.put" { match vs { Cons(k, fields) -> Gotv(k, store_fields(em, "@elya_ret", fields, 0))  Nil -> unknown(em, n) } } else {
   if n == "$ret.get" { match assign(em, "getelementptr i64, ptr @elya_ret, i64 " <> a, LPtr) { Gotv(Val(p, _), em2) -> match assign(em2, "load i64, ptr " <> p, LI64) { Gotv(Val(x, _), em3) -> from_word(em3, x, lt_of(t)) } } } else {
   if n == "float32.to_string" { rooted(em, rs, "call ptr @elya_float32_to_string(i64 " <> stag(cx) <> ", i64 " <> a <> ")", LPtr) } else {
@@ -874,7 +876,7 @@ fn builtin(cx: ECx, env: List(EBind), pend: List(Val), n: String, args: List(CEx
   if n == "int.xor" { assign(em, "xor i64 " <> a <> ", " <> b, LI64) } else {
   if n == "int.shl" { shift(em, "shl", "shl", a, b) } else {
   if n == "int.shr" { shift(em, "shr", "ashr", a, b) } else {
-  if n == "int.ushr" { shift(em, "ushr", "lshr", a, b) } else { unknown(em, n) } } } } } } } } } } } } } } } } } } } } } } } } }
+  if n == "int.ushr" { shift(em, "ushr", "lshr", a, b) } else { unknown(em, n) } } } } } } } } } } } } } } } } } } } } } } } } } }
 }
 // `float16.*` and `bfloat16.*` (spec 2026-12-12-elya-small-floats): a word
 // holding the 16 bits; the runtime converts to and from a double in
@@ -1962,6 +1964,7 @@ fn prelude() -> String {
   "declare ptr @elya_vector_new(i64, i64)\n" <>
   "declare void @elya_span_range(i64, i64)\n" <>
   "declare void @elya_vector_range(i64, i64)\n" <>
+  "declare void @elya_size_below(i64)\n" <>
   "declare i64 @elya_f128_lt(ptr, ptr)\n" <>
   "declare i64 @elya_f128_le(ptr, ptr)\n" <>
   "declare i64 @elya_f128_eq(ptr, ptr)\n" <>
@@ -3006,10 +3009,10 @@ fn most_fns(fs: List(CFn), m: Int) -> Int { match fs { Nil -> m  Cons(CFn(_, ps,
 // The module the back end compiles: monomorphized, then its rows (E5a),
 // `with any` handlers expanded last (E5b), as Rust runs `any::run` after
 // `specialize::run`.
-fn prepared(effs: CEffs, m: CModule) -> ZSpecialized {
+fn prepared(effs: CEffs, sizes: Names2(List(Bool)), m: CModule) -> ZSpecialized {
   match rank.rank(m) {
     RankEndless(f) -> ZSpecRefused("a function that calls itself with ever new functions: " <> f)
-    Ranked(m) -> match derive.run(mono.mono(m)) {
+    Ranked(m) -> match derive.run(sized.erase(sizes, mono.mono(m))) {
       NotDerived(w) -> ZSpecRefused(w)
       Derived(dm) -> match rows.specialize(dm) {
         ZSpecRefused(w) -> ZSpecRefused(w)
@@ -3234,7 +3237,7 @@ fn inline_module(m: CModule) -> CModule {
 pub fn compile(m: Module, recs: List(Rec), static: Bool, room: Bool) -> EBuilt {
   match core.lower_typed(m, recs) {
     Refused(w) -> NotBuilt(w)
-    Ok(cm) -> match prepared(core.effects(m), cm) {
+    Ok(cm) -> match prepared(core.effects(m), sized.sizes(m), cm) {
       ZSpecRefused(w) -> NotBuilt(w)
       ZSpec(pm) -> match check_module(pm) {
         Outside(w) -> NotBuilt(w)
@@ -3250,7 +3253,7 @@ pub fn main() / {IO} {
     Resolved(m, size, bad, _, _, _) -> if bad { io.println("unsupported a program that does not resolve") } else {
       match core.lower_built(m, size) {
         Refused(w) -> io.println("unsupported " <> w)
-        Ok(cm) -> match prepared(core.effects(m), cm) {
+        Ok(cm) -> match prepared(core.effects(m), sized.sizes(m), cm) {
           ZSpecRefused(w) -> io.println("unsupported " <> w)
           ZSpec(pm) -> match check_module(pm) {
             Outside(w) -> io.println("unsupported " <> w)

@@ -1,0 +1,20 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// What the sizes rule out (spec 2026-12-23-elya-dependent).
+type Vec(n: Int, a) { VNil -> Vec(0, a), VCons(a, Vec(n, a)) -> Vec(n + 1, a) }
+type Some(a) { Some(n: Int, Vec(n, a)) }
+fn fill(n: Int, x: a) -> Vec(n, a) { if n == 0 { VNil } else { VCons(x, fill(n - 1, x)) } }
+fn dot(a: Vec(n, Int), b: Vec(n, Int)) -> Int { match a { VNil -> 0  VCons(x, r) -> match b { VCons(y, s) -> x * y + dot(r, s) } } }
+fn head(v: Vec(n + 1, a)) -> a { match v { VCons(x, _) -> x } }
+fn swapped(n: Int) -> Vec(n, Int) { if n == 0 { VCons(1, VNil) } else { VNil } }
+fn one_off(n: Int) -> Vec(n, Int) { if n == 0 { VNil } else { VCons(1, one_off(n)) } }
+fn unknown(n: Int, m: Int) -> Int { dot(fill(n, 1), fill(m, 1)) }
+fn maybe_empty(n: Int) -> Int { head(fill(n, 1)) }
+fn untested(a: Some(Int), b: Some(Int)) -> Int { match a { Some(n, v) -> match b { Some(m, w) -> dot(v, w) } } }
+fn lies() -> Some(Int) { Some(3, VCons(1, VNil)) }
+fn leaves(a: Some(Int)) -> Int { let v = match a { Some(n, v) -> v }  0 }
+fn as_value() -> Int { let g = fill  0 }
+fn after_test(n: Int, m: Int) -> Int { let x = if n == m { 1 } else { 2 }  dot(fill(n, x), fill(m, x)) }
+fn rebound(n: Int) -> Int { let a = fill(n, 1)  let n = n + 1  dot(a, fill(n, 1)) }
+fn scopes(j: Int) -> Int { let a = { let k = j * 2  fill(k, 1) }  let b = { let k = j * 3  fill(k, 1) }  dot(a, b) }
+pub fn main() -> Int { dot(fill(3, 1), fill(4, 1)) }

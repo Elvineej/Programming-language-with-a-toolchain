@@ -53,7 +53,7 @@ pub fn ground(t: Ty) -> Ty {
   match t {
     TVar(_) -> TB(4)
     TFn(ps, rw, r) -> TFn(ground_all(ps), rw, ground(r))
-    TCon(n, args) -> TCon(n, ground_all(args))
+    TCon(n, args) -> check.size_norm(TCon(n, ground_all(args)))
     _ -> t
   }
 }
@@ -73,12 +73,27 @@ fn any_var(ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> has
 // The variables of a generic signature as a use instantiates them.
 fn size_vars(t: Ty) -> List(Int) { match t { TVar(v) -> Cons(v, Nil)  TCon(_, xs) -> size_vars_in(xs)  _ -> Nil } }
 fn size_vars_in(ts: List(Ty)) -> List(Int) { match ts { Nil -> Nil  Cons(TVar(v), rest) -> Cons(v, size_vars_in(rest))  Cons(_, rest) -> size_vars_in(rest) } }
+fn is_dyn(t: Ty) -> Bool { match t { TCon("$dyn", _) -> True  TB(4) -> True  _ -> False } }
+fn all_dyn(vs: List(Int), acc: List(MSub)) -> List(MSub) { match vs { Nil -> acc  Cons(v, rest) -> all_dyn(rest, Cons(MSub(v, TCon("$dyn", Nil)), acc)) } }
+fn given_sizes(ps: List(Ty), acc: List(MSub)) -> List(MSub) { match ps { Nil -> acc  Cons(TCon("$Int", Cons(n, _)), rest) -> given_sizes(rest, all_dyn(size_vars(n), acc))  Cons(_, rest) -> given_sizes(rest, acc) } }
+// `r` with what `t` does not know of a size left as it is there: a pattern
+// may be of a value whose size only the program knows.
+fn as_known(r: Ty, t: Ty) -> Ty {
+  match r {
+    TCon(n, xs) -> if is_dyn(t) && (n == "$n" || n == "$dyn" || check.size_number(n)) { t } else { match t { TCon(m, ys) -> if m == "$dyn" { t } else { if n == m { TCon(n, as_all(xs, ys)) } else { r } }  _ -> r } }
+    TB(4) -> match t { TCon(m, _) -> if m == "$dyn" || m == "$n" || check.size_number(m) { t } else { r }  _ -> r }
+    _ -> r
+  }
+}
+fn as_all(xs: List(Ty), ys: List(Ty)) -> List(Ty) { match xs { Nil -> Nil  Cons(x, rest) -> match ys { Nil -> xs  Cons(y, more) -> Cons(as_known(x, y), as_all(rest, more)) } } }
 // Twice, for a sum whose other variables are told after it.
 fn match_twice(p: Ty, u: Ty, acc: List(MSub)) -> List(MSub) { match_ty(p, u, match_ty(p, u, acc)) }
 fn match_ty(p: Ty, u: Ty, acc: List(MSub)) -> List(MSub) {
   match p {
     TVar(v) -> match sub_get(acc, v) { Yes(_) -> acc  No -> Cons(MSub(v, u), acc) }
-    TFn(ps, Row(pls, _), r) -> match u { TFn(us, Row(uls, _), ur) -> match_labs(pls, uls, match_ty(r, ur, match_all(ps, us, acc)))  _ -> acc }
+    // A size the program gives (spec 2026-12-23-elya-dependent) first: it is
+    // `$dyn` in the function, whatever this use's is, so one copy does.
+    TFn(ps, Row(pls, _), r) -> match u { TFn(us, Row(uls, _), ur) -> match_labs(pls, uls, match_ty(r, ur, match_all(ps, us, given_sizes(ps, acc))))  _ -> acc }
     // `f(as)` against `C(ys)`: `f` is `C` with the arguments before (K4).
     TCon("$app", Cons(f, args)) -> match u {
       TCon(n, us) -> if n == "$app" { match us { Cons(g, uargs) -> match_all(args, uargs, match_ty(f, g, acc))  Nil -> acc } } else {
@@ -87,7 +102,7 @@ fn match_ty(p: Ty, u: Ty, acc: List(MSub)) -> List(MSub) {
       _ -> acc
     }
     // A sum (spec 2026-12-24-elya-size-sums) tells its one variable left.
-    TCon("$n", _) -> match check.size_solve(check.size_add(u, 0 - 1, check.size_add(sub_ty(acc, p), 1, SzS(0, SzEnd))), size_vars(sub_ty(acc, p))) { SzIs(v, t) -> Cons(MSub(v, t), acc)  _ -> acc }
+    TCon("$n", _) -> if is_dyn(u) { all_dyn(size_vars(sub_ty(acc, p)), acc) } else { match check.size_solve(check.size_add(u, 0 - 1, check.size_add(sub_ty(acc, p), 1, SzS(0, SzEnd))), size_vars(sub_ty(acc, p))) { SzIs(v, t) -> Cons(MSub(v, t), acc)  _ -> acc } }
     TCon(_, args) -> match u { TCon(_, us) -> match_all(args, us, acc)  _ -> acc }
     _ -> acc
   }
@@ -213,7 +228,7 @@ fn mpat(ss: List(MSub), p: CPat) -> MPat {
     QGadt(st, r, q) -> {
       let t = at(ss, st)
       let ss2 = match_twice(r, t, ss)
-      if key_of(at(ss2, r)) == key_of(t) { mpat(ss2, q) } else { MNever }
+      if key_of(as_known(at(ss2, r), t)) == key_of(t) { mpat(ss2, q) } else { MNever }
     }
     QCtor(n, ps) -> match mpats(ss, ps, Nil) { MPats(qs, ss2) -> MPat(QCtor(n, qs), ss2)  MPatsNever -> MNever }
     _ -> MPat(p, ss)

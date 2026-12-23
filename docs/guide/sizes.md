@@ -64,6 +64,58 @@ fn head(v: Vec(n + 1, a)) -> a { match v { VCons(x, _) -> x } }
 `head(VNil)` is a type error, and `head` needs no arm for `VNil`: a size is
 never below 0, so `n + 1` is never `0`.
 
+## Sizes only the program knows
+
+A size can also be a value. A parameter `n: Int` whose name is a size in the
+same signature is that size:
+
+```elya
+fn fill(n: Int, x: a) -> Vec(n, a) {
+  if n == 0 { VNil } else { VCons(x, fill(n - 1, x)) }
+}
+```
+
+`fill(3, x)` is a `Vec(3, a)`. `fill(k, x)`, with `k` read from a file, is a
+vector of `k` elements, whatever `k` is, and two of them fit together:
+
+```elya
+let k = string.length(io.read_line())
+dot(fill(k, 1), fill(k, 2))      // the same size: fine
+dot(fill(k, 1), fill(j, 2))      // a type error: nothing says that `k` is `j`
+```
+
+An `if` tells the compiler what it tests. In `fill`, `n` is 0 in the first
+branch, so `VNil` will do, and 1 more than `n - 1` in the second. After
+`if k == j`, vectors of `k` and of `j` elements are of one type. It reads `==`,
+`!=`, `>`, `<` and `!` between numbers, names, and sums and differences of them.
+
+A value can carry its size:
+
+```elya
+type Some(a) { Some(n: Int, Vec(n, a)) }
+
+fn of_list(xs: List(a)) -> Some(a) {
+  match xs { Nil -> Some(0, VNil)  Cons(x, r) -> match of_list(r) { Some(k, v) -> Some(k + 1, VCons(x, v)) } }
+}
+
+fn mul(a: Some(Int), b: Some(Int)) -> Int {
+  match a { Some(n, v) -> match b { Some(m, w) -> if n == m { dot(v, w) } else { 0 } } }
+}
+```
+
+`Some(3, VCons(1, VNil))` is a type error, and so is `dot(v, w)` without the
+test.
+
+- An `Int` below 0 given as a size stops the program.
+- Such a function can only be called, not passed on as a value (E0448): pass
+  `fn(n: Int) { .. }`.
+- A size is read from how the argument is written: `fill(n + 1, x)` is a
+  `Vec(n + 1, a)`, while `fill(n * 2, x)` has a size of its own. Give it a name
+  with `let` to use it twice.
+- `match n { 0 -> .. }` does not tell the compiler what `if n == 0` does.
+- One copy of the function is compiled for every size, and types leave nothing
+  in the program.
+
 ## Not yet
 
 - Subtraction and products of sizes: write `Vec(n + 1, a) -> Vec(n, a)`.

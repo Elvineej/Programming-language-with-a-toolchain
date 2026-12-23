@@ -1,0 +1,7 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// An `Int` below 0 is no size: it stops the program (spec 2026-12-23-elya-dependent D2).
+type Vec(n: Int, a) { VNil -> Vec(0, a), VCons(a, Vec(n, a)) -> Vec(n + 1, a) }
+fn fill(n: Int, x: a) -> Vec(n, a) { if n == 0 { VNil } else { VCons(x, fill(n - 1, x)) } }
+fn len(v: Vec(n, a)) -> Int { match v { VNil -> 0  VCons(_, r) -> 1 + len(r) } }
+pub fn main() / {IO} -> Unit { io.println(int.to_string(len(fill(2, "a"))))  io.println(int.to_string(len(fill(string.length("ab") - 5, "a")))) }

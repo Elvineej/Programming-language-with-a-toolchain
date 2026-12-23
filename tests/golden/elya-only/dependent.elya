@@ -1,0 +1,23 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Types that depend on values (spec 2026-12-23-elya-dependent).
+type Vec(n: Int, a) { VNil -> Vec(0, a), VCons(a, Vec(n, a)) -> Vec(n + 1, a) }
+fn fill(n: Int, x: a) -> Vec(n, a) { if n == 0 { VNil } else { VCons(x, fill(n - 1, x)) } }
+fn upto(n: Int, from: Int) -> Vec(n, Int) { if n > 0 { VCons(from, upto(n - 1, from + 1)) } else { VNil } }
+fn len(v: Vec(n, a)) -> Int { match v { VNil -> 0  VCons(_, r) -> 1 + len(r) } }
+fn dot(a: Vec(n, Int), b: Vec(n, Int)) -> Int { match a { VNil -> 0  VCons(x, r) -> match b { VCons(y, s) -> x * y + dot(r, s) } } }
+fn append(x: Vec(n, a), y: Vec(m, a)) -> Vec(n + m, a) { match x { VNil -> y  VCons(h, t) -> VCons(h, append(t, y)) } }
+fn head(v: Vec(n + 1, a)) -> a { match v { VCons(x, _) -> x } }
+fn both(n: Int) -> Int { dot(upto(n, 1), fill(n, 10)) }
+fn num(s: String, i: Int, acc: Int) -> Int { if i == string.length(s) { acc } else { num(s, i + 1, acc * 10 + string.byte_at(s, i) - 48) } }
+pub fn main() / {IO} -> Unit {
+  io.println(int.to_string(len(fill(3, "a"))))
+  io.println(int.to_string(both(4)))
+  let k = num("1000", 0, 0)
+  let a = upto(k, 1)
+  let b = fill(k, 2)
+  io.println(int.to_string(dot(a, b)))
+  let c = append(a, upto(2, 7))
+  io.println(int.to_string(len(c)) <> " " <> int.to_string(dot(c, fill(k + 2, 1))))
+  io.println(int.to_string(head(fill(k + 1, 5))))
+}

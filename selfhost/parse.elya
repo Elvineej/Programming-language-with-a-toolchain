@@ -2233,7 +2233,7 @@ fn parse_type_decl(borrow ts: Array(Token), src: String, s: State) -> Read(Sp(De
             Failed(s) -> Failed(s)
             Read(variants, s) -> {
               let end = end_at(ts, src, s)
-              match close_brace(ts, src, s) { Failed(s) -> Failed(s) Read(_, s) -> Read(Sp(DType(sp_node(name), params, is_linear, variants), start, end), s) }
+              match close_brace(ts, src, s) { Failed(s) -> Failed(s) Read(_, s) -> Read(Sp(DType(sp_node(name), params, is_linear, dep_variants(sp_node(name), params, variants)), start, end), s) }
             }
           }
         } }
@@ -2277,14 +2277,42 @@ fn variant_after(borrow ts: Array(Token), src: String, s: State, vs: List(Sp(Var
 }
 fn parse_variant_fields(borrow ts: Array(Token), src: String, s: State, fields: List(Sp(TypeAnn)), first: Bool) -> Read(List(Sp(TypeAnn))) {
   if first && peek(ts, src, s) == 60 { Read(rev(fields), s) } else {
-    // A field may have a name, for a `where` after it.
-    match parse_type(ts, src, if field_named(ts, src, s) { bump(ts, src, bump(ts, src, s)) } else { s }) {
+    // A field may have a name, for a `where` after it, or as a size.
+    let named = if field_named(ts, src, s) { text_at(ts, src, s) } else { "" }
+    match parse_type(ts, src, if named != "" { bump(ts, src, bump(ts, src, s)) } else { s }) {
       Failed(s) -> Failed(s)
       Read(ty, s) -> {
+        let ty = match ty { Sp(TypeAnn("Int", Nil, r), a, b) -> if named != "" { Sp(TypeAnn("$Int", Cons(Sp(TypeAnn(named, Nil, No), a, b), Nil), No), a, b) } else { ty }  _ -> ty }
         if peek(ts, src, s) == 57 { parse_variant_fields(ts, src, bump(ts, src, s), Cons(ty, fields), False) } else { Read(rev(Cons(ty, fields)), s) }
       }
     }
   }
+}
+// `Some(n: Int, Vec(n, a))` (spec 2026-12-23-elya-dependent D4): a field
+// named as a size of another is `$Int(n)`, and the constructor says its type,
+// which `n` need not be in. Any other named field is an `Int` as before.
+fn dep_variants(t: String, ps: List(String), vs: List(Sp(VariantDecl))) -> List(Sp(VariantDecl)) {
+  match vs { Nil -> Nil  Cons(Sp(VariantDecl(n, fs), a, b), rest) -> Cons(Sp(VariantDecl(n, dep_fields(t, ps, fs, a, b)), a, b), dep_variants(t, ps, rest)) }
+}
+fn dep_fields(t: String, ps: List(String), fs: List(Sp(TypeAnn)), a: Int, b: Int) -> List(Sp(TypeAnn)) {
+  let gs = dep_kept(fs, fs)
+  if !dep_ints(gs) { gs } else { match gs {
+    Cons(Sp(TypeAnn("$Is", _, _), _, _), _) -> gs
+    _ -> Cons(Sp(TypeAnn("$Is", Cons(Sp(TypeAnn(t, dep_names(ps, a, b), No), a, b), Nil), No), a, b), gs)
+  } }
+}
+fn dep_names(ps: List(String), a: Int, b: Int) -> List(Sp(TypeAnn)) { match ps { Nil -> Nil  Cons(p, rest) -> Cons(Sp(TypeAnn(bare_param(p), Nil, No), a, b), dep_names(rest, a, b)) } }
+fn dep_ints(fs: List(Sp(TypeAnn))) -> Bool { match fs { Nil -> False  Cons(Sp(TypeAnn("$Int", _, _), _, _), _) -> True  Cons(_, rest) -> dep_ints(rest) } }
+fn dep_kept(fs: List(Sp(TypeAnn)), all: List(Sp(TypeAnn))) -> List(Sp(TypeAnn)) {
+  match fs { Nil -> Nil  Cons(f, rest) -> Cons(match f {
+    Sp(TypeAnn("$Int", Cons(Sp(TypeAnn(n, _, _), _, _), _), _), a, b) -> if dep_says(all, n, True) { f } else { Sp(TypeAnn("Int", Nil, No), a, b) }
+    _ -> f
+  }, dep_kept(rest, all)) }
+}
+fn dep_says(fs: List(Sp(TypeAnn)), n: String, top: Bool) -> Bool {
+  match fs { Nil -> False
+    Cons(Sp(TypeAnn("$Int", _, _), _, _), rest) -> dep_says(rest, n, top)
+    Cons(Sp(TypeAnn(m, xs, _), _, _), rest) -> !top && m == n || dep_says(xs, n, False) || dep_says(rest, n, top) }
 }
 type ImportPath { ImportPath(List(String), Int) }
 fn parse_import_path(borrow ts: Array(Token), src: String, s: State, path: List(String)) -> Read(ImportPath) {

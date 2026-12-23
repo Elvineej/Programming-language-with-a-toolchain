@@ -50,6 +50,9 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
 - **Results off the heap** (spec 2026-12-23-elya-returned-values): `selfhost/returns.elya`, after
   inlining and before the CPS passes: a function called where its result is taken apart gets a
   copy that leaves the fields in `@elya_ret`.
+- **Dependent types** (spec 2026-12-23-elya-dependent): `fn fill(n: Int, x: a) -> Vec(n, a)`,
+  `Some(n: Int, Vec(n, a))`; `if n == 0` tells its branches (`dep_*` in check.elya); sizes are
+  erased after mono (`selfhost/sized.elya`), `$dyn` where only the program knows one.
 - **Pinned arrays** (spec 2026-12-23-elya-pinned): `elya/pinned`, a `must` type C may keep the
   pointer of. 
 - **Existential types** (spec 2026-12-23-elya-existential-types): `type Drawable = any(Area, Show)`,

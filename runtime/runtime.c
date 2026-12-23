@@ -450,6 +450,13 @@ void elya_vector_range(int64_t i, int64_t n) {
     elya_platform_exit(1);
 }
 
+/* An `Int` given for a size (spec 2026-12-23-elya-dependent D2). */
+void elya_size_below(int64_t n) {
+    elya_platform_flush();
+    rt_printf(2, "elya: a size cannot be below 0: %lld\n", (long long)n);
+    elya_platform_exit(1);
+}
+
 /* Packed arrays (spec 2026-12-15-elya-packed-arrays): a Float32's elements
  * are 4 bytes, a Float16's or BFloat16's 2, after the same three words, the
  * capacity still counted in elements. Their elements are never heap values,

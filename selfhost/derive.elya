@@ -226,7 +226,7 @@ fn d_builtin(c: DvC, s: DvS, e: CExpr, n: String, xs: List(CExpr), ys: List(CExp
   if n == "float.sqrt" { DvR(call("$sqrt$d", ys, dual()), want(s, "fn $sqrt", DvCopy("$sqrt"))) } else {
   if n == "float.of_int" || n == "float.parse" { DvR(pair(cx(TB(1), KBuiltin(n, ys)), num(0.0)), s) } else {
   if n == "float.to_string" || n == "float.truncate" || n == "float.round" { DvR(cx(t, KBuiltin(n, values(ys, xs))), s) } else {
-  if begins(n, "int.") || begins(n, "string.") || begins(n, "array.") || begins(n, "buffer.") || begins(n, "$no") { DvR(cx(t, KBuiltin(n, ys)), s) } else {
+  if begins(n, "int.") || begins(n, "string.") || begins(n, "array.") || begins(n, "buffer.") || begins(n, "$no") || begins(n, "$size") { DvR(cx(t, KBuiltin(n, ys)), s) } else {
     DvR(cx(t, KBuiltin(n, ys)), refuse(s, "`" <> n <> "`"))
   } } } }
 }

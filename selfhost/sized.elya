@@ -1,0 +1,69 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Sizes leave nothing in the program (spec 2026-12-23-elya-dependent D5):
+// after monomorphization every size argument of a type is one, `$dyn`, so a
+// value is laid out and tagged the same whatever its size, known to the
+// compiler or to the program only. `$Int(n)` is `Int`, and a function that
+// takes one checks that it is not below 0.
+import parse / {IO}
+import check / {IO}
+import core / {IO}
+import names / {IO}
+
+// Each type with sizes, and which of its arguments are.
+fn sz_flags(t: String, ps: List(String), marks: List(String)) -> List(Bool) { match ps { Nil -> Nil  Cons(p, rest) -> Cons(sz_has(marks, t <> "$" <> p), sz_flags(t, rest, marks)) } }
+fn sz_has(xs: List(String), n: String) -> Bool { match xs { Nil -> False  Cons(x, rest) -> x == n || sz_has(rest, n) } }
+fn sz_any(xs: List(Bool)) -> Bool { match xs { Nil -> False  Cons(x, rest) -> x || sz_any(rest) } }
+fn sz_table(ds: List(Sp(Decl)), marks: List(String), acc: Names2(List(Bool))) -> Names2(List(Bool)) {
+  match ds { Nil -> acc  Cons(Sp(DType(n, ps, _, _), _, _), rest) -> { let fs = sz_flags(n, ps, marks)
+    sz_table(rest, marks, if sz_any(fs) { names.put(acc, n, fs) } else { acc }) }  Cons(_, rest) -> sz_table(rest, marks, acc) }
+}
+
+fn sz_t(z: Names2(List(Bool)), t: Ty) -> Ty {
+  match t {
+    TCon("$Int", _) -> TB(0)
+    TCon(n, xs) -> TCon(n, match names.get(z, n) { Yes(fs) -> sz_args(z, xs, fs)  No -> sz_ts(z, xs) })
+    TFn(ps, Row(ls, tl), r) -> TFn(sz_ts(z, ps), Row(sz_labs(z, ls), tl), sz_t(z, r))
+    _ -> t
+  }
+}
+fn sz_ts(z: Names2(List(Bool)), ts: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(sz_t(z, t), sz_ts(z, rest)) } }
+fn sz_args(z: Names2(List(Bool)), ts: List(Ty), fs: List(Bool)) -> List(Ty) {
+  match ts { Nil -> Nil  Cons(t, rest) -> match fs { Nil -> sz_ts(z, ts)  Cons(f, more) -> Cons(if f { TCon("$dyn", Nil) } else { sz_t(z, t) }, sz_args(z, rest, more)) } }
+}
+fn sz_labs(z: Names2(List(Bool)), ls: List(Lab)) -> List(Lab) { match ls { Nil -> Nil  Cons(Lab(n, xs, a, b), rest) -> Cons(Lab(n, sz_ts(z, xs), a, b), sz_labs(z, rest)) } }
+fn sz_ps(z: Names2(List(Bool)), ps: List(CParam)) -> List(CParam) { match ps { Nil -> Nil  Cons(CParam(n, t), rest) -> Cons(CParam(n, sz_t(z, t)), sz_ps(z, rest)) } }
+fn sz_xs(z: Names2(List(Bool)), xs: List(CExpr)) -> List(CExpr) { match xs { Nil -> Nil  Cons(x, rest) -> Cons(sz_x(z, x), sz_xs(z, rest)) } }
+fn sz_x(z: Names2(List(Bool)), e: CExpr) -> CExpr {
+  match e { CExpr(a, b, t, k) -> CExpr(a, b, sz_t(z, t), match k {
+    KApp(f, xs) -> KApp(sz_x(z, f), sz_xs(z, xs))
+    KBuiltin(n, xs) -> KBuiltin(n, sz_xs(z, xs))
+    KCtor(n, xs) -> KCtor(n, sz_xs(z, xs))
+    KPrim(n, xs) -> KPrim(n, sz_xs(z, xs))
+    KLambda(ps, x) -> KLambda(sz_ps(z, ps), sz_x(z, x))
+    KLet(n, v, x) -> KLet(n, sz_x(z, v), sz_x(z, x))
+    KIf(x, y, w) -> KIf(sz_x(z, x), sz_x(z, y), sz_x(z, w))
+    KMatch(x, arms) -> KMatch(sz_x(z, x), sz_arms(z, arms))
+    KHandle(x, m, cs, ret) -> KHandle(sz_x(z, x), m, sz_clauses(z, cs), match ret { No -> No  Yes(CRet(n, r)) -> Yes(CRet(n, sz_x(z, r))) })
+    KResume(v) -> KResume(sz_x(z, v))
+    KPerform(eff, op, ot, xs) -> KPerform(eff, op, sz_t(z, ot), sz_xs(z, xs))
+    _ -> k
+  }) }
+}
+fn sz_arms(z: Names2(List(Bool)), arms: List(CArm)) -> List(CArm) { match arms { Nil -> Nil  Cons(CArm(p, x), rest) -> Cons(CArm(p, sz_x(z, x)), sz_arms(z, rest)) } }
+fn sz_clauses(z: Names2(List(Bool)), cs: List(CClause)) -> List(CClause) { match cs { Nil -> Nil  Cons(CClause(e, o, ps, x), rest) -> Cons(CClause(e, o, sz_ps(z, ps), sz_x(z, x)), sz_clauses(z, rest)) } }
+fn sz_ctors(z: Names2(List(Bool)), cs: List(CCtor)) -> List(CCtor) { match cs { Nil -> Nil  Cons(CCtor(n, fs), rest) -> Cons(CCtor(n, sz_ts(z, fs)), sz_ctors(z, rest)) } }
+fn sz_types(z: Names2(List(Bool)), ts: List(CType)) -> List(CType) { match ts { Nil -> Nil  Cons(CType(n, cs), rest) -> Cons(CType(n, sz_ctors(z, cs)), sz_types(z, rest)) } }
+fn sz_generics(z: Names2(List(Bool)), gs: List(CGeneric)) -> List(CGeneric) { match gs { Nil -> Nil  Cons(CGeneric(n, k, cs), rest) -> Cons(CGeneric(n, k, sz_ctors(z, cs)), sz_generics(z, rest)) } }
+
+// A function's body after a look at each of its sizes.
+fn looked(ps: List(CParam), body: CExpr) -> CExpr {
+  match ps { Nil -> body  Cons(CParam(n, TCon("$Int", _)), rest) -> match looked(rest, body) { CExpr(a, b, t, k) ->
+    CExpr(a, b, t, KLet("$sz", CExpr(a, b, TB(0), KBuiltin("$size.look", Cons(CExpr(a, b, TB(0), KVar(n)), Nil))), CExpr(a, b, t, k))) }  Cons(_, rest) -> looked(rest, body) }
+}
+fn sz_fns(z: Names2(List(Bool)), fs: List(CFn)) -> List(CFn) { match fs { Nil -> Nil  Cons(CFn(n, ps, b), rest) -> Cons(CFn(n, sz_ps(z, ps), looked(ps, sz_x(z, b))), sz_fns(z, rest)) } }
+
+pub fn erase(sizes: Names2(List(Bool)), m: CModule) -> CModule {
+  match sizes { NmTip -> m  _ -> match m { CModule(ts, gs, fs) -> CModule(sz_types(sizes, ts), sz_generics(sizes, gs), sz_fns(sizes, fs)) } }
+}
+pub fn sizes(m: Module) -> Names2(List(Bool)) { match m { Module(_, ds) -> sz_table(ds, check.size_params(ds, Nil), names.empty()) } }

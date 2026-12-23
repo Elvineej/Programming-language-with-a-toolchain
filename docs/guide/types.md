@@ -630,6 +630,7 @@ Other data errors you may meet:
 | E0445 | A `forall` type, or a function that takes one, is used where it cannot be. |
 | E0446 | A constructor says a type it cannot, or an arm is for another type. |
 | E0447 | A condition is not known to hold (see [conditions](conditions.md)). |
+| E0448 | A function whose type depends on a size it is given is used as a value (see [sizes](sizes.md)). |
 
 To find the cause of an affine error, follow the binding
 from the place it is made to the place it is consumed.

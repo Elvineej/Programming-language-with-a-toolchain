@@ -1761,7 +1761,10 @@ pub fn size_make(s: SzS) -> Ty {
   match s { SzS(c, SzEnd) -> TCon(int.to_string(c), Nil)  SzS(0, SzV(v, 1, SzEnd)) -> TVar(v)  SzS(c, vs) -> TCon("$n", Cons(TCon(int.to_string(c), Nil), sz_vars(vs))) }
 }
 fn sz_vars(vs: SzV) -> List(Ty) { match vs { SzEnd -> Nil  SzV(v, k, rest) -> if k <= 0 { sz_vars(rest) } else { Cons(TVar(v), sz_vars(if k == 1 { rest } else { SzV(v, k - 1, rest) })) } } }
-pub fn size_norm(t: Ty) -> Ty { match t { TCon("$n", _) -> size_make(size_add(t, 1, SzS(0, SzEnd)))  _ -> t } }
+// `$dyn` is a size only the program knows, for the monomorphizer; so is a sum
+// with one, or with a variable nothing told (a `Unit` there).
+fn has_dyn(xs: List(Ty)) -> Bool { match xs { Nil -> False  Cons(TCon("$dyn", _), _) -> True  Cons(TB(_), _) -> True  Cons(_, rest) -> has_dyn(rest) } }
+pub fn size_norm(t: Ty) -> Ty { match t { TCon("$n", xs) -> if has_dyn(xs) { TCon("$dyn", Nil) } else { size_make(size_add(t, 1, SzS(0, SzEnd))) }  _ -> t } }
 // No less than 0 whatever the variables are.
 pub fn size_whole(s: SzS) -> Bool { match s { SzS(c, vs) -> c >= 0 && sz_signs(vs, 1) } }
 fn sz_signs(vs: SzV, k: Int) -> Bool { match vs { SzEnd -> True  SzV(_, j, rest) -> j * k > 0 && sz_signs(rest, k) } }
@@ -2521,6 +2524,8 @@ fn check_ann(s: St, ann: Maybe(Sp(TypeAnn)), t: Ty, cov: Bool) -> St {
 type DeclCx { DeclCx(String, List(Named), List(Arity), Maybe(List(Ty))) }
 fn elaborate_adt(s: St, a: Sp(TypeAnn), cx: DeclCx) -> R(Ty) {
   match a {
+    // A field that is a size (spec 2026-12-23-elya-dependent D4).
+    Sp(TypeAnn("$Int", Cons(Sp(TypeAnn(v, _, _), _, _), _), _), _, _) -> match cx { DeclCx(_, pe, _, _) -> R(match named_get(pe, v) { Yes(t) -> TCon("$Int", Cons(t, Nil))  No -> TB(0) }, s) }
     Sp(_, start, end) -> if is_row_arg(a) { R(TErr, diag_l(s, "E0400", row_not_here(), start, end, "a row here")) } else { elaborate_adt_inner(s, a, cx) }
   }
 }
@@ -2767,7 +2772,7 @@ fn kps(ps: List(String)) -> List(KP) {
 }
 // The declared size parameters, each `Type$n` (the parser's `size$Type$n`
 // functions, whatever module they are in).
-fn size_params(ds: List(Sp(Decl)), acc: List(String)) -> List(String) {
+pub fn size_params(ds: List(Sp(Decl)), acc: List(String)) -> List(String) {
   match ds {
     Nil -> acc
     Cons(Sp(DFn(_, n, _, _, _, _), _, _), rest) -> size_params(rest, { let i = size_mark(n, 0, 0)  if i < 0 { acc } else { Cons(string.slice(n, i + 5, string.length(n)), acc) } })
@@ -3034,7 +3039,7 @@ fn infer_stmts(s: St, stmts: List(Sp(Stmt)), env: List(Entry), amb: Int) -> R(Li
       Sp(SLet(name, ann, value), _, _) -> match (if gd_let(ann, value, env) { match ann { Yes(x) -> match elaborate(add_level(s, 1), x, True) { R(t, s1) -> R(t, gd_want(s1, value, env, amb, t)) }  No -> R(TErr, s) } } else { infer_expr(add_level(s, 1), value, env, amb) }) {
         R(t, s2) -> {
           let s3 = add_level(if gd_let(ann, value, env) { s2 } else { check_ann(s2, ann, t, True) }, 0 - 1)
-          match let_scheme(s3, value, t) { R(sc, s4) -> match value { Sp(_, va, vb) -> infer_stmts(note_binder(s4, va, vb, name, sc), rest, Cons(Entry(name, sc), env), amb) } }
+          match let_scheme(s3, value, t) { R(sc, s4) -> match value { Sp(_, va, vb) -> match dep_let(s4, name, t, value, env) { R(env, s4) -> infer_stmts(note_binder(s4, va, vb, name, sc), rest, Cons(Entry(name, sc), env), amb) } } }
         }
       }
     }
@@ -3126,9 +3131,11 @@ fn infer_inner(s: St, node: Expr, start: Int, end: Int, env: List(Entry), amb: I
     EUnit -> R(TB(4), s)
     EError -> R(TErr, s)
     EVar(name) -> match lookup(env, name) {
-      Yes(sc) -> match instantiate_at(s, sc, start, end) { R(t, s2) -> if takes_all(t) {
+      Yes(sc) -> match instantiate_at(s, sc, start, end) { R(t, s2) -> if (match t { TFn(ps, _, _) -> any_dep(ps)  _ -> False }) {
+        R(TErr, diag_lh(s2, "E0448", "`" <> name <> "`'s type depends on the size it is given, so it can only be called", start, end, "used as a value here", "wrap the call in a function: `fn(n: Int) { " <> name <> "(n, ..) }`"))
+      } else { if takes_all(t) {
         R(TErr, diag_lh(s2, "E0445", "`" <> name <> "` takes a generic function, so it can only be called", start, end, "used as a value here", "wrap the call in a function: `fn(x) { " <> name <> "(.., x) }`"))
-      } else { open_covariant(borrow_value(s2, start, end, t), t) } }
+      } else { open_covariant(borrow_value(s2, start, end, t), t) } } }
       No -> R(TErr, s)
     }
     EQualified(_, _) -> R(TErr, s)
@@ -3152,11 +3159,11 @@ fn infer_inner(s: St, node: Expr, start: Int, end: Int, env: List(Entry), amb: I
     EIf(c, tb, eb) -> match infer_expr(s, c, env, amb) {
       R(ct, s2) -> {
         let s3 = match c { Sp(_, cs, ce) -> unify_cond(s2, ct, cs, ce) }
-        match infer_block(s3, sp_block(tb), env, amb) {
-          R(tt, s4) -> match infer_block(s4, sp_block(eb), env, amb) {
-            R(et, s5) -> R(tt, unify(s5, tt, et, start, end))
-          }
-        }
+        match dep_when(s3, c, True, env, start, end) { R(env1, s3) -> match infer_block(s3, sp_block(tb), env1, amb) {
+          R(tt, s4) -> match dep_when(dep_done(s4, env1, env, start, end), c, False, env, start, end) { R(env2, s4) -> match infer_block(s4, sp_block(eb), env2, amb) {
+            R(et, s5) -> R(tt, unify(dep_done(s5, env2, env, start, end), tt, et, start, end))
+          } }
+        } }
       }
     }
     EBlock(b) -> infer_block(s, b, env, amb)
@@ -3190,8 +3197,8 @@ fn check_pattern(s: St, pat: Sp(Pattern), expected: Ty, env: List(Entry), acc: L
   match pat {
     Sp(node, start, end) -> match node {
       PWild -> R(acc, s)
-      PVar(x) -> R(Cons(Entry(x, Scheme(Nil, Nil, expected)), acc), s)
-      PInt(_) -> R(acc, unify(s, expected, TB(0), start, end))
+      PVar(x) -> match dep_entry(s, x, expected, acc) { R(acc, s) -> R(Cons(Entry(x, Scheme(Nil, Nil, dep_plain(expected))), acc), s) }
+      PInt(_) -> R(acc, unify(s, dep_plain(expected), TB(0), start, end))
       PBool(_) -> R(acc, unify(s, expected, TB(2), start, end))
       PStr(_) -> R(acc, unify(s, expected, TB(3), start, end))
       PUnit -> R(acc, unify(s, expected, TB(4), start, end))
@@ -3515,7 +3522,7 @@ fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: In
     } } } }
     Sp(EVar(name), cs, ce) -> match ctor_arity(s, name) {
       R(k, s1) -> if k >= 0 {
-        match infer_args(s1, args, env, Nil, amb) { R(ts, s2) -> ctor_call(s2, name, k, ts, start, end, env) }
+        match infer_args(s1, args, env, Nil, amb) { R(ts, s2) -> ctor_call(s2, name, k, args, ts, start, end, env) }
       } else {
         // An operation's name not bound in scope is a perform.
         let op = match lookup(env, name) { Yes(_) -> R(No, s1)  No -> find_op(s1, name) }
@@ -3528,7 +3535,7 @@ fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: In
     _ -> match infer_expr(s, callee, env, amb) { R(ft, s2) -> call_with(s2, ft, args, start, end, env, amb) }
   }
 }
-fn ctor_call(s: St, name: String, k: Int, ts: List(Ty), start: Int, end: Int, env: List(Entry)) -> R(Ty) {
+fn ctor_call(s: St, name: String, k: Int, args: List(Sp(Expr)), ts: List(Ty), start: Int, end: Int, env: List(Entry)) -> R(Ty) {
   if len(ts) != k {
     let plural = if k == 1 { "" } else { "s" }
     R(TErr, diag_lh(s, "E0433", "constructor `" <> name <> "` takes " <> int.to_string(k) <> " argument" <> plural <> " but was applied to a different number", start, end,
@@ -3539,7 +3546,7 @@ fn ctor_call(s: St, name: String, k: Int, ts: List(Ty), start: Int, end: Int, en
       No -> R(TErr, s)
       Yes(sc) -> match instantiate(s, sc) {
         R(t, s2) -> match t {
-          TFn(ps, _, result) -> R(result, unify_each(s2, ts, ps, start, end))
+          TFn(ps, _, result) -> if any_dep(ps) { match dep_each(s2, args, ts, ps, env, Nil) { R(us, s3) -> R(result, unify_each(s3, us, ps, start, end)) } } else { R(result, unify_each(s2, ts, ps, start, end)) }
           _ -> R(t, s2)
         }
       }
@@ -3683,7 +3690,7 @@ fn lambda_params(s: St, params: List(Sp(Param)), env: List(Entry), acc: List(Ty)
     Cons(Sp(Param(name, ann, _), start, end), rest) -> match fresh(s) {
       R(pv, s2) -> {
         let s3 = check_ann(record(note_binder(s2, start, end, name, Scheme(Nil, Nil, pv)), start, end, pv), ann, pv, False)
-        lambda_params(s3, rest, Cons(Entry(name, Scheme(Nil, Nil, pv)), env), Cons(pv, acc))
+        match dep_entry(s3, name, pv, env) { R(env, s3) -> lambda_params(s3, rest, Cons(Entry(name, Scheme(Nil, Nil, pv)), env), Cons(pv, acc)) }
       }
     }
   }
@@ -4769,8 +4776,9 @@ fn members_list(s: St, fns: List(FnInfo), g: List(Int), env: List(Entry), acc: L
           R(amb, s2b) -> match fresh(s2b) {
             R(result, s3) -> {
               match all_params(set_ann_rows(set_ann_vars(s3, Nil), Nil), params, ps, Nil) { R(ps, s3b) -> {
-              let ft = TFn(ps, ropen(amb), result)
               let s4a = check_ann(check_anns(s3b, params, ps), ret, result, True)
+              match dep_params(s4a, params, ret, params, ps, env, Nil) { R(ps, s4a) -> {
+              let ft = TFn(ps, ropen(amb), result)
               match declared_label_args(s4a, declared) {
                 R(dl, s4) -> match ann_vars(s4) {
                   R(avs, s4b) -> match ann_rows(s4b) {
@@ -4778,6 +4786,7 @@ fn members_list(s: St, fns: List(FnInfo), g: List(Int), env: List(Entry), acc: L
                   }
                 }
               }
+              } }
               } }
             }
           }
@@ -4873,7 +4882,7 @@ fn local_kind(env: List(Entry), n: String) -> Int {
 fn in_scope(env: List(Entry)) -> Bool { match env { Cons(Entry("{", _), _) -> True  Cons(Entry(_, _), rest) -> in_scope(rest)  _ -> False } }
 fn any_local(env: List(Entry), ns: List(String)) -> Bool { match ns { Nil -> False  Cons(n, rest) -> local_kind(env, n) == 1 || any_local(env, rest) } }
 fn args_for(s: St, f: Ty, args: List(Sp(Expr)), env: List(Entry), amb: Int) -> R(List(Ty)) {
-  match f { TFn(ps, _, _) -> if any_all(ps) && len(ps) == len(args) { args_all(s, ps, args, env, Nil, amb) } else { infer_args(s, args, env, Nil, amb) }
+  match f { TFn(ps, _, _) -> if (any_all(ps) || any_dep(ps)) && len(ps) == len(args) { args_all(s, ps, args, env, Nil, amb) } else { infer_args(s, args, env, Nil, amb) }
     _ -> infer_args(s, args, env, Nil, amb) }
 }
 fn args_all(s: St, ps: List(Ty), args: List(Sp(Expr)), env: List(Entry), acc: List(Ty), amb: Int) -> R(List(Ty)) {
@@ -4882,7 +4891,10 @@ fn args_all(s: St, ps: List(Ty), args: List(Sp(Expr)), env: List(Entry), acc: Li
     Cons(x, rest) -> match ps {
       Nil -> R(rev(acc), s)
       Cons(p, prest) -> if is_all(p) { match all_arg(s, p, x, env, amb) { R(ok, s2) -> if ok { args_all(s2, prest, rest, env, Cons(p, acc), amb) } else { R(Cons(TNone, Nil), s2) } } } else {
-        match infer_expr(s, x, env, amb) { R(t, s2) -> args_all(s2, prest, rest, env, Cons(t, acc), amb) }
+        match infer_expr(s, x, env, amb) { R(t, s2) -> match p {
+          TCon("$Int", Cons(n, _)) -> match dep_arg(s2, x, t, n, env) { s3 -> args_all(s3, prest, rest, env, Cons(p, acc), amb) }
+          _ -> args_all(s2, prest, rest, env, Cons(t, acc), amb)
+        } }
       }
     }
   }
@@ -4924,9 +4936,9 @@ fn bind_params(s: St, params: List(Sp(Param)), tys: List(Ty), env: List(Entry)) 
     Cons(p, rest) -> match tys {
       Nil -> R(env, s)
       Cons(t, trest) -> match p {
-        Sp(Param(name, _, _), start, end) -> match all_scheme(s, t) { R(sc, s2) ->
+        Sp(Param(name, _, _), start, end) -> match dep_entry(s, name, t, env) { R(env, s) -> match all_scheme(s, dep_plain(t)) { R(sc, s2) ->
           bind_params(note_binder(record(s2, start, end, t), start, end, name, Scheme(Nil, Nil, t)), rest, trest, Cons(Entry(name, sc), if is_all(t) { Cons(Entry("$all$" <> name, sc), env) } else { env }))
-        }
+        } }
       }
     }
   }
@@ -5433,6 +5445,7 @@ fn show(t: Ty, names: Names) -> Shown {
     TCon("$app", Cons(f, args)) -> match show(f, names) {
       Shown(fs, n2) -> match show_list(args, n2, "") { Shown(a, n3) -> Shown(fs <> "(" <> a <> ")", n3) }
     }
+    TCon("$Int", _) -> Shown("Int", names)
     TCon("$All", Cons(b, _)) -> match show(b, names) { Shown(a, n2) -> Shown("forall" <> all_text(bound_in(b, Nil), "") <> ". " <> a, n2) }
     TCon(n, args) -> match args {
       Nil -> Shown(match all_name(n) { "" -> n  a -> a }, names)
@@ -6754,7 +6767,7 @@ fn is_rigid(s: St, v: Int) -> R(Bool) {
 // Whether the module declares any: such modules only pay for the rest.
 pub fn has_gadt(m: Module) -> Bool { match m { Module(_, ds) -> gd_decls(ds) } }
 fn gd_decls(ds: List(Sp(Decl))) -> Bool {
-  match ds { Nil -> False  Cons(Sp(DType(_, _, _, vs), _, _), rest) -> gd_variants(vs) || gd_decls(rest)  Cons(_, rest) -> gd_decls(rest) }
+  match ds { Nil -> False  Cons(Sp(DFn(_, _, ps, _, ret, _), _, _), rest) -> dep_named(ps, ps, ret) || gd_decls(rest)  Cons(Sp(DType(_, _, _, vs), _, _), rest) -> gd_variants(vs) || gd_decls(rest)  Cons(_, rest) -> gd_decls(rest) }
 }
 fn gd_variants(vs: List(Sp(VariantDecl))) -> Bool {
   match vs { Nil -> False  Cons(Sp(VariantDecl(_, Cons(Sp(TypeAnn("$Is", _, _), _, _), _)), _, _), _) -> True  Cons(_, rest) -> gd_variants(rest) }
@@ -6772,25 +6785,26 @@ fn gd_on(env: List(Entry)) -> Bool { match lookup(env, "$gadts") { No -> False  
 // holds could not be told from its type).
 fn gd_ctor(s: St, cname: String, res: Sp(TypeAnn), fields: List(Sp(TypeAnn)), result: Ty, vars: List(Int), rvs: List(Int), cx: DeclCx, env: List(Entry), a: Int, b: Int) -> R(List(Entry)) {
   match cx { DeclCx(decl, _, _, eff) -> {
-    let own = gd_names(Cons(res, Nil), Nil)
+    let sized = dep_fields_of(fields)
+    let own = gd_names(sized, gd_names(Cons(res, Nil), Nil))
     let s1 = add_ctor(s, cname, len(fields))
     let bad = match res { Sp(TypeAnn(n, args, _), ra, rb) ->
       if n != decl { GBad(ra, rb, "`" <> cname <> "` is a constructor of `" <> packed_name(decl) <> "`, and this is another type", "a `" <> packed_name(decl) <> "` here") } else {
       if vars == Nil { GBad(ra, rb, "`" <> packed_name(decl) <> "` has no parameters, so there is nothing to say", "leave this out") } else {
       if rvs != Nil { GBad(ra, rb, "`" <> packed_name(decl) <> "` has a row parameter, so its constructors cannot say their type", "leave this out") } else {
-        match gd_stray(fields, own) { No -> match gd_untold(own, gd_told(Cons(res, Nil), Nil)) { "" -> GFine  n -> GBad(ra, rb, "`" <> n <> "` cannot be told from the type `" <> cname <> "` makes", "of a sum, one name can be told: the others must stand elsewhere in the type too") }  Yes(Sp(n, x, y)) -> GBad(x, y, "`" <> n <> "` is not in the type `" <> cname <> "` makes", "the type after `->` must name it, or what the constructor holds could not be known") }
+        match gd_stray(fields, own) { No -> match gd_untold(own, gd_names(sized, gd_told(Cons(res, Nil), Nil))) { "" -> GFine  n -> GBad(ra, rb, "`" <> n <> "` cannot be told from the type `" <> cname <> "` makes", "of a sum, one name can be told: the others must stand elsewhere in the type too") }  Yes(Sp(n, x, y)) -> GBad(x, y, "`" <> n <> "` is not in the type `" <> cname <> "` makes", "the type after `->` must name it, or what the constructor holds could not be known") }
       } } }
     }
     match bad {
       GBad(x, y, w, l) -> R(Cons(Entry(cname, Scheme(vars, rvs, result)), env), diag_l(s1, "E0446", w, x, y, l))
-      GFine -> match get_kinds(s1) { R(kd, s1) -> match gd_fresh(s1, own, Cons(Named("$own", TErr), gd_marks(gd_sizes(kd, res, Nil)))) { R(pe, s2) -> {
+      GFine -> match get_kinds(s1) { R(kd, s1) -> match gd_fresh(s1, own, Cons(Named("$own", TErr), gd_marks(gd_names(sized, gd_sizes(kd, res, Nil))))) { R(pe, s2) -> {
         let cx2 = DeclCx(decl, pe, Nil, eff)
         match elaborate_adt(s2, res, cx2) { R(rt, s3) -> match elaborate_adt_list(s3, fields, cx2, Nil) { R(fts, s4) -> {
-          let ids = free_vars(rt, Nil)
+          let ids = dep_vars(fts, free_vars(rt, Nil))
           let rargs = match rt { TCon(_, xs) -> xs  _ -> Nil }
           // Equality and the like read a field through the declaration's
           // parameters: a variable stands there as the parameter it is in.
-          let s5 = add_adt_fields(s4, result, vars, subst_list(fts, gd_params(ids, rargs, vars, Nil), Nil, Nil))
+          let s5 = add_adt_fields(s4, result, vars, subst_list(dep_plains(fts), dep_zeros(gd_params(ids, rargs, vars, Nil), vars), Nil, Nil))
           R(Cons(Entry(cname, Scheme(ids, Nil, match fts { Nil -> rt  _ -> TFn(fts, pure_row(), rt) })), env), s5)
         } } }
       } } }
@@ -6839,7 +6853,7 @@ fn gd_param(v: Int, rargs: List(Ty), vars: List(Int)) -> Ty {
 
 // Whether a constructor's scheme says more than `T(a, b, ..)`.
 fn gd_says(sc: Scheme) -> Bool {
-  match sc { Scheme(_, _, t) -> match (match t { TFn(_, _, r) -> r  _ -> t }) { TCon(n, args) -> string.byte_at(n, 0) != 36 && gd_plain(args, Nil) == False  _ -> False } }
+  match sc { Scheme(_, _, t) -> match (match t { TFn(_, _, r) -> r  _ -> t }) { TCon(n, args) -> string.byte_at(n, 0) != 36 && (gd_plain(args, Nil) == False || (match t { TFn(fs, _, _) -> any_dep(fs)  _ -> False }))  _ -> False } }
 }
 fn gd_plain(ts: List(Ty), seen: List(Int)) -> Bool {
   match ts {
@@ -6861,7 +6875,7 @@ fn gd_expr(e: Sp(Expr), env: List(Entry)) -> Bool {
     Sp(ECall(f, args), _, _) -> gd_expr(f, env) || gd_exprs(args, env)
     Sp(EUnary(_, x), _, _) -> gd_expr(x, env)
     Sp(EBinary(_, l, r), _, _) -> gd_expr(l, env) || gd_expr(r, env)
-    Sp(EIf(c, Sp(t, _, _), Sp(f, _, _)), _, _) -> gd_expr(c, env) || gd_block(t, env) || gd_block(f, env)
+    Sp(EIf(c, Sp(t, _, _), Sp(f, _, _)), _, _) -> dep_on(env) && dep_test(c) || gd_expr(c, env) || gd_block(t, env) || gd_block(f, env)
     Sp(EBlock(b), _, _) -> gd_block(b, env)
     Sp(EHandle(b, Handler(_, _, cs, ret)), _, _) -> gd_expr(b, env) || gd_clauses(cs, env) || (match ret { No -> False  Yes(ReturnClause(_, r)) -> gd_expr(r, env) })
     Sp(EResume(x), _, _) -> gd_expr(x, env)
@@ -7031,7 +7045,9 @@ fn gd_want(s: St, e: Sp(Expr), env: List(Entry), amb: Int, want: Ty) -> St {
     Sp(EIf(c, Sp(tb, ts, te), Sp(eb, es, ee)), start, end) -> match infer_expr(s, c, env, amb) {
       R(ct, s2) -> {
         let s3 = match c { Sp(_, cs, ce) -> unify_cond(s2, ct, cs, ce) }
-        record(gd_want_block(gd_want_block(s3, tb, env, amb, want, ts, te), eb, env, amb, want, es, ee), start, end, want)
+        match dep_when(s3, c, True, env, start, end) { R(env1, s3) ->
+          match dep_when(dep_done(gd_want_block(s3, tb, env1, amb, want, ts, te), env1, env, start, end), c, False, env, start, end) { R(env2, s4) ->
+            record(dep_done(gd_want_block(s4, eb, env2, amb, want, es, ee), env2, env, start, end), start, end, want) } }
       }
     }
     Sp(EBlock(b), start, end) -> record(gd_want_block(s, b, env, amb, want, start, end), start, end, want)
@@ -7121,3 +7137,123 @@ fn gd_left(vs: List(Int), own: List(GOwn), a: Int, b: Int) -> Int {
 }
 fn gd_is_out(own: List(GOwn), v: Int, a: Int, b: Int) -> Bool { match own { Nil -> False  Cons(GOwn(w, x, y), rest) -> if w == v { a < x || b > y } else { gd_is_out(rest, v, a, b) } } }
 fn gd_not(own: List(GOwn), v: Int) -> List(GOwn) { match own { Nil -> Nil  Cons(GOwn(w, x, y), rest) -> if w == v { gd_not(rest, v) } else { Cons(GOwn(w, x, y), gd_not(rest, v)) } } }
+
+// ---- Types that depend on values (spec 2026-12-23-elya-dependent) -------------------
+//
+// `fn fill(n: Int, x: a) -> Vec(n, a)`: a parameter `n: Int` whose name is a
+// size in the signature has the type `$Int(n)`, the `Int` that is that size.
+// Such a type is only a parameter's: in the body `n` is an `Int`, and the
+// entry after `n`'s, `$dep$n`, says which size it is. So has every name bound
+// to an `Int` one, its own where nothing else is known, in a program with such
+// a function. An argument's size is read from how it is written.
+
+fn is_dep(t: Ty) -> Bool { match t { TCon("$Int", _) -> True  _ -> False } }
+fn any_dep(ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> is_dep(t) || any_dep(rest) } }
+fn dep_plain(t: Ty) -> Ty { if is_dep(t) { TB(0) } else { t } }
+fn dep_plains(ts: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(dep_plain(t), dep_plains(rest)) } }
+fn dep_on(env: List(Entry)) -> Bool { gd_on(env) }
+fn dep_int(a: Maybe(Sp(TypeAnn))) -> Bool { match a { Yes(Sp(TypeAnn("Int", Nil, _), _, _)) -> True  _ -> False } }
+// Whether some `n: Int` is named in the signature's types, in any place.
+fn dep_named(ps: List(Sp(Param)), all: List(Sp(Param)), ret: Maybe(Sp(TypeAnn))) -> Bool {
+  match ps { Nil -> False  Cons(Sp(Param(n, a, _), _, _), rest) -> dep_int(a) && (dep_in(all, n) || dep_ann(ret, n)) || dep_named(rest, all, ret) }
+}
+fn dep_in(ps: List(Sp(Param)), n: String) -> Bool { match ps { Nil -> False  Cons(Sp(Param(_, a, _), _, _), rest) -> dep_ann(a, n) || dep_in(rest, n) } }
+fn dep_ann(a: Maybe(Sp(TypeAnn)), n: String) -> Bool { match a { No -> False  Yes(Sp(TypeAnn(_, xs, _), _, _)) -> dep_args(xs, n) } }
+fn dep_args(xs: List(Sp(TypeAnn)), n: String) -> Bool { match xs { Nil -> False  Cons(Sp(TypeAnn(m, ys, _), _, _), rest) -> m == n || dep_args(ys, n) || dep_args(rest, n) } }
+fn dep_sizes(kd: List(Kind), ps: List(Sp(Param)), ret: Maybe(Sp(TypeAnn)), acc: List(String)) -> List(String) {
+  match ps {
+    Nil -> match ret { No -> acc  Yes(a) -> gd_sizes(kd, a, acc) }
+    Cons(Sp(Param(_, a, _), _, _), rest) -> dep_sizes(kd, rest, ret, match a { No -> acc  Yes(x) -> gd_sizes(kd, x, acc) })
+  }
+}
+fn dep_params(s: St, ps: List(Sp(Param)), ret: Maybe(Sp(TypeAnn)), all: List(Sp(Param)), ts: List(Ty), env: List(Entry), acc: List(Ty)) -> R(List(Ty)) {
+  if !dep_on(env) || !dep_named(all, all, ret) { R(ts, s) } else {
+    match get_kinds(s) { R(kd, s2) -> match ann_vars(s2) { R(vs, s3) -> R(dep_tys(all, ts, dep_sizes(kd, all, ret, Nil), vs), s3) } }
+  }
+}
+fn dep_tys(ps: List(Sp(Param)), ts: List(Ty), sizes: List(String), vs: List(Named)) -> List(Ty) {
+  match ps { Nil -> Nil  Cons(Sp(Param(n, a, _), _, _), rest) -> match ts { Nil -> Nil  Cons(t, more) ->
+    Cons(if dep_int(a) && has_str(sizes, n) { match named_get(vs, n) { Yes(v) -> TCon("$Int", Cons(v, Nil))  No -> t } } else { t }, dep_tys(rest, more, sizes, vs)) } }
+}
+// The size of an `Int` a name is bound to, before the name's own entry.
+fn dep_own(s: St, n: String, env: List(Entry)) -> R(List(Entry)) { match fresh(s) { R(t, s2) -> R(Cons(Entry("$dep$" <> n, Scheme(Nil, Nil, t)), env), match t { TVar(v) -> gd_make_rigid(s2, Cons(v, Nil))  _ -> s2 }) } }
+fn dep_entry(s: St, n: String, t: Ty, env: List(Entry)) -> R(List(Entry)) {
+  if !dep_on(env) { R(env, s) } else { match t {
+    TCon("$Int", Cons(v, _)) -> R(Cons(Entry("$dep$" <> n, Scheme(Nil, Nil, v)), env), s)
+    _ -> match head(s, t) { R(h, s2) -> match h { TB(0) -> dep_own(s2, n, env)  _ -> R(env, s2) } }
+  } }
+}
+fn dep_let(s: St, n: String, t: Ty, value: Sp(Expr), env: List(Entry)) -> R(List(Entry)) {
+  if !dep_on(env) { R(env, s) } else { match head(s, t) { R(h, s2) -> match h {
+    TB(0) -> match dep_size(s2, value, env) { R(z, s3) -> match z { TNone -> dep_own(s3, n, env)  _ -> R(Cons(Entry("$dep$" <> n, Scheme(Nil, Nil, z)), env), s3) } }
+    _ -> R(env, s2)
+  } } }
+}
+fn dep_of(env: List(Entry), n: String) -> Ty {
+  match env { Cons(Entry(m, _), rest) -> if m != n { dep_of(rest, n) } else { match rest { Cons(Entry(d, Scheme(_, _, t)), _) -> if d == "$dep$" <> n { t } else { TNone }  _ -> TNone } }  _ -> TNone }
+}
+// The size an expression is written to be: a number, a name, and sums and
+// differences of them that are no less than 0; `TNone` of any other.
+fn dep_size(s: St, e: Sp(Expr), env: List(Entry)) -> R(Ty) {
+  match e { Sp(x, _, _) -> match x {
+    EInt(k) -> R(if k >= 0 { TCon(int.to_string(k), Nil) } else { TNone }, s)
+    EVar(n) -> R(dep_of(env, n), s)
+    EBinary(op, l, r) -> if op != "+" && op != "-" { R(TNone, s) } else { match dep_size(s, l, env) { R(a, s2) -> match dep_size(s2, r, env) { R(b, s3) -> match a {
+      TNone -> R(TNone, s3)
+      _ -> match b { TNone -> R(TNone, s3)  _ -> match sz_sum(s3, a, 1, SzS(0, SzEnd)) { R(d, s4) -> match sz_sum(s4, b, if op == "+" { 1 } else { 0 - 1 }, d) { R(d2, s5) -> R(if size_whole(d2) { size_make(d2) } else { TNone }, s5) } } }
+    } } } }
+    _ -> R(TNone, s)
+  } }
+}
+// An argument for `$Int(n)`: `n` is its size, or else a size of its own.
+fn dep_arg(s: St, x: Sp(Expr), t: Ty, n: Ty, env: List(Entry)) -> St {
+  match x { Sp(_, a, b) -> match dep_size(unify(s, TB(0), t, a, b), x, env) { R(z, s2) -> match z {
+    TNone -> match fresh(s2) { R(u, s3) -> unify(match u { TVar(v) -> gd_make_rigid(s3, Cons(v, Nil))  _ -> s3 }, n, u, a, b) }
+    _ -> unify(s2, n, z, a, b)
+  } } }
+}
+
+// A constructor's fields that are sizes, their names; the variables of all.
+fn dep_fields_of(fs: List(Sp(TypeAnn))) -> List(Sp(TypeAnn)) { match fs { Nil -> Nil  Cons(Sp(TypeAnn("$Int", Cons(n, _), _), _, _), rest) -> Cons(n, dep_fields_of(rest))  Cons(_, rest) -> dep_fields_of(rest) } }
+// Which size it holds does not make it data or not: any number stands for it.
+fn dep_zeros(ps: List(Pair), vars: List(Int)) -> List(Pair) { match ps { Nil -> Nil  Cons(Pair(v, t), rest) -> Cons(Pair(v, match t { TVar(u) -> if u == v && !has_int(vars, u) { TCon("0", Nil) } else { t }  _ -> t }), dep_zeros(rest, vars)) } }
+fn dep_vars(ts: List(Ty), acc: List(Int)) -> List(Int) { match ts { Nil -> acc  Cons(TCon("$Int", Cons(n, _)), rest) -> dep_vars(rest, free_vars(n, acc))  Cons(_, rest) -> dep_vars(rest, acc) } }
+fn dep_each(s: St, xs: List(Sp(Expr)), ts: List(Ty), ps: List(Ty), env: List(Entry), acc: List(Ty)) -> R(List(Ty)) {
+  match xs { Nil -> R(rev(acc), s)  Cons(x, xr) -> match ts { Nil -> R(rev(acc), s)  Cons(t, tr) -> match ps { Nil -> R(rev(acc), s)  Cons(p, pr) -> match p {
+    TCon("$Int", Cons(n, _)) -> dep_each(dep_arg(s, x, t, n, env), xr, tr, pr, env, Cons(p, acc))
+    _ -> dep_each(s, xr, tr, pr, env, Cons(t, acc))
+  } } } }
+}
+
+// ---- What a test says ------------------------------------------------------------------
+
+fn dep_term(e: Sp(Expr)) -> Bool { match e { Sp(EInt(_), _, _) -> True  Sp(EVar(_), _, _) -> True  Sp(EBinary(op, l, r), _, _) -> (op == "+" || op == "-") && dep_term(l) && dep_term(r)  _ -> False } }
+fn dep_test(c: Sp(Expr)) -> Bool { match c { Sp(EBinary(op, l, r), _, _) -> (op == "==" || op == "!=" || op == ">" || op == "<") && dep_term(l) && dep_term(r)  Sp(EUnary("!", x), _, _) -> dep_test(x)  _ -> False } }
+// The scope of a branch where `c` is `yes`: two sizes are equal, or one is
+// not 0 and so 1 more than another.
+fn dep_when(s: St, c: Sp(Expr), yes: Bool, env: List(Entry), start: Int, end: Int) -> R(List(Entry)) {
+  if !dep_on(env) || !dep_test(c) { R(env, s) } else { match c {
+    Sp(EUnary(_, x), _, _) -> dep_when(s, x, !yes, env, start, end)
+    Sp(EBinary(op, l, r), _, _) -> match dep_size(s, l, env) { R(a, s2) -> match dep_size(s2, r, env) { R(b, s3) ->
+      if op == "==" || op == "!=" { if yes == (op == "==") { dep_same(s3, a, b, env, start, end) } else { if is_none_size(a) { dep_more(s3, b, env, start, end) } else { if is_none_size(b) { dep_more(s3, a, env, start, end) } else { R(env, s3) } } } } else {
+        // `a > 0`, `0 < a`: else it is 0.
+        let big = if op == ">" { a } else { b }
+        if !is_none_size(if op == ">" { b } else { a }) { R(env, s3) } else { if yes { dep_more(s3, big, env, start, end) } else { dep_same(s3, big, TCon("0", Nil), env, start, end) } }
+      }
+    } }
+    _ -> R(env, s)
+  } }
+}
+fn is_none_size(t: Ty) -> Bool { match t { TCon("0", _) -> True  _ -> False } }
+fn dep_same(s: St, a: Ty, b: Ty, env: List(Entry), start: Int, end: Int) -> R(List(Entry)) {
+  match a { TNone -> R(env, s)  _ -> match b { TNone -> R(env, s)  _ -> match gd_given(s, a, b, Nil, start, end) { R(gv, s2) -> match gv {
+    GEq(ids) -> R(Cons(Entry("$eq", Scheme(ids, Nil, TErr)), Cons(scope_mark(), env)), s2)
+    // The test is never so: the branch is not reached, and learns nothing.
+    GNever(ids) -> R(env, gd_make_rigid(s2, ids))
+  } } } }
+}
+fn dep_more(s: St, a: Ty, env: List(Entry), start: Int, end: Int) -> R(List(Entry)) {
+  match a { TNone -> R(env, s)  _ -> match fresh(s) { R(p, s2) -> dep_same(match p { TVar(v) -> gd_make_rigid(s2, Cons(v, Nil))  _ -> s2 }, a, TCon("$n", Cons(TCon("1", Nil), Cons(p, Nil))), env, start, end) } }
+}
+// The branch is over; `env` as it was tells that nothing was learned.
+fn dep_done(s: St, inner: List(Entry), env: List(Entry), start: Int, end: Int) -> St { match inner { Cons(Entry("$eq", _), _) -> gd_undo(s, inner, start, end)  _ -> s } }

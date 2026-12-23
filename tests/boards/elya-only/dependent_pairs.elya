@@ -1,0 +1,34 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Values that carry their own size (spec 2026-12-23-elya-dependent D4).
+type Vec(n: Int, a) { VNil -> Vec(0, a), VCons(a, Vec(n, a)) -> Vec(n + 1, a) }
+type Some(a) { Some(n: Int, Vec(n, a)) }
+type Sized(n: Int, a) { Sized(n: Int, Vec(n, a)) }
+type Grid(a) { Grid(r: Int, c: Int, Vec(r, Vec(c, a))) }
+type List(a) { Nil, Cons(a, List(a)) }
+effect Ask { fn ask(n: Int) -> Int }
+fn fill(n: Int, x: a) -> Vec(n, a) { if n == 0 { VNil } else { VCons(x, fill(n - 1, x)) } }
+fn dot(a: Vec(n, Int), b: Vec(n, Int)) -> Int { match a { VNil -> 0  VCons(x, r) -> match b { VCons(y, s) -> x * y + dot(r, s) } } }
+fn of_list(xs: List(a)) -> Some(a) { match xs { Nil -> Some(0, VNil)  Cons(x, r) -> match of_list(r) { Some(k, v) -> Some(k + 1, VCons(x, v)) } } }
+// Only when the sizes are found equal can they be multiplied.
+fn mul(a: Some(Int), b: Some(Int)) -> Int { match a { Some(n, v) -> match b { Some(m, w) -> if n != m { 0 - 1 } else { dot(v, w) } } } }
+fn size(s: Sized(n, a)) -> Int { match s { Sized(k, _) -> k } }
+fn up(n: Int) -> Vec(n, Int) { if !(n == 0) { VCons(n, up(n - 1)) } else { VNil } }
+fn mk(n: Int) -> Sized(n, Int) { Sized(n, up(n)) }
+fn rows(v: Vec(r, Vec(c, Int)), w: Vec(c, Int)) -> Int { match v { VNil -> 0  VCons(x, rest) -> dot(x, w) + rows(rest, w) } }
+fn total(g: Grid(Int)) -> Int { match g { Grid(_, c, v) -> rows(v, fill(c, 1)) } }
+fn asked(n: Int) / {Ask} -> Vec(n, Int) { if n == 0 { VNil } else { VCons(ask(n), asked(n - 1)) } }
+fn small(n: Int) -> Int where n > 0 { dot(up(n), fill(n, 1)) / n }
+pub fn main() / {IO} -> Unit {
+  let a = of_list(Cons(3, Cons(4, Nil)))
+  let b = of_list(Cons(5, Nil))
+  io.println(int.to_string(mul(a, a)) <> " " <> int.to_string(mul(a, b)))
+  match a { Some(n, v) -> io.println(int.to_string(dot(v, fill(n, 10)))) }
+  io.println(int.to_string(size(mk(6))))
+  io.println(int.to_string(total(Grid(2, 3, fill(2, up(3))))))
+  io.println(int.to_string(handle { dot(asked(4), fill(4, 1)) } with { Ask.ask(k) -> resume(k * k) }))
+  io.println(int.to_string(small(5)))
+  let g = fn(k: Int) { dot(fill(k, 2), fill(k, 3)) }
+  io.println(int.to_string(g(5)))
+  io.println(if a == a && !(a == b) { "equal" } else { "not" })
+}

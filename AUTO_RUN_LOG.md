@@ -1263,3 +1263,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-23: Vectors of Int, vectors to and from C, `--native`.
 - 2026-12-23: Results taken apart at once, and constructors only taken apart, never reach the heap.
 - 2026-12-23: `--incremental`: a program in parts, only the changed ones recompiled.
+- 2026-12-23: Dependent types: sizes that are values, told by tests, erased.
