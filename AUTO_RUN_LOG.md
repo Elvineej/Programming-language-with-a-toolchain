@@ -1260,3 +1260,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-23: For testers: `docs/try-elya.md`, installers that test clang, the extension in the release.
 - 2026-12-23: Derivatives made by the compiler: `float.derivative(f, x)`.
 - 2026-12-23: Pinned arrays: `elya/pinned`, for C that keeps the pointer.
+- 2026-12-23: Vectors of Int, vectors to and from C, `--native`.

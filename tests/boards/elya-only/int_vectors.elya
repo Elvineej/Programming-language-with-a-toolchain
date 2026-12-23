@@ -1,0 +1,31 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Vectors of Int (spec 2026-12-23-elya-vectors-more): checked as Int is.
+fn show(n: String, v: Vector(Int, 5)) / {IO} -> Unit { io.println(n <> go(v, 0)) }
+fn go(v: Vector(Int, 5), i: Int) -> String { if i == 5 { "" } else { " " <> int.to_string(vector.get(v, i)) <> go(v, i + 1) } }
+fn fill(xs: Array(Int), i: Int, n: Int) -> Array(Int) { if i == n { xs } else { fill(array.push(xs, i * i), i + 1, n) } }
+fn sumsq(borrow xs: Array(Int), i: Int, n: Int, acc: Vector(Int, 4)) -> Int { if i == n { vector.sum(acc) } else { sumsq(xs, i + 4, n, acc + vector.load(xs, i)) } }
+fn twice(v: Vector(Int, 5)) -> Vector(Int, 5) { v + v }
+pub fn main() / {IO} -> Unit {
+  let a = vector.of(7, -3, 0, 12, -20)
+  let b = vector.of(2, 5, -4, -5, 6)
+  show("add", a + b)
+  show("sub", a - b)
+  show("mul", a * b)
+  show("div", a / b)
+  show("rem", a % b)
+  show("neg", -a)
+  show("abs", vector.abs(a))
+  show("min", vector.min(a, b))
+  show("max", vector.max(a, b))
+  show("less", vector.where_less(a, b, a, b))
+  show("equal", vector.where_equal(a, vector.splat(0), vector.splat(1), b))
+  show("set", vector.set(a, 2, 99) * vector.splat(3))
+  show("twice", twice(a))
+  io.println(int.to_string(vector.sum(a)))
+  let xs = fill(array.new(), 0, 1000)
+  io.println(int.to_string(sumsq(xs, 0, 1000, vector.splat(0))))
+  let xs = vector.store(xs, 10, vector.load(xs, 20) - vector.of(1, 2, 3))
+  io.println(int.to_string(array.get(xs, 10)) <> " " <> int.to_string(array.get(xs, 12)) <> " " <> int.to_string(array.get(xs, 13)))
+  io.println(int.to_string(vector.get(vector.of(9223372036854775806) + vector.splat(1), 0)))
+}

@@ -105,6 +105,7 @@ pub fn let_ok(t: Names2(List(Bool)), x: String, bnd: List(String), b: CExpr) -> 
 // nothing changes.
 fn vr_small(t: Ty) -> Bool {
   match t {
+    TCon("Vector", Cons(TB(0), Cons(TCon(k, Nil), Nil))) -> vr_num(k, 0, 0) <= 8
     TCon("Vector", Cons(TB(1), Cons(TCon(k, Nil), Nil))) -> vr_num(k, 0, 0) <= 8
     TCon("Vector", Cons(TB(6), Cons(TCon(k, Nil), Nil))) -> vr_num(k, 0, 0) <= 16
     _ -> False

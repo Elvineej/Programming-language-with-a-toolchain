@@ -1,0 +1,8 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// One element that overflows stops the program.
+pub fn main() / {IO} -> Unit {
+  let v = vector.of(1, 2, 9223372036854775807)
+  io.println(int.to_string(vector.sum(v - v)))
+  io.println(int.to_string(vector.sum(v + vector.of(0, 0, 1))))
+}

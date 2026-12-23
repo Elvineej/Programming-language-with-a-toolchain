@@ -58,6 +58,8 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   solved in the checker (`u_unify`), erased before Core.
 - **Vectors** (spec 2026-12-23-elya-vectors): `Vector(Float, 4)`, `vector.*`, the float
   operators; in registers inside an expression, a leaf object when bound or passed.
+  Of `Int` too, checked, and to and from C (spec 2026-12-23-elya-vectors-more); `--native`
+  is `-march=native`.
 - **Float128** (spec 2026-12-19-elya-float128): IEEE binary128 in software
   (`runtime/float128.c`), a heap value; checked against libquadmath by
   `scripts/float128.sh` (in CI on Linux).

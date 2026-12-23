@@ -3094,8 +3094,18 @@ fn unit_sqrt(s: St, t: Ty, start: Int, end: Int) -> R(Ty) {
 }
 fn is_cmp_op(op: String) -> Bool { op == "<." || op == "<=." || op == ">." || op == ">=." }
 fn float_want(s: St, t: Ty, cmp: Bool) -> R(Ty) {
-  match resolve(s, t) { R(rt, s2) -> match rt { TB(c) -> if c >= 6 && c <= 9 { R(TB(c), s2) } else { R(TB(1), s2) }  TCon("Vector", _) -> R(if cmp { TB(1) } else { rt }, s2)  _ -> R(TB(1), s2) } }
+  match resolve(s, t) { R(rt, s2) -> match rt { TB(c) -> if c >= 6 && c <= 9 { R(TB(c), s2) } else { R(TB(1), s2) }  TCon("Vector", Cons(e, _)) -> R(if cmp || is_int_ty(e) { TB(1) } else { rt }, s2)  _ -> R(TB(1), s2) } }
 }
+fn is_int_ty(t: Ty) -> Bool { match t { TB(0) -> True  _ -> False } }
+// The integer operators work on a vector of Ints too, when the left operand
+// is already known to be one (spec 2026-12-23-elya-vectors-more).
+fn int_want(s: St, t: Ty) -> R(Ty) {
+  match head(s, t) { R(h, s2) -> match h {
+    TCon("Vector", Cons(e, Cons(k, _))) -> match head(s2, e) { R(e2, s3) -> R(match e2 { TB(1) -> TB(0)  TB(6) -> TB(0)  _ -> TCon("Vector", Cons(TB(0), Cons(k, Nil))) }, s3) }
+    _ -> R(TB(0), s2)
+  } }
+}
+fn is_int_op(op: String) -> Bool { op == "+" || op == "-" || op == "*" || op == "/" || op == "%" }
 fn binop_left(op: String) -> Ty {
   if op == "+." || op == "-." || op == "*." || op == "/." || op == "<." || op == "<=." || op == ">." || op == ">=." { TB(1) } else {
     if op == "<>" { TB(3) } else { if op == "&&" || op == "||" { TB(2) } else { TB(0) } }
@@ -3124,8 +3134,7 @@ fn infer_inner(s: St, node: Expr, start: Int, end: Int, env: List(Entry), amb: I
     EQualified(_, _) -> R(TErr, s)
     EUnary(op, x) -> match infer_expr(s, x, env, amb) {
       R(t, s2) -> if op == "-." { match unit_neg(s2, t) { R(q, s2) -> if q { R(t, s2) } else { match float_want(s2, t, False) { R(want, s3) -> R(want, unify(s3, t, want, start, end)) } } } } else {
-        let want = if op == "!" { TB(2) } else { TB(0) }
-        R(want, unify(s2, t, want, start, end))
+        match (if op == "!" { R(TB(2), s2) } else { int_want(s2, t) }) { R(want, s3) -> R(want, unify(s3, t, want, start, end)) }
       }
     }
     EBinary(op, l, r) -> match infer_expr(s, l, env, amb) {
@@ -3133,8 +3142,8 @@ fn infer_inner(s: St, node: Expr, start: Int, end: Int, env: List(Entry), amb: I
         R(rt, s3) -> if op == "==" || op == "!=" {
           R(TB(2), require_data(unify(s3, lt, rt, start, end), lt, start, end, Span2(start, end), False))
         } else { match (if is_float_op(op) { unit_op(s3, op, lt, rt, start, end) } else { R(TNone, s3) }) { R(ut, s3) -> match ut { TNone ->
-          match (if is_float_op(op) { float_want(s3, lt, is_cmp_op(op)) } else { R(binop_left(op), s3) }) {
-            R(want, s4) -> R(if is_float_op(op) && !is_cmp_op(op) { want } else { binop_result(op) }, unify(unify(s4, lt, want, start, end), rt, want, start, end))
+          match (if is_float_op(op) { float_want(s3, lt, is_cmp_op(op)) } else { if is_int_op(op) { int_want(s3, lt) } else { R(binop_left(op), s3) } }) {
+            R(want, s4) -> R(if is_int_op(op) || is_float_op(op) && !is_cmp_op(op) { want } else { binop_result(op) }, unify(unify(s4, lt, want, start, end), rt, want, start, end))
           }
           _ -> R(ut, s3)
         } } }
@@ -3356,6 +3365,7 @@ fn vector_call(s: St, n: String, args: List(Sp(Expr)), cs: Int, ce: Int, start: 
           let want = TFn(params, pure_row(), ret)
           let s4 = unify(s3, want, TFn(ts, pure_row(), ret), start, end)
           let s5 = match resolve(s4, a) { R(ra, s5) -> if vec_elem(ra) { s5 } else { diag_l(s5, "E0400", vec_elem_text(), start, end, "not a vector of these") } }
+          let s5 = if n == "sqrt" { match resolve(s5, a) { R(ra, s5) -> if is_int_ty(ra) { diag_l(s5, "E0400", "`vector.sqrt` works on `Float` and `Float32`", start, end, "this is a vector of `Int`") } else { s5 } } } else { s5 }
           let s6 = if n == "of" && (count == 0 || count > 64) { diag_l(s5, "E0400", vec_size_text(), start, end, "this has " <> int.to_string(count)) } else { s5 }
           R(ret, record(s6, cs, ce, want))
         }
@@ -3375,8 +3385,8 @@ fn unit_call(s: St, value: Bool, args: List(Sp(Expr)), cs: Int, ce: Int, start: 
     }
   }
 }
-fn vec_elem(t: Ty) -> Bool { match t { TB(1) -> True  TB(6) -> True  TB(_) -> False  TCon(_, _) -> False  TFn(_, _, _) -> False  _ -> True } }
-fn vec_elem_text() -> String { "a vector's elements are `Float` or `Float32`" }
+fn vec_elem(t: Ty) -> Bool { match t { TB(0) -> True  TB(1) -> True  TB(6) -> True  TB(_) -> False  TCon(_, _) -> False  TFn(_, _, _) -> False  _ -> True } }
+fn vec_elem_text() -> String { "a vector's elements are `Int`, `Float` or `Float32`" }
 fn vec_size_text() -> String { "a vector has 1 to 64 elements" }
 // A `Vector(a, n)` written with an element or a size it cannot have.
 fn vec_arg(r: R(Ty), decl: String, j: Int, x: Sp(TypeAnn)) -> R(Ty) {

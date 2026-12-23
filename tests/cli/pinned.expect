@@ -1,4 +1,4 @@
-status 0 stdout 99 stderr 3331
+status 0 stdout 99 stderr 3341
 clang 0
 2000000
 2000000
@@ -30,4 +30,4 @@ status 1
  [38;5;240m  │[0m 
  [38;5;240m  │[0m [38;5;115mHelp[0m: `Pinned(a)` is `elya/pinned`'s array that C keeps: give this type another name
 [38;5;246m───╯[0m
-elya: build: unsupported extern function `k`'s parameter: Int, Float, Float32, String, Array(Int), Array(Float) or Array(Float32)
+elya: build: unsupported extern function `k`'s parameter: Int, Float, Float32, String, Array(Int), Array(Float), Array(Float32) or a Vector

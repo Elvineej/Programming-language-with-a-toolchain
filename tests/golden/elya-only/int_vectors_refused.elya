@@ -1,0 +1,8 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// What a vector of Ints is not for.
+fn a(v: Vector(Int, 2)) -> Vector(Int, 2) { v +. v }
+fn b(v: Vector(Float, 2)) -> Vector(Float, 2) { v + v }
+fn c(v: Vector(Int, 2)) -> Vector(Int, 2) { vector.sqrt(v) }
+fn d(v: Vector(Int, 2)) -> Vector(Int, 2) { v + 1 }
+pub fn main() -> Int { 0 }
