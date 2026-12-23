@@ -386,7 +386,18 @@ fn parse_type_arg(borrow ts: Array(Token), src: String, s: State) -> Read(Sp(Typ
       }
       Failed(s) -> Failed(s)
     }
-  } else { parse_type(ts, src, s) }
+  } else {
+    // A size, `Vec(3, Float)` (spec 2026-12-23-elya-const-generics G1): a
+    // type by the number's name, written the one way.
+    if peek(ts, src, s) == 0 {
+      match current_token(ts, src, s) {
+        Token(_, a, b, text) -> match parse_integer(ts, src, bump(ts, src, s), text, False, a, b) {
+          Read(n, s) -> Read(Sp(TypeAnn(int.to_string(n), Nil, No), a, b), s)
+          Failed(s) -> Failed(s)
+        }
+      }
+    } else { parse_type(ts, src, s) }
+  }
 }
 fn parse_type_args(borrow ts: Array(Token), src: String, s: State) -> Read(List(Sp(TypeAnn))) {
   if peek(ts, src, s) == 60 { Read(Nil, bump(ts, src, s)) } else { ty_arg_items(ts, src, s, Nil) }
@@ -559,6 +570,18 @@ fn parse_expr_begin(borrow ts: Array(Token), src: String, s: State, min_bp: Int,
     }
   }
 }
+// `int.of_size(n)` (spec 2026-12-23-elya-const-generics G3): `n` is the
+// signature's, not a value, so the call carries it in a type, as
+// `int.of_size(fn(_: $Size(n)) { () })`.
+fn size_args(f: Sp(Expr), args: List(Sp(Expr))) -> List(Sp(Expr)) {
+  match f {
+    Sp(EQualified("int", "of_size"), _, _) -> match args {
+      Cons(Sp(EVar(n), a, b), Nil) -> Cons(Sp(ELambda(Cons(Sp(Param("_", Yes(Sp(TypeAnn("$Size", Cons(Sp(TypeAnn(n, Nil, No), a, b), Nil), No), a, b)), False), a, b), Nil), Sp(Block(Nil, Yes(Sp(EUnit, a, b))), a, b)), a, b), Nil)
+      _ -> args
+    }
+    _ -> args
+  }
+}
 fn parse_expr_chain(borrow ts: Array(Token), src: String, s: State, min_bp: Int, braces: Bool, lhs: Sp(Expr), h: Int) -> Read(Sp(Expr)) {
   let kind = peek(ts, src, s)
   if kind == 59 {
@@ -568,7 +591,7 @@ fn parse_expr_chain(borrow ts: Array(Token), src: String, s: State, min_bp: Int,
         Read(args, s) -> {
           let end = end_at(ts, src, s)
           if peek(ts, src, s) != 60 { err(ts, src, s, "expected `)` to close call") } else {
-            let call = Sp(ECall(lhs, args), sp_start(lhs), end)
+            let call = Sp(ECall(lhs, size_args(lhs, args)), sp_start(lhs), end)
             let s = bump(ts, src, s)
             let h = max_int(h, state_height(s)) + 1
             if h > 1024 { Failed(too_deep(ts, src, s, sp_start(call), sp_end(call))) } else {
@@ -1235,7 +1258,7 @@ fn parse_module(borrow ts: Array(Token), src: String, s: State, imports: List(Sp
           if k == 9 || k == 10 { parse_type_decl(ts, src, s) } else { err(ts, src, s, "expected `import`, `fn`, `pub fn`, `effect`, or `type`") }
         }
         match result {
-          Read(d, s) -> module_continue(ts, src, s, before, imports, Cons(d, decls))
+          Read(d, s) -> module_continue(ts, src, s, before, imports, size_markers(d, Cons(without_sizes(d), decls)))
           Failed(s) -> module_continue(ts, src, module_failed(ts, src, s, reported), before, imports, decls)
         }
       }
@@ -1661,20 +1684,46 @@ fn param_after(borrow ts: Array(Token), src: String, s: State, params: List(Sp(P
     match decl_expect(ts, src, s, 60, "expected `)`") { Failed(s) -> Failed(s) Read(_, s) -> Read(rev(params), s) }
   }
 }
-fn decl_names(borrow ts: Array(Token), src: String, s: State) -> Read(List(String)) {
+fn decl_names(borrow ts: Array(Token), src: String, s: State, sized: Bool) -> Read(List(String)) {
   if peek(ts, src, s) != 59 { Read(Nil, s) } else {
     let s = bump(ts, src, s)
-    if peek(ts, src, s) == 60 { Read(Nil, bump(ts, src, s)) } else { parse_names(ts, src, s, Nil) }
+    if peek(ts, src, s) == 60 { Read(Nil, bump(ts, src, s)) } else { parse_names(ts, src, s, Nil, sized) }
   }
 }
-fn parse_names(borrow ts: Array(Token), src: String, s: State, names: List(String)) -> Read(List(String)) {
+fn parse_names(borrow ts: Array(Token), src: String, s: State, names: List(String), sized: Bool) -> Read(List(String)) {
   match decl_lower(ts, src, s, "expected type parameter (lowercase)") {
     Failed(s) -> Failed(s)
-    Read(name, s) -> {
-      if peek(ts, src, s) == 57 { parse_names(ts, src, bump(ts, src, s), Cons(sp_node(name), names)) } else {
-        match decl_expect(ts, src, s, 60, "expected `)`") { Failed(s) -> Failed(s) Read(_, s) -> Read(rev(Cons(sp_node(name), names)), s) }
+    Read(name, s) -> match (if sized && peek(ts, src, s) == 58 { param_size(ts, src, bump(ts, src, s), sp_node(name)) } else { Read(sp_node(name), s) }) {
+      Failed(s) -> Failed(s)
+      Read(name, s) -> {
+        if peek(ts, src, s) == 57 { parse_names(ts, src, bump(ts, src, s), Cons(name, names), sized) } else {
+          match decl_expect(ts, src, s, 60, "expected `)`") { Failed(s) -> Failed(s) Read(_, s) -> Read(rev(Cons(name, names)), s) }
+        }
       }
     }
+  }
+}
+// A size parameter, `n: Int` (spec 2026-12-23-elya-const-generics G1): the
+// name with its `:` until the declaration is read, then `size$Type$n`, a
+// function of no use but to record it, as a `where` is.
+fn param_size(borrow ts: Array(Token), src: String, s: State, name: String) -> Read(String) {
+  if peek(ts, src, s) == 25 && text_at(ts, src, s) == "Int" { Read(name <> ":", bump(ts, src, s)) } else {
+    err(ts, src, s, "expected `Int`: a type's parameter is a type, or a size, `n: Int`")
+  }
+}
+fn is_sized(p: String) -> Bool { string.byte_at(p, string.length(p) - 1) == 58 }
+fn bare_param(p: String) -> String { if is_sized(p) { string.slice(p, 0, string.length(p) - 1) } else { p } }
+fn bare_params(ps: List(String)) -> List(String) { match ps { Nil -> Nil  Cons(p, rest) -> Cons(bare_param(p), bare_params(rest)) } }
+fn without_sizes(d: Sp(Decl)) -> Sp(Decl) {
+  match d { Sp(DType(n, ps, l, vs), a, b) -> Sp(DType(n, bare_params(ps), l, vs), a, b)  _ -> d }
+}
+fn size_markers(d: Sp(Decl), acc: List(Sp(Decl))) -> List(Sp(Decl)) {
+  match d { Sp(DType(n, ps, _, _), a, b) -> sizes_of(n, ps, a, b, acc)  _ -> acc }
+}
+fn sizes_of(t: String, ps: List(String), a: Int, b: Int, acc: List(Sp(Decl))) -> List(Sp(Decl)) {
+  match ps {
+    Nil -> acc
+    Cons(p, rest) -> sizes_of(t, rest, a, b, if is_sized(p) { Cons(Sp(DFn(True, "size$" <> t <> "$" <> bare_param(p), Nil, pure_row(), No, Sp(Block(Nil, Yes(Sp(EInt(0), a, b))), a, b)), a, b), acc) } else { acc })
   }
 }
 // ---- Type classes (spec 2026-12-15-elya-type-classes) ----------------------
@@ -1732,7 +1781,7 @@ fn parse_class(borrow ts: Array(Token), src: String, s: State, is_pub: Bool, sta
   let s = bump(ts, src, s)
   match decl_upper(ts, src, s, "expected the class's name (uppercase)") {
     Failed(s) -> Failed(s)
-    Read(name, s) -> match decl_names(ts, src, s) {
+    Read(name, s) -> match decl_names(ts, src, s, False) {
       Failed(s) -> Failed(s)
       Read(params, s) -> match params {
         Cons(v, Nil) -> match parse_supers(ts, src, s, sp_node(name), v, Nil) {
@@ -1897,7 +1946,7 @@ fn parse_effect_decl(borrow ts: Array(Token), src: String, s: State) -> Read(Sp(
   let s = if is_multi { bump(ts, src, s) } else { s }
   match decl_upper(ts, src, s, "expected effect name (uppercase)") {
     Failed(s) -> Failed(s)
-    Read(name, s) -> match decl_names(ts, src, s) {
+    Read(name, s) -> match decl_names(ts, src, s, False) {
       Failed(s) -> Failed(s)
       Read(params, s) -> match decl_expect(ts, src, s, 61, "expected `{`") {
         Failed(s) -> Failed(s)
@@ -1971,7 +2020,7 @@ fn parse_type_decl(borrow ts: Array(Token), src: String, s: State) -> Read(Sp(De
     Failed(s) -> Failed(s)
     Read(_, s) -> match decl_upper(ts, src, s, "expected type name (uppercase)") {
       Failed(s) -> Failed(s)
-      Read(name, s) -> match decl_names(ts, src, s) {
+      Read(name, s) -> match decl_names(ts, src, s, True) {
         Failed(s) -> Failed(s)
         Read(params, s) -> match decl_expect(ts, src, s, 61, "expected `{`") {
           Failed(s) -> Failed(s)

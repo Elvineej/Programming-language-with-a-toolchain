@@ -212,7 +212,7 @@ fn mexpr(st: MState, ss: List(MSub), locals: List(String), e: CExpr) -> MR(CExpr
       match k {
         KVar(n) -> if has(locals, n) { MR(CExpr(a, b, t, k), st) } else { match instance(st, n, t) { MR(m, st2) -> MR(CExpr(a, b, t, KVar(m)), st2) } }
         KApp(f, args) -> match mexpr(st, ss, locals, f) { MR(f2, st2) -> match mexprs(st2, ss, locals, args) { MR(xs, st3) -> MR(CExpr(a, b, t, KApp(f2, xs)), st3) } }
-        KBuiltin(n, args) -> match mexprs(st, ss, locals, args) { MR(xs, st2) -> if is_class_call(n) { class_call(st2, a, b, t, n, xs) } else { MR(CExpr(a, b, t, KBuiltin(n, xs)), st2) } }
+        KBuiltin(n, args) -> match mexprs(st, ss, locals, args) { MR(xs, st2) -> if is_class_call(n) { class_call(st2, a, b, t, n, xs) } else { MR(CExpr(a, b, t, if n == "int.of_size" { size_lit(xs) } else { KBuiltin(n, xs) }), st2) } }
         KCtor(n, args) -> match mexprs(st, ss, locals, args) { MR(xs, st2) -> MR(CExpr(a, b, t, KCtor(n, xs)), st2) }
         KPrim(op, args) -> match mexprs(st, ss, locals, args) { MR(xs, st2) -> MR(CExpr(a, b, t, KPrim(op, xs)), st2) }
         KLambda(ps, body) -> match mexpr(st, ss, names(ps, locals), body) { MR(b2, st2) -> MR(CExpr(a, b, t, KLambda(mparams(ss, ps), b2)), st2) }
@@ -298,6 +298,17 @@ fn class_call(st: MState, a: Int, b: Int, t: Ty, n: String, xs: List(CExpr)) -> 
         match instance(st, g, ft) { MR(fname, st2) -> MR(CExpr(a, b, t, KApp(CExpr(a, b, ft, KVar(fname)), xs)), st2) }
       }
     }
+  }
+}
+// `int.of_size(fn(_: $Size(3)) { () })`: 3. A type, or a size nothing says,
+// is `$nosize.<it>`, refused by name.
+fn size_lit(xs: List(CExpr)) -> CKind {
+  match nth_ty(xs, 0) {
+    TFn(Cons(TCon(_, Cons(t, Nil)), Nil), _, _) -> {
+      let k = key_of(t)
+      if string.length(k) > 0 && string.byte_at(k, 0) >= 48 && string.byte_at(k, 0) <= 57 { KLit(LInt(string_to_int(k))) } else { KBuiltin("$nosize." <> k, Nil) }
+    }
+    _ -> KBuiltin("$nosize.?", Nil)
   }
 }
 fn string_to_int(s: String) -> Int { digits(s, 0, 0) }

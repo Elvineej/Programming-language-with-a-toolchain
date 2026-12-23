@@ -1,0 +1,44 @@
+// Sizes in types (spec 2026-12-23-elya-const-generics).
+type List(a) { Nil, Cons(a, List(a)) }
+// A vector of n values, and a matrix of r rows and c columns.
+type Vec(n: Int, a) { Vec(List(a)) }
+type Matrix(r: Int, c: Int) { Matrix(Vec(r, Vec(c, Float))) }
+type Square(n: Int) { Square(Matrix(n, n)) }
+
+fn tab(k: Int, n: Int, f: fn(Int) -> a) -> List(a) { if k == n { Nil } else { Cons(f(k), tab(k + 1, n, f)) } }
+fn make(f: fn(Int) -> a) -> Vec(n, a) { Vec(tab(0, int.of_size(n), f)) }
+fn size(v: Vec(n, a)) -> Int { int.of_size(n) }
+fn nth(xs: List(a), i: Int, d: a) -> a { match xs { Nil -> d  Cons(x, rest) -> if i == 0 { x } else { nth(rest, i - 1, d) } } }
+fn at(v: Vec(n, Float), i: Int) -> Float { match v { Vec(xs) -> nth(xs, i, 0.0) } }
+fn sum(k: Int, f: fn(Int) -> Float) -> Float { if k == 0 { 0.0 } else { sum(k - 1, f) +. f(k - 1) } }
+fn dot(a: Vec(n, Float), b: Vec(n, Float)) -> Float { sum(int.of_size(n), fn(i) { at(a, i) *. at(b, i) }) }
+
+fn mat(f: fn(Int, Int) -> Float) -> Matrix(r, c) { Matrix(make(fn(i) { make(fn(j) { f(i, j) }) })) }
+fn cell(m: Matrix(r, c), i: Int, j: Int) -> Float { match m { Matrix(Vec(rows)) -> match nth(rows, i, Vec(Nil)) { row -> at(row, j) } } }
+// r by k times k by c is r by c: the inner sizes must be the same.
+fn mul(a: Matrix(r, k), b: Matrix(k, c)) -> Matrix(r, c) {
+  mat(fn(i, j) { sum(int.of_size(k), fn(x) { cell(a, i, x) *. cell(b, x, j) }) })
+}
+fn flip(m: Matrix(r, c)) -> Matrix(c, r) { mat(fn(i, j) { cell(m, j, i) }) }
+fn dims(m: Matrix(r, c)) -> String { int.to_string(int.of_size(r)) <> "x" <> int.to_string(int.of_size(c)) }
+
+fn two_by_three() -> Matrix(2, 3) { mat(fn(i, j) { float.of_int(i * 3 + j + 1) }) }
+fn three_by_one() -> Matrix(3, 1) { mat(fn(i, j) { float.of_int(i + 1) }) }
+
+class Named(t) { fn name(x: t) -> String }
+instance Named(Square(n)) { fn name(x) { match x { Square(m) -> "a square, " <> dims(m) } } }
+
+pub fn main() / {IO} -> Unit {
+  let v: Vec(4, Float) = make(fn(i) { 1.5 })
+  io.println(int.to_string(size(v)) <> " " <> float.to_string(dot(v, v)))
+  io.println(float.to_string(dot(v, make(fn(i) { float.of_int(i) }))))
+  let p = mul(two_by_three(), three_by_one())
+  io.println(dims(p) <> ": " <> float.to_string(cell(p, 0, 0)) <> " " <> float.to_string(cell(p, 1, 0)))
+  io.println(dims(flip(two_by_three())))
+  let none: Vec(0, Int) = make(fn(i) { i })
+  io.println(int.to_string(size(none)))
+  let big: Matrix(16, 1_0) = mat(fn(i, j) { 0.0 })
+  io.println(dims(big))
+  let sq: Matrix(05, 5) = mat(fn(i, j) { 0.0 })
+  io.println(name(Square(sq)))
+}

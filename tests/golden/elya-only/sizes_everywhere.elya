@@ -1,0 +1,16 @@
+// A size in closures, recursion, `==` and an effect operation.
+type Tag(n: Int, a) { Tag(a) }
+fn tag(x: a) -> Tag(n, a) { Tag(x) }
+effect Ask { fn ask(t: Tag(3, Int)) -> Tag(4, Int) }
+fn go() / {Ask} -> Int { match ask(Tag(5)) { Tag(k) -> k } }
+fn both() -> Bool { let a: Tag(3, Int) = tag(1)  let b: Tag(3, Int) = tag(1)  a == b }
+fn n_of(t: Tag(n, a)) -> Int { int.of_size(n) }
+fn deep(k: Int, t: Tag(n, a)) -> Int { if k == 0 { int.of_size(n) } else { deep(k - 1, t) } }
+fn later(t: Tag(n, a)) -> fn() -> Int { fn() { int.of_size(n) * 2 } }
+pub fn main() / {IO} -> Unit {
+  let t: Tag(12, String) = tag("x")
+  io.println(int.to_string(n_of(t)) <> " " <> int.to_string(deep(5, t)) <> " " <> int.to_string(later(t)()))
+  if both() { io.println("same") } else { io.println("different") }
+  let r = handle go() with { ask(t) -> resume(Tag(n_of(t) + 40))  return(x) -> x }
+  io.println(int.to_string(r))
+}

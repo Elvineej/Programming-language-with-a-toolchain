@@ -179,9 +179,10 @@ fn builtin_ok(n: String) -> Stage {
 // A class method used at a type with no instance, or with one whose method
 // does not have the class's type (spec 2026-12-15-elya-type-classes).
 fn class_refusal(n: String) -> Stage {
+  if string.length(n) > 8 && string.slice(n, 0, 8) == "$nosize." { Outside("size: `int.of_size` where the call says no size (found `" <> string.slice(n, 8, string.length(n)) <> "`)") } else {
   if string.length(n) > 8 && string.slice(n, 0, 8) == "$noinst." { Outside(class_what(string.slice(n, 8, string.length(n)), "no instance ")) } else {
     if string.length(n) > 9 && string.slice(n, 0, 9) == "$badinst." { Outside(class_what(string.slice(n, 9, string.length(n)), "a method of another type in instance ")) } else { Outside("builtin " <> n) }
-  }
+  } }
 }
 // `Class.Type.method` as "class method `method`: <why>Class(Type)"; Type
 // may hold dots, the method does not.

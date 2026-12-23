@@ -3,7 +3,7 @@
 Written 2026-10-05 for whichever agent picks this up next. Read this, then `CLAUDE.md`,
 then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house style.
 
-## State at handoff (updated 2026-12-19, an interactive session on `main`)
+## State at handoff (updated 2026-12-23, an interactive session on `main`)
 
 - **Rust is retired (2026-12-19, spec 2026-12-19-elya-no-rust; the maintainer:
   "i dont want use it in rust i want it self host it like a normal laugage like
@@ -18,6 +18,9 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   suite (it timed the evaluator) and the Rust gate scripts are gone, in git
   history before this commit. Rules below that name cargo, check.sh or the
   Windows gate describe that time; the gate now is release.yml, green.
+- **Sizes in types** (spec 2026-12-23-elya-const-generics): `type Vec(n: Int, a)`,
+  `Vec(3, Float)`, `int.of_size(n)`; a size is a type named by its number. Not yet:
+  arithmetic on sizes, constants as sizes. Next: `Vector(T, N)` and SIMD.
 - **Float128** (spec 2026-12-19-elya-float128): IEEE binary128 in software
   (`runtime/float128.c`), a heap value; checked against libquadmath by
   `scripts/float128.sh` (in CI on Linux).

@@ -84,7 +84,9 @@ type Named { Named(String, Ty) }
 type Arity { Arity(String, Int) }
 // And the function's named rows (`ann_rows`, each name's row variable) and
 // each declared type's parameters' kinds (a row parameter: True).
-type KP { KP(String, Bool) }
+// A declaration's parameter: its name, whether it is a row, whether a size
+// (spec 2026-12-23-elya-const-generics).
+type KP { KP(String, Bool, Bool) }
 type Kind { Kind(String, List(KP)) }
 type Ctx { Ctx(List(Named), List(Arity), List(Arity), List(String), List(Arity), Kinds) }
 // A pending inclusion: the source row variable's effects reach the
@@ -299,14 +301,14 @@ type Why { Why(String, List(String)) }
 fn decl_not_data(adts: List(Adt), name: String, seen: List(String)) -> Why {
   if has_name(seen, name) { Why("", seen) } else {
     let seen2 = Cons(name, seen)
-    if name == "Buffer" { Why("a `Buffer`", seen2) } else {
+    if is_number(name) { Why("", seen2) } else { if name == "Buffer" { Why("a `Buffer`", seen2) } else {
       if name == "Array" { Why("an `Array`", seen2) } else {
         match adt_of(adts, name) {
           No -> Why("the type `" <> name <> "`", seen2)
           Yes(Adt(_, ps, cs)) -> ctors_not_data(adts, cs, ps, seen2)
         }
       }
-    }
+    } }
   }
 }
 fn ctors_not_data(adts: List(Adt), cs: List(List(Ty)), ps: List(Int), seen: List(String)) -> Why {
@@ -1933,7 +1935,15 @@ fn elaborate(s: St, a: Sp(TypeAnn), cov: Bool) -> R(Ty) {
       // A row where a type goes (a type's row argument is read by
       // `ann_row_arg`).
       R(TErr, diag_l(s, "E0400", row_not_here(), start, end, "a row here"))
-    } else { elaborate_inner(s, a, cov) }
+    } else { match a {
+      Sp(TypeAnn("$Size", Cons(Sp(TypeAnn(n, _, _), _, _), Nil), No), _, _) -> match ann_vars(s) {
+        R(vs, s2) -> match named_get(vs, n) {
+          Yes(t) -> R(TCon("$Size", Cons(t, Nil)), s2)
+          No -> R(TErr, diag_lh(s2, "E0400", "no size `" <> n <> "` here", start, end, "not a size of this function's signature", "`int.of_size(n)` is the size a parameter's or the result's type names: `fn len(v: Vec(n, a)) -> Int { int.of_size(n) }`"))
+        }
+      }
+      Sp(TypeAnn(n, _, _), _, _) -> if is_number(n) { number_not_type(s, n, start, end) } else { elaborate_inner(s, a, cov) }
+    } }
   }
 }
 fn row_not_here() -> String { "a row is written only where a type or an effect takes one" }
@@ -2027,7 +2037,7 @@ fn ann_args(s: St, decl: String, xs: List(Sp(TypeAnn)), j: Int, acc: List(Ty)) -
     Cons(x, rest) -> match get_kinds(s) {
       R(kd, s2) -> {
         let param = param_name(kd, decl, j)
-        let got = if kind_at(kd, decl, j) { ann_row_arg(s2, x, decl, param) } else { ann_type_arg(s2, x, decl, param) }
+        let got = if size_at(kd, decl, j) { ann_size_arg(s2, x, decl, param) } else { if kind_at(kd, decl, j) { ann_row_arg(s2, x, decl, param) } else { ann_type_arg(s2, x, decl, param) } }
         match got { R(t, s3) -> ann_args(s3, decl, rest, j + 1, Cons(t, acc)) }
       }
     }
@@ -2169,8 +2179,12 @@ fn elaborate_adt_inner(s: St, a: Sp(TypeAnn), cx: DeclCx) -> R(Ty) {
               Yes(f) -> match elaborate_adt_list(s, args, cx, Nil) { R(ts, s2) -> R(TCon("$app", Cons(f, ts)), s2) }
               No ->
             match p {
-              Yes(t) -> R(t, s)
-              No -> if n == 0 && has_arity(re, name) {
+              Yes(t) -> match get_kinds(s) {
+                R(kd, s2) -> if is_size_param(kind_params(kd, decl), name) {
+                  R(TErr, diag_l(s2, "E0400", "`" <> name <> "` is a size parameter of `" <> decl <> "`: a type goes here", start, end, "a type here"))
+                } else { R(t, s2) }
+              }
+              No -> if is_number(name) { number_not_type(s, name, start, end) } else { if n == 0 && has_arity(re, name) {
                 R(TErr, diag_lh(s, "E0400", "`" <> name <> "` is a row parameter of `" <> decl <> "`: a type goes here", start, end, "a type here", "a parameter is a type or a row: the declaration uses this one as a row"))
               } else {
                 let b = base_code(name)
@@ -2186,7 +2200,7 @@ fn elaborate_adt_inner(s: St, a: Sp(TypeAnn), cx: DeclCx) -> R(Ty) {
                     }
                   }
                 }
-              }
+              } }
             }
             }
           }
@@ -2255,7 +2269,7 @@ fn unwritten_args(s: St, name: String, ps: List(KP), a: Int, b: Int) -> St {
     DLab(a, b, "a parameterized effect", DHelp("a declaration's rows are exactly what is written", more)))
 }
 fn any_row_kp(ps: List(KP)) -> Bool {
-  match ps { Nil -> False  Cons(KP(_, r), rest) -> r || any_row_kp(rest) }
+  match ps { Nil -> False  Cons(KP(_, r, _), rest) -> r || any_row_kp(rest) }
 }
 fn adt_args(s: St, decl: String, xs: List(Sp(TypeAnn)), j: Int, cx: DeclCx, acc: List(Ty)) -> R(List(Ty)) {
   match xs {
@@ -2263,7 +2277,7 @@ fn adt_args(s: St, decl: String, xs: List(Sp(TypeAnn)), j: Int, cx: DeclCx, acc:
     Cons(x, rest) -> match get_kinds(s) {
       R(kd, s2) -> {
         let param = param_name(kd, decl, j)
-        let got = if kind_at(kd, decl, j) { decl_row_arg(s2, x, cx, decl, param) } else { decl_type_arg(s2, x, cx, decl, param) }
+        let got = if size_at(kd, decl, j) { decl_size_arg(s2, x, cx, decl, param) } else { if kind_at(kd, decl, j) { decl_row_arg(s2, x, cx, decl, param) } else { decl_type_arg(s2, x, cx, decl, param) } }
         match got { R(t, s3) -> adt_args(s3, decl, rest, j + 1, cx, Cons(t, acc)) }
       }
     }
@@ -2348,12 +2362,12 @@ type KindPass { KindPass(List(Kind), Bool) }
 // The declared types' kinds and the effects'.
 type Kinds { Kinds(List(Kind), List(Kind)) }
 type KindsPass { KindsPass(Kinds, Bool) }
-fn decl_kinds(decls: List(Sp(Decl))) -> Kinds { kinds_fix(decls, Kinds(kinds_init(decls, Nil), effect_kinds_init(decls, Nil))) }
-fn kinds_init(decls: List(Sp(Decl)), acc: List(Kind)) -> List(Kind) {
+fn decl_kinds(decls: List(Sp(Decl))) -> Kinds { kinds_fix(decls, Kinds(kinds_init(decls, size_params(decls, Nil), Nil), effect_kinds_init(decls, Nil))) }
+fn kinds_init(decls: List(Sp(Decl)), sz: List(String), acc: List(Kind)) -> List(Kind) {
   match decls {
     Nil -> rev(acc)
-    Cons(Sp(DType(name, params, _, _), _, _), rest) -> kinds_init(rest, Cons(Kind(name, kps(params)), acc))
-    Cons(_, rest) -> kinds_init(rest, acc)
+    Cons(Sp(DType(name, params, _, _), _, _), rest) -> kinds_init(rest, sz, Cons(Kind(name, sized_kps(name, kps(params), sz)), acc))
+    Cons(_, rest) -> kinds_init(rest, sz, acc)
   }
 }
 fn effect_kinds_init(decls: List(Sp(Decl)), acc: List(Kind)) -> List(Kind) {
@@ -2364,7 +2378,28 @@ fn effect_kinds_init(decls: List(Sp(Decl)), acc: List(Kind)) -> List(Kind) {
   }
 }
 fn kps(ps: List(String)) -> List(KP) {
-  match ps { Nil -> Nil  Cons(p, rest) -> Cons(KP(p, False), kps(rest)) }
+  match ps { Nil -> Nil  Cons(p, rest) -> Cons(KP(p, False, False), kps(rest)) }
+}
+// The declared size parameters, each `Type$n` (the parser's `size$Type$n`
+// functions, whatever module they are in).
+fn size_params(ds: List(Sp(Decl)), acc: List(String)) -> List(String) {
+  match ds {
+    Nil -> acc
+    Cons(Sp(DFn(_, n, _, _, _, _), _, _), rest) -> size_params(rest, { let i = size_mark(n, 0, 0)  if i < 0 { acc } else { Cons(string.slice(n, i + 5, string.length(n)), acc) } })
+    Cons(_, rest) -> size_params(rest, acc)
+  }
+}
+// Where `size$` starts in a function's name, first or after its module's
+// `m.` (`m.size$Vec$n` is `Vec`'s `n`: a type keeps its own name); -1 when it is no such function.
+fn size_mark(n: String, i: Int, from: Int) -> Int {
+  if string.length(n) < from + 6 { 0 - 1 } else {
+    if string.slice(n, from, from + 5) == "size$" { from } else {
+      if i == string.length(n) { 0 - 1 } else { size_mark(n, i + 1, if string.byte_at(n, i) == 46 { i + 1 } else { from }) }
+    }
+  }
+}
+fn sized_kps(t: String, ps: List(KP), sz: List(String)) -> List(KP) {
+  match ps { Nil -> Nil  Cons(KP(p, r, _), rest) -> Cons(KP(p, r, has_str(sz, t <> "$" <> p)), sized_kps(t, rest, sz)) }
 }
 fn kinds_fix(decls: List(Sp(Decl)), kd: Kinds) -> Kinds {
   match kinds_pass(decls, kd, False) {
@@ -2464,25 +2499,59 @@ fn mark_kinds(kd: List(Kind), name: String, rows: List(String)) -> KindPass {
   }
 }
 fn marked(ps: List(KP), rows: List(String)) -> List(KP) {
-  match ps { Nil -> Nil  Cons(KP(p, r), rest) -> Cons(KP(p, r || has_str(rows, p)), marked(rest, rows)) }
+  match ps { Nil -> Nil  Cons(KP(p, r, z), rest) -> Cons(KP(p, r || has_str(rows, p), z), marked(rest, rows)) }
 }
 fn mark_kps(ps: List(KP), rows: List(String)) -> KindPass {
   match ps {
     Nil -> KindPass(Nil, False)
-    Cons(KP(p, r), rest) -> if !r && has_str(rows, p) { KindPass(Nil, True) } else { mark_kps(rest, rows) }
+    Cons(KP(p, r, _), rest) -> if !r && has_str(rows, p) { KindPass(Nil, True) } else { mark_kps(rest, rows) }
   }
 }
 fn kind_params(kd: List(Kind), name: String) -> List(KP) {
   match kd { Nil -> Nil  Cons(Kind(n, ps), rest) -> if n == name { ps } else { kind_params(rest, name) } }
 }
 fn kind_at(kd: List(Kind), name: String, j: Int) -> Bool {
-  match kp_at(kind_params(kd, name), j) { Yes(KP(_, r)) -> r  No -> False }
+  match kp_at(kind_params(kd, name), j) { Yes(KP(_, r, _)) -> r  No -> False }
+}
+fn size_at(kd: List(Kind), name: String, j: Int) -> Bool {
+  match kp_at(kind_params(kd, name), j) { Yes(KP(_, _, z)) -> z  No -> False }
+}
+fn is_size_param(ps: List(KP), p: String) -> Bool {
+  match ps { Nil -> False  Cons(KP(q, _, z), rest) -> if q == p { z } else { is_size_param(rest, p) } }
+}
+fn is_number(n: String) -> Bool { string.length(n) > 0 && string.byte_at(n, 0) >= 48 && string.byte_at(n, 0) <= 57 }
+fn wants_size(decl: String, param: String) -> String { "`" <> decl <> "`'s parameter `" <> param <> "` is a size: a number, or a size parameter" }
+fn number_not_type(s: St, n: String, start: Int, end: Int) -> R(Ty) {
+  R(TErr, diag_lh(s, "E0400", "`" <> n <> "` is a number, not a type", start, end, "a type here", "a number is the argument of a size parameter: `type Vec(n: Int, a)`, then `Vec(3, Float)`"))
+}
+// A size argument in a signature or a body (G2): a number or a variable.
+fn ann_size_arg(s: St, a: Sp(TypeAnn), decl: String, param: String) -> R(Ty) {
+  match a {
+    Sp(TypeAnn(n, Nil, No), start, end) -> if is_number(n) { R(TCon(n, Nil), s) } else {
+      if is_lower(n) { elaborate(s, a, False) } else { R(TErr, diag_l(s, "E0400", wants_size(decl, param), start, end, "a type here")) }
+    }
+    Sp(_, start, end) -> R(TErr, diag_l(s, "E0400", wants_size(decl, param), start, end, "a type here"))
+  }
+}
+// The same in a declaration's fields: a number or its own size parameter.
+fn decl_size_arg(s: St, a: Sp(TypeAnn), cx: DeclCx, decl: String, param: String) -> R(Ty) {
+  match a {
+    Sp(TypeAnn(n, Nil, No), start, end) -> if is_number(n) { R(TCon(n, Nil), s) } else {
+      match cx { DeclCx(own, pe, _, _) -> match get_kinds(s) {
+        R(kd, s2) -> match (if is_size_param(kind_params(kd, own), n) { named_get(pe, n) } else { No }) {
+          Yes(t) -> R(t, s2)
+          No -> R(TErr, diag_l(s2, "E0400", wants_size(decl, param), start, end, "not a size"))
+        }
+      } }
+    }
+    Sp(_, start, end) -> R(TErr, diag_l(s, "E0400", wants_size(decl, param), start, end, "a type here"))
+  }
 }
 fn kp_at(ps: List(KP), j: Int) -> Maybe(KP) {
   match ps { Nil -> No  Cons(p, rest) -> if j == 0 { Yes(p) } else { kp_at(rest, j - 1) } }
 }
 fn param_name(kd: List(Kind), name: String, j: Int) -> String {
-  match kp_at(kind_params(kd, name), j) { Yes(KP(p, _)) -> p  No -> "?" }
+  match kp_at(kind_params(kd, name), j) { Yes(KP(p, _, _)) -> p  No -> "?" }
 }
 fn get_kinds(s: St) -> R(List(Kind)) {
   match get_cx(s) { R(Ctx(_, _, _, _, _, Kinds(kd, _)), s2) -> R(kd, s2) }
@@ -2500,7 +2569,7 @@ type DeclParams { DeclParams(List(Ty), List(Int), List(Named), List(Arity), List
 fn decl_params(s: St, ps: List(KP), acc: DeclParams) -> R(DeclParams) {
   match ps {
     Nil -> match acc { DeclParams(args, vs, pe, re, rvs, all) -> R(DeclParams(rev(args), rev(vs), pe, re, rev(rvs), rev(all)), s) }
-    Cons(KP(p, is_row), rest) -> match fresh(s) {
+    Cons(KP(p, is_row, _), rest) -> match fresh(s) {
       R(v, s2) -> match acc {
         DeclParams(args, vs, pe, re, rvs, all) -> if is_row {
           let id = match v { TVar(i) -> i  _ -> 0 }
@@ -2905,6 +2974,12 @@ fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: In
     // 2026-12-15-elya-type-classes); pure.
     Sp(EQualified("$class", _), cs, ce) -> match infer_args(s, args, env, Nil, amb) {
       R(ts, s2) -> match fresh(s2) { R(ret, s3) -> R(ret, record(s3, cs, ce, TFn(ts, Row(Nil, RClosed), ret))) }
+    }
+    Sp(EQualified("int", "of_size"), cs, ce) -> match args {
+      Cons(Sp(ELambda(_, _), _, _), Nil) -> match infer_args(s, args, env, Nil, amb) {
+        R(ts, s2) -> R(TB(0), record(s2, cs, ce, TFn(ts, pure_row(), TB(0))))
+      }
+      _ -> R(TB(0), diag_l(s, "E0400", "`int.of_size` takes a size of the function's signature by its name, `int.of_size(n)`", start, end, "not a size's name"))
     }
     Sp(EQualified(m, n), cs, ce) -> if m == "array" && (n == "new" || n == "push" || n == "set" || n == "get" || n == "length") { array_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "region" && (n == "begin" || n == "finish") { arena_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "buffer" && (n == "new" || n == "push" || n == "finish" || n == "length") { buffer_call(s, n, args, cs, ce, start, end, env, amb) } else { match host_signature(m, n) {
       // The host's builtins perform `IO` (`type_builtin_call`).
