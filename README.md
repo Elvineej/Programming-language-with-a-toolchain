@@ -51,6 +51,7 @@ elya run examples/01_hello.elya          # build and run: prints Hello, Elya!
 elya run prog.elya -- a "b c"            # the program's arguments follow `--`
 elya check prog.elya                     # parse, resolve and type-check only
 elya build prog.elya                     # -> prog(.exe), a native executable
+elya run prog.elya --quick               # compile faster, not optimised
 elya build prog.elya --target wasm32     # -> prog.wasm (docs/guide/webassembly.md)
 elya build prog.elya --target cortex-m3  # -> an ELF for the board (docs/boards.md)
 elya run --record trace prog.elya        # record its effects; --replay trace replays them

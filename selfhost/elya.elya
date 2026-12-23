@@ -49,6 +49,7 @@ fn usage() -> String {
     "  elya help, elya --help                Print this text.\n\nOptions:\n" <>
     "  -- <args>...       The program's arguments (run only).\n" <>
     "  -o <out>           The built program's path.\n" <>
+    "  --quick            Compile faster, the program not optimised (build, run).\n" <>
     "  --board-io <how>   A board program's output: semihosting (default) or uart.\n" <>
     "  --link <arg>       Also to the linker: -lfoo, foo.o, -L<dir> (build, run).\n" <>
     "  --runtime <dir>    Where runtime.c is (default: beside the compiler).\n" <>
@@ -105,7 +106,7 @@ fn stem(p: String) -> String {
 fn flags_ok(i: Int, end: Int, c: String) -> Bool {
   if i >= end { True } else {
     let a = io.arg(i)
-    if a == "--dump" { flags_ok(i + 1, end, c) } else {
+    if a == "--dump" || (a == "--quick" && (c == "build" || c == "run" || c == "check")) { flags_ok(i + 1, end, c) } else {
       if (a == "--runtime" || a == "--std" || a == "--target" || a == "--link" || (c == "build" && (a == "-o" || a == "--board-io"))) && i + 1 < end { flags_ok(i + 2, end, c) } else { False }
     }
   }
@@ -164,7 +165,7 @@ fn made(o: Opts, quiet: Bool, dump: Bool, check: Bool) -> Made {
                       let ll = out <> ".ll"
                       io.write_file(ll, ir)
                       let rt = runtime_object(runtime)
-                      let status = io.run("clang\n-w\n-O2\n" <> ll <> "\n" <> (if rt == "" { runtime <> "/runtime.c" } else { rt }) <> "\n-o\n" <> out <> link_flags(io.os()))
+                      let status = io.run("clang\n-w\n" <> (if has_flag(2, "--quick") { "-O0" } else { "-O2" }) <> "\n" <> ll <> "\n" <> (if rt == "" { runtime <> "/runtime.c" } else { rt }) <> "\n-o\n" <> out <> link_flags(io.os()))
                       if status == 0 { if quiet { Made(0, held) } else { io.println("built " <> out)
                         Made(0, "") } } else { io.eprintln("elya: build: clang exited " <> int.to_string(status))
                         Made(1, "") }

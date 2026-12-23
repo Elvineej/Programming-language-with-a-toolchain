@@ -20,7 +20,9 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   Windows gate describe that time; the gate now is release.yml, green.
 - **Sizes in types** (spec 2026-12-23-elya-const-generics): `type Vec(n: Int, a)`,
   `Vec(3, Float)`, `int.of_size(n)`; a size is a type named by its number. Not yet:
-  arithmetic on sizes, constants as sizes. Next: incremental compilation, then the research-sized items.
+  arithmetic on sizes, constants as sizes. Next: incremental compilation (measured, with what it needs, in spec
+  2026-12-23-elya-quick-build: the heap tags are numbered across the program), then the
+  research-sized items. `--quick` builds the program at -O0 (the compiler: 41 s to 13).
 - **Existential types** (spec 2026-12-23-elya-existential-types): `type Drawable = any(Area, Show)`,
   expanded after linking (`selfhost/exists.elya`) into closures and instances.
 - **Must types** (spec 2026-12-23-elya-must-types): `must type File`, used on every path
