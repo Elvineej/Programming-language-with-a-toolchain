@@ -1,0 +1,24 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Constructors bound and only taken apart (spec 2026-12-23-elya-returned-values V5).
+type P { P(Int, String), Q }
+type L(a) { Nil, Cons(a, L(a)) }
+fn say(s: String) / {IO} -> Int { io.println(s)  string.length(s) }
+fn f(b: Bool) / {IO} -> Int {
+  let p = P(say("one"), "x")
+  let q = if b { match p { P(n, _) -> n  Q -> 0 } } else { match p { Q -> 9  _ -> 8 } }
+  match p { P(n, s) -> n * 10 + q + string.length(s)  Q -> 0 }
+}
+// Shadowed, swapped, captured, and used whole: only the last builds it.
+fn g(p: Int) -> Int { let p = P(p, "s")  match p { P(p, s) -> { let p = P(p + 1, s <> s)  match p { P(n, p) -> n * 100 + string.length(p)  Q -> 0 } }  Q -> 0 } }
+fn h(a: Int, s: String) -> Int { let n = P(a, s)  let a = 7  match n { P(b, t) -> b * 10 + a + string.length(t)  Q -> 0 } }
+fn cap(a: Int) -> fn(Int) -> Int { let p = P(a, "abc")  fn(x: Int) { match p { P(n, s) -> n + x + string.length(s)  Q -> 0 } } }
+fn whole(a: Int) -> P { let p = P(a, "w")  match p { P(0, _) -> Q  _ -> p } }
+fn lit(a: Int) -> Int { let p = P(a, "w")  match p { P(3, _) -> 33  P(n, _) -> n  Q -> 0 } }
+fn nest(a: Int) -> Int { let xs = Cons(a, Cons(a + 1, Nil))  match xs { Cons(x, r) -> match r { Cons(y, _) -> x * 10 + y  Nil -> 0 }  Nil -> 0 } }
+pub fn main() / {IO} -> Unit {
+  io.println(int.to_string(f(True)) <> " " <> int.to_string(f(False)))
+  io.println(int.to_string(g(4)) <> " " <> int.to_string(h(5, "ab")) <> " " <> int.to_string(cap(10)(1)) <> " " <> int.to_string(lit(3)) <> " " <> int.to_string(lit(4)) <> " " <> int.to_string(nest(3)))
+  match whole(0) { Q -> io.println("q")  P(_, s) -> io.println(s) }
+  match whole(1) { Q -> io.println("q")  P(_, s) -> io.println(s) }
+}

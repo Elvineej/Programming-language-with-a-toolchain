@@ -1,0 +1,342 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Results that never reach the heap (spec 2026-12-23-elya-returned-values).
+// `match f(x) { C(a, b) -> .. }` builds a constructor in `f` only to take it
+// apart at once. So `f` gets a copy `f$r` that leaves the fields in a fixed
+// area (`$ret.put`) and returns which constructor it was; the `match` tests
+// that and reads them (`$ret.get`) before anything else can run.
+import parse / {IO}
+import check / {IO}
+import core / {IO}
+import names / {IO}
+
+// Each constructor's place in its type; each type's constructors, `No` of
+// one too large; the functions; those with a copy wanted, and still to make.
+type RtC { RtC(Names2(Int), Names2(List(CCtor)), Names2(CFn), Names2(Bool)) }
+type RtS { RtS(Names2(Bool), List(String)) }
+type RtR { RtR(CExpr, RtS) }
+type RtRs { RtRs(List(CExpr), RtS) }
+type RtAs { RtAs(List(CArm), RtS) }
+type RtCs { RtCs(List(CClause), RtS) }
+
+fn rt_rev(xs: List(a), acc: List(a)) -> List(a) { match xs { Nil -> acc  Cons(x, rest) -> rt_rev(rest, Cons(x, acc)) } }
+fn rt_has(xs: List(String), n: String) -> Bool { match xs { Nil -> False  Cons(x, rest) -> x == n || rt_has(rest, n) } }
+fn rt_len(xs: List(a), n: Int) -> Int { match xs { Nil -> n  Cons(_, rest) -> rt_len(rest, n + 1) } }
+fn rt_ty(e: CExpr) -> Ty { match e { CExpr(_, _, t, _) -> t } }
+fn rt_params(ps: List(CParam), acc: List(String)) -> List(String) { match ps { Nil -> acc  Cons(CParam(n, _), rest) -> rt_params(rest, Cons(n, acc)) } }
+fn rt_pat(p: CPat, acc: List(String)) -> List(String) { match p { QVar(n) -> Cons(n, acc)  QCtor(_, ps) -> rt_pats(ps, acc)  _ -> acc } }
+fn rt_pats(ps: List(CPat), acc: List(String)) -> List(String) { match ps { Nil -> acc  Cons(p, rest) -> rt_pats(rest, rt_pat(p, acc)) } }
+fn rx(t: Ty, k: CKind) -> CExpr { CExpr(0, 0, t, k) }
+fn rint(n: Int) -> CExpr { rx(TB(0), KLit(LInt(n))) }
+
+// ---- Which functions ------------------------------------------------------------
+
+fn small(cs: List(CCtor), n: Int) -> Bool { match cs { Nil -> n <= 8  Cons(CCtor(_, fs), rest) -> rt_len(fs, 0) <= 8 && small(rest, n + 1) } }
+fn places(cs: List(CCtor), i: Int, acc: Names2(Int)) -> Names2(Int) { match cs { Nil -> acc  Cons(CCtor(n, _), rest) -> places(rest, i + 1, names.put(acc, n, i)) } }
+type RtT { RtT(Names2(Int), Names2(List(CCtor))) }
+fn put_type(t: RtT, n: String, cs: List(CCtor)) -> RtT { match t { RtT(ix, ts) -> if small(cs, 0) { RtT(places(cs, 0, ix), names.put(ts, n, cs)) } else { t } } }
+fn of_types(ts: List(CType), t: RtT) -> RtT { match ts { Nil -> t  Cons(CType(n, cs), rest) -> of_types(rest, put_type(t, n, cs)) } }
+fn of_generics(gs: List(CGeneric), t: RtT) -> RtT { match gs { Nil -> t  Cons(CGeneric(n, _, cs), rest) -> of_generics(rest, put_type(t, n, cs)) } }
+
+// What a function ends in: nothing in the way; the functions it ends by
+// calling; whether it builds a constructor there.
+type Ends { Ends(Bool, List(String), Bool) }
+fn ends_of(fs: Names2(CFn), ls: List(String), e: CExpr, acc: Ends) -> Ends {
+  match e { CExpr(_, _, _, k) -> match k {
+    KLet(n, _, b) -> ends_of(fs, Cons(n, ls), b, acc)
+    KIf(_, a, b) -> ends_of(fs, ls, b, ends_of(fs, ls, a, acc))
+    KMatch(_, arms) -> ends_arms(fs, ls, arms, acc)
+    KCtor(_, _) -> match acc { Ends(ok, cs, _) -> Ends(ok, cs, True) }
+    KApp(CExpr(_, _, _, KVar(f)), _) -> match acc { Ends(ok, cs, w) -> if !rt_has(ls, f) && names.has(fs, f) { Ends(ok, if rt_has(cs, f) { cs } else { Cons(f, cs) }, w) } else { Ends(False, cs, w) } }
+    // A closure called last stays a jump: the function is left as it is.
+    KApp(_, _) -> match acc { Ends(_, cs, w) -> Ends(False, cs, w) }
+    // Nor is one that may end in a value made elsewhere: it is on the heap
+    // already, and taking it apart here only makes the copy longer.
+    _ -> match acc { Ends(_, cs, w) -> Ends(False, cs, w) }
+  } }
+}
+fn ends_arms(fs: Names2(CFn), ls: List(String), arms: List(CArm), acc: Ends) -> Ends { match arms { Nil -> acc  Cons(CArm(p, b), rest) -> ends_arms(fs, ls, rest, ends_of(fs, rt_pat(p, ls), b, acc)) } }
+type Cand { Cand(String, List(String), Bool) }
+fn cands(ts: Names2(List(CCtor)), table: Names2(CFn), cps: List(String), fs: List(CFn), acc: List(Cand)) -> List(Cand) {
+  match fs { Nil -> acc  Cons(CFn(n, ps, b), rest) -> cands(ts, table, cps, rest, match rt_ty(b) {
+    TCon(t, _) -> if n == "main" || !names.has(ts, t) || rt_has(cps, n) { acc } else { match ends_of(table, rt_params(ps, Nil), b, Ends(True, Nil, False)) { Ends(ok, cs, w) -> if ok { Cons(Cand(n, cs, w), acc) } else { acc } } }
+    _ -> acc
+  }) }
+}
+fn cand_table(cs: List(Cand), acc: Names2(Bool)) -> Names2(Bool) { match cs { Nil -> acc  Cons(Cand(n, _, _), rest) -> cand_table(rest, names.put(acc, n, True)) } }
+fn all_in(t: Names2(Bool), ns: List(String)) -> Bool { match ns { Nil -> True  Cons(n, rest) -> names.has(t, n) && all_in(t, rest) } }
+fn any_of(t: Names2(Bool), ns: List(String)) -> Bool { match ns { Nil -> False  Cons(n, rest) -> names.has(t, n) || any_of(t, rest) } }
+type Kept { Kept(List(Cand), Bool) }
+fn keep(t: Names2(Bool), cs: List(Cand), acc: List(Cand), out: Bool) -> Kept { match cs { Nil -> Kept(acc, out)  Cons(Cand(n, xs, w), rest) -> if all_in(t, xs) { keep(t, rest, Cons(Cand(n, xs, w), acc), out) } else { keep(t, rest, acc, True) } } }
+// Those that end only in others here.
+fn closed(cs: List(Cand)) -> List(Cand) { match keep(cand_table(cs, names.empty()), cs, Nil, False) { Kept(ks, out) -> if out { closed(ks) } else { ks } } }
+// Of them, those that build something, or end in one that does.
+type Worth { Worth(Names2(Bool), Bool) }
+fn grow(cs: List(Cand), w: Worth) -> Worth { match cs { Nil -> w  Cons(Cand(n, xs, b), rest) -> grow(rest, match w { Worth(t, new) -> if !names.has(t, n) && (b || any_of(t, xs)) { Worth(names.put(t, n, True), True) } else { w } }) } }
+fn worth(cs: List(Cand), t: Names2(Bool)) -> Names2(Bool) { match grow(cs, Worth(t, False)) { Worth(t2, new) -> if new { worth(cs, t2) } else { t2 } } }
+
+// ---- Where one is called and taken apart ---------------------------------------------
+
+fn want(s: RtS, f: String) -> RtS { match s { RtS(t, js) -> if names.has(t, f) { s } else { RtS(names.put(t, f, True), Cons(f, js)) } } }
+fn plain(ps: List(CPat)) -> Bool { match ps { Nil -> True  Cons(QVar(_), rest) -> plain(rest)  Cons(QWild, rest) -> plain(rest)  _ -> False } }
+fn plain_arms(c: RtC, arms: List(CArm)) -> Bool {
+  match arms {
+    Nil -> True
+    Cons(CArm(QCtor(n, ps), _), rest) -> (match c { RtC(ix, _, _, _) -> names.has(ix, n) }) && plain(ps) && plain_arms(c, rest)
+    Cons(CArm(QWild, _), rest) -> plain_arms(c, rest)
+    _ -> False
+  }
+}
+fn some_ctor(arms: List(CArm)) -> Bool { match arms { Nil -> False  Cons(CArm(QCtor(_, _), _), _) -> True  Cons(_, rest) -> some_ctor(rest) } }
+fn place(c: RtC, n: String) -> Int { match c { RtC(ix, _, _, _) -> match names.get(ix, n) { Yes(i) -> i  No -> 0 } } }
+// The fields a pattern names, read in order, then the arm. Their types are the
+// constructor's at the type taken apart.
+fn read(ts: List(Ty), ps: List(CPat), i: Int, body: CExpr) -> CExpr {
+  match ps { Nil -> body  Cons(p, rest) -> match ts { Nil -> body  Cons(t, more) -> match p {
+    QVar(n) -> rx(rt_ty(body), KLet(n, rx(t, KBuiltin("$ret.get", Cons(rint(i), Nil))), read(more, rest, i + 1, body)))
+    _ -> read(more, rest, i + 1, body)
+  } } }
+}
+fn fields_of(c: RtC, t: Ty, n: String) -> List(Ty) {
+  match t { TCon(d, args) -> match c { RtC(_, ts, _, _) -> match names.get(ts, d) { No -> Nil  Yes(cs) -> ctor_fields(cs, n, args) } }  _ -> Nil }
+}
+fn ctor_fields(cs: List(CCtor), n: String, args: List(Ty)) -> List(Ty) { match cs { Nil -> Nil  Cons(CCtor(m, fs), rest) -> if m == n { match core.ctor_at(args, fs) { CFields(ts) -> ts  CNever -> Nil } } else { ctor_fields(rest, n, args) } } }
+fn tests(c: RtC, t: Ty, arms: List(CArm)) -> CExpr {
+  match arms {
+    Cons(CArm(QCtor(n, ps), b), rest) -> {
+      let here = read(fields_of(c, t, n), ps, 0, b)
+      match rest { Nil -> here  _ -> rx(rt_ty(b), KIf(rx(TB(2), KPrim("Eq", Cons(rx(TB(0), KVar("$rt")), Cons(rint(place(c, n)), Nil)))), here, tests(c, t, rest))) }
+    }
+    Cons(CArm(_, b), _) -> b
+    Nil -> rint(0)
+  }
+}
+// The function called, when it has a copy and nothing here has its name.
+fn called(c: RtC, ls: List(String), e: CExpr) -> Maybe(String) {
+  match e { CExpr(_, _, _, KApp(CExpr(_, _, _, KVar(f)), _)) -> match c { RtC(_, _, _, ok) -> if !rt_has(ls, f) && names.has(ok, f) { Yes(f) } else { No } }  _ -> No }
+}
+fn call_copy(e: CExpr) -> CExpr {
+  match e { CExpr(a, b, _, KApp(CExpr(a2, b2, ft, KVar(f)), xs)) -> CExpr(a, b, TB(0), KApp(CExpr(a2, b2, match ft { TFn(ps, r, _) -> TFn(ps, r, TB(0))  _ -> ft }, KVar(f <> "$r")), xs))  _ -> e }
+}
+fn uses(n: String, e: CExpr) -> Bool {
+  match e { CExpr(_, _, _, k) -> match k {
+    KVar(m) -> m == n
+    KApp(f, xs) -> uses(n, f) || uses_any(n, xs)
+    KBuiltin(_, xs) -> uses_any(n, xs)
+    KCtor(_, xs) -> uses_any(n, xs)
+    KPrim(_, xs) -> uses_any(n, xs)
+    KLambda(_, b) -> uses(n, b)
+    KLet(_, v, b) -> uses(n, v) || uses(n, b)
+    KIf(x, y, z) -> uses(n, x) || uses(n, y) || uses(n, z)
+    KMatch(x, arms) -> uses(n, x) || uses_arms(n, arms)
+    KHandle(b, _, cs, ret) -> uses(n, b) || uses_clauses(n, cs) || (match ret { No -> False  Yes(CRet(_, r)) -> uses(n, r) })
+    KResume(v) -> uses(n, v)
+    KPerform(_, _, _, xs) -> uses_any(n, xs)
+    _ -> False
+  } }
+}
+fn uses_any(n: String, xs: List(CExpr)) -> Bool { match xs { Nil -> False  Cons(x, rest) -> uses(n, x) || uses_any(n, rest) } }
+fn uses_arms(n: String, arms: List(CArm)) -> Bool { match arms { Nil -> False  Cons(CArm(_, b), rest) -> uses(n, b) || uses_arms(n, rest) } }
+fn uses_clauses(n: String, cs: List(CClause)) -> Bool { match cs { Nil -> False  Cons(CClause(_, _, _, b), rest) -> uses(n, b) || uses_clauses(n, rest) } }
+
+fn ws(c: RtC, ls: List(String), s: RtS, xs: List(CExpr)) -> RtRs { match xs { Nil -> RtRs(Nil, s)  Cons(x, rest) -> match w(c, ls, s, x) { RtR(y, s2) -> match ws(c, ls, s2, rest) { RtRs(ys, s3) -> RtRs(Cons(y, ys), s3) } } } }
+fn w(c: RtC, ls: List(String), s: RtS, e: CExpr) -> RtR {
+  match e { CExpr(a, b, t, k) -> match k {
+    KApp(f, xs) -> match w(c, ls, s, f) { RtR(g, s2) -> match ws(c, ls, s2, xs) { RtRs(ys, s3) -> RtR(CExpr(a, b, t, KApp(g, ys)), s3) } }
+    KBuiltin(n, xs) -> match ws(c, ls, s, xs) { RtRs(ys, s2) -> RtR(CExpr(a, b, t, KBuiltin(n, ys)), s2) }
+    KCtor(n, xs) -> match ws(c, ls, s, xs) { RtRs(ys, s2) -> RtR(CExpr(a, b, t, KCtor(n, ys)), s2) }
+    KPrim(n, xs) -> match ws(c, ls, s, xs) { RtRs(ys, s2) -> RtR(CExpr(a, b, t, KPrim(n, ys)), s2) }
+    KLambda(ps, x) -> match w(c, rt_params(ps, ls), s, x) { RtR(y, s2) -> RtR(CExpr(a, b, t, KLambda(ps, y)), s2) }
+    KLet(n, v, x) -> match w(c, ls, s, v) { RtR(v2, s2) -> match x {
+      // `let r = f(..)  match r { .. }`, `r` not used again.
+      CExpr(_, _, _, KMatch(CExpr(_, _, _, KVar(m)), arms)) -> if m == n && !uses_arms(n, arms) { apart(c, ls, s2, a, b, t, v2, arms) } else { let_(c, ls, s2, a, b, t, n, v2, x) }
+      _ -> let_(c, ls, s2, a, b, t, n, v2, x)
+    } }
+    KIf(x, y, z) -> match w(c, ls, s, x) { RtR(x2, s2) -> match w(c, ls, s2, y) { RtR(y2, s3) -> match w(c, ls, s3, z) { RtR(z2, s4) -> RtR(CExpr(a, b, t, KIf(x2, y2, z2)), s4) } } }
+    KMatch(x, arms) -> match w(c, ls, s, x) { RtR(x2, s2) -> apart(c, ls, s2, a, b, t, x2, arms) }
+    KHandle(x, i, cs, ret) -> match w(c, ls, s, x) { RtR(x2, s2) -> match w_clauses(c, ls, s2, cs, Nil) { RtCs(cs2, s3) -> match ret {
+      No -> RtR(CExpr(a, b, t, KHandle(x2, i, cs2, No)), s3)
+      Yes(CRet(n, r)) -> match w(c, Cons(n, ls), s3, r) { RtR(r2, s4) -> RtR(CExpr(a, b, t, KHandle(x2, i, cs2, Yes(CRet(n, r2)))), s4) }
+    } } }
+    KResume(v) -> match w(c, ls, s, v) { RtR(v2, s2) -> RtR(CExpr(a, b, t, KResume(v2)), s2) }
+    KPerform(eff, op, ot, xs) -> match ws(c, ls, s, xs) { RtRs(ys, s2) -> RtR(CExpr(a, b, t, KPerform(eff, op, ot, ys)), s2) }
+    _ -> RtR(e, s)
+  } }
+}
+fn let_(c: RtC, ls: List(String), s: RtS, a: Int, b: Int, t: Ty, n: String, v: CExpr, x: CExpr) -> RtR {
+  match w(c, Cons(n, ls), s, x) { RtR(y, s2) -> RtR(match v {
+    CExpr(_, _, _, KCtor(k, xs)) -> if k != "" && !uses_any(n, xs) && taken(n, k, y) { unbuilt(n, xs, 0, split(n, k, xs, y)) } else { CExpr(a, b, t, KLet(n, v, y)) }
+    _ -> CExpr(a, b, t, KLet(n, v, y))
+  }, s2) }
+}
+
+// ---- One bound and only taken apart ------------------------------------------------------
+// `let p = P(a, b)` where `p` is only ever a `match`'s subject: its fields
+// are bound instead, and each `match` is the arm it would pick.
+
+fn picks(k: String, arms: List(CArm)) -> Bool { match arms { Nil -> False  Cons(CArm(QCtor(m, ps), _), rest) -> if m == k { plain(ps) } else { picks(k, rest) }  Cons(CArm(QWild, _), _) -> True  _ -> False } }
+fn arm_of(k: String, arms: List(CArm)) -> CArm { match arms { Nil -> CArm(QWild, rint(0))  Cons(CArm(QCtor(m, ps), b), rest) -> if m == k { CArm(QCtor(m, ps), b) } else { arm_of(k, rest) }  Cons(x, _) -> x } }
+fn taken(n: String, k: String, e: CExpr) -> Bool {
+  match e { CExpr(_, _, _, x) -> match x {
+    KVar(m) -> m != n
+    KMatch(CExpr(_, _, _, KVar(m)), arms) -> (m != n || picks(k, arms)) && taken_arms(n, k, arms)
+    KMatch(y, arms) -> taken(n, k, y) && taken_arms(n, k, arms)
+    KApp(f, xs) -> taken(n, k, f) && taken_all(n, k, xs)
+    KBuiltin(_, xs) -> taken_all(n, k, xs)
+    KCtor(_, xs) -> taken_all(n, k, xs)
+    KPrim(_, xs) -> taken_all(n, k, xs)
+    KLambda(ps, b) -> rt_has(rt_params(ps, Nil), n) || taken(n, k, b)
+    KLet(m, v, b) -> taken(n, k, v) && (m == n || taken(n, k, b))
+    KIf(p, y, z) -> taken(n, k, p) && taken(n, k, y) && taken(n, k, z)
+    // Not across a handler: what its clauses keep is a frame's.
+    KHandle(_, _, _, _) -> !uses(n, e)
+    KResume(v) -> taken(n, k, v)
+    KPerform(_, _, _, xs) -> taken_all(n, k, xs)
+    _ -> True
+  } }
+}
+fn taken_all(n: String, k: String, xs: List(CExpr)) -> Bool { match xs { Nil -> True  Cons(x, rest) -> taken(n, k, x) && taken_all(n, k, rest) } }
+fn taken_arms(n: String, k: String, arms: List(CArm)) -> Bool { match arms { Nil -> True  Cons(CArm(p, b), rest) -> (rt_has(rt_pat(p, Nil), n) || taken(n, k, b)) && taken_arms(n, k, rest) } }
+fn field(n: String, i: Int) -> String { "$k" <> int.to_string(i) <> n }
+fn unbuilt(n: String, xs: List(CExpr), i: Int, body: CExpr) -> CExpr { match xs { Nil -> body  Cons(x, rest) -> rx(rt_ty(body), KLet(field(n, i), x, unbuilt(n, rest, i + 1, body))) } }
+fn bound_to(n: String, xs: List(CExpr), ps: List(CPat), i: Int, body: CExpr) -> CExpr {
+  match ps { Nil -> body  Cons(p, more) -> match xs { Nil -> body  Cons(x, rest) -> match p {
+    QVar(m) -> rx(rt_ty(body), KLet(m, rx(rt_ty(x), KVar(field(n, i))), bound_to(n, rest, more, i + 1, body)))
+    _ -> bound_to(n, rest, more, i + 1, body)
+  } } }
+}
+fn split(n: String, k: String, xs: List(CExpr), e: CExpr) -> CExpr {
+  match e { CExpr(a, b, t, x) -> match x {
+    KMatch(CExpr(a2, b2, t2, KVar(m)), arms) -> if m == n {
+      match arm_of(k, arms) { CArm(QCtor(_, ps), y) -> bound_to(n, xs, ps, 0, if rt_has(rt_pats(ps, Nil), n) { y } else { split(n, k, xs, y) })  CArm(_, y) -> split(n, k, xs, y) }
+    } else { CExpr(a, b, t, KMatch(CExpr(a2, b2, t2, KVar(m)), split_arms(n, k, xs, arms))) }
+    KMatch(y, arms) -> CExpr(a, b, t, KMatch(split(n, k, xs, y), split_arms(n, k, xs, arms)))
+    KApp(f, ys) -> CExpr(a, b, t, KApp(split(n, k, xs, f), split_all(n, k, xs, ys)))
+    KBuiltin(m, ys) -> CExpr(a, b, t, KBuiltin(m, split_all(n, k, xs, ys)))
+    KCtor(m, ys) -> CExpr(a, b, t, KCtor(m, split_all(n, k, xs, ys)))
+    KPrim(m, ys) -> CExpr(a, b, t, KPrim(m, split_all(n, k, xs, ys)))
+    KLambda(ps, y) -> if rt_has(rt_params(ps, Nil), n) { e } else { CExpr(a, b, t, KLambda(ps, split(n, k, xs, y))) }
+    KLet(m, v, y) -> CExpr(a, b, t, KLet(m, split(n, k, xs, v), if m == n { y } else { split(n, k, xs, y) }))
+    KIf(p, y, z) -> CExpr(a, b, t, KIf(split(n, k, xs, p), split(n, k, xs, y), split(n, k, xs, z)))
+    KResume(v) -> CExpr(a, b, t, KResume(split(n, k, xs, v)))
+    KPerform(eff, op, ot, ys) -> CExpr(a, b, t, KPerform(eff, op, ot, split_all(n, k, xs, ys)))
+    _ -> e
+  } }
+}
+fn split_all(n: String, k: String, xs: List(CExpr), ys: List(CExpr)) -> List(CExpr) { match ys { Nil -> Nil  Cons(y, rest) -> Cons(split(n, k, xs, y), split_all(n, k, xs, rest)) } }
+fn split_arms(n: String, k: String, xs: List(CExpr), arms: List(CArm)) -> List(CArm) { match arms { Nil -> Nil  Cons(CArm(p, y), rest) -> Cons(CArm(p, if rt_has(rt_pat(p, Nil), n) { y } else { split(n, k, xs, y) }), split_arms(n, k, xs, rest)) } }
+// `match x { arms }`, `x` done already.
+fn apart(c: RtC, ls: List(String), s: RtS, a: Int, b: Int, t: Ty, x: CExpr, arms: List(CArm)) -> RtR {
+  match w_arms(c, ls, s, arms, Nil) { RtAs(arms2, s2) -> match called(c, ls, x) {
+    Yes(f) -> if plain_arms(c, arms2) && some_ctor(arms2) { RtR(CExpr(a, b, t, KLet("$rt", call_copy(x), tests(c, rt_ty(x), arms2))), want(s2, f)) } else { RtR(CExpr(a, b, t, KMatch(x, arms2)), s2) }
+    No -> RtR(CExpr(a, b, t, KMatch(x, arms2)), s2)
+  } }
+}
+fn w_arms(c: RtC, ls: List(String), s: RtS, arms: List(CArm), acc: List(CArm)) -> RtAs { match arms { Nil -> RtAs(rt_rev(acc, Nil), s)  Cons(CArm(p, b), rest) -> match w(c, rt_pat(p, ls), s, b) { RtR(y, s2) -> w_arms(c, ls, s2, rest, Cons(CArm(p, y), acc)) } } }
+fn w_clauses(c: RtC, ls: List(String), s: RtS, cs: List(CClause), acc: List(CClause)) -> RtCs { match cs { Nil -> RtCs(rt_rev(acc, Nil), s)  Cons(CClause(eff, op, ps, b), rest) -> match w(c, rt_params(ps, ls), s, b) { RtR(y, s2) -> w_clauses(c, ls, s2, rest, Cons(CClause(eff, op, ps, y), acc)) } } }
+
+// ---- The copies ------------------------------------------------------------------------
+
+fn put(c: RtC, n: String, xs: List(CExpr)) -> CExpr { rx(TB(0), KBuiltin("$ret.put", Cons(rint(place(c, n)), xs))) }
+// A function's end, its result left in the area.
+fn last(c: RtC, ls: List(String), s: RtS, e: CExpr) -> RtR {
+  match e { CExpr(a, b, t, k) -> match k {
+    KLet(n, v, x) -> match last(c, Cons(n, ls), s, x) { RtR(y, s2) -> RtR(CExpr(a, b, TB(0), KLet(n, v, y)), s2) }
+    KIf(x, y, z) -> match last(c, ls, s, y) { RtR(y2, s2) -> match last(c, ls, s2, z) { RtR(z2, s3) -> RtR(CExpr(a, b, TB(0), KIf(x, y2, z2)), s3) } }
+    KMatch(x, arms) -> match last_arms(c, ls, s, arms, Nil) { RtAs(arms2, s2) -> RtR(CExpr(a, b, TB(0), KMatch(x, arms2)), s2) }
+    KCtor(n, xs) -> RtR(put(c, n, xs), s)
+    KApp(CExpr(_, _, _, KVar(f)), _) -> RtR(call_copy(e), want(s, f))
+    _ -> RtR(e, s)
+  } }
+}
+fn last_arms(c: RtC, ls: List(String), s: RtS, arms: List(CArm), acc: List(CArm)) -> RtAs { match arms { Nil -> RtAs(rt_rev(acc, Nil), s)  Cons(CArm(p, b), rest) -> match last(c, rt_pat(p, ls), s, b) { RtR(y, s2) -> last_arms(c, ls, s2, rest, Cons(CArm(p, y), acc)) } } }
+fn copies(c: RtC, done: Names2(CFn), s: RtS, acc: List(CFn)) -> List(CFn) {
+  match s { RtS(t, js) -> match js { Nil -> acc  Cons(f, rest) -> match names.get(done, f) {
+    Yes(CFn(n, ps, b)) -> match last(c, rt_params(ps, Nil), RtS(t, rest), b) { RtR(y, s2) -> copies(c, done, s2, Cons(CFn(n <> "$r", ps, y), acc)) }
+    No -> copies(c, done, RtS(t, rest), acc)
+  } } }
+}
+
+// ---- The module -----------------------------------------------------------------------------
+
+fn fn_table(fs: List(CFn), acc: Names2(CFn)) -> Names2(CFn) { match fs { Nil -> acc  Cons(CFn(n, ps, b), rest) -> fn_table(rest, names.put(acc, n, CFn(n, ps, b))) } }
+type RtO { RtO(List(CFn), RtS) }
+fn w_fns(c: RtC, s: RtS, fs: List(CFn), acc: List(CFn)) -> RtO { match fs { Nil -> RtO(rt_rev(acc, Nil), s)  Cons(CFn(n, ps, b), rest) -> match w(c, rt_params(ps, Nil), s, b) { RtR(y, s2) -> w_fns(c, s2, rest, Cons(CFn(n, ps, y), acc)) } } }
+fn onto(xs: List(CFn), ys: List(CFn)) -> List(CFn) { match xs { Nil -> ys  Cons(x, rest) -> onto(rest, Cons(x, ys)) } }
+// The names a body mentions; a function only its copy stands for is dropped.
+fn said(e: CExpr, acc: Names2(Bool)) -> Names2(Bool) {
+  match e { CExpr(_, _, _, k) -> match k {
+    KVar(m) -> if names.has(acc, m) { acc } else { names.put(acc, m, True) }
+    KApp(f, xs) -> said_all(xs, said(f, acc))
+    KBuiltin(_, xs) -> said_all(xs, acc)
+    KCtor(_, xs) -> said_all(xs, acc)
+    KPrim(_, xs) -> said_all(xs, acc)
+    KLambda(_, b) -> said(b, acc)
+    KLet(_, v, b) -> said(b, said(v, acc))
+    KIf(x, y, z) -> said(z, said(y, said(x, acc)))
+    KMatch(x, arms) -> said_arms(arms, said(x, acc))
+    KHandle(b, _, cs, ret) -> { let a1 = said_clauses(cs, said(b, acc))  match ret { No -> a1  Yes(CRet(_, r)) -> said(r, a1) } }
+    KResume(v) -> said(v, acc)
+    KPerform(_, _, _, xs) -> said_all(xs, acc)
+    _ -> acc
+  } }
+}
+fn said_all(xs: List(CExpr), acc: Names2(Bool)) -> Names2(Bool) { match xs { Nil -> acc  Cons(x, rest) -> said_all(rest, said(x, acc)) } }
+fn said_arms(arms: List(CArm), acc: Names2(Bool)) -> Names2(Bool) { match arms { Nil -> acc  Cons(CArm(_, b), rest) -> said_arms(rest, said(b, acc)) } }
+fn said_clauses(cs: List(CClause), acc: Names2(Bool)) -> Names2(Bool) { match cs { Nil -> acc  Cons(CClause(_, _, _, b), rest) -> said_clauses(rest, said(b, acc)) } }
+fn said_fns(fs: List(CFn), acc: Names2(Bool)) -> Names2(Bool) { match fs { Nil -> acc  Cons(CFn(_, _, b), rest) -> said_fns(rest, said(b, acc)) } }
+fn needed(fs: List(CFn), copied: Names2(CFn), t: Names2(Bool), acc: List(CFn)) -> List(CFn) {
+  match fs { Nil -> rt_rev(acc, Nil)  Cons(CFn(n, ps, b), rest) -> needed(rest, copied, t, if names.has(copied, n <> "$r") && !names.has(t, n) { acc } else { Cons(CFn(n, ps, b), acc) }) }
+}
+
+fn size(e: CExpr) -> Int {
+  match e { CExpr(_, _, _, k) -> 1 + (match k {
+    KApp(f, xs) -> size(f) + sizes(xs, 0)
+    KBuiltin(_, xs) -> sizes(xs, 0)
+    KCtor(_, xs) -> sizes(xs, 0)
+    KPrim(_, xs) -> sizes(xs, 0)
+    KLambda(_, b) -> size(b)
+    KLet(_, v, b) -> size(v) + size(b)
+    KIf(x, y, z) -> size(x) + size(y) + size(z)
+    KMatch(x, arms) -> size(x) + size_arms(arms, 0)
+    KHandle(b, _, cs, ret) -> size(b) + size_clauses(cs, 0) + (match ret { No -> 0  Yes(CRet(_, r)) -> size(r) })
+    KResume(v) -> size(v)
+    KPerform(_, _, _, xs) -> sizes(xs, 0)
+    _ -> 0
+  }) }
+}
+fn sizes(xs: List(CExpr), n: Int) -> Int { match xs { Nil -> n  Cons(x, rest) -> sizes(rest, n + size(x)) } }
+fn size_arms(arms: List(CArm), n: Int) -> Int { match arms { Nil -> n  Cons(CArm(_, b), rest) -> size_arms(rest, n + size(b)) } }
+fn size_clauses(cs: List(CClause), n: Int) -> Int { match cs { Nil -> n  Cons(CClause(_, _, _, b), rest) -> size_clauses(rest, n + size(b)) } }
+// Those worth a second body: small, or not needed any more as they are.
+fn cheap(cs: List(Cand), table: Names2(CFn), t: Names2(Bool), acc: List(Cand)) -> List(Cand) {
+  match cs { Nil -> acc  Cons(Cand(n, xs, b), rest) -> cheap(rest, table, t, if !names.has(t, n) || (match names.get(table, n) { Yes(CFn(_, _, body)) -> size(body) <= 40  No -> False }) { Cons(Cand(n, xs, b), acc) } else { acc }) }
+}
+fn tried(m: CModule, ix: Names2(Int), tt: Names2(List(CCtor)), table: Names2(CFn), cs: List(Cand), k: Int) -> CModule {
+  match m { CModule(ts, gs, fs) -> {
+    let c = RtC(ix, tt, table, worth(cs, names.empty()))
+    match w_fns(c, RtS(names.empty(), Nil), fs, Nil) { RtO(fs1, s) -> match copies(c, fn_table(fs1, names.empty()), s, Nil) {
+      Nil -> CModule(ts, gs, fs1)
+      more -> {
+        let all = onto(rt_rev(fs1, Nil), rt_rev(more, Nil))
+        let t = said_fns(all, names.empty())
+        let made = fn_table(more, names.empty())
+        let less = closed(cheap(cs, table, both(cs, made, t, names.empty()), Nil))
+        // Each round leaves some out, so others may be needed again.
+        if k > 0 && rt_len(less, 0) < rt_len(cs, 0) { tried(m, ix, tt, table, less, k - 1) } else { CModule(ts, gs, needed(all, made, t, Nil)) }
+      }
+    } }
+  } }
+}
+// The functions with a copy that are still called as they are.
+fn both(cs: List(Cand), made: Names2(CFn), t: Names2(Bool), acc: Names2(Bool)) -> Names2(Bool) {
+  match cs { Nil -> acc  Cons(Cand(n, _, _), rest) -> both(rest, made, t, if names.has(made, n <> "$r") && names.has(t, n) { names.put(acc, n, True) } else { acc }) }
+}
+
+// `cps`: the functions that take a continuation, which end by calling it.
+pub fn run(m: CModule, cps: List(String)) -> CModule {
+  match m { CModule(ts, gs, fs) -> match of_generics(gs, of_types(ts, RtT(names.empty(), names.empty()))) { RtT(ix, tt) -> {
+    let table = fn_table(fs, names.empty())
+    tried(m, ix, tt, table, closed(cands(tt, table, cps, fs, Nil)), 3)
+  } } }
+}

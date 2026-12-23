@@ -21,6 +21,7 @@ import any / {IO}
 import resolve / {IO}
 import names / {IO}
 import vecregs / {IO}
+import returns / {IO}
 
 fn rev_onto(xs: List(a), acc: List(a)) -> List(a) {
   match xs { Nil -> acc  Cons(x, rest) -> rev_onto(rest, Cons(x, acc)) }
@@ -848,6 +849,10 @@ fn builtin(cx: ECx, env: List(EBind), pend: List(Val), n: String, args: List(CEx
   let b = vtext(nth(vs, 1))
   let rs = roots(env, pend, vs)
   if is_extern(n) { extern_call(cx, rs, n, args, t, vs, em) } else {
+  // A result's fields, left where the caller reads them at once (spec
+  // 2026-12-23-elya-returned-values).
+  if n == "$ret.put" { match vs { Cons(k, fields) -> Gotv(k, store_fields(em, "@elya_ret", fields, 0))  Nil -> unknown(em, n) } } else {
+  if n == "$ret.get" { match assign(em, "getelementptr i64, ptr @elya_ret, i64 " <> a, LPtr) { Gotv(Val(p, _), em2) -> match assign(em2, "load i64, ptr " <> p, LI64) { Gotv(Val(x, _), em3) -> from_word(em3, x, lt_of(t)) } } } else {
   if n == "float32.to_string" { rooted(em, rs, "call ptr @elya_float32_to_string(i64 " <> stag(cx) <> ", i64 " <> a <> ")", LPtr) } else {
   if (string.length(n) > 8 && string.slice(n, 0, 8) == "float16.") || (string.length(n) > 9 && string.slice(n, 0, 9) == "float128.") { if string.slice(n, 0, 8) == "float16." { small_builtin(cx, rs, "f16", string.slice(n, 8, string.length(n)), a, b, em) } else { float128_builtin(cx, rs, string.slice(n, 9, string.length(n)), a, b, em) } } else {
   if string.length(n) > 9 && string.slice(n, 0, 9) == "bfloat16." { small_builtin(cx, rs, "bf16", string.slice(n, 9, string.length(n)), a, b, em) } else {
@@ -869,7 +874,7 @@ fn builtin(cx: ECx, env: List(EBind), pend: List(Val), n: String, args: List(CEx
   if n == "int.xor" { assign(em, "xor i64 " <> a <> ", " <> b, LI64) } else {
   if n == "int.shl" { shift(em, "shl", "shl", a, b) } else {
   if n == "int.shr" { shift(em, "shr", "ashr", a, b) } else {
-  if n == "int.ushr" { shift(em, "ushr", "lshr", a, b) } else { unknown(em, n) } } } } } } } } } } } } } } } } } } } } } } }
+  if n == "int.ushr" { shift(em, "ushr", "lshr", a, b) } else { unknown(em, n) } } } } } } } } } } } } } } } } } } } } } } } } }
 }
 // `float16.*` and `bfloat16.*` (spec 2026-12-12-elya-small-floats): a word
 // holding the 16 bits; the runtime converts to and from a double in
@@ -3014,7 +3019,8 @@ fn prepared(effs: CEffs, m: CModule) -> ZSpecialized {
   }
 }
 pub fn emit_module(m0: CModule, static: Bool) -> String {
-  match inline_module(m0) {
+  let m1 = inline_module(m0)
+  match returns.run(m1, match m1 { CModule(_, _, fs) -> cps_names(fs, Nil) }) {
     CModule(ts, gs, fs0) -> {
       let fs = multi_marks_fns(anf_fns(mark_fns(ops_fns(fs0, False, Nil), fs0)))
       let ground_cs = infos(ts, 0, Nil)
@@ -3029,7 +3035,7 @@ pub fn emit_module(m0: CModule, static: Bool) -> String {
       let rall = reflect_all(cx0, ts, fs)
       let cx = match cx0 { ECx(a, b, c, d, _, f) -> ECx(a, b, c, d, match rall { RAll(_, ns) -> ns }, f) }
       match emit_fns(cx, fs, Emit(Written(buffer.new(), Nil), 0, "entry", Mx(Nil, Nil, Nil, 0, Nil, FRows(Nil, Nil, 0)), 0)) {
-        Emit(Written(body, _), _, _, Mx(ss, _, rws, _, _, fr), _) -> buffer.finish(buffer.push(emit_strs(stag(cx), rev(ss), buffer.push(buffer.new(), prelude() <> in_sqrt(static) <> "@elya_args = internal global [" <> int.to_string(area_size(most_fns(fs, 1), fs, vecs)) <> " x i64] zeroinitializer, align 8\n" <> extern_decls(fs) <> tables(cx, rev(rws), fr))), buffer.finish(body) <> entry(cx, match sig_of(sigs, "main") { ESig(_, _, r) -> r }, main_kind(fs), match rall { RAll(rf, _) -> rf })))
+        Emit(Written(body, _), _, _, Mx(ss, _, rws, _, _, fr), _) -> buffer.finish(buffer.push(emit_strs(stag(cx), rev(ss), buffer.push(buffer.new(), prelude() <> in_sqrt(static) <> "@elya_args = internal global [" <> int.to_string(area_size(most_fns(fs, 1), fs, vecs)) <> " x i64] zeroinitializer, align 8\n@elya_ret = internal global [8 x i64] zeroinitializer, align 8\n" <> extern_decls(fs) <> tables(cx, rev(rws), fr))), buffer.finish(body) <> entry(cx, match sig_of(sigs, "main") { ESig(_, _, r) -> r }, main_kind(fs), match rall { RAll(rf, _) -> rf })))
       }
     }
   }

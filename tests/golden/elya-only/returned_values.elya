@@ -1,0 +1,45 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Results taken apart at once, never on the heap (spec 2026-12-23-elya-returned-values).
+type List(a) { Nil, Cons(a, List(a)) }
+type P(a, b) { P(a, b) }
+type Maybe(a) { None, Some(a) }
+type Shape { Dot, Circle(Float), Rect(Float, Float), Named(String, Shape) }
+effect Ask { fn ask(n: Int) -> Int }
+fn divmod(a: Int, b: Int) -> P(Int, Int) { P(a / b, a % b) }
+fn split(xs: List(a), l: List(a), r: List(a)) -> P(List(a), List(a)) { match xs { Nil -> P(l, r)  Cons(x, Nil) -> P(Cons(x, l), r)  Cons(x, Cons(y, rest)) -> split(rest, Cons(x, l), Cons(y, r)) } }
+fn find(xs: List(P(String, Int)), k: String) -> Maybe(Int) { match xs { Nil -> None  Cons(P(n, v), rest) -> if n == k { Some(v) } else { find(rest, k) } } }
+// Ends in a value made elsewhere, in a call of another, and in a constructor.
+fn other(xs: List(P(String, Int)), d: Maybe(Int), n: Int) -> Maybe(Int) { if n == 0 { d } else { if n == 1 { find(xs, "b") } else { Some(n) } } }
+// Each ends in the other: still jumps, a million deep.
+fn even(n: Int, s: String) -> P(Bool, String) { if n == 0 { P(True, s) } else { odd(n - 1, s) } }
+fn odd(n: Int, s: String) -> P(Bool, String) { if n == 0 { P(False, s) } else { even(n - 1, s) } }
+fn sumto(n: Int, acc: Int) -> Int { if n == 0 { acc } else { match divmod(n, 7) { P(q, r) -> sumto(n - 1, acc + q * r) } } }
+// Taken apart while another is: the fields are read before the next call.
+fn both(a: Int, b: Int) -> Int { match divmod(a, 10) { P(x, y) -> match divmod(b, 10) { P(z, w) -> x * 1000 + y * 100 + z * 10 + w } } }
+fn text(n: Int) -> P(String, String) { P("n" <> int.to_string(n), "m" <> int.to_string(n + 1)) }
+fn shape(n: Int) -> Shape { if n == 0 { Dot } else { if n == 1 { Circle(1.5) } else { if n == 2 { Rect(2.0, 3.5) } else { Named("s" <> int.to_string(n), shape(n - 3)) } } } }
+fn area(n: Int) -> String { match shape(n) { Circle(r) -> "c" <> float.to_string(r)  Named(s, inner) -> s <> "/" <> (match inner { Dot -> "dot"  _ -> "?" })  Rect(w, _) -> "r" <> float.to_string(w)  _ -> "none" } }
+fn asked(n: Int) / {Ask} -> P(Int, Int) { P(ask(n), n) }
+fn shadow(divmod: fn(Int, Int) -> P(Int, Int)) -> Int { match divmod(9, 4) { P(a, b) -> a * 10 + b } }
+fn swap(p: P(Int, Int)) -> P(Int, Int) { match p { P(a, b) -> P(b, a) } }
+fn twice(n: Int) -> Int { let p = divmod(n, 10)  match p { P(a, b) -> a + b } }
+fn kept(n: Int) -> Int { let p = divmod(n, 10)  match p { P(a, _) -> match swap(p) { P(c, d) -> a * 100 + c * 10 + d } } }
+fn len(xs: List(a), n: Int) -> Int { match xs { Nil -> n  Cons(_, r) -> len(r, n + 1) } }
+pub fn main() / {IO} -> Unit {
+  io.println(int.to_string(sumto(100000, 0)))
+  io.println(int.to_string(both(47, 83)))
+  match text(4) { P(a, b) -> io.println(a <> b) }
+  match split(Cons("a", Cons("b", Cons("c", Nil))), Nil, Nil) { P(l, r) -> io.println(int.to_string(len(l, 0) * 10 + len(r, 0))) }
+  let xs = Cons(P("a", 1), Cons(P("b", 2), Nil))
+  match find(xs, "b") { Some(v) -> io.println(int.to_string(v))  None -> io.println("none") }
+  match find(xs, "z") { Some(v) -> io.println(int.to_string(v))  _ -> io.println("none") }
+  match other(xs, Some(40), 0) { Some(v) -> io.println(int.to_string(v))  None -> io.println("none") }
+  match other(xs, None, 0) { None -> io.println("none")  Some(v) -> io.println(int.to_string(v)) }
+  match other(xs, None, 1) { None -> io.println("none")  Some(v) -> io.println(int.to_string(v)) }
+  match even(1000001, "deep") { P(b, s) -> io.println(if b { "even " <> s } else { "odd " <> s }) }
+  io.println(area(0) <> " " <> area(1) <> " " <> area(2) <> " " <> area(3) <> " " <> area(7))
+  let n = handle { match asked(5) { P(a, b) -> a * 10 + b } } with { Ask.ask(k) -> resume(k + 1) }
+  io.println(int.to_string(n))
+  io.println(int.to_string(shadow(fn(a: Int, b: Int) { P(b, a) })) <> " " <> int.to_string(twice(47)) <> " " <> int.to_string(kept(47)))
+}
