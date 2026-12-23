@@ -1,0 +1,4 @@
+// In a closure and in an array.
+fn go(f: fn(Vector(Float, 2), Vector(Float, 2)) -> Vector(Float, 2)) -> Float { vector.sum(f(vector.of(1.0, 2.0), vector.of(3.0, 4.0))) }
+fn arr() -> Float { let vs = array.push(array.push(array.new(), vector.of(1.0, 2.0)), vector.of(3.0, 4.0))  vector.sum(array.get(vs, 1)) }
+pub fn main() / {IO} -> Unit { io.println(float.to_string(go(fn(a, b) { vector.mul(a, b) })) <> " " <> float.to_string(arr())) }

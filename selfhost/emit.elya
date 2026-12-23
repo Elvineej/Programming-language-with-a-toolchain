@@ -224,7 +224,7 @@ fn check_expr(fs: List(CFn), locals: List(String), e: CExpr) -> Stage {
       KLit(_) -> InStage
       KVar(n) -> if has(locals, n) || has_fn(fs, n) { InStage } else { Outside("a name outside the stage") }
       KApp(f, args) -> check_all(fs, locals, Cons(f, args))
-      KBuiltin(n, args) -> first(if is_extern(n) { extern_ok(n, args, t) } else { builtin_ok(n) }, check_all(fs, locals, args))
+      KBuiltin(n, args) -> first(if is_extern(n) { extern_ok(n, args, t) } else { if is_vector(n) { vectors_ok(Cons(t, arg_tys(args))) } else { builtin_ok(n) } }, check_all(fs, locals, args))
       KPrim(op, args) -> first(prim_ok(op), first(match args { Cons(x, _) -> eq_operand(op, x)  Nil -> InStage }, check_all(fs, locals, args)))
       KLet(n, v, b) -> first(check_expr(fs, locals, v), check_expr(fs, Cons(n, locals), b))
       KIf(c, a, b) -> first(check_expr(fs, locals, c), first(check_expr(fs, locals, a), check_expr(fs, locals, b)))
@@ -705,6 +705,137 @@ fn float128_builtin(cx: ECx, rs: List(String), op: String, a: String, b: String,
   if op == "lt" || op == "le" || op == "eq" { match fresh(em) { Fresh1(r, em2) -> assign(line(em2, r <> " = call i64 @elya_f128_" <> op <> "(ptr " <> a <> ", ptr " <> b <> ")"), "icmp ne i64 " <> r <> ", 0", LI1) } } else {
   rooted(em, rs, "call ptr @elya_f128_" <> op <> "(" <> t <> ", ptr " <> a <> ", ptr " <> b <> ")", LPtr) } } } } }
 }
+// ---- Vectors (spec 2026-12-23-elya-vectors) ----------------------------------
+// `Vector(Float, 4)` is a heap object, its tag then its elements packed,
+// traced nowhere; an operation is LLVM's on `<4 x double>`. An operand that
+// is itself a vector operation is not boxed: only a vector that is bound,
+// passed or returned is.
+fn is_vector(n: String) -> Bool { string.length(n) > 7 && string.slice(n, 0, 7) == "vector." }
+fn arg_tys(xs: List(CExpr)) -> List(Ty) { match xs { Nil -> Nil  Cons(x, rest) -> Cons(ty_of(x), arg_tys(rest)) } }
+type VT { VT(String, Int) }
+fn digits(s: String, i: Int, acc: Int) -> Int { if i == string.length(s) { acc } else { digits(s, i + 1, acc * 10 + string.byte_at(s, i) - 48) } }
+fn vt_of(t: Ty) -> VT {
+  match t { TCon("Vector", Cons(e, Cons(TCon(k, Nil), Nil))) -> VT(match e { TB(1) -> "double"  TB(6) -> "float"  _ -> "" }, digits(k, 0, 0))  _ -> VT("", 0) }
+}
+fn vt_text(v: VT) -> String { match v { VT(e, n) -> "<" <> int.to_string(n) <> " x " <> e <> ">" } }
+fn vectors_ok(ts: List(Ty)) -> Stage {
+  match ts {
+    Nil -> InStage
+    Cons(TCon("Vector", args), rest) -> match vt_of(TCon("Vector", args)) {
+      VT(e, n) -> if e == "" { Outside("vector: its elements are Float or Float32, and its size must be known (write its type)") } else {
+        if n < 1 || n > 64 { Outside("vector: 1 to 64 elements, this has " <> int.to_string(n)) } else { vectors_ok(rest) }
+      }
+    }
+    Cons(_, rest) -> vectors_ok(rest)
+  }
+}
+// An element's word as its LLVM type, and back.
+fn lane(em: Emit, e: String, w: String) -> Gotv { if e == "float" { f32_unpack(em, w) } else { assign(em, "bitcast i64 " <> w <> " to double", LI64) } }
+fn unlane(em: Emit, e: String, x: String) -> Gotv { if e == "float" { f32_pack(em, x) } else { assign(em, "bitcast double " <> x <> " to i64", LI64) } }
+fn vec_index(em: Emit, i: String, n: Int) -> Emit {
+  match fresh(em) { Fresh1(bad, em2) -> trap_with(line(em2, bad <> " = icmp uge i64 " <> i <> ", " <> int.to_string(n)), bad, "elya_vector_range(i64 " <> i <> ", i64 " <> int.to_string(n) <> ")") }
+}
+// A vector's value in a register: its operation's, or loaded.
+fn vec(cx: ECx, env: List(EBind), pend: List(Val), x: CExpr, em: Emit) -> Gotv {
+  let vt = vt_of(ty_of(x))
+  match x {
+    CExpr(_, _, _, KBuiltin(n, args)) -> if is_vector(n) { vec_op(cx, env, pend, string.slice(n, 7, string.length(n)), args, vt, em) } else { vec_load(cx, env, pend, x, vt, em) }
+    _ -> vec_load(cx, env, pend, x, vt, em)
+  }
+}
+fn vec_load(cx: ECx, env: List(EBind), pend: List(Val), x: CExpr, vt: VT, em: Emit) -> Gotv {
+  match emit(cx, env, pend, x, em) { Gotv(Val(p, _), em2) -> match assign(em2, "getelementptr i64, ptr " <> p <> ", i64 1", LPtr) {
+    Gotv(Val(d, _), em3) -> assign(em3, "load " <> vt_text(vt) <> ", ptr " <> d <> ", align 8", LI64)
+  } }
+}
+fn vec_op(cx: ECx, env: List(EBind), pend: List(Val), op: String, args: List(CExpr), vt: VT, em: Emit) -> Gotv {
+  let t = vt_text(vt)
+  match vt { VT(e, n) ->
+    if op == "of" { vec_of(cx, env, pend, args, vt, 0, "undef", em) } else {
+    if op == "splat" { match emit(cx, env, pend, nth_expr(args), em) { Gotv(Val(w, _), em2) -> match lane(em2, e, w) { Gotv(Val(x, _), em3) -> match assign(em3, "insertelement " <> t <> " undef, " <> e <> " " <> x <> ", i64 0", LI64) {
+      Gotv(Val(o, _), em4) -> assign(em4, "shufflevector " <> t <> " " <> o <> ", " <> t <> " undef, <" <> int.to_string(n) <> " x i32> zeroinitializer", LI64)
+    } } } } else {
+    if op == "load" { match emit_args(cx, env, pend, args, em, Nil) { Gotvs(vs, em2) -> match vec_span(em2, vtext(nth(vs, 0)), vtext(nth(vs, 1)), vt) {
+      Gotv(Val(p, _), em3) -> assign(em3, "load " <> t <> ", ptr " <> p <> ", align " <> (if e == "float" { "4" } else { "8" }), LI64)
+    } } } else {
+    match args {
+      Cons(a, rest) -> match vec(cx, env, pend, a, em) { Gotv(Val(x, _), em2) ->
+        if op == "neg" { assign(em2, "fneg " <> t <> " " <> x, LI64) } else {
+        if op == "set" { match emit_args(cx, env, pend, rest, em2, Nil) { Gotvs(vs, em3) -> match lane(vec_index(em3, vtext(nth(vs, 0)), n), e, vtext(nth(vs, 1))) {
+          Gotv(Val(w, _), em4) -> assign(em4, "insertelement " <> t <> " " <> x <> ", " <> e <> " " <> w <> ", i64 " <> vtext(nth(vs, 0)), LI64)
+        } } } else {
+        match vec(cx, env, pend, nth_expr(rest), em2) { Gotv(Val(y, _), em3) ->
+          if op == "min" || op == "max" { match assign(em3, "fcmp " <> (if op == "min" { "olt " } else { "ogt " }) <> t <> " " <> x <> ", " <> y, LI64) {
+            Gotv(Val(c, _), em4) -> assign(em4, "select <" <> int.to_string(n) <> " x i1> " <> c <> ", " <> t <> " " <> x <> ", " <> t <> " " <> y, LI64)
+          } } else { assign(em3, "f" <> op <> " " <> t <> " " <> x <> ", " <> y, LI64) }
+        } } }
+      }
+      Nil -> Gotv(Val("undef", LI64), em)
+    } } } }
+  }
+}
+fn vec_of(cx: ECx, env: List(EBind), pend: List(Val), args: List(CExpr), vt: VT, i: Int, acc: String, em: Emit) -> Gotv {
+  match args {
+    Nil -> Gotv(Val(acc, LI64), em)
+    Cons(a, rest) -> match vt { VT(e, _) -> match emit(cx, env, pend, a, em) { Gotv(Val(w, _), em2) -> match lane(em2, e, w) {
+      Gotv(Val(x, _), em3) -> match assign(em3, "insertelement " <> vt_text(vt) <> " " <> acc <> ", " <> e <> " " <> x <> ", i64 " <> int.to_string(i), LI64) {
+        Gotv(Val(v, _), em4) -> vec_of(cx, env, pend, rest, vt, i + 1, v, em4)
+      }
+    } } }
+  }
+}
+// Where an array's elements `i` to `i + n - 1` are, all of them in it.
+fn vec_span(em: Emit, xs: String, i: String, vt: VT) -> Gotv {
+  match vt { VT(e, n) -> match assign(em, "getelementptr i64, ptr " <> xs <> ", i64 1", LPtr) { Gotv(Val(at, _), em2) -> match assign(em2, "load i64, ptr " <> at <> ", align 8", LI64) { Gotv(Val(len, _), em3) ->
+    match assign(em3, "sub i64 " <> len <> ", " <> int.to_string(n), LI64) { Gotv(Val(last, _), em4) -> match assign(em4, "icmp slt i64 " <> i <> ", 0", LI1) { Gotv(Val(low, _), em5) -> match assign(em5, "icmp sgt i64 " <> i <> ", " <> last, LI1) { Gotv(Val(high, _), em6) -> match assign(em6, "or i1 " <> low <> ", " <> high, LI1) { Gotv(Val(bad, _), em7) ->
+      match assign(trap_with(em7, bad, "elya_span_range(i64 " <> i <> ", i64 " <> len <> ")"), "getelementptr i64, ptr " <> xs <> ", i64 3", LPtr) { Gotv(Val(first, _), em8) ->
+        assign(em8, "getelementptr " <> e <> ", ptr " <> first <> ", i64 " <> i, LPtr)
+      }
+    } } } }
+  } } }
+}
+// The sum (V4): an even count's two halves added, then their sum; an odd
+// count's last element added to the sum of the others.
+fn vec_sum(em: Emit, v: String, e: String, n: Int) -> Gotv {
+  let t = vt_text(VT(e, n))
+  if n == 1 { assign(em, "extractelement " <> t <> " " <> v <> ", i64 0", LI64) } else {
+  if n % 2 == 1 { match vec_part(em, v, t, 0, n - 1) { Gotv(Val(r, _), em2) -> match vec_sum(em2, r, e, n - 1) { Gotv(Val(s, _), em3) -> match assign(em3, "extractelement " <> t <> " " <> v <> ", i64 " <> int.to_string(n - 1), LI64) {
+    Gotv(Val(l, _), em4) -> assign(em4, "fadd " <> e <> " " <> s <> ", " <> l, LI64)
+  } } } } else {
+    match vec_part(em, v, t, 0, n / 2) { Gotv(Val(a, _), em2) -> match vec_part(em2, v, t, n / 2, n / 2) { Gotv(Val(b, _), em3) -> match assign(em3, "fadd " <> vt_text(VT(e, n / 2)) <> " " <> a <> ", " <> b, LI64) {
+      Gotv(Val(h, _), em4) -> vec_sum(em4, h, e, n / 2)
+    } } }
+  } }
+}
+fn vec_part(em: Emit, v: String, t: String, from: Int, k: Int) -> Gotv {
+  assign(em, "shufflevector " <> t <> " " <> v <> ", " <> t <> " undef, <" <> int.to_string(k) <> " x i32> <" <> lanes(from, k, "") <> ">", LI64)
+}
+fn lanes(i: Int, k: Int, acc: String) -> String { if k == 0 { acc } else { lanes(i + 1, k - 1, acc <> (if acc == "" { "i32 " } else { ", i32 " }) <> int.to_string(i)) } }
+fn vector_builtin(cx: ECx, env: List(EBind), pend: List(Val), whole: CExpr, n: String, args: List(CExpr), em: Emit) -> Gotv {
+  let v0 = nth_expr(args)
+  if n == "vector.get" { match vt_of(ty_of(v0)) { VT(e, k) -> match vec(cx, env, pend, v0, em) { Gotv(Val(v, _), em2) -> match emit(cx, env, pend, nth_expr(tail_exprs(args)), em2) { Gotv(Val(i, _), em3) ->
+    match assign(vec_index(em3, i, k), "extractelement " <> vt_text(VT(e, k)) <> " " <> v <> ", i64 " <> i, LI64) { Gotv(Val(x, _), em4) -> unlane(em4, e, x) }
+  } } } } else {
+  if n == "vector.sum" { match vt_of(ty_of(v0)) { VT(e, k) -> match vec(cx, env, pend, v0, em) { Gotv(Val(v, _), em2) -> match vec_sum(em2, v, e, k) { Gotv(Val(x, _), em3) -> unlane(em3, e, x) } } } } else {
+  if n == "vector.store" {
+    let x = nth_expr(tail_exprs(tail_exprs(args)))
+    match emit(cx, env, pend, v0, em) { Gotv(xs, em2) -> match emit(cx, env, Cons(xs, pend), nth_expr(tail_exprs(args)), em2) { Gotv(Val(i, _), em3) -> match vec(cx, env, Cons(xs, pend), x, em3) { Gotv(Val(v, _), em4) ->
+      match vec_span(em4, vtext(xs), i, vt_of(ty_of(x))) { Gotv(Val(p, _), em5) ->
+        Gotv(xs, line(em5, "store " <> vt_text(vt_of(ty_of(x))) <> " " <> v <> ", ptr " <> p <> ", align " <> (match vt_of(ty_of(x)) { VT("float", _) -> "4"  _ -> "8" })))
+      }
+    } } }
+  } else {
+    let vt = vt_of(ty_of(whole))
+    match vec(cx, env, pend, whole, em) { Gotv(Val(v, _), em2) -> match vt { VT(e, k) ->
+      match rooted(em2, roots(env, pend, Nil), "call ptr @elya_vector_new(i64 " <> stag(cx) <> ", i64 " <> int.to_string(if e == "float" { (k + 1) / 2 } else { k }) <> ")", LPtr) {
+        Gotv(Val(p, _), em3) -> match assign(em3, "getelementptr i64, ptr " <> p <> ", i64 1", LPtr) {
+          Gotv(Val(d, _), em4) -> Gotv(Val(p, LPtr), line(em4, "store " <> vt_text(vt) <> " " <> v <> ", ptr " <> d <> ", align 8"))
+        }
+      }
+    } }
+  } } }
+}
+fn tail_exprs(xs: List(CExpr)) -> List(CExpr) { match xs { Nil -> Nil  Cons(_, rest) -> rest } }
 // A small float's word as a `double`.
 fn small_double(em: Emit, k: String, a: String) -> Gotv {
   match fresh(em) { Fresh1(i, em2) -> assign(line(em2, i <> " = call i64 @elya_float_of_" <> k <> "(i64 " <> a <> ")"), "bitcast i64 " <> i <> " to double", LI64) }
@@ -871,7 +1002,7 @@ fn emit(cx: ECx, env: List(EBind), pend: List(Val), e: CExpr, em: Emit) -> Gotv 
           }
         }
       }
-      KBuiltin(n, args) -> match emit_args(cx, env, pend, args, em, Nil) { Gotvs(vs, em2) -> builtin(cx, env, pend, n, args, t, vs, em2) }
+      KBuiltin(n, args) -> if is_vector(n) { vector_builtin(cx, env, pend, e, n, args, em) } else { match emit_args(cx, env, pend, args, em, Nil) { Gotvs(vs, em2) -> builtin(cx, env, pend, n, args, t, vs, em2) } }
       KApp(CExpr(_, _, _, KVar(f)), args) -> if bound(env, f) || !is_fn(cx, f) { closure_call(cx, env, pend, e, em, No) } else {
         match emit_args(cx, env, pend, args, em, Nil) {
           Gotvs(vs, em2) -> match sig_of(cx_sigs(cx), f) { ESig(_, _, r) -> rooted(em2, roots(env, pend, vs), "call tailcc " <> lt_text(r) <> " @elya." <> f <> "(" <> arg_list(vs) <> ")", r) }
@@ -1437,6 +1568,9 @@ fn prelude() -> String {
   "declare ptr @elya_f128_sqrt(i64, ptr)\n" <>
   "declare ptr @elya_f128_neg(i64, ptr)\n" <>
   "declare ptr @elya_f128_to_string(i64, ptr)\n" <>
+  "declare ptr @elya_vector_new(i64, i64)\n" <>
+  "declare void @elya_span_range(i64, i64)\n" <>
+  "declare void @elya_vector_range(i64, i64)\n" <>
   "declare i64 @elya_f128_lt(ptr, ptr)\n" <>
   "declare i64 @elya_f128_le(ptr, ptr)\n" <>
   "declare i64 @elya_f128_eq(ptr, ptr)\n" <>
@@ -2785,7 +2919,7 @@ fn inl(cs: List(CFn), env: List(String), e: CExpr) -> CExpr {
 // 2026-12-15-elya-small-float-operators) is that type's builtin: `+.` its
 // `add`, `<.` its `lt` (Core's `AddF`, `LtF`); `>.` and `>=.` take their operands the other way,
 // bound first so they still run in order.
-fn small_name(t: Ty) -> String { match t { TB(6) -> "float32"  TB(7) -> "float16"  TB(8) -> "bfloat16"  TB(9) -> "float128"  _ -> "" } }
+fn small_name(t: Ty) -> String { match t { TB(6) -> "float32"  TB(7) -> "float16"  TB(8) -> "bfloat16"  TB(9) -> "float128"  TCon("Vector", _) -> "vector"  _ -> "" } }
 fn small_prim(a: Int, b: Int, t: Ty, n: String, xs: List(CExpr)) -> CExpr {
   match xs {
     // `-. x` is Core's `SubF(-0.0, x)`, the zero a Float.
@@ -2938,7 +3072,7 @@ fn r_inst(cs: List(CInfo), key: String) -> List(CInfo) {
 }
 fn has_str(xs: List(String), s: String) -> Bool { match xs { Nil -> False  Cons(x, rest) -> x == s || has_str(rest, s) } }
 fn r_size(cs: List(CInfo), n: Int) -> Int { match cs { Nil -> n  Cons(CInfo(_, _, _, fs), rest) -> r_size(rest, n + 4 + len_tys(fs, 0)) } }
-fn r_adt(t: Ty) -> Bool { match t { TCon(n, args) -> !(n == "Array" || n == "Buffer" && is_nil_tys(args))  _ -> False } }
+fn r_adt(t: Ty) -> Bool { match t { TCon(n, args) -> !(n == "Array" || n == "Vector" || n == "Buffer" && is_nil_tys(args))  _ -> False } }
 fn is_nil_tys(ts: List(Ty)) -> Bool { match ts { Nil -> True  _ -> False } }
 // Pass one: every node reached, newest first, with its offset.
 fn r_visit(cx: ECx, ts: List(CType), t: Ty, acc: RAcc) -> RAcc {
@@ -2966,7 +3100,7 @@ type RfW { RfW(List(Int), String) }
 fn r_kind(t: Ty) -> Int {
   match t {
     TB(0) -> 0  TB(1) -> 7  TB(2) -> 1  TB(4) -> 2  TB(3) -> 3  TB(6) -> 0  TB(7) -> 0  TB(8) -> 0  TFn(_, _, _) -> 4
-    TCon(n, args) -> if n == "Array" { 9 } else { if n == "Buffer" && is_nil_tys(args) { 8 } else { 5 } }
+    TCon(n, args) -> if n == "Array" { 9 } else { if n == "Vector" { 6 } else { if n == "Buffer" && is_nil_tys(args) { 8 } else { 5 } } }
     _ -> 6
   }
 }

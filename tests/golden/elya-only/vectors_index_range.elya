@@ -1,0 +1,2 @@
+// An index past the end.
+pub fn main() -> Float { vector.get(vector.of(1.0, 2.0), 2) }

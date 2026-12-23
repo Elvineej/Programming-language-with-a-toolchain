@@ -1,0 +1,2 @@
+// The array has two elements, the load wants four.
+pub fn main() -> Float { let xs = array.push(array.push(array.new(), 1.0), 2.0)  let v: Vector(Float, 4) = vector.load(xs, 0)  vector.sum(v) }

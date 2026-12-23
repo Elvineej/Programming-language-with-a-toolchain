@@ -22,3 +22,9 @@ P
 echo "status $?"
 "$ELYA" build unknown.elya 2>&1
 echo "status $?"
+# A vector whose size nothing says: refused by name at the build too.
+cat > lanes.elya <<'P'
+pub fn main() -> Float { vector.sum(vector.splat(1.0)) }
+P
+"$ELYA" build lanes.elya 2>&1
+echo "status $?"

@@ -302,7 +302,7 @@ fn decl_not_data(adts: List(Adt), name: String, seen: List(String)) -> Why {
   if has_name(seen, name) { Why("", seen) } else {
     let seen2 = Cons(name, seen)
     if is_number(name) { Why("", seen2) } else { if name == "Buffer" { Why("a `Buffer`", seen2) } else {
-      if name == "Array" { Why("an `Array`", seen2) } else {
+      if name == "Array" || name == "Vector" { Why(if name == "Array" { "an `Array`" } else { "a `Vector`" }, seen2) } else {
         match adt_of(adts, name) {
           No -> Why("the type `" <> name <> "`", seen2)
           Yes(Adt(_, ps, cs)) -> ctors_not_data(adts, cs, ps, seen2)
@@ -762,7 +762,7 @@ fn eq_resolved(s: St, t: Ty, o: Span2) -> R(String) {
     // An operation caught by `with any` is data; its answer type is an
     // index, not a field.
     TCon("$Op", _) -> R("", s)
-    TCon(n, args) -> if n == "Buffer" { R("buffers", s) } else { if n == "Array" { R("arrays", s) } else {
+    TCon(n, args) -> if n == "Buffer" { R("buffers", s) } else { if n == "Array" || n == "Vector" { R(if n == "Array" { "arrays" } else { "vectors" }, s) } else {
       match eq_args(s, args, o, "") {
         R(w, s2) -> if w != "" { R(w, s2) } else {
           match get_eq(s2) {
@@ -2037,7 +2037,7 @@ fn ann_args(s: St, decl: String, xs: List(Sp(TypeAnn)), j: Int, acc: List(Ty)) -
     Cons(x, rest) -> match get_kinds(s) {
       R(kd, s2) -> {
         let param = param_name(kd, decl, j)
-        let got = if size_at(kd, decl, j) { ann_size_arg(s2, x, decl, param) } else { if kind_at(kd, decl, j) { ann_row_arg(s2, x, decl, param) } else { ann_type_arg(s2, x, decl, param) } }
+        let got = vec_arg(if size_at(kd, decl, j) { ann_size_arg(s2, x, decl, param) } else { if kind_at(kd, decl, j) { ann_row_arg(s2, x, decl, param) } else { ann_type_arg(s2, x, decl, param) } }, decl, j, x)
         match got { R(t, s3) -> ann_args(s3, decl, rest, j + 1, Cons(t, acc)) }
       }
     }
@@ -2277,7 +2277,7 @@ fn adt_args(s: St, decl: String, xs: List(Sp(TypeAnn)), j: Int, cx: DeclCx, acc:
     Cons(x, rest) -> match get_kinds(s) {
       R(kd, s2) -> {
         let param = param_name(kd, decl, j)
-        let got = if size_at(kd, decl, j) { decl_size_arg(s2, x, cx, decl, param) } else { if kind_at(kd, decl, j) { decl_row_arg(s2, x, cx, decl, param) } else { decl_type_arg(s2, x, cx, decl, param) } }
+        let got = vec_arg(if size_at(kd, decl, j) { decl_size_arg(s2, x, cx, decl, param) } else { if kind_at(kd, decl, j) { decl_row_arg(s2, x, cx, decl, param) } else { decl_type_arg(s2, x, cx, decl, param) } }, decl, j, x)
         match got { R(t, s3) -> adt_args(s3, decl, rest, j + 1, cx, Cons(t, acc)) }
       }
     }
@@ -2362,7 +2362,7 @@ type KindPass { KindPass(List(Kind), Bool) }
 // The declared types' kinds and the effects'.
 type Kinds { Kinds(List(Kind), List(Kind)) }
 type KindsPass { KindsPass(Kinds, Bool) }
-fn decl_kinds(decls: List(Sp(Decl))) -> Kinds { kinds_fix(decls, Kinds(kinds_init(decls, size_params(decls, Nil), Nil), effect_kinds_init(decls, Nil))) }
+fn decl_kinds(decls: List(Sp(Decl))) -> Kinds { kinds_fix(decls, Kinds(kinds_init(decls, size_params(decls, Nil), Cons(Kind("Vector", Cons(KP("a", False, False), Cons(KP("n", False, True), Nil))), Nil)), effect_kinds_init(decls, Nil))) }
 fn kinds_init(decls: List(Sp(Decl)), sz: List(String), acc: List(Kind)) -> List(Kind) {
   match decls {
     Nil -> rev(acc)
@@ -2672,8 +2672,8 @@ fn infer_expr(s: St, e: Sp(Expr), env: List(Entry), amb: Int) -> R(Ty) {
 // 2026-12-15-elya-small-float-operators); otherwise on Float, as before.
 fn is_float_op(op: String) -> Bool { op == "+." || op == "-." || op == "*." || op == "/." || op == "<." || op == "<=." || op == ">." || op == ">=." }
 fn is_cmp_op(op: String) -> Bool { op == "<." || op == "<=." || op == ">." || op == ">=." }
-fn float_want(s: St, t: Ty) -> R(Ty) {
-  match resolve(s, t) { R(rt, s2) -> match rt { TB(c) -> if c >= 6 && c <= 9 { R(TB(c), s2) } else { R(TB(1), s2) }  _ -> R(TB(1), s2) } }
+fn float_want(s: St, t: Ty, cmp: Bool) -> R(Ty) {
+  match resolve(s, t) { R(rt, s2) -> match rt { TB(c) -> if c >= 6 && c <= 9 { R(TB(c), s2) } else { R(TB(1), s2) }  TCon("Vector", _) -> R(if cmp { TB(1) } else { rt }, s2)  _ -> R(TB(1), s2) } }
 }
 fn binop_left(op: String) -> Ty {
   if op == "+." || op == "-." || op == "*." || op == "/." || op == "<." || op == "<=." || op == ">." || op == ">=." { TB(1) } else {
@@ -2700,7 +2700,7 @@ fn infer_inner(s: St, node: Expr, start: Int, end: Int, env: List(Entry), amb: I
     }
     EQualified(_, _) -> R(TErr, s)
     EUnary(op, x) -> match infer_expr(s, x, env, amb) {
-      R(t, s2) -> if op == "-." { match float_want(s2, t) { R(want, s3) -> R(want, unify(s3, t, want, start, end)) } } else {
+      R(t, s2) -> if op == "-." { match float_want(s2, t, False) { R(want, s3) -> R(want, unify(s3, t, want, start, end)) } } else {
         let want = if op == "!" { TB(2) } else { TB(0) }
         R(want, unify(s2, t, want, start, end))
       }
@@ -2710,7 +2710,7 @@ fn infer_inner(s: St, node: Expr, start: Int, end: Int, env: List(Entry), amb: I
         R(rt, s3) -> if op == "==" || op == "!=" {
           R(TB(2), require_data(unify(s3, lt, rt, start, end), lt, start, end, Span2(start, end), False))
         } else {
-          match (if is_float_op(op) { float_want(s3, lt) } else { R(binop_left(op), s3) }) {
+          match (if is_float_op(op) { float_want(s3, lt, is_cmp_op(op)) } else { R(binop_left(op), s3) }) {
             R(want, s4) -> R(if is_float_op(op) && !is_cmp_op(op) { want } else { binop_result(op) }, unify(unify(s4, lt, want, start, end), rt, want, start, end))
           }
         }
@@ -2910,6 +2910,43 @@ fn array_call(s: St, n: String, args: List(Sp(Expr)), cs: Int, ce: Int, start: I
     }
   }
 }
+// `vector.*` (spec 2026-12-23-elya-vectors), pure: on `Vector(a, n)`;
+// `vector.of` takes the elements, as many as the size.
+fn ty_copies(t: Ty, n: Int) -> List(Ty) { if n == 0 { Nil } else { Cons(t, ty_copies(t, n - 1)) } }
+fn vector_call(s: St, n: String, args: List(Sp(Expr)), cs: Int, ce: Int, start: Int, end: Int, env: List(Entry), amb: Int) -> R(Ty) {
+  match infer_args(s, args, env, Nil, amb) {
+    R(ts, s1) -> match fresh(s1) {
+      R(a, s2) -> match fresh(s2) {
+        R(k, s3) -> {
+          let count = count_tys(ts, 0)
+          let v = TCon("Vector", Cons(a, Cons(if n == "of" { TCon(int.to_string(count), Nil) } else { k }, Nil)))
+          let xs = TCon("Array", Cons(a, Nil))
+          let params = if n == "of" { ty_copies(a, count) } else { if n == "splat" { Cons(a, Nil) } else { if n == "get" { Cons(v, Cons(TB(0), Nil)) } else { if n == "set" { Cons(v, Cons(TB(0), Cons(a, Nil))) } else {
+            if n == "load" { Cons(xs, Cons(TB(0), Nil)) } else { if n == "store" { Cons(xs, Cons(TB(0), Cons(v, Nil))) } else { if n == "neg" || n == "sum" { Cons(v, Nil) } else { Cons(v, Cons(v, Nil)) } } } } } } }
+          let ret = if n == "get" || n == "sum" { a } else { if n == "store" { xs } else { v } }
+          let want = TFn(params, pure_row(), ret)
+          let s4 = unify(s3, want, TFn(ts, pure_row(), ret), start, end)
+          let s5 = match resolve(s4, a) { R(ra, s5) -> if vec_elem(ra) { s5 } else { diag_l(s5, "E0400", vec_elem_text(), start, end, "not a vector of these") } }
+          let s6 = if n == "of" && (count == 0 || count > 64) { diag_l(s5, "E0400", vec_size_text(), start, end, "this has " <> int.to_string(count)) } else { s5 }
+          R(ret, record(s6, cs, ce, want))
+        }
+      }
+    }
+  }
+}
+fn vec_elem(t: Ty) -> Bool { match t { TB(1) -> True  TB(6) -> True  TB(_) -> False  TCon(_, _) -> False  TFn(_, _, _) -> False  _ -> True } }
+fn vec_elem_text() -> String { "a vector's elements are `Float` or `Float32`" }
+fn vec_size_text() -> String { "a vector has 1 to 64 elements" }
+// A `Vector(a, n)` written with an element or a size it cannot have.
+fn vec_arg(r: R(Ty), decl: String, j: Int, x: Sp(TypeAnn)) -> R(Ty) {
+  if decl != "Vector" { r } else {
+    match r { R(t, s) -> match x { Sp(_, a, b) ->
+      if j == 0 { if vec_elem(t) { R(t, s) } else { R(TErr, diag_l(s, "E0400", vec_elem_text(), a, b, "not one of them")) } } else {
+        match t { TCon(k, Nil) -> if string.length(k) > 2 || (string.length(k) == 2 && ct_int(k, 0, 0) > 64) || k == "0" { R(TErr, diag_l(s, "E0400", vec_size_text(), a, b, "not such a size")) } else { R(t, s) }  _ -> R(t, s) }
+      }
+    } }
+  }
+}
 // `region.begin() -> Int` and `region.finish(Int, a) -> a` (spec
 // 2026-12-19-elya-arenas A1), pure: `elya/arena`'s `run` brackets a pure
 // function with them.
@@ -2975,6 +3012,7 @@ fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: In
     Sp(EQualified("$class", _), cs, ce) -> match infer_args(s, args, env, Nil, amb) {
       R(ts, s2) -> match fresh(s2) { R(ret, s3) -> R(ret, record(s3, cs, ce, TFn(ts, Row(Nil, RClosed), ret))) }
     }
+    Sp(EQualified("vector", n), cs, ce) -> vector_call(s, n, args, cs, ce, start, end, env, amb)
     Sp(EQualified("int", "of_size"), cs, ce) -> match args {
       Cons(Sp(ELambda(_, _), _, _), Nil) -> match infer_args(s, args, env, Nil, amb) {
         R(ts, s2) -> R(TB(0), record(s2, cs, ce, TFn(ts, pure_row(), TB(0))))
@@ -4896,7 +4934,7 @@ fn infer_module(m: Module, size: Int) -> Ran {
       let af0 = Af(affine.facts(m, size), Nil, Nil, Nil, Nil, Nil, Cons("Buffer", Cons("Array", linear_names(decls, Nil))))
       let fns = fn_infos(decls, Nil)
       let order = tarjan(all_edges(name_ix(fns, 0, NLeaf), fns, Nil), len(fns))
-      let known = Cons(Arity("Array", 1), known_types(decls, Nil))
+      let known = Cons(Arity("Vector", 2), Cons(Arity("Array", 1), known_types(decls, Nil)))
       let st0 = St(array.new(), array.new(), 0, Nil, Nil, Ctx(Nil, known, Nil, Nil, Nil, decl_kinds(decls)), Rows(array.new(), array.new(), array.new(), Nil), Gx(Nil, Nil, Nil, Nil, Nil, Nil, Nil), Eqs(Nil, Nil, Nil), Hx(Nil, Nil, 0, Nil, Nil, Nil, Nil, Gn(0, Nil, Nil), af0))
       let st1 = set_hx(st0, Hx(Nil, Nil, 0, Nil, effect_names(decls, Nil), Nil, multi_names(decls, Nil), Gn(0, Nil, Nil), af0))
       let declared = match type_decls(st1, decls, Nil) { R(env0, s0) -> R(env0, effect_decls(s0, decls)) }

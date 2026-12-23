@@ -1,0 +1,14 @@
+// What a vector cannot be.
+fn a(v: Vector(String, 4)) -> Int { 1 }
+fn b(v: Vector(Float, 0)) -> Int { 1 }
+fn c(v: Vector(Float, 65)) -> Int { 1 }
+fn d(v: Vector(Float, 4), w: Vector(Float, 3)) -> Vector(Float, 4) { v +. w }
+fn e(v: Vector(Float, 4)) -> Vector(Float, 4) { v *. 2.0 }
+fn f(v: Vector(Float, 4)) -> Bool { v <. v }
+fn g(v: Vector(Float, 4)) -> Bool { v == v }
+fn h() -> Float { vector.sum(vector.of()) }
+fn i() -> Int { vector.get(vector.of(1, 2), 0) }
+fn j(v: Vector(Float)) -> Int { 1 }
+fn k() -> Float { vector.sum(vector.of(1.0, "a")) }
+type Box(n: Int) { Box(Vector(Float, n), Vector(Int, 2)) }
+pub fn main() -> Int { 1 }

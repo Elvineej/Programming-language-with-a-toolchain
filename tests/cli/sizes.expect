@@ -1,7 +1,9 @@
-status 0 stdout 121 stderr 0
+status 0 stdout 242 stderr 0
 14
 status 0
 ok
 status 0
 elya: build: unsupported size: `int.of_size` where the call says no size (found `Unit`)
+status 1
+elya: build: unsupported vector: its elements are Float or Float32, and its size must be known (write its type)
 status 1

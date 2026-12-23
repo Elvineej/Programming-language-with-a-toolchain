@@ -1,0 +1,39 @@
+// Vectors (spec 2026-12-23-elya-vectors): the operations, arrays, the collector, effects.
+type List(a) { Nil, Cons(a, List(a)) }
+effect Next { fn next() -> Float }
+fn show(v: Vector(Float, n)) -> String { "[" <> show_from(v, 0, int.of_size(n)) <> "]" }
+fn show_from(v: Vector(Float, n), i: Int, k: Int) -> String {
+  if i == k { "" } else { (if i == 0 { "" } else { ", " }) <> float.to_string(vector.get(v, i)) <> show_from(v, i + 1, k) }
+}
+fn f32(x: Float) -> Float32 { float32.of_float(x) }
+fn dot(a: Vector(Float, n), b: Vector(Float, n)) -> Float { vector.sum(a *. b) }
+fn lerp(a: Vector(Float, n), b: Vector(Float, n), t: Float) -> Vector(Float, n) { a +. (b -. a) *. vector.splat(t) }
+fn fill(xs: Array(Float), i: Int, n: Int) -> Array(Float) { if i == n { xs } else { fill(array.push(xs, float.of_int(i)), i + 1, n) } }
+// xs[i] = xs[i] * 2 + 1, four at a time.
+fn scale(xs: Array(Float), i: Int) -> Array(Float) {
+  if i + 4 > array.length(xs) { xs } else {
+    let v: Vector(Float, 4) = vector.load(xs, i)
+    scale(vector.store(xs, i, v *. vector.splat(2.0) +. vector.splat(1.0)), i + 4)
+  }
+}
+fn from_effect() / {Next} -> Vector(Float, 3) { vector.of(next(), next(), next()) +. vector.of(next(), 0.0, next()) }
+fn churn(k: Int, keep: List(Vector(Float, 3)), v: Vector(Float, 3)) -> Float {
+  if k == 0 { total(keep, 0.0) } else { churn(k - 1, if k % 1000 == 0 { Cons(v, keep) } else { keep }, v +. vector.of(1.0, 2.0, 3.0)) }
+}
+fn total(xs: List(Vector(Float, 3)), acc: Float) -> Float { match xs { Nil -> acc  Cons(v, rest) -> total(rest, acc +. vector.sum(v)) } }
+fn each(xs: Array(Float), i: Int) / {IO} -> Unit { if i == array.length(xs) { Unit } else { io.println(float.to_string(array.get(xs, i)))  each(xs, i + 1) } }
+
+pub fn main() / {IO} -> Unit {
+  let a = vector.of(1.0, 2.0, 3.0, 4.0)
+  let b = vector.of(10.0, 20.0, 30.0, 40.0)
+  io.println(show(a +. b) <> " " <> show(b -. a) <> " " <> show(a *. b) <> " " <> show(b /. a))
+  io.println(show(-. a) <> " " <> show(vector.min(a, vector.splat(2.5))) <> " " <> show(vector.max(a, vector.splat(2.5))))
+  io.println(float.to_string(dot(a, b)) <> " " <> show(lerp(a, b, 0.5)) <> " " <> show(vector.set(a, 2, 9.0)))
+  io.println(float.to_string(vector.sum(vector.of(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0))) <> " " <> float.to_string(vector.sum(vector.of(5.5))))
+  let g = vector.of(f32(0.1), f32(0.2), f32(0.3)) *. vector.splat(f32(3.0))
+  io.println(float32.to_string(vector.get(g, 0)) <> " " <> float32.to_string(vector.get(g, 2)) <> " " <> float32.to_string(vector.sum(g)))
+  each(scale(fill(array.new(), 0, 10), 0), 0)
+  io.println(float.to_string(churn(20000, Nil, vector.splat(0.0))))
+  let r = handle from_effect() with { next() -> resume(2.5)  return(v) -> vector.sum(v) }
+  io.println(float.to_string(r))
+}

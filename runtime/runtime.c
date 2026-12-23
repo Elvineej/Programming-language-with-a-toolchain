@@ -426,6 +426,24 @@ int64_t elya_array_get(void *array, int64_t i) {
     return a[3 + i];
 }
 
+/* Vectors (spec 2026-12-23-elya-vectors): a leaf of `words` words, its tag
+ * the string's; and the stop
+ * when an array of `len` has not all the elements a load or store at `i` wants. */
+void *elya_vector_new(int64_t tag, int64_t words) {
+    int64_t *p = (int64_t *)elya_alloc(1 + words);
+    p[0] = tag;
+    return p;
+}
+void elya_span_range(int64_t i, int64_t len) {
+    array_out_of_range(i < 0 || i >= len ? i : len, len);
+}
+void elya_vector_range(int64_t i, int64_t n) {
+    elya_platform_flush();
+    rt_printf(2, "elya: vector index %lld out of range (the vector has %lld)\n", (long long)i,
+              (long long)n);
+    elya_platform_exit(1);
+}
+
 /* Packed arrays (spec 2026-12-15-elya-packed-arrays): a Float32's elements
  * are 4 bytes, a Float16's or BFloat16's 2, after the same three words, the
  * capacity still counted in elements. Their elements are never heap values,

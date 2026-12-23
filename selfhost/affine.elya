@@ -282,7 +282,7 @@ fn positions(ms: List(Mode), callee: Sp(Expr), borrow occ: Array(List(KV))) -> L
   match callee {
     // An extern function's call reads its arguments (an array is lent to C,
     // spec 2026-12-15-elya-arrays-to-c); the declaration's modes say who keeps it.
-    Sp(EQualified(m, n), _, _) -> if m == "$extern" { trues(16) } else { if m == "array" && n == "get" { Cons(True, Cons(False, Nil)) } else {
+    Sp(EQualified(m, n), _, _) -> if m == "$extern" { trues(16) } else { if m == "array" && n == "get" || m == "vector" && n == "load" { Cons(True, Cons(False, Nil)) } else {
       if (m == "array" || m == "buffer") && n == "length" { Cons(True, Nil) } else { Nil }
     } }
     Sp(EVar(name), a, b) -> if tab_get(occ, key(a, b)) >= 0 { Nil } else { match mode_get(ms, name) { Yes(v) -> v  No -> Nil } }
