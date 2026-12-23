@@ -1,0 +1,18 @@
+// What an arm knows stays in it, and other mistakes
+// (spec 2026-12-24-elya-gadts).
+type L(a) { N, C(a, L(a)) }
+type P(a, b) { P(a, b) }
+type W(a) { W(a) }
+type Eq(a, b) { Same -> Eq(c, c) }
+type E(a) { I(Int) -> E(Int), B(Bool) -> E(Bool), F(E(Bool), E(a), E(a)), T(E(x), E(y)) -> E(P(x, y)) }
+type Q(a) { Q(b) -> Q(Int) }
+type Q2(a) { Q2(Int) -> L(Int) }
+type R { R(Int) -> R }
+fn wrong_arm(e: E(a)) -> a { match e { I(_) -> True  B(b) -> b  F(_, x, _) -> wrong_arm(x)  T(x, y) -> P(wrong_arm(x), wrong_arm(y)) } }
+fn never(e: E(Int)) -> Int { match e { I(n) -> n  B(_) -> 1  F(_, x, _) -> never(x) } }
+fn unwritten(e: E(a)) { match e { I(n) -> n  B(b) -> 2  _ -> 1 } }
+fn leaks(e: Eq(a, b), x: a) -> b { let n = match e { Same -> 1 }  x }
+fn leaks_fn(e: Eq(a, b), x: a) -> b { let f = match e { Same -> fn(y) { y } }  f(x) }
+fn endless(e: Eq(a, W(a))) -> Int { match e { Same -> 1 } }
+fn swapped(e: E(a)) -> a { match e { T(x, y) -> P(swapped(y), swapped(x))  _ -> swapped(e) } }
+pub fn main() -> Int { 1 }

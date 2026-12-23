@@ -1,0 +1,6 @@
+// Comparing functions is found through functions that call each other
+// (spec 2026-12-24-elya-gadts).
+type E(a) { I(Int) -> E(Int), F(E(fn(Int) -> Int)) -> E(Bool), G -> E(fn(Int) -> Int) }
+fn q(e: E(a), x: a, y: a) -> Bool { match e { F(g) -> q(g, fn(z) { z }, fn(z) { z })  _ -> r(e, x, y) } }
+fn r(e: E(a), x: a, y: a) -> Bool { match e { I(_) -> q(e, x, y)  _ -> x == y } }
+pub fn main() -> Bool { q(F(G), True, True) }

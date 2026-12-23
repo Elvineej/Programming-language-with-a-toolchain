@@ -13,6 +13,8 @@
 // pattern given more or fewer arguments than its constructor has): every
 // step keeps Rust's behaviour on them, a row with no head matching nothing.
 import parse / {IO}
+import check / {IO}
+import core / {IO}
 
 fn rev_onto(xs: List(a), acc: List(a)) -> List(a) {
   match xs { Nil -> acc  Cons(x, rest) -> rev_onto(rest, Cons(x, acc)) }
@@ -229,56 +231,59 @@ fn check_match(arms: List(Sp(MatchArm)), a: Int, b: Int, sib: List(Sibs), out: L
   }
 }
 
-// Diagnostics are gathered in reverse.
-fn walk(e: Sp(Expr), sib: List(Sibs), out: List(XDiag)) -> List(XDiag) {
+// Diagnostics are gathered in reverse. A module is walked with its types, or
+// with its declarations alone.
+type XWalk { XPlain(List(Sibs)), XTyped(XT) }
+fn walk(e: Sp(Expr), x: XWalk, out: List(XDiag)) -> List(XDiag) {
   match e {
     Sp(EMatch(scrut, arms), a, b) -> {
-      let out2 = walk_arms(arms, sib, walk(scrut, sib, out))
-      match arms { Nil -> out2  _ -> check_match(arms, a, b, sib, out2) }
+      let out2 = walk_arms(arms, x, walk(scrut, x, out))
+      match arms { Nil -> out2  _ -> (match x { XPlain(sib) -> check_match(arms, a, b, sib, out2)  XTyped(xt) -> check_at(xt, arms, a, b, out2) }) }
     }
-    Sp(ECall(callee, args), _, _) -> walk_list(args, sib, walk(callee, sib, out))
-    Sp(EUnary(_, x), _, _) -> walk(x, sib, out)
-    Sp(EBinary(_, l, r), _, _) -> walk(r, sib, walk(l, sib, out))
-    Sp(EIf(c, Sp(t, _, _), Sp(f, _, _)), _, _) -> walk_block(f, sib, walk_block(t, sib, walk(c, sib, out)))
-    Sp(EBlock(blk), _, _) -> walk_block(blk, sib, out)
+    Sp(ECall(callee, args), _, _) -> walk_list(args, x, walk(callee, x, out))
+    Sp(EUnary(_, y), _, _) -> walk(y, x, out)
+    Sp(EBinary(_, l, r), _, _) -> walk(r, x, walk(l, x, out))
+    Sp(EIf(c, Sp(t, _, _), Sp(f, _, _)), _, _) -> walk_block(f, x, walk_block(t, x, walk(c, x, out)))
+    Sp(EBlock(blk), _, _) -> walk_block(blk, x, out)
     Sp(EHandle(body, Handler(_, _, clauses, ret)), _, _) -> {
-      let out2 = walk_clauses(clauses, sib, walk(body, sib, out))
-      match ret { No -> out2  Yes(ReturnClause(_, r)) -> walk(r, sib, out2) }
+      let out2 = walk_clauses(clauses, x, walk(body, x, out))
+      match ret { No -> out2  Yes(ReturnClause(_, r)) -> walk(r, x, out2) }
     }
-    Sp(EResume(x), _, _) -> walk(x, sib, out)
-    Sp(ELambda(_, Sp(blk, _, _)), _, _) -> walk_block(blk, sib, out)
+    Sp(EResume(y), _, _) -> walk(y, x, out)
+    Sp(ELambda(_, Sp(blk, _, _)), _, _) -> walk_block(blk, x, out)
     _ -> out
   }
 }
-fn walk_list(xs: List(Sp(Expr)), sib: List(Sibs), out: List(XDiag)) -> List(XDiag) {
-  match xs { Nil -> out  Cons(x, rest) -> walk_list(rest, sib, walk(x, sib, out)) }
+fn walk_list(xs: List(Sp(Expr)), x: XWalk, out: List(XDiag)) -> List(XDiag) {
+  match xs { Nil -> out  Cons(y, rest) -> walk_list(rest, x, walk(y, x, out)) }
 }
-fn walk_arms(xs: List(Sp(MatchArm)), sib: List(Sibs), out: List(XDiag)) -> List(XDiag) {
-  match xs { Nil -> out  Cons(Sp(MatchArm(_, body), _, _), rest) -> walk_arms(rest, sib, walk(body, sib, out)) }
+fn walk_arms(xs: List(Sp(MatchArm)), x: XWalk, out: List(XDiag)) -> List(XDiag) {
+  match xs { Nil -> out  Cons(Sp(MatchArm(_, body), _, _), rest) -> walk_arms(rest, x, walk(body, x, out)) }
 }
-fn walk_clauses(xs: List(Sp(OpClause)), sib: List(Sibs), out: List(XDiag)) -> List(XDiag) {
-  match xs { Nil -> out  Cons(Sp(OpClause(_, _, _, body), _, _), rest) -> walk_clauses(rest, sib, walk(body, sib, out)) }
+fn walk_clauses(xs: List(Sp(OpClause)), x: XWalk, out: List(XDiag)) -> List(XDiag) {
+  match xs { Nil -> out  Cons(Sp(OpClause(_, _, _, body), _, _), rest) -> walk_clauses(rest, x, walk(body, x, out)) }
 }
-fn walk_block(blk: Block, sib: List(Sibs), out: List(XDiag)) -> List(XDiag) {
+fn walk_block(blk: Block, x: XWalk, out: List(XDiag)) -> List(XDiag) {
   match blk {
     Block(stmts, tail) -> {
-      let out2 = walk_stmts(stmts, sib, out)
-      match tail { No -> out2  Yes(t) -> walk(t, sib, out2) }
+      let out2 = walk_stmts(stmts, x, out)
+      match tail { No -> out2  Yes(t) -> walk(t, x, out2) }
     }
   }
 }
-fn walk_stmts(xs: List(Sp(Stmt)), sib: List(Sibs), out: List(XDiag)) -> List(XDiag) {
+fn walk_stmts(xs: List(Sp(Stmt)), x: XWalk, out: List(XDiag)) -> List(XDiag) {
   match xs {
     Nil -> out
-    Cons(Sp(SLet(_, _, v), _, _), rest) -> walk_stmts(rest, sib, walk(v, sib, out))
-    Cons(Sp(SExpr(x), _, _), rest) -> walk_stmts(rest, sib, walk(x, sib, out))
+    Cons(Sp(SLet(_, _, v), _, _), rest) -> walk_stmts(rest, x, walk(v, x, out))
+    Cons(Sp(SExpr(y), _, _), rest) -> walk_stmts(rest, x, walk(y, x, out))
   }
 }
 
 // Constructor name to its type's constructors: a later type's entry wins in
 // Rust's map, so the list is searched newest first.
 fn variant_sibs(vs: List(Sp(VariantDecl))) -> List(Sib) {
-  match vs { Nil -> Nil  Cons(Sp(VariantDecl(n, fields), _, _), rest) -> Cons(Sib(n, len(fields)), variant_sibs(rest)) }
+  match vs { Nil -> Nil  Cons(Sp(VariantDecl(n, Cons(Sp(TypeAnn("$Is", _, _), _, _), fields)), _, _), rest) -> Cons(Sib(n, len(fields)), variant_sibs(rest))
+    Cons(Sp(VariantDecl(n, fields), _, _), rest) -> Cons(Sib(n, len(fields)), variant_sibs(rest)) }
 }
 fn add_sibs(vs: List(Sp(VariantDecl)), all: List(Sib), acc: List(Sibs)) -> List(Sibs) {
   match vs { Nil -> acc  Cons(Sp(VariantDecl(n, _), _, _), rest) -> add_sibs(rest, all, Cons(Sibs(n, all), acc)) }
@@ -290,17 +295,172 @@ fn siblings(ds: List(Sp(Decl)), acc: List(Sibs)) -> List(Sibs) {
     Cons(_, rest) -> siblings(rest, acc)
   }
 }
-fn walk_fns(ds: List(Sp(Decl)), sib: List(Sibs), out: List(XDiag)) -> List(XDiag) {
+fn walk_fns(ds: List(Sp(Decl)), x: XWalk, out: List(XDiag)) -> List(XDiag) {
   match ds {
     Nil -> out
-    Cons(Sp(DFn(_, _, _, _, _, Sp(blk, _, _)), _, _), rest) -> walk_fns(rest, sib, walk_block(blk, sib, out))
-    Cons(_, rest) -> walk_fns(rest, sib, out)
+    Cons(Sp(DFn(_, _, _, _, _, Sp(blk, _, _)), _, _), rest) -> walk_fns(rest, x, walk_block(blk, x, out))
+    Cons(_, rest) -> walk_fns(rest, x, out)
   }
 }
 
 pub fn check(m: Module) -> List(XDiag) {
-  match m { Module(_, ds) -> rev(walk_fns(ds, siblings(ds, Nil), Nil)) }
+  match m { Module(_, ds) -> rev(walk_fns(ds, XPlain(siblings(ds, Nil)), Nil)) }
 }
+
+// ---- With the types (spec 2026-12-24-elya-gadts G5) ----------------------------
+//
+// In a module with a constructor that says its type, each column has the type
+// the checker found: a constructor that is never of it is not missing, and
+// one that is tells the variables of the types beside it (`Pair(x, y)` of two
+// `Expr(a)`: after `Num`, `y` is an `Expr(Int)`). The same algorithm, a
+// column's constructors tried one by one where its type has such a one.
+type XB { XB(Int, Ty) }
+type XT { XT(List(Sibs), List(CType), List(CGeneric), Tab) }
+fn xb_get(bs: List(XB), v: Int) -> Maybe(Ty) { match bs { Nil -> No  Cons(XB(w, t), rest) -> if w == v { Yes(t) } else { xb_get(rest, v) } } }
+fn xb_head(bs: List(XB), t: Ty) -> Ty { match t { TVar(v) -> match xb_get(bs, v) { Yes(u) -> xb_head(bs, u)  No -> t }  _ -> t } }
+fn xb_in(bs: List(XB), v: Int, t: Ty) -> Bool {
+  match xb_head(bs, t) { TVar(w) -> v == w  TCon(_, xs) -> xb_in_any(bs, v, xs)  TFn(ps, _, r) -> xb_in_any(bs, v, ps) || xb_in(bs, v, r)  _ -> False }
+}
+fn xb_in_any(bs: List(XB), v: Int, ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> xb_in(bs, v, t) || xb_in_any(bs, v, rest) } }
+type XBs { XNever, XBs(List(XB)) }
+fn xb_unify(bs: List(XB), a: Ty, b: Ty) -> XBs {
+  let x = xb_head(bs, a)
+  let y = xb_head(bs, b)
+  match x {
+    TVar(v) -> match y { TVar(w) -> if v == w { XBs(bs) } else { XBs(Cons(XB(v, y), bs)) }  _ -> if xb_in(bs, v, y) { XNever } else { XBs(Cons(XB(v, y), bs)) } }
+    _ -> match y {
+      TVar(w) -> if xb_in(bs, w, x) { XNever } else { XBs(Cons(XB(w, x), bs)) }
+      TB(n) -> match x { TB(m) -> if m == n { XBs(bs) } else { XNever }  TErr -> XBs(bs)  TNone -> XBs(bs)  _ -> XNever }
+      TCon(n, ys) -> match x { TCon(m, xs) -> if m == n && lent(xs, 0) == lent(ys, 0) { xb_all(bs, xs, ys) } else { XNever }  TErr -> XBs(bs)  TNone -> XBs(bs)  _ -> XNever }
+      TFn(ys, _, yr) -> match x { TFn(xs, _, xr) -> if lent(xs, 0) == lent(ys, 0) { xb_all(bs, Cons(xr, xs), Cons(yr, ys)) } else { XNever }  TErr -> XBs(bs)  TNone -> XBs(bs)  _ -> XNever }
+      _ -> XBs(bs)
+    }
+  }
+}
+fn xb_all(bs: List(XB), xs: List(Ty), ys: List(Ty)) -> XBs {
+  match xs { Nil -> XBs(bs)  Cons(x, xr) -> match ys { Nil -> XBs(bs)  Cons(y, yr) -> match xb_unify(bs, x, y) { XNever -> XNever  XBs(bs2) -> xb_all(bs2, xr, yr) } } }
+}
+fn lent(xs: List(Ty), n: Int) -> Int { match xs { Nil -> n  Cons(_, rest) -> lent(rest, n + 1) } }
+fn nones(n: Int, acc: List(Ty)) -> List(Ty) { if n <= 0 { acc } else { nones(n - 1, Cons(TNone, acc)) } }
+// A declaration's variables as this use's own: `n` more each.
+fn xt_up(t: Ty, args: List(Ty), n: Int) -> Ty {
+  match t {
+    TVar(i) -> match args { Nil -> TVar(n + i)  _ -> xt_nth(args, i) }
+    TCon("$app", _) -> TNone
+    TCon(c, xs) -> TCon(c, xt_ups(xs, args, n))
+    TFn(ps, w, r) -> TFn(xt_ups(ps, args, n), w, xt_up(r, args, n))
+    _ -> t
+  }
+}
+fn xt_ups(ts: List(Ty), args: List(Ty), n: Int) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(xt_up(t, args, n), xt_ups(rest, args, n)) } }
+fn xt_nth(ts: List(Ty), i: Int) -> Ty { match ts { Nil -> TNone  Cons(t, rest) -> if i == 0 { t } else { xt_nth(rest, i - 1) } } }
+fn xt_ctors(gs: List(CGeneric), n: String) -> List(CCtor) { match gs { Nil -> Nil  Cons(CGeneric(m, _, cs), rest) -> if m == n { cs } else { xt_ctors(rest, n) } } }
+fn xt_ground(ts: List(CType), n: String) -> List(CCtor) { match ts { Nil -> Nil  Cons(CType(m, cs), rest) -> if m == n { cs } else { xt_ground(rest, n) } } }
+fn xt_ctor(cs: List(CCtor), c: String) -> Maybe(List(Ty)) { match cs { Nil -> No  Cons(CCtor(m, fs), rest) -> if m == c { Yes(fs) } else { xt_ctor(rest, c) } } }
+fn xt_says(cs: List(CCtor)) -> Bool { match cs { Nil -> False  Cons(CCtor(_, Cons(TCon("$Is", _), _)), _) -> True  Cons(_, rest) -> xt_says(rest) } }
+fn xt_of(x: XT, bs: List(XB), t: Ty) -> List(CCtor) {
+  match x { XT(_, ts, gs, _) -> match xb_head(bs, t) { TCon(n, Nil) -> xt_ground(ts, n)  TCon(n, _) -> xt_ctors(gs, n)  _ -> Nil } }
+}
+// A constructor's fields at the type `t`: none known (`TNone`), or never.
+type XF { XFNever, XF(List(Ty), List(XB)) }
+fn xt_fields(x: XT, bs: List(XB), t: Ty, c: XCon, arity: Int, n: Int) -> XF {
+  match c {
+    XData(name) -> match xt_ctor(xt_of(x, bs, t), name) {
+      No -> XF(nones(arity, Nil), bs)
+      Yes(fs) -> match xb_head(bs, t) {
+        TCon(tn, args) -> match fs {
+          Cons(TCon("$Is", Cons(TCon(_, rs), _)), rest) -> match xb_all(bs, xt_ups(rs, Nil, n), args) { XNever -> XFNever  XBs(bs2) -> XF(xt_ups(rest, Nil, n), bs2) }
+          _ -> XF(xt_ups(fs, args, n), bs)
+        }
+        _ -> XF(nones(arity, Nil), bs)
+      }
+    }
+    _ -> XF(nones(arity, Nil), bs)
+  }
+}
+fn ty_onto(xs: List(Ty), arity: Int, ys: List(Ty)) -> List(Ty) {
+  if arity <= 0 { ys } else { match xs { Nil -> Cons(TNone, ty_onto(Nil, arity - 1, ys))  Cons(x, rest) -> Cons(x, ty_onto(rest, arity - 1, ys)) } }
+}
+fn ty_rest(ts: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(_, rest) -> rest } }
+fn ty_first(ts: List(Ty)) -> Ty { match ts { Nil -> TNone  Cons(t, _) -> t } }
+fn useful_at(x: XT, m: List(List(XPat)), q: List(XPat), ts: List(Ty), bs: List(XB), n: Int) -> Use {
+  match q {
+    Nil -> match m { Nil -> Witness(Nil)  _ -> Useless }
+    Cons(XApp(c, cargs), qrest) -> {
+      let arity = len(cargs)
+      match xt_fields(x, bs, ty_first(ts), c, arity, n) {
+        XFNever -> Useless
+        XF(fts, bs2) -> match useful_at(x, specialize(m, c, arity), append(cargs, qrest), ty_onto(fts, arity, ty_rest(ts)), bs2, n + 64) {
+          Useless -> Useless
+          Witness(w) -> Witness(rebuild(c, arity, w))
+        }
+      }
+    }
+    Cons(XWild, qrest) -> {
+      let heads = column_cons(m, Nil)
+      match signature(heads, match x { XT(sib, _, _, _) -> sib }) {
+        Finite(all) -> if all_present(all, heads) || xt_says(xt_of(x, bs, ty_first(ts))) { each_at(x, m, all, heads, qrest, ts, bs, n) } else {
+          match useful_at(x, default_matrix(m), qrest, ty_rest(ts), bs, n) {
+            Useless -> Useless
+            Witness(w) -> match first_missing(all, heads) { CA(mc, ma) -> Witness(Cons(XApp(mc, wilds(ma, Nil)), w)) }
+          }
+        }
+        Infinite -> match useful_at(x, default_matrix(m), qrest, ty_rest(ts), bs, n) {
+          Useless -> Useless
+          Witness(w) -> Witness(Cons(XWild, w))
+        }
+      }
+    }
+  }
+}
+fn each_at(x: XT, m: List(List(XPat)), all: List(CA), heads: List(XCon), qrest: List(XPat), ts: List(Ty), bs: List(XB), n: Int) -> Use {
+  match all {
+    Nil -> Useless
+    Cons(CA(c, arity), rest) -> match xt_fields(x, bs, ty_first(ts), c, arity, n) {
+      XFNever -> each_at(x, m, rest, heads, qrest, ts, bs, n)
+      XF(fts, bs2) -> match useful_at(x, specialize(m, c, arity), wilds(arity, qrest), ty_onto(fts, arity, ty_rest(ts)), bs2, n + 64) {
+        Witness(w) -> Witness(rebuild(c, arity, w))
+        Useless -> each_at(x, m, rest, heads, qrest, ts, bs, n)
+      }
+    }
+  }
+}
+// No type (`TNone`): the checker saw none, and every constructor counts.
+fn scrut_ty(x: XT, a: Int, b: Int) -> Ty { match x { XT(_, _, _, tab) -> match core.lookup(tab, 0 - 2 - a, b) { Yes(t) -> t  No -> TNone } } }
+fn check_at(x: XT, arms: List(Sp(MatchArm)), a: Int, b: Int, out: List(XDiag)) -> List(XDiag) {
+  let ts = Cons(scrut_ty(x, a, b), Nil)
+  let out2 = useless_at(x, arms, ts, Nil, out)
+  match useful_at(x, arm_rows(arms), Cons(XWild, Nil), ts, Nil, fresh_from()) {
+    Useless -> out2
+    Witness(w) -> Cons(XDiag(True, "E0430", a, b, "non-exhaustive match: `" <> (match w { Nil -> "_"  Cons(y, _) -> render(y) }) <> "` is not covered"), out2)
+  }
+}
+// Above every variable the checker made.
+fn fresh_from() -> Int { 1000000000 }
+fn useless_at(x: XT, arms: List(Sp(MatchArm)), ts: List(Ty), before: List(List(XPat)), out: List(XDiag)) -> List(XDiag) {
+  match arms {
+    Nil -> out
+    Cons(Sp(MatchArm(Sp(p, a, b), _), _, _), rest) -> {
+      let row = Cons(lower(p), Nil)
+      useless_at(x, rest, ts, Cons(row, before), match useful_at(x, rev(before), row, ts, Nil, fresh_from()) {
+        Useless -> Cons(XDiag(False, "E0431", a, b, "unreachable match arm"), out)
+        Witness(_) -> out
+      })
+    }
+  }
+}
+// The module's diagnostics with the checker's types (`recs`, its records by
+// span), which only a module with such a constructor needs.
+pub fn diagnostics_with(m: Module, recs: List(Rec), full: Bool) -> Exhausted {
+  if !check.has_gadt(m) { diagnostics_full(m, full) } else {
+    match m { Module(_, ds) -> {
+      let tab = match core.build(recs, rec_len(recs, 0)) { Built(t, _) -> t }
+      let out = rev(walk_fns(ds, XTyped(XT(siblings(ds, Nil), core.ground_types(ds), core.generic_types(ds), tab)), Nil))
+      Exhausted(buffer.finish(dump_with(out, buffer.new(), full)), any_err(out))
+    } }
+  }
+}
+fn rec_len(rs: List(Rec), n: Int) -> Int { match rs { Nil -> n  Cons(_, rest) -> rec_len(rest, n + 1) } }
 
 // `dump_diagnostics`'s quoting.
 fn quote_from(s: String, i: Int, from: Int, acc: String) -> String {

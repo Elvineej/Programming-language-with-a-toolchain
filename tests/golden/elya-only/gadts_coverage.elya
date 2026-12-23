@@ -1,0 +1,11 @@
+// A match must cover what a value of its type can be, and no more
+// (spec 2026-12-24-elya-gadts).
+type P(a, b) { P(a, b) }
+type E(a) { I(Int) -> E(Int), B(Bool) -> E(Bool), F(E(Bool), E(a), E(a)), T(E(x), E(y)) -> E(P(x, y)) }
+fn ints(e: E(Int)) -> Int { match e { I(n) -> n  F(_, x, _) -> ints(x) } }
+fn ints_less(e: E(Int)) -> Int { match e { I(n) -> n } }
+fn both(x: E(a), y: E(a)) -> Int { match P(x, y) { P(I(_), I(_)) -> 1  P(B(_), B(_)) -> 2  P(T(_, _), T(_, _)) -> 3  P(F(_, _, _), _) -> 4  P(_, F(_, _, _)) -> 5 } }
+fn both_less(x: E(a), y: E(a)) -> Int { match P(x, y) { P(I(_), I(_)) -> 1  P(B(_), B(_)) -> 2  P(F(_, _, _), _) -> 3  P(_, F(_, _, _)) -> 4 } }
+fn inner(e: E(a), f: E(a)) -> Int { match e { I(_) -> match f { I(_) -> 1  F(_, _, _) -> 2 }  _ -> 3 } }
+fn extra(e: E(Int)) -> Int { match e { I(n) -> n  F(_, _, _) -> 2  _ -> 3 } }
+pub fn main() -> Int { 1 }

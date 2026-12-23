@@ -29,7 +29,7 @@ fn rk_find(fs: List(CFn), n: String) -> Maybe(CFn) { match fs { Nil -> No  Cons(
 fn rk_sub(bs: List(RB), n: String) -> String { match bs { Nil -> ""  Cons(RB(p, f), rest) -> if p == n { f } else { rk_sub(rest, n) } } }
 fn rk_without(bs: List(RB), ns: List(String)) -> List(RB) { match bs { Nil -> Nil  Cons(RB(p, f), rest) -> if rk_has(ns, p) { rk_without(rest, ns) } else { Cons(RB(p, f), rk_without(rest, ns)) } } }
 fn rk_params(ps: List(CParam), acc: List(String)) -> List(String) { match ps { Nil -> acc  Cons(CParam(n, _), rest) -> rk_params(rest, Cons(n, acc)) } }
-fn rk_pat(p: CPat, acc: List(String)) -> List(String) { match p { QVar(n) -> Cons(n, acc)  QCtor(_, ps) -> rk_pats(ps, acc)  _ -> acc } }
+fn rk_pat(p: CPat, acc: List(String)) -> List(String) { match p { QGadt(_, _, q) -> rk_pat(q, acc)  QVar(n) -> Cons(n, acc)  QCtor(_, ps) -> rk_pats(ps, acc)  _ -> acc } }
 fn rk_pats(ps: List(CPat), acc: List(String)) -> List(String) { match ps { Nil -> acc  Cons(p, rest) -> rk_pats(rest, rk_pat(p, acc)) } }
 
 pub fn rank(m: CModule) -> Ranked {

@@ -2155,12 +2155,22 @@ fn parse_variants(borrow ts: Array(Token), src: String, s: State, vs: List(Sp(Va
               let end = end_at(ts, src, s)
               match decl_expect(ts, src, s, 60, "expected `)`") {
                 Failed(s) -> Failed(s)
-                Read(_, s) -> variant_after(ts, src, s, Cons(Sp(VariantDecl(sp_node(name), fields), sp_start(name), end), vs))
+                Read(_, s) -> variant_says(ts, src, s, sp_node(name), fields, sp_start(name), end, vs)
               }
             }
           }
-        } else { variant_after(ts, src, s, Cons(Sp(VariantDecl(sp_node(name), Nil), sp_start(name), sp_end(name)), vs)) }
+        } else { variant_says(ts, src, s, sp_node(name), Nil, sp_start(name), sp_end(name), vs) }
       }
+    }
+  }
+}
+// A constructor may say its type, `Num(Int) -> Expr(Int)`: a first field
+// `$Is(Expr(Int))` (spec 2026-12-24-elya-gadts).
+fn variant_says(borrow ts: Array(Token), src: String, s: State, name: String, fields: List(Sp(TypeAnn)), start: Int, end: Int, vs: List(Sp(VariantDecl))) -> Read(List(Sp(VariantDecl))) {
+  if peek(ts, src, s) != 38 { variant_after(ts, src, s, Cons(Sp(VariantDecl(name, fields), start, end), vs)) } else {
+    match parse_type(ts, src, bump(ts, src, s)) {
+      Failed(s) -> Failed(s)
+      Read(ty, s) -> variant_after(ts, src, s, Cons(Sp(VariantDecl(name, Cons(Sp(TypeAnn("$Is", Cons(ty, Nil), No), sp_start(ty), sp_end(ty)), fields)), start, sp_end(ty)), vs))
     }
   }
 }

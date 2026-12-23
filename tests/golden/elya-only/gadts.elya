@@ -1,0 +1,66 @@
+// Constructors that say their type: a typed evaluator and the like
+// (spec 2026-12-24-elya-gadts).
+type Pair(a, b) { Pair(a, b) }
+type List(a) { Nil, Cons(a, List(a)) }
+type Expr(a) {
+  Num(Int) -> Expr(Int),
+  Boo(Bool) -> Expr(Bool),
+  Str(String) -> Expr(String),
+  Add(Expr(Int), Expr(Int)) -> Expr(Int),
+  IsZero(Expr(Int)) -> Expr(Bool),
+  If(Expr(Bool), Expr(a), Expr(a)),
+  Two(Expr(x), Expr(y)) -> Expr(Pair(x, y)),
+  Fst(Expr(Pair(x, y)), Expr(y)) -> Expr(Pair(y, x))
+}
+fn eval(e: Expr(a)) -> a {
+  match e {
+    Num(n) -> n
+    Boo(b) -> b
+    Str(s) -> s
+    Add(x, y) -> eval(x) + eval(y)
+    IsZero(x) -> eval(x) == 0
+    If(c, x, y) -> if eval(c) { eval(x) } else { eval(y) }
+    Two(x, y) -> Pair(eval(x), eval(y))
+    Fst(p, d) -> match eval(p) { Pair(x, _) -> Pair(eval(d), x) }
+  }
+}
+fn size(e: Expr(a)) -> Int {
+  match e { Add(x, y) -> size(x) + size(y)  IsZero(x) -> 1 + size(x)  If(c, x, y) -> size(c) + size(x) + size(y)  Two(x, y) -> size(x) + size(y)  _ -> 1 }
+}
+// Only what an Expr(Int) can be.
+fn show_int(e: Expr(Int)) -> String {
+  match e { Num(n) -> int.to_string(n)  Add(x, y) -> "(" <> show_int(x) <> " + " <> show_int(y) <> ")"  If(_, x, y) -> "if .. " <> show_int(x) <> " " <> show_int(y) }
+}
+fn same(x: Expr(a), y: Expr(a)) -> Bool {
+  match Pair(x, y) {
+    Pair(Num(a), Num(b)) -> a == b
+    Pair(Boo(a), Boo(b)) -> a == b
+    Pair(Add(a, b), Add(c, d)) -> same(a, c) && same(b, d)
+    Pair(Two(a, b), Two(c, d)) -> same(a, c) && same(b, d)
+    _ -> False
+  }
+}
+// A type that shows how to write a value of another.
+type Ty(a) { TInt -> Ty(Int), TStr -> Ty(String), TList(Ty(b)) -> Ty(List(b)), TPair(Ty(b), Ty(c)) -> Ty(Pair(b, c)) }
+fn show(t: Ty(a), v: a) -> String {
+  match t {
+    TInt -> int.to_string(v)
+    TStr -> "'" <> v <> "'"
+    TList(u) -> match v { Nil -> "."  Cons(x, rest) -> show(u, x) <> ":" <> show(TList(u), rest) }
+    TPair(p, q) -> match v { Pair(x, y) -> "<" <> show(p, x) <> "," <> show(q, y) <> ">" }
+  }
+}
+type Eq(a, b) { Same -> Eq(c, c) }
+fn cast(e: Eq(a, b), x: a) -> b { match e { Same -> x } }
+fn sym(e: Eq(a, b)) -> Eq(b, a) { match e { Same -> Same } }
+fn zero(t: Ty(a)) -> a { let z: a = match t { TInt -> 7  TStr -> "z"  TList(_) -> Nil  TPair(p, q) -> Pair(zero(p), zero(q)) }  z }
+pub fn main() / {IO} -> Unit {
+  let e = If(IsZero(Add(Num(2), Num(-2))), Two(Num(3), Two(Str("hi"), Boo(True))), Two(Num(4), Two(Str("no"), Boo(False))))
+  match eval(e) { Pair(n, Pair(s, b)) -> io.println(int.to_string(n) <> s <> (if b { "T" } else { "F" })) }
+  match eval(Fst(Two(Num(1), Str("x")), Str("y"))) { Pair(s, n) -> io.println(s <> int.to_string(n)) }
+  io.println(int.to_string(size(e)) <> " " <> show_int(If(Boo(True), Num(1), Add(Num(2), Num(3)))))
+  io.println((if same(Two(Num(1), Boo(True)), Two(Num(1), Boo(True))) { "same" } else { "not" }) <> (if same(Num(1), Num(2)) { "same" } else { "not" }))
+  io.println(show(TList(TPair(TInt, TList(TStr))), Cons(Pair(1, Cons("a", Nil)), Cons(Pair(2, Nil), Nil))))
+  io.println(cast(sym(Same), "cast") <> int.to_string(cast(Same, 5)))
+  io.println(show(TPair(TInt, TPair(TStr, TInt)), zero(TPair(TInt, TPair(TStr, TInt)))))
+}

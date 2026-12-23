@@ -21,7 +21,10 @@ fn has(xs: List(String), x: String) -> Bool { match xs { Nil -> False  Cons(y, r
 // ---- Core -------------------------------------------------------------------
 
 type CLit { LInt(Int), LBool(Bool), LStr(String), LUnit, LNegZero, LFloat(Int) }
-type CPat { QWild, QVar(String), QCtor(String, List(CPat)), QLit(CLit) }
+// `QGadt`: a constructor's pattern that says its type (spec
+// 2026-12-24-elya-gadts G6): the type taken apart, the constructor's, both
+// for the monomorphizer, which leaves only the pattern.
+type CPat { QGadt(Ty, Ty, CPat), QWild, QVar(String), QCtor(String, List(CPat)), QLit(CLit) }
 type CParam { CParam(String, Ty) }
 type CArm { CArm(CPat, CExpr) }
 type CClause { CClause(String, String, List(CParam), CExpr) }
@@ -52,7 +55,7 @@ fn untyped(a: Int, b: Int) -> String { "Untyped(Span { start: " <> int.to_string
 // A balanced tree over the records, sorted by span.
 type Tab { TLeaf, TNode(Tab, Rec, Tab) }
 type Built { Built(Tab, List(Rec)) }
-fn build(rs: List(Rec), n: Int) -> Built {
+pub fn build(rs: List(Rec), n: Int) -> Built {
   if n == 0 { Built(TLeaf, rs) } else {
     let half = n / 2
     match build(rs, half) {
@@ -63,7 +66,7 @@ fn build(rs: List(Rec), n: Int) -> Built {
     }
   }
 }
-fn lookup(t: Tab, a: Int, b: Int) -> Maybe(Ty) {
+pub fn lookup(t: Tab, a: Int, b: Int) -> Maybe(Ty) {
   match t {
     TLeaf -> No
     TNode(l, Rec(s, e, ty), r) -> if a < s || (a == s && b < e) { lookup(l, a, b) } else {
@@ -182,16 +185,57 @@ fn ann_to_ty(a: TypeAnn, ps: List(String)) -> Ty {
   }
 }
 fn ctors_of(vs: List(Sp(VariantDecl)), ps: List(String)) -> List(CCtor) {
-  match vs { Nil -> Nil  Cons(Sp(VariantDecl(n, fs), _, _), rest) -> Cons(CCtor(n, ann_list(fs, ps)), ctors_of(rest, ps)) }
+  match vs { Nil -> Nil  Cons(Sp(VariantDecl(n, fs), _, _), rest) -> Cons(CCtor(n, ann_list(fs, match fs { Cons(Sp(TypeAnn("$Is", rs, _), _, _), _) -> own_names(rs, Nil)  _ -> ps })), ctors_of(rest, ps)) }
 }
-fn ground_types(ds: List(Sp(Decl))) -> List(CType) {
+// A constructor that says its type keeps it, `$Is(T(..))`, before its fields,
+// both in its own variables.
+fn own_names(xs: List(Sp(TypeAnn)), acc: List(String)) -> List(String) {
+  match xs { Nil -> acc  Cons(Sp(TypeAnn(n, args, _), _, _), rest) -> own_names(rest, own_names(args, if n != "fn" && string.byte_at(n, 0) >= 97 && string.byte_at(n, 0) <= 122 && !has(acc, n) { Cons(n, acc) } else { acc })) }
+}
+// The fields of a constructor of a type at `args`: none when it is never one.
+type CFields { CNever, CFields(List(Ty)) }
+type CB { CB(Int, Ty) }
+pub fn ctor_at(args: List(Ty), fs: List(Ty)) -> CFields {
+  match fs {
+    Cons(TCon("$Is", Cons(TCon(_, rs), _)), rest) -> match cb_all(rs, args, CBs(Nil)) { CBNo -> CNever  CBs(bs) -> CFields(cb_puts(bs, rest)) }
+    _ -> CFields(cb_puts(cb_args(args, 0), fs))
+  }
+}
+type CBs { CBNo, CBs(List(CB)) }
+fn cb_args(ts: List(Ty), i: Int) -> List(CB) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(CB(i, t), cb_args(rest, i + 1)) } }
+fn cb_get(bs: List(CB), i: Int) -> Maybe(Ty) { match bs { Nil -> No  Cons(CB(j, t), rest) -> if j == i { Yes(t) } else { cb_get(rest, i) } } }
+fn cb_put(bs: List(CB), t: Ty) -> Ty {
+  match t {
+    TVar(i) -> match cb_get(bs, i) { Yes(u) -> u  No -> TB(4) }
+    TFn(ps, rw, r) -> TFn(cb_puts(bs, ps), rw, cb_put(bs, r))
+    TCon("$app", Cons(f, xs)) -> match cb_put(bs, f) { TCon(n, ys) -> TCon(n, cb_onto(ys, cb_puts(bs, xs)))  _ -> t }
+    TCon(n, xs) -> TCon(n, cb_puts(bs, xs))
+    _ -> t
+  }
+}
+fn cb_onto(xs: List(Ty), ys: List(Ty)) -> List(Ty) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, cb_onto(rest, ys)) } }
+fn cb_puts(bs: List(CB), ts: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(cb_put(bs, t), cb_puts(bs, rest)) } }
+fn cb_all(ps: List(Ty), us: List(Ty), bs: CBs) -> CBs {
+  match ps { Nil -> bs  Cons(p, pr) -> match us { Nil -> CBNo  Cons(u, ur) -> cb_all(pr, ur, cb_ty(p, u, bs)) } }
+}
+// Rows are not compared: they do not change a value (as `mono.key_of`).
+fn cb_ty(p: Ty, u: Ty, bs0: CBs) -> CBs {
+  match bs0 { CBNo -> CBNo  CBs(bs) -> match p {
+    TVar(i) -> match cb_get(bs, i) { No -> CBs(Cons(CB(i, u), bs))  Yes(t) -> cb_ty(t, u, bs0) }
+    TB(a) -> match u { TB(b) -> if a == b { bs0 } else { CBNo }  _ -> CBNo }
+    TFn(ps, _, r) -> match u { TFn(us, _, ur) -> if len(ps) == len(us) { cb_ty(r, ur, cb_all(ps, us, bs0)) } else { CBNo }  _ -> CBNo }
+    TCon(n, xs) -> match u { TCon(m, ys) -> if n == m && len(xs) == len(ys) { cb_all(xs, ys, bs0) } else { CBNo }  _ -> CBNo }
+    _ -> bs0
+  } }
+}
+pub fn ground_types(ds: List(Sp(Decl))) -> List(CType) {
   match ds {
     Nil -> Nil
     Cons(Sp(DType(name, Nil, _, vs), _, _), rest) -> Cons(CType(name, ctors_of(vs, Nil)), ground_types(rest))
     Cons(_, rest) -> ground_types(rest)
   }
 }
-fn generic_types(ds: List(Sp(Decl))) -> List(CGeneric) {
+pub fn generic_types(ds: List(Sp(Decl))) -> List(CGeneric) {
   match ds {
     Nil -> Nil
     Cons(Sp(DType(_, Nil, _, _), _, _), rest) -> generic_types(rest)
@@ -454,15 +498,26 @@ fn lower_pat(cx: Cx, p: Pattern) -> CPat {
     PUnit -> QLit(LUnit)
   }
 }
+// The checker records a type at a constructor's pattern only when it says its
+// type.
+fn lower_at(cx: Cx, q: Sp(Pattern)) -> CPat {
+  match q {
+    Sp(PCtor(n, args), a, b) -> match cx { Cx(tab, _, _, _, _) -> match lookup(tab, a, b) {
+      Yes(TFn(Cons(st, Nil), _, TCon(m, xs))) -> QGadt(st, TCon(m, xs), lower_pat(cx, PCtor(n, args)))
+      _ -> lower_pat(cx, PCtor(n, args))
+    } }
+    Sp(p, _, _) -> lower_pat(cx, p)
+  }
+}
 fn lower_pats(cx: Cx, ps: List(Sp(Pattern))) -> List(CPat) {
-  match ps { Nil -> Nil  Cons(Sp(p, _, _), rest) -> Cons(lower_pat(cx, p), lower_pats(cx, rest)) }
+  match ps { Nil -> Nil  Cons(q, rest) -> Cons(lower_at(cx, q), lower_pats(cx, rest)) }
 }
 fn lower_arms(cx: Cx, locals: List(String), arms: List(Sp(MatchArm))) -> Low(List(CArm)) {
   match arms {
     Nil -> Ok(Nil)
-    Cons(Sp(MatchArm(Sp(p, _, _), body), _, _), rest) -> if !built_only(cx) && !pat_plain(p) { Refused(unsupported("a character Debug escapes")) } else { match expr(cx, pat_names(p, locals), body) {
+    Cons(Sp(MatchArm(Sp(p, pa, pb), body), _, _), rest) -> if !built_only(cx) && !pat_plain(p) { Refused(unsupported("a character Debug escapes")) } else { match expr(cx, pat_names(p, locals), body) {
       Refused(w) -> Refused(w)
-      Ok(be) -> match lower_arms(cx, locals, rest) { Refused(w) -> Refused(w)  Ok(more) -> Ok(Cons(CArm(lower_pat(cx, p), be), more)) }
+      Ok(be) -> match lower_arms(cx, locals, rest) { Refused(w) -> Refused(w)  Ok(more) -> Ok(Cons(CArm(lower_at(cx, Sp(p, pa, pb)), be), more)) }
     } }
   }
 }
@@ -641,6 +696,7 @@ fn pexprs(p: P, xs: List(CExpr)) -> P {
 }
 fn ppat(p: P, q: CPat) -> P {
   match q {
+    QGadt(_, _, q2) -> ppat(p, q2)
     QWild -> push(p, "_")
     QVar(n) -> push(p, n)
     QCtor(n, Nil) -> push(p, n)

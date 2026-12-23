@@ -1,0 +1,7 @@
+// A type known in one arm only may not leave it
+// (spec 2026-12-24-elya-gadts G4).
+type P(a, b) { P(a, b) }
+type L(a) { N, C(a, L(a)) }
+type E(a) { I(Int) -> E(Int), T(E(x), E(y)) -> E(P(x, y)) }
+fn own(e: E(a)) -> Int { let q = match e { T(x, _) -> C(x, N)  _ -> N }  1 }
+pub fn main() -> Int { own(I(1)) }

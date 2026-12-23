@@ -192,16 +192,39 @@ fn names(ps: List(CParam), acc: List(String)) -> List(String) {
   match ps { Nil -> acc  Cons(CParam(n, _), rest) -> names(rest, Cons(n, acc)) }
 }
 fn pat_names(p: CPat, acc: List(String)) -> List(String) {
-  match p { QVar(n) -> Cons(n, acc)  QCtor(_, args) -> pats_names(args, acc)  _ -> acc }
+  match p { QGadt(_, _, q) -> pat_names(q, acc)  QVar(n) -> Cons(n, acc)  QCtor(_, args) -> pats_names(args, acc)  _ -> acc }
 }
 fn pats_names(ps: List(CPat), acc: List(String)) -> List(String) {
   match ps { Nil -> acc  Cons(p, rest) -> pats_names(rest, pat_names(p, acc)) }
 }
+// A constructor that says its type, at this copy's types (spec
+// 2026-12-24-elya-gadts G6): its own variables are what the type taken apart
+// has there; where the two differ, the arm is for other types.
+type MPat { MNever, MPat(CPat, List(MSub)) }
+fn mpat(ss: List(MSub), p: CPat) -> MPat {
+  match p {
+    QGadt(st, r, q) -> {
+      let t = at(ss, st)
+      let ss2 = match_ty(r, t, ss)
+      if key_of(at(ss2, r)) == key_of(t) { mpat(ss2, q) } else { MNever }
+    }
+    QCtor(n, ps) -> match mpats(ss, ps, Nil) { MPats(qs, ss2) -> MPat(QCtor(n, qs), ss2)  MPatsNever -> MNever }
+    _ -> MPat(p, ss)
+  }
+}
+type MPats { MPatsNever, MPats(List(CPat), List(MSub)) }
+fn mpats(ss: List(MSub), ps: List(CPat), acc: List(CPat)) -> MPats {
+  match ps { Nil -> MPats(rev(acc), ss)  Cons(p, rest) -> match mpat(ss, p) { MNever -> MPatsNever  MPat(q, ss2) -> mpats(ss2, rest, Cons(q, acc)) } }
+}
 fn marms(st: MState, ss: List(MSub), locals: List(String), arms: List(CArm)) -> MR(List(CArm)) {
   match arms {
     Nil -> MR(Nil, st)
-    Cons(CArm(p, b), rest) -> match mexpr(st, ss, pat_names(p, locals), b) {
-      MR(b2, st2) -> match marms(st2, ss, locals, rest) { MR(more, st3) -> MR(Cons(CArm(p, b2), more), st3) }
+    Cons(CArm(p, b), rest) -> match mpat(ss, p) {
+      // An arm that this copy's types never reach is not in it.
+      MNever -> marms(st, ss, locals, rest)
+      MPat(q, ss2) -> match mexpr(st, ss2, pat_names(q, locals), b) {
+        MR(b2, st2) -> match marms(st2, ss, locals, rest) { MR(more, st3) -> MR(Cons(CArm(q, b2), more), st3) }
+      }
     }
   }
 }

@@ -1,0 +1,8 @@
+// A linear value used twice is found through functions that call each other
+// (spec 2026-12-24-elya-gadts).
+type P(a, b) { P(a, b) }
+type E(a) { I(Int) -> E(Int), A(Array(Int)) -> E(Array(Int)), D(E(a)) -> E(P(a, a)), L(E(a)) }
+fn two(e: E(a), x: a) -> Int { match e { I(n) -> n  L(d) -> other(d, x)  _ -> 0 } }
+fn other(e: E(a), x: a) -> Int { match e { L(d) -> dup(P(x, x)) + two(d, x)  _ -> 0 } }
+fn dup(p: P(b, b)) -> Int { 1 }
+pub fn main() -> Int { two(L(A(array.new())), array.new()) }

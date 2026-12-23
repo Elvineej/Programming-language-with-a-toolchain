@@ -482,11 +482,13 @@ fn g_inst(args: List(Ty), t: Ty) -> Ty {
   }
 }
 fn g_insts(args: List(Ty), ts: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(g_inst(args, t), g_insts(args, rest)) } }
+fn says_insts(args: List(Ty), fs: List(Ty)) -> List(Ty) { match fs { Cons(TCon("$Is", _), _) -> match core.ctor_at(args, fs) { CNever -> Nil  CFields(ts) -> ts }  _ -> g_insts(args, fs) } }
+fn never(args: List(Ty), fs: List(Ty)) -> Bool { match fs { Cons(TCon("$Is", _), _) -> match core.ctor_at(args, fs) { CNever -> True  _ -> False }  _ -> False } }
 fn nth_ty(ts: List(Ty), i: Int) -> Ty { match ts { Nil -> TB(4)  Cons(t, rest) -> if i == 0 { t } else { nth_ty(rest, i - 1) } } }
 fn generic_of(gs: List(CGeneric), n: String) -> ZGenT { match gs { Nil -> ZNoGen  Cons(CGeneric(m, k, cs), rest) -> if m == n { ZIsGen(cs) } else { generic_of(rest, n) } } }
 type ZGenT { ZIsGen(List(CCtor)), ZNoGen }
 fn ctor_fields(cs: List(CCtor), c: String, args: List(Ty)) -> List(Ty) {
-  match cs { Nil -> Nil  Cons(CCtor(m, fs), rest) -> if m == c { g_insts(args, fs) } else { ctor_fields(rest, c, args) } }
+  match cs { Nil -> Nil  Cons(CCtor(m, fs), rest) -> if m == c { says_insts(args, fs) } else { ctor_fields(rest, c, args) } }
 }
 fn ground_fields(ts: List(CType), n: String, c: String) -> ZFields {
   match ts { Nil -> ZNoFields  Cons(CType(m, cs), rest) -> if m == n { ground_ctor(cs, c) } else { ground_fields(rest, n, c) } }
@@ -637,10 +639,10 @@ type ZArms { ZArms(List(CArm), ZAd) }
 fn coercion_arms(ad: ZAd, fname: String, cs: List(CCtor), from: Ty, to: Ty, a: Int, b: Int, acc: List(CArm)) -> ZArms {
   match cs {
     Nil -> ZArms(rev_arms(acc, Nil), ad)
-    Cons(CCtor(c, fs), rest) -> {
-      let fa = g_insts(targs(from), fs)
-      let fb = g_insts(targs(to), fs)
-      let names = field_names(fname <> "." <> c <> ".", 0, len_tys(fs, 0))
+    Cons(CCtor(c, fs), rest) -> if never(targs(from), fs) || never(targs(to), fs) { coercion_arms(ad, fname, rest, from, to, a, b, acc) } else {
+      let fa = says_insts(targs(from), fs)
+      let fb = says_insts(targs(to), fs)
+      let names = field_names(fname <> "." <> c <> ".", 0, len_tys(fa, 0))
       match coerce_fields(ad, names, fa, fb, a, b, Nil) {
         ZFs(fields, ad2) -> coercion_arms(ad2, fname, rest, from, to, a, b, Cons(CArm(QCtor(c, var_pats(names)), CExpr(a, b, to, KCtor(c, fields))), acc))
       }

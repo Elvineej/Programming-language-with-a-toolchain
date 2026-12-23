@@ -149,7 +149,7 @@ fn made(o: Opts, quiet: Bool, dump: Bool, check: Bool) -> Made {
         match check.check_parts_full(m, size, grants, !dump, !check) {
           Parts(itext, ibad, atext, abad, gtext, gbad, recs) -> if ibad { show(itext, files, dump)
             Made(1, "") } else {
-            match exhaust.diagnostics_full(m, !dump) {
+            match exhaust.diagnostics_with(m, recs, !dump) {
               Exhausted(etext, ebad) -> {
                 let all = itext <> etext <> atext <> gtext
                 let held = if quiet && !(ebad || abad || gbad) { shown(all, files, dump) } else {
@@ -281,11 +281,11 @@ fn dump(c: String, full: Bool, file: String) -> Int {
       if c == "affine" { say(affine.affine_dump(m, size))
         0 } else {
       match check.check_parts_full(m, size, grants, full, False) {
-        Parts(itext, ibad, atext, abad, gtext, gbad, _) -> {
+        Parts(itext, ibad, atext, abad, gtext, gbad, recs) -> {
           // `core`: the front end's errors (not its warnings), in its order,
           // stop it, as Rust's `core --dump` (exhaustiveness only after
           // inference without errors).
-          let etext = if ibad { "" } else { match exhaust.diagnostics_full(m, False) { Exhausted(t, _) -> t } }
+          let etext = if ibad { "" } else { match exhaust.diagnostics_with(m, recs, False) { Exhausted(t, _) -> t } }
           let errs = error_lines(itext <> etext <> atext <> gtext, 0, 0)
           if string.length(errs) > 0 { say(errs)
             1 } else {
@@ -310,8 +310,8 @@ fn check_dump(m: Module, size: Int, bad: Bool, rtext: String, grants: F6Grants, 
     1 } else {
     say(check.check_dump_full(m, size, grants, full))
     match check.check_parts_full(m, size, grants, full, False) {
-      Parts(_, ibad, _, abad, _, gbad, _) -> {
-        let ebad = if ibad { False } else { match exhaust.diagnostics_full(m, False) { Exhausted(_, b) -> b } }
+      Parts(_, ibad, _, abad, _, gbad, recs) -> {
+        let ebad = if ibad { False } else { match exhaust.diagnostics_with(m, recs, False) { Exhausted(_, b) -> b } }
         if bad || ibad || abad || gbad || ebad { 1 } else { 0 }
       }
     }

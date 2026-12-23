@@ -32,7 +32,8 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   2026-12-23-elya-argument-area), vectors too (2026-12-23-elya-vector-registers). Square
   roots are the processor's instruction, the runtime's bits (2026-12-23-elya-vector-more).
 - **Rank-N** (spec 2026-12-23-elya-rank-n): `f: forall a. fn(a) -> a`, by copies (`selfhost/rank.elya`).
-  Next: GADTs.
+- **GADTs** (spec 2026-12-24-elya-gadts): `Num(Int) -> Expr(Int)`; an arm binds rigid variables until
+  it ends (check.elya, `gd_*`), exhaustiveness reads types. Next: refinement types.
 - **Existential types** (spec 2026-12-23-elya-existential-types): `type Drawable = any(Area, Show)`,
   expanded after linking (`selfhost/exists.elya`) into closures and instances.
 - **Must types** (spec 2026-12-23-elya-must-types): `must type File`, used on every path

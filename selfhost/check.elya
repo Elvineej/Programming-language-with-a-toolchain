@@ -1347,7 +1347,7 @@ fn add_labs(s: St, amb: Int, ls: List(Lab)) -> R(List(Lab)) {
 fn head(s: St, t: Ty) -> R(Ty) {
   match t {
     TVar(v) -> match bound(s, v) {
-      R(b, s2) -> match b { TNone -> R(t, s2)  _ -> head(s2, b) }
+      R(b, s2) -> match b { TNone -> R(t, s2)  TCon("$rigid", xs) -> match xs { Cons(x, _) -> head(s2, x)  Nil -> R(t, s2) }  _ -> head(s2, b) }
     }
     // Higher kinds (spec 2026-12-19-elya-higher-kinds K2): `f(a)` with `f`
     // now a constructor is that constructor applied: `List` and `(Int)`
@@ -1464,8 +1464,9 @@ fn lower_levels(s: St, t: Ty, lvl: Int) -> St {
 
 fn bind(s: St, v: Int, t: Ty, start: Int, end: Int) -> St {
   match t {
-    TVar(u) -> if u == v { s } else { bind_checked(s, v, t, start, end) }
-    _ -> bind_checked(s, v, t, start, end)
+    TVar(u) -> if u == v { s } else { match is_rigid(s, v) { R(r, s2) -> if !r { bind_checked(s2, v, t, start, end) } else {
+      match is_rigid(s2, u) { R(r2, s3) -> if r2 { mismatch(s3, TVar(v), t, start, end) } else { bind_checked(s3, u, TVar(v), start, end) } } } } }
+    _ -> match is_rigid(s, v) { R(r, s2) -> if r { mismatch(s2, TVar(v), t, start, end) } else { bind_checked(s2, v, t, start, end) } }
   }
 }
 fn bind_checked(s: St, v: Int, t: Ty, start: Int, end: Int) -> St {
@@ -1491,7 +1492,10 @@ fn bind_checked(s: St, v: Int, t: Ty, start: Int, end: Int) -> St {
 
 fn unify(s: St, a: Ty, b: Ty, start: Int, end: Int) -> St {
   match head(s, a) {
-    R(x, s1) -> match head(s1, b) { R(y, s2) -> unify_heads(s2, x, y, start, end) }
+    R(x, s1) -> match head(s1, b) { R(y, s2) -> match x {
+      TVar(v) -> match b { TVar(_) -> unify_soft(s2, v, x, y, b, True, start, end)  _ -> unify_heads(s2, x, y, start, end) }
+      _ -> match y { TVar(w) -> match a { TVar(_) -> unify_soft(s2, w, x, y, a, False, start, end)  _ -> unify_heads(s2, x, y, start, end) }  _ -> unify_heads(s2, x, y, start, end) }
+    } }
   }
 }
 // The label names both types as they stand now, each printed alone
@@ -1500,8 +1504,9 @@ fn mismatch(s: St, x: Ty, y: Ty, start: Int, end: Int) -> St {
   match resolve(s, x) {
     R(rx, s1) -> match resolve(s1, y) {
       R(ry, s2) -> match show(rx, Names(Nil, 0)) {
-        Shown(a, _) -> match show(ry, Names(Nil, 0)) {
-          Shown(b, _) -> diag_l(s2, "E0400", "type mismatch", start, end, "expected `" <> a <> "`, found `" <> b <> "`")
+        Shown(a, ns) -> match show(ry, Names(Nil, 0)) {
+          // Two that look alike are told apart by going on with the names.
+          Shown(b0, _) -> { let b = if b0 == a { match show(ry, ns) { Shown(t, _) -> t } } else { b0 } diag_l(s2, "E0400", "type mismatch", start, end, "expected `" <> a <> "`, found `" <> b <> "`") }
         }
       }
     }
@@ -1518,7 +1523,7 @@ fn u_exp(k: String) -> Int { if string.length(k) > 0 && string.byte_at(k, 0) == 
 fn u_factors(s: St, t: Ty, k: Int, acc: List(UF)) -> R(List(UF)) {
   match t {
     TCon("$u", fs) -> u_factors_list(s, fs, k, acc)
-    TVar(v) -> match bound(s, v) { R(b, s2) -> match b { TNone -> R(u_add(acc, t, k), s2)  _ -> u_factors(s2, b, k, acc) } }
+    TVar(v) -> match bound(s, v) { R(b, s2) -> match b { TNone -> R(u_add(acc, t, k), s2)  TCon("$rigid", xs) -> match xs { Cons(x, _) -> u_factors(s2, x, k, acc)  Nil -> R(u_add(acc, t, k), s2) }  _ -> u_factors(s2, b, k, acc) } }
     _ -> R(u_add(acc, t, k), s)
   }
 }
@@ -1676,6 +1681,21 @@ fn a_unit_not_type(s: St, start: Int, end: Int) -> R(Ty) {
 }
 fn quantity(r: R(Ty)) -> R(Ty) { match r { R(u, s) -> match u { TErr -> R(TErr, s)  _ -> head(s, TCon("$Q", Cons(u, Nil))) } } }
 
+// A variable still to be found, against a type a `match` arm knows for the
+// name `t`: it is that name, not what the arm knows (spec
+// 2026-12-24-elya-gadts G4), so other arms find it so too.
+fn unify_soft(s: St, v: Int, x: Ty, y: Ty, t: Ty, first: Bool, start: Int, end: Int) -> St {
+  match soft(s, t) {
+    R(TVar(w), s2) -> if w == v { s2 } else { match bound(s2, w) { R(TNone, s3) -> unify_heads(s3, x, y, start, end)  R(_, s3) -> match bound(s3, v) {
+      R(TNone, s4) -> bind(s4, v, TVar(w), start, end)
+      R(_, s4) -> unify_heads(s4, x, y, start, end)
+    } } }
+    R(_, s2) -> unify_heads(s2, x, y, start, end)
+  }
+}
+fn soft(s: St, t: Ty) -> R(Ty) {
+  match t { TVar(v) -> match bound(s, v) { R(b, s2) -> match b { TNone -> R(t, s2)  TCon("$rigid", _) -> R(t, s2)  _ -> soft(s2, b) } }  _ -> R(t, s) }
+}
 fn unify_heads(s: St, x: Ty, y: Ty, start: Int, end: Int) -> St {
   if is_unit_ty(x) || is_unit_ty(y) { match x { TErr -> s  _ -> match y { TErr -> s  _ -> unify_units(s, x, y, x, y, start, end) } } } else {
   match x {
@@ -1687,7 +1707,7 @@ fn unify_heads(s: St, x: Ty, y: Ty, start: Int, end: Int) -> St {
     }
     _ -> match y {
       TErr -> s
-      TVar(b) -> bind(s, b, x, start, end)
+      TVar(b) -> match is_rigid(s, b) { R(r, s2) -> if r { mismatch(s2, x, y, start, end) } else { bind(s2, b, x, start, end) } }
       _ -> if (is_quantity(x) || is_quantity(y)) && (match x { TB(1) -> True  _ -> is_quantity(x) }) && (match y { TB(1) -> True  _ -> is_quantity(y) }) {
         unify_units(s, u_of(x), u_of(y), x, y, start, end)
       } else { unify_rigid(s, x, y, start, end) }
@@ -1803,10 +1823,13 @@ fn instantiate_at(s: St, sc: Scheme, a: Int, b: Int) -> R(Ty) {
     }
   }
 }
-fn instantiate_with(s: St, vars: List(Int), rvars: List(Int), t: Ty, a: Int, b: Int) -> R(Ty) {
+fn instantiate_with(s: St, vars: List(Int), rvars0: List(Int), t: Ty, a: Int, b: Int) -> R(Ty) {
+  // A function in its own group (`gd_scheme`): no rows, its use noted.
+  let own = match rvars0 { Cons(r, _) -> r < 0  Nil -> False }
+  let rvars = if own { Nil } else { rvars0 }
   match fresh_map(s, vars, Nil) {
     R(m, s2) -> match fresh_rmap(s2, rvars, Nil) {
-      R(rm, s3) -> R(subst(t, m, rm), copy_holds(copy_dups(generic_sites(s3, rvars, rm, t, a, b), m, a, b), rvars, m, rm, a, b))
+      R(rm, s3) -> R(subst(t, m, rm), copy_holds(copy_dups(generic_sites(if own { gd_used(s3, m, a, b) } else { s3 }, rvars, rm, t, a, b), m, a, b), rvars, m, rm, a, b))
     }
   }
 }
@@ -2833,6 +2856,7 @@ fn type_decls(s: St, decls: List(Sp(Decl)), env: List(Entry)) -> R(List(Entry)) 
 fn ctors(s: St, vs: List(Sp(VariantDecl)), result: Ty, vars: List(Int), rvs: List(Int), cx: DeclCx, env: List(Entry)) -> R(List(Entry)) {
   match vs {
     Nil -> R(env, s)
+    Cons(Sp(VariantDecl(cname, Cons(Sp(TypeAnn("$Is", Cons(res, _), _), _, _), fields)), a, b), rest) -> match gd_ctor(s, cname, res, fields, result, vars, rvs, cx, env, a, b) { R(env2, s2) -> ctors(s2, rest, result, vars, rvs, cx, env2) }
     Cons(Sp(VariantDecl(cname, fields), _, _), rest) -> match elaborate_adt_list(add_ctor(s, cname, len(fields)), fields, cx, Nil) {
       R(fts, s1) -> {
         let s2 = add_adt_fields(s1, result, vars, fts)
@@ -2866,9 +2890,9 @@ fn infer_stmts(s: St, stmts: List(Sp(Stmt)), env: List(Entry), amb: Int) -> R(Li
     Nil -> R(env, s)
     Cons(st, rest) -> match st {
       Sp(SExpr(e), _, _) -> match infer_expr(s, e, env, amb) { R(_, s2) -> infer_stmts(s2, rest, env, amb) }
-      Sp(SLet(name, ann, value), _, _) -> match infer_expr(add_level(s, 1), value, env, amb) {
+      Sp(SLet(name, ann, value), _, _) -> match (if gd_let(ann, value, env) { match ann { Yes(x) -> match elaborate(add_level(s, 1), x, True) { R(t, s1) -> R(t, gd_want(s1, value, env, amb, t)) }  No -> R(TErr, s) } } else { infer_expr(add_level(s, 1), value, env, amb) }) {
         R(t, s2) -> {
-          let s3 = add_level(check_ann(s2, ann, t, True), 0 - 1)
+          let s3 = add_level(if gd_let(ann, value, env) { s2 } else { check_ann(s2, ann, t, True) }, 0 - 1)
           match let_scheme(s3, value, t) { R(sc, s4) -> match value { Sp(_, va, vb) -> infer_stmts(note_binder(s4, va, vb, name, sc), rest, Cons(Entry(name, sc), env), amb) } }
         }
       }
@@ -2990,7 +3014,7 @@ fn infer_inner(s: St, node: Expr, start: Int, end: Int, env: List(Entry), amb: I
       R(st, s2) -> match fresh(s2) {
         R(result, s3) -> {
           let s4 = match arms { Nil -> match x { Sp(_, xs, xe) -> check_empty_match(s3, st, xs, xe) }  _ -> s3 }
-          R(result, infer_arms(s4, arms, st, result, env, amb))
+          R(result, infer_arms(gd_note(s4, env, st, start, end), arms, st, result, env, amb, False))
         }
       }
     }
@@ -3000,13 +3024,13 @@ fn infer_inner(s: St, node: Expr, start: Int, end: Int, env: List(Entry), amb: I
     ELambda(params, body) -> infer_lambda(s, params, body, env)
   }
 }
-fn infer_arms(s: St, arms: List(Sp(MatchArm)), st: Ty, result: Ty, env: List(Entry), amb: Int) -> St {
+fn infer_arms(s: St, arms: List(Sp(MatchArm)), st: Ty, result: Ty, env: List(Entry), amb: Int, want: Bool) -> St {
   match arms {
     Nil -> s
-    Cons(Sp(MatchArm(pat, body), _, _), rest) -> match check_pattern(s, pat, st, env, Cons(scope_mark(), env)) {
-      R(env2, s2) -> match infer_expr(note_pat(s2, pat, env2), body, env2, amb) {
-        R(bt, s3) -> match body { Sp(_, bs, be) -> infer_arms(unify(s3, bt, result, bs, be), rest, st, result, env, amb) }
-      }
+    Cons(Sp(MatchArm(pat, body), a, b), rest) -> match check_pattern(s, pat, st, env, Cons(scope_mark(), env)) {
+      R(env2, s2) -> if want { infer_arms(gd_undo(gd_want(note_pat(s2, pat, env2), body, env2, amb, result), env2, a, b), rest, st, result, env, amb, want) } else { match infer_expr(note_pat(s2, pat, env2), body, env2, amb) {
+        R(bt, s3) -> match body { Sp(_, bs, be) -> infer_arms(gd_undo(unify(s3, bt, result, bs, be), env2, a, b), rest, st, result, env, amb, want) }
+      } }
     }
   }
 }
@@ -3028,7 +3052,7 @@ fn check_pattern(s: St, pat: Sp(Pattern), expected: Ty, env: List(Entry), acc: L
           No -> R(acc, s)
           Yes(_) -> R(acc, diag_lh(s, "E0444", "`" <> name <> "` cannot be taken apart", start, end, "what type it holds is not known here", "a `" <> name <> "` has its classes' methods and nothing else: call one, or add one to a class that says what this needs"))
         }
-        Yes(sc) -> match instantiate(s, sc) {
+        Yes(sc) -> if gd_says(sc) { gd_pattern(s, sc, name, args, expected, env, acc, start, end) } else { match instantiate(s, sc) {
           R(t, s2) -> {
             let fields = match t { TFn(fs, _, _) -> fs  _ -> Nil }
             let result = match t { TFn(_, _, r) -> r  _ -> t }
@@ -3040,7 +3064,7 @@ fn check_pattern(s: St, pat: Sp(Pattern), expected: Ty, env: List(Entry), acc: L
             } else { s3 }
             check_fields(s4, args, fields, env, acc)
           }
-        }
+        } }
       }
     }
   }
@@ -4558,7 +4582,7 @@ fn group(s: St, fns: List(FnInfo), g: List(Int), env: List(Entry)) -> R(Out) {
         R(Gx(incl, mincl, ptys, regions, deferred, _, _), s3) -> {
           let s4 = set_gx(s3, Gx(incl, mincl, ptys, regions, deferred, mem_params(ms, Nil), mem_ambs(ms, Nil)))
           match bodies(s4, fns, ms, env2, Nil) {
-            R(ms2, s5) -> schemes_of(close_group(s5, fns, ms2), fns, ms2, env2, Nil)
+            R(ms2, s5) -> schemes_of(gd_again(close_group(s5, fns, ms2), env), fns, ms2, env2, Nil)
           }
         }
       }
@@ -4577,7 +4601,7 @@ fn members_list(s: St, fns: List(FnInfo), g: List(Int), env: List(Entry), acc: L
   match g {
     Nil -> R(MemsEnv(acc, env), s)
     Cons(i, rest) -> match nth_fn(fns, i) {
-      FnInfo(name, ds, de, params, ret, _, declared) -> match fresh_list(s, len(params), Nil) {
+      FnInfo(name, ds, de, params, ret, body, declared) -> match fresh_list(s, len(params), Nil) {
         R(ps, s2) -> match fresh_row(s2) {
           R(amb, s2b) -> match fresh(s2b) {
             R(result, s3) -> {
@@ -4587,7 +4611,7 @@ fn members_list(s: St, fns: List(FnInfo), g: List(Int), env: List(Entry), acc: L
               match declared_label_args(s4a, declared) {
                 R(dl, s4) -> match ann_vars(s4) {
                   R(avs, s4b) -> match ann_rows(s4b) {
-                    R(ar, s5) -> members_list(record(s5, ds, de, ft), fns, rest, Cons(Entry(name, Scheme(Nil, Nil, ft)), env), Cons(Mem(i, ps, amb, result, avs, ar, dl), acc))
+                    R(ar, s5) -> match gd_scheme(s5, params, ret, body, ft, env) { R(sc, s5) -> members_list(record(s5, ds, de, ft), fns, rest, Cons(Entry(name, sc), env), Cons(Mem(i, ps, amb, result, avs, ar, dl), acc)) }
                   }
                 }
               }
@@ -4754,9 +4778,9 @@ fn bodies(s: St, fns: List(FnInfo), ms: List(Mem), env: List(Entry), acc: List(M
   match ms {
     Nil -> R(rev(acc), set_ann_rows(s, Nil))
     Cons(Mem(i, ps, amb, result, avs, ar, dl), rest) -> match nth_fn(fns, i) {
-      FnInfo(_, _, _, params, _, body, _) -> match bind_params(set_ann_rows(set_ann_vars(s, avs), ar), params, ps, Cons(scope_mark(), env)) {
+      FnInfo(_, _, _, params, ret, body, _) -> match bind_params(set_ann_rows(set_ann_vars(s, avs), ar), params, ps, Cons(scope_mark(), env)) {
         R(benv, s2) -> match body {
-          Sp(b, bs, be) -> match infer_block(set_param_tys(s2, ps), b, benv, amb) {
+          Sp(b, bs, be) -> match (if (match ret { No -> False  _ -> True }) && gd_on(env) { R(result, gd_want_block(set_param_tys(s2, ps), b, benv, amb, result, bs, be)) } else { infer_block(set_param_tys(s2, ps), b, benv, amb) }) {
             R(bt, s3) -> match ann_rows(unify(set_param_tys(s3, Nil), result, bt, bs, be)) {
               R(ar2, s4) -> bodies(s4, fns, rest, env, Cons(Mem(i, ps, amb, result, avs, ar2, dl), acc))
             }
@@ -5418,8 +5442,8 @@ fn infer_module(m: Module, size: Int) -> Ran {
       let st0 = St(array.new(), array.new(), 0, Nil, Nil, Ctx(Nil, known, Nil, Nil, Nil, decl_kinds(decls)), Rows(array.new(), array.new(), array.new(), Pend(Nil, Nil, 0, 0)), Gx(Nil, Nil, Nil, Nil, Nil, Nil, Nil), Eqs(Nil, Nil, Nil), Hx(Nil, Nil, 0, Nil, Nil, Nil, Nil, Gn(0, Nil, Nil), af0))
       let st1 = set_hx(st0, Hx(Nil, Nil, 0, Nil, effect_names(decls, Nil), Nil, multi_names(decls, Nil), Gn(0, Nil, Nil), af0))
       let declared = match type_decls(st1, decls, Nil) { R(env0, s0) -> R(env0, effect_decls(s0, decls)) }
-      match match declared { R(env0, s0) -> groups(s0, fns, order, env0, Nil) } {
-        R(Out(env, lines), s) -> Ran(lines, env, s)
+      match match declared { R(env0, s0) -> groups(s0, fns, order, if gd_decls(decls) { Cons(Entry("$gadts", Scheme(Nil, Nil, TErr)), env0) } else { env0 }, Nil) } {
+        R(Out(env, lines), s) -> Ran(lines, env, gd_escapes(s, gd_decls(decls)))
       }
     }
   }
@@ -5516,7 +5540,7 @@ pub fn check_parts_full(m: Module, size: Int, grants: F6Grants, full: Bool, keep
           let ds0 = at_source(ds0, made)
           Parts(buffer.finish(dump_diags_with(rev(ds0), buffer.new(), full)), ibad, buffer.finish(dump_diags_with(affine, buffer.new(), full)), any_error(affine),
             buffer.finish(dump_diags_with(gds, buffer.new(), full)), any_error(gds),
-            if keep && !ibad { match typed_of(St(sub, lv, cur, Nil, rs, cx, rw, gx, eq, Hx(h1, h2, h3, h4, h5, h6, h7, h8, Af(a1, a2, a3, a4, a5, Nil, a7)))) { Typed(recs, _) -> recs } } else { Nil })
+            if (keep || has_gadt(m)) && !ibad { match typed_of(St(sub, lv, cur, Nil, rs, cx, rw, gx, eq, Hx(h1, h2, h3, h4, h5, h6, h7, h8, Af(a1, a2, a3, a4, a5, Nil, a7)))) { Typed(recs, _) -> recs } } else { Nil })
         }
       }
     }
@@ -6551,3 +6575,341 @@ fn f6_pass(m: Module, s: St, env: List(Entry), grants: F6Grants) -> F6Diags {
     }
   }
 }
+
+// ---- Constructors that say their type (spec 2026-12-24-elya-gadts) -------------
+//
+// `Num(Int) -> Expr(Int)`: the parser gives such a constructor a first field
+// `$Is(Expr(Int))`, taken off here; its scheme says the rest. In a function
+// whose types are all written, a type variable is bound to `$rigid`, a
+// variable that no unification binds; taking such a constructor apart may
+// bind it to `$rigid(t)` for the arm (`gd_given`), and `head` reads through.
+fn gd_rigid_ty() -> Ty { TCon("$rigid", Nil) }
+fn is_rigid(s: St, v: Int) -> R(Bool) {
+  match bound(s, v) { R(b, s2) -> R(match b { TCon(n, _) -> n == "$rigid"  _ -> False }, s2) }
+}
+// Whether the module declares any: such modules only pay for the rest.
+pub fn has_gadt(m: Module) -> Bool { match m { Module(_, ds) -> gd_decls(ds) } }
+fn gd_decls(ds: List(Sp(Decl))) -> Bool {
+  match ds { Nil -> False  Cons(Sp(DType(_, _, _, vs), _, _), rest) -> gd_variants(vs) || gd_decls(rest)  Cons(_, rest) -> gd_decls(rest) }
+}
+fn gd_variants(vs: List(Sp(VariantDecl))) -> Bool {
+  match vs { Nil -> False  Cons(Sp(VariantDecl(_, Cons(Sp(TypeAnn("$Is", _, _), _, _), _)), _, _), _) -> True  Cons(_, rest) -> gd_variants(rest) }
+}
+fn gd_on(env: List(Entry)) -> Bool { match lookup(env, "$gadts") { No -> False  Yes(_) -> True } }
+
+// The declaration's side: the constructor's variables are the names in its
+// type, its own; every name in its fields is one of them (else what a value
+// holds could not be told from its type).
+fn gd_ctor(s: St, cname: String, res: Sp(TypeAnn), fields: List(Sp(TypeAnn)), result: Ty, vars: List(Int), rvs: List(Int), cx: DeclCx, env: List(Entry), a: Int, b: Int) -> R(List(Entry)) {
+  match cx { DeclCx(decl, _, _, eff) -> {
+    let own = gd_names(Cons(res, Nil), Nil)
+    let s1 = add_ctor(s, cname, len(fields))
+    let bad = match res { Sp(TypeAnn(n, args, _), ra, rb) ->
+      if n != decl { GBad(ra, rb, "`" <> cname <> "` is a constructor of `" <> packed_name(decl) <> "`, and this is another type", "a `" <> packed_name(decl) <> "` here") } else {
+      if vars == Nil { GBad(ra, rb, "`" <> packed_name(decl) <> "` has no parameters, so there is nothing to say", "leave this out") } else {
+      if rvs != Nil { GBad(ra, rb, "`" <> packed_name(decl) <> "` has a row parameter, so its constructors cannot say their type", "leave this out") } else {
+        match gd_stray(fields, own) { No -> GFine  Yes(Sp(n, x, y)) -> GBad(x, y, "`" <> n <> "` is not in the type `" <> cname <> "` makes", "the type after `->` must name it, or what the constructor holds could not be known") }
+      } } }
+    }
+    match bad {
+      GBad(x, y, w, l) -> R(Cons(Entry(cname, Scheme(vars, rvs, result)), env), diag_l(s1, "E0446", w, x, y, l))
+      GFine -> match gd_fresh(s1, own, Nil) { R(pe, s2) -> {
+        let cx2 = DeclCx(decl, pe, Nil, eff)
+        match elaborate_adt(s2, res, cx2) { R(rt, s3) -> match elaborate_adt_list(s3, fields, cx2, Nil) { R(fts, s4) -> {
+          let ids = free_vars(rt, Nil)
+          let rargs = match rt { TCon(_, xs) -> xs  _ -> Nil }
+          // Equality and the like read a field through the declaration's
+          // parameters: a variable stands there as the parameter it is in.
+          let s5 = add_adt_fields(s4, result, vars, subst_list(fts, gd_params(ids, rargs, vars, Nil), Nil, Nil))
+          R(Cons(Entry(cname, Scheme(ids, Nil, match fts { Nil -> rt  _ -> TFn(fts, pure_row(), rt) })), env), s5)
+        } } }
+      } }
+    }
+  } }
+}
+type GBad { GFine, GBad(Int, Int, String, String) }
+fn gd_fresh(s: St, ns: List(String), acc: List(Named)) -> R(List(Named)) {
+  match ns { Nil -> R(acc, s)  Cons(n, rest) -> match fresh(s) { R(t, s2) -> gd_fresh(s2, rest, Cons(Named(n, t), acc)) } }
+}
+fn gd_names(xs: List(Sp(TypeAnn)), acc: List(String)) -> List(String) {
+  match xs { Nil -> acc  Cons(Sp(TypeAnn(n, args, _), _, _), rest) -> gd_names(rest, gd_names(args, if is_lower(n) && n != "fn" && !has_str(acc, n) { Cons(n, acc) } else { acc })) }
+}
+fn gd_stray(xs: List(Sp(TypeAnn)), own: List(String)) -> Maybe(Sp(String)) {
+  match xs {
+    Nil -> No
+    Cons(Sp(TypeAnn(n, args, _), a, b), rest) -> if is_lower(n) && n != "fn" && !has_str(own, n) { Yes(Sp(n, a, b)) } else {
+      match gd_stray(args, own) { No -> gd_stray(rest, own)  Yes(x) -> Yes(x) } }
+  }
+}
+fn gd_params(ids: List(Int), rargs: List(Ty), vars: List(Int), acc: List(Pair)) -> List(Pair) {
+  match ids { Nil -> acc  Cons(v, rest) -> gd_params(rest, rargs, vars, Cons(Pair(v, gd_param(v, rargs, vars)), acc)) }
+}
+fn gd_param(v: Int, rargs: List(Ty), vars: List(Int)) -> Ty {
+  match rargs { Nil -> TVar(v)  Cons(t, rest) -> match vars { Nil -> TVar(v)  Cons(p, prest) -> if occurs(v, t) { TVar(p) } else { gd_param(v, rest, prest) } } }
+}
+
+// Whether a constructor's scheme says more than `T(a, b, ..)`.
+fn gd_says(sc: Scheme) -> Bool {
+  match sc { Scheme(_, _, t) -> match (match t { TFn(_, _, r) -> r  _ -> t }) { TCon(n, args) -> string.byte_at(n, 0) != 36 && gd_plain(args, Nil) == False  _ -> False } }
+}
+fn gd_plain(ts: List(Ty), seen: List(Int)) -> Bool {
+  match ts {
+    Nil -> True
+    Cons(TVar(v), rest) -> !has_int(seen, v) && gd_plain(rest, Cons(v, seen))
+    Cons(TFn(Nil, _, TCon("$Row", _)), rest) -> gd_plain(rest, seen)
+    _ -> False
+  }
+}
+
+// Whether a function takes such a constructor apart anywhere in its body.
+fn gd_pat(p: Sp(Pattern), env: List(Entry)) -> Bool {
+  match p { Sp(PCtor(n, args), _, _) -> (match lookup(env, n) { Yes(sc) -> gd_says(sc)  No -> False }) || gd_pats(args, env)  _ -> False }
+}
+fn gd_pats(ps: List(Sp(Pattern)), env: List(Entry)) -> Bool { match ps { Nil -> False  Cons(p, rest) -> gd_pat(p, env) || gd_pats(rest, env) } }
+fn gd_expr(e: Sp(Expr), env: List(Entry)) -> Bool {
+  match e {
+    Sp(EMatch(x, arms), _, _) -> gd_expr(x, env) || gd_arms(arms, env)
+    Sp(ECall(f, args), _, _) -> gd_expr(f, env) || gd_exprs(args, env)
+    Sp(EUnary(_, x), _, _) -> gd_expr(x, env)
+    Sp(EBinary(_, l, r), _, _) -> gd_expr(l, env) || gd_expr(r, env)
+    Sp(EIf(c, Sp(t, _, _), Sp(f, _, _)), _, _) -> gd_expr(c, env) || gd_block(t, env) || gd_block(f, env)
+    Sp(EBlock(b), _, _) -> gd_block(b, env)
+    Sp(EHandle(b, Handler(_, _, cs, ret)), _, _) -> gd_expr(b, env) || gd_clauses(cs, env) || (match ret { No -> False  Yes(ReturnClause(_, r)) -> gd_expr(r, env) })
+    Sp(EResume(x), _, _) -> gd_expr(x, env)
+    Sp(ELambda(_, Sp(b, _, _)), _, _) -> gd_block(b, env)
+    _ -> False
+  }
+}
+fn gd_exprs(xs: List(Sp(Expr)), env: List(Entry)) -> Bool { match xs { Nil -> False  Cons(x, rest) -> gd_expr(x, env) || gd_exprs(rest, env) } }
+fn gd_arms(xs: List(Sp(MatchArm)), env: List(Entry)) -> Bool { match xs { Nil -> False  Cons(Sp(MatchArm(p, b), _, _), rest) -> gd_pat(p, env) || gd_expr(b, env) || gd_arms(rest, env) } }
+fn gd_clauses(xs: List(Sp(OpClause)), env: List(Entry)) -> Bool { match xs { Nil -> False  Cons(Sp(OpClause(_, _, _, b), _, _), rest) -> gd_expr(b, env) || gd_clauses(rest, env) } }
+fn gd_block(b: Block, env: List(Entry)) -> Bool { match b { Block(ss, t) -> gd_stmts(ss, env) || (match t { No -> False  Yes(x) -> gd_expr(x, env) }) } }
+fn gd_stmts(xs: List(Sp(Stmt)), env: List(Entry)) -> Bool {
+  match xs { Nil -> False  Cons(Sp(SLet(_, _, v), _, _), rest) -> gd_expr(v, env) || gd_stmts(rest, env)  Cons(Sp(SExpr(x), _, _), rest) -> gd_expr(x, env) || gd_stmts(rest, env) }
+}
+
+// A function's own scheme before its body, when it takes one apart and says
+// all its types: its variables rigid, itself usable at any types (its rows
+// stay the group's, so no effect is lost). `-1` marks the scheme, whose uses
+// are looked at again once the group is done (`gd_again`).
+fn gd_scheme(s: St, params: List(Sp(Param)), ret: Maybe(Sp(TypeAnn)), body: Sp(Block), ft: Ty, env: List(Entry)) -> R(Scheme) {
+  if gd_on(env) && (match ret { No -> False  _ -> True }) && gd_written(params) && (match body { Sp(b, _, _) -> gd_block(b, env) }) {
+    match ann_vars(s) { R(vs, s2) -> match gd_ids(s2, vs, Nil) { R(ids, s3) -> match ids { Nil -> R(Scheme(Nil, Nil, ft), s3)  _ -> match resolve(gd_make_rigid(s3, ids), ft) { R(rt, s4) -> R(Scheme(ids, Cons(0 - 1, Nil), rt), s4) } } } }
+  } else { R(Scheme(Nil, Nil, ft), s) }
+}
+fn gd_written(ps: List(Sp(Param))) -> Bool { match ps { Nil -> True  Cons(Sp(Param(_, No, _), _, _), _) -> False  Cons(_, rest) -> gd_written(rest) } }
+fn gd_ids(s: St, vs: List(Named), acc: List(Int)) -> R(List(Int)) {
+  match vs { Nil -> R(acc, s)  Cons(Named(_, t), rest) -> match head(s, t) { R(h, s2) -> gd_ids(s2, rest, match h { TVar(v) -> if has_int(acc, v) { acc } else { Cons(v, acc) }  _ -> acc }) } }
+}
+fn gd_make_rigid(s: St, ids: List(Int)) -> St { match ids { Nil -> s  Cons(v, rest) -> gd_make_rigid(set_var(s, v, gd_rigid_ty()), rest) } }
+
+// A pattern: the constructor's variables that the value's type tells are what
+// it tells; the others are types of their own, known in the arm only. Then
+// the two types are equal for the arm: `$eq` lists the variables so bound.
+fn gd_pattern(s: St, sc: Scheme, name: String, args: List(Sp(Pattern)), expected: Ty, env: List(Entry), acc: List(Entry), start: Int, end: Int) -> R(List(Entry)) {
+  match sc { Scheme(vars, _, t0) -> match fresh_map(s, vars, Nil) { R(m, s2) -> {
+    let t = subst(t0, m, Nil)
+    let fields = match t { TFn(fs, _, _) -> fs  _ -> Nil }
+    let result = match t { TFn(_, _, r) -> r  _ -> t }
+    match gd_assign(s2, result, expected, Nil) { R(out, s3) -> match gd_unknown(s3, m, out, Nil) { R(new, s4) ->
+      match gd_given(gd_make_rigid(s4, new), result, expected, Nil, start, end) { R(gv, s5) -> {
+        let s6 = record(s5, start, end, TFn(Cons(expected, Nil), pure_row(), result))
+        let s7 = match gv { GEq(_) -> s6  GNever(_) -> gd_never(s6, name, result, expected, start, end) }
+        let s8 = if len(args) != len(fields) {
+          diag_l(s7, "E0402", "constructor `" <> name <> "` expects " <> int.to_string(len(fields)) <> " field(s), found " <> int.to_string(len(args)), start, end, "wrong number of fields in pattern")
+        } else { s7 }
+        let ids = match gv { GEq(xs) -> xs  GNever(xs) -> xs }
+        let acc1 = match ids { Nil -> acc  _ -> Cons(Entry("$eq", Scheme(ids, Nil, TErr)), acc) }
+        check_fields(s8, args, fields, env, match new { Nil -> acc1  _ -> Cons(Entry("$own", Scheme(new, Nil, TErr)), acc1) })
+      } }
+    } }
+  } } }
+}
+fn gd_never(s: St, name: String, result: Ty, expected: Ty, start: Int, end: Int) -> St {
+  match resolve(s, result) { R(r, s2) -> match resolve(s2, expected) { R(e, s3) -> match show(r, Names(Nil, 0)) { Shown(rt, ns) -> match show(e, ns) { Shown(et, _) ->
+    diag_lh(s3, "E0446", "`" <> name <> "` cannot be here", start, end, "`" <> name <> "` makes `" <> rt <> "`, and this is `" <> et <> "`", "leave this arm out; to take apart a type with any parameter, write the types of the function's parameters and result")
+  } } } }
+}
+fn gd_assign(s: St, c: Ty, t: Ty, out: List(Int)) -> R(List(Int)) {
+  match c {
+    TVar(v) -> match bound(s, v) { R(b, s2) -> match b { TNone -> R(out, match t { TVar(u) -> if u == v { s2 } else { set_var(s2, v, t) }  _ -> set_var(s2, v, t) })  _ -> R(out, s2) } }
+    _ -> match head(s, t) { R(h, s2) -> match h {
+      TVar(u) -> match is_rigid(s2, u) { R(r, s3) -> if r { R(out, s3) } else { match resolve(s3, c) { R(rc, s4) -> R(free_vars(rc, out), bind(s4, u, rc, 0, 0)) } } }
+      TCon(n, ys) -> match c { TCon(m, xs) -> if m == n && len(xs) == len(ys) { gd_assign_all(s2, xs, ys, out) } else { R(out, s2) }  _ -> R(out, s2) }
+      TFn(ys, _, yr) -> match c { TFn(xs, _, xr) -> if len(xs) == len(ys) { match gd_assign_all(s2, xs, ys, out) { R(o2, s3) -> gd_assign(s3, xr, yr, o2) } } else { R(out, s2) }  _ -> R(out, s2) }
+      _ -> R(out, s2)
+    } }
+  }
+}
+fn gd_assign_all(s: St, xs: List(Ty), ys: List(Ty), out: List(Int)) -> R(List(Int)) {
+  match xs { Nil -> R(out, s)  Cons(x, xr) -> match ys { Nil -> R(out, s)  Cons(y, yr) -> match gd_assign(s, x, y, out) { R(o2, s2) -> gd_assign_all(s2, xr, yr, o2) } } }
+}
+fn gd_unknown(s: St, m: List(Pair), out: List(Int), acc: List(Int)) -> R(List(Int)) {
+  match m {
+    Nil -> R(acc, s)
+    Cons(Pair(_, TVar(f)), rest) -> match bound(s, f) { R(b, s2) -> gd_unknown(s2, rest, out, match b { TNone -> if has_int(out, f) { acc } else { Cons(f, acc) }  _ -> acc }) }
+    Cons(_, rest) -> gd_unknown(s, rest, out, acc)
+  }
+}
+// Two types that are equal here, whatever they look like: the variables bound
+// for it, or that they never are.
+type GV { GEq(List(Int)), GNever(List(Int)) }
+fn gd_given(s: St, a: Ty, b: Ty, ids: List(Int), start: Int, end: Int) -> R(GV) {
+  match head(s, a) { R(x, s1) -> match head(s1, b) { R(y, s2) -> match x {
+    TVar(v) -> match y {
+      // The arm's own variable is the later one: it is told by the other.
+      TVar(w) -> if v == w { R(GEq(ids), s2) } else { if v > w { gd_tell(s2, v, y, ids, start, end) } else { gd_tell(s2, w, x, ids, start, end) } }
+      _ -> gd_tell(s2, v, y, ids, start, end)
+    }
+    TErr -> R(GEq(ids), s2)
+    _ -> match y {
+      TErr -> R(GEq(ids), s2)
+      TVar(w) -> gd_tell(s2, w, x, ids, start, end)
+      TCon(n, ys) -> match x {
+        TCon(m, xs) -> if string.byte_at(n, 0) == 36 || string.byte_at(m, 0) == 36 { R(GEq(ids), unify(s2, x, y, start, end)) } else {
+          if m == n && len(xs) == len(ys) { gd_given_all(s2, xs, ys, ids, start, end) } else { R(GNever(ids), s2) } }
+        _ -> if is_quantity(y) { R(GEq(ids), unify(s2, x, y, start, end)) } else { R(GNever(ids), s2) }
+      }
+      TFn(ys, yw, yr) -> match x {
+        TFn(xs, xw, xr) -> if len(xs) != len(ys) { R(GNever(ids), s2) } else {
+          match gd_given_all(s2, Cons(xr, xs), Cons(yr, ys), ids, start, end) { R(gv, s3) -> R(gv, unify(s3, TFn(Nil, xw, TB(4)), TFn(Nil, yw, TB(4)), start, end)) } }
+        _ -> R(GNever(ids), s2)
+      }
+      TB(n) -> match x { TB(m) -> R(if m == n { GEq(ids) } else { GNever(ids) }, s2)  _ -> if is_quantity(x) { R(GEq(ids), unify(s2, x, y, start, end)) } else { R(GNever(ids), s2) } }
+      _ -> R(GEq(ids), s2)
+    }
+  } } }
+}
+fn gd_tell(s: St, v: Int, t: Ty, ids: List(Int), start: Int, end: Int) -> R(GV) {
+  match is_rigid(s, v) { R(r, s2) -> if !r { R(GEq(ids), bind(s2, v, t, start, end)) } else {
+    match resolve(s2, t) { R(rt, s3) -> if occurs(v, rt) { R(GNever(ids), s3) } else { match t {
+      // A type still to be found is this one.
+      TVar(w) -> match is_rigid(s3, w) { R(r2, s4) -> if r2 { R(GEq(Cons(v, ids)), set_var(s4, v, TCon("$rigid", Cons(t, Nil)))) } else { R(GEq(ids), bind(s4, w, TVar(v), start, end)) } }
+      _ -> R(GEq(Cons(v, ids)), set_var(s3, v, TCon("$rigid", Cons(t, Nil))))
+    } } }
+  } }
+}
+fn gd_given_all(s: St, xs: List(Ty), ys: List(Ty), ids: List(Int), start: Int, end: Int) -> R(GV) {
+  match xs { Nil -> R(GEq(ids), s)  Cons(x, xr) -> match ys { Nil -> R(GEq(ids), s)  Cons(y, yr) -> match gd_given(s, x, y, ids, start, end) { R(gv, s2) -> match gv { GEq(is) -> gd_given_all(s2, xr, yr, is, start, end)  _ -> R(gv, s2) } } } }
+}
+// The arm is over (`env` its bindings, down to its scope's mark): what it told
+// is untold, and its own types are noted with where they may be.
+fn gd_undo(s: St, env: List(Entry), start: Int, end: Int) -> St {
+  match env {
+    Cons(Entry("{", _), _) -> s
+    Cons(Entry("$eq", Scheme(ids, _, _)), rest) -> gd_undo(gd_make_rigid(s, ids), rest, start, end)
+    Cons(Entry("$own", Scheme(ids, _, _)), rest) -> gd_undo(record(s, 0 - 1, 0 - 1, TCon("$own", Cons(TCon(int.to_string(start), Nil), Cons(TCon(int.to_string(end), Nil), gd_vars(ids))))), rest, start, end)
+    Cons(_, rest) -> gd_undo(s, rest, start, end)
+    Nil -> s
+  }
+}
+fn gd_vars(ids: List(Int)) -> List(Ty) { match ids { Nil -> Nil  Cons(v, rest) -> Cons(TVar(v), gd_vars(rest)) } }
+// What a `match` takes apart, as known where it stands, for exhaustiveness:
+// recorded before every span.
+fn gd_note(s: St, env: List(Entry), t: Ty, start: Int, end: Int) -> St {
+  if gd_on(env) { match resolve(s, t) { R(rt, s2) -> record(s2, 0 - 2 - start, end, rt) } } else { s }
+}
+
+// An expression against the type it must have, given to a `match`'s arms and
+// an `if`'s branches one by one: each may know it as another type.
+fn gd_want(s: St, e: Sp(Expr), env: List(Entry), amb: Int, want: Ty) -> St {
+  match e {
+    Sp(EMatch(x, arms), start, end) -> match infer_expr(s, x, env, amb) {
+      R(st, s2) -> {
+        let s3 = match arms { Nil -> match x { Sp(_, xs, xe) -> check_empty_match(s2, st, xs, xe) }  _ -> s2 }
+        record(infer_arms(gd_note(s3, env, st, start, end), arms, st, want, env, amb, True), start, end, want)
+      }
+    }
+    Sp(EIf(c, Sp(tb, ts, te), Sp(eb, es, ee)), start, end) -> match infer_expr(s, c, env, amb) {
+      R(ct, s2) -> {
+        let s3 = match c { Sp(_, cs, ce) -> unify_cond(s2, ct, cs, ce) }
+        record(gd_want_block(gd_want_block(s3, tb, env, amb, want, ts, te), eb, env, amb, want, es, ee), start, end, want)
+      }
+    }
+    Sp(EBlock(b), start, end) -> record(gd_want_block(s, b, env, amb, want, start, end), start, end, want)
+    Sp(_, start, end) -> match infer_expr(s, e, env, amb) { R(t, s2) -> unify(s2, want, t, start, end) }
+  }
+}
+fn gd_want_block(s: St, b: Block, env: List(Entry), amb: Int, want: Ty, start: Int, end: Int) -> St {
+  match b {
+    Block(stmts, tail) -> match infer_stmts(s, stmts, Cons(scope_mark(), env), amb) {
+      R(env2, s2) -> match tail { No -> unify(s2, want, TB(4), start, end)  Yes(t) -> gd_want(s2, t, env2, amb, want) }
+    }
+  }
+}
+// A `let` with its type written: that type is wanted of its value.
+fn gd_let(ann: Maybe(Sp(TypeAnn)), value: Sp(Expr), env: List(Entry)) -> Bool {
+  match ann { No -> False  _ -> match value { Sp(EMatch(_, _), _, _) -> gd_on(env)  Sp(EIf(_, _, _), _, _) -> gd_on(env)  Sp(EBlock(_), _, _) -> gd_on(env)  _ -> False } }
+}
+
+// ---- After a group --------------------------------------------------------------
+
+// A use of a function in its own group, at types of the use's own
+// (`gd_scheme`), was made before all was known of its variables: what they
+// must be (duplicable, data) is asked of the use's types now, until nothing
+// new is.
+fn gd_used(s: St, m: List(Pair), a: Int, b: Int) -> St {
+  record(s, 0 - 1, 0 - 1, TCon("$used", Cons(TCon(int.to_string(a), Nil), Cons(TCon(int.to_string(b), Nil), gd_flat(m)))))
+}
+fn gd_flat(m: List(Pair)) -> List(Ty) { match m { Nil -> Nil  Cons(Pair(v, t), rest) -> Cons(TVar(v), Cons(t, gd_flat(rest))) } }
+fn gd_again(s: St, env: List(Entry)) -> St {
+  if !gd_on(env) { s } else { match s { St(sub, lv, cur, ds, rs, cx, rw, gx, eq, hx) -> {
+    let us = gd_uses(rs, Nil)
+    gd_rounds(St(sub, lv, cur, ds, rs, cx, rw, gx, eq, hx), us, len(us))
+  } } }
+}
+fn gd_uses(rs: List(Rec), acc: List(Ty)) -> List(Ty) {
+  match rs { Nil -> acc  Cons(Rec(a, _, t), rest) -> gd_uses(rest, if a == 0 - 1 { match t { TCon("$used", _) -> Cons(t, acc)  _ -> acc } } else { acc }) }
+}
+fn gd_rounds(s: St, us: List(Ty), k: Int) -> St { if k <= 0 { s } else { gd_rounds(gd_round(s, us), us, k - 1) } }
+fn gd_round(s: St, us: List(Ty)) -> St {
+  match us { Nil -> s  Cons(TCon(_, Cons(TCon(a, _), Cons(TCon(b, _), ps))), rest) -> gd_round(gd_ask(s, ps, dec_of(a), dec_of(b)), rest)  Cons(_, rest) -> gd_round(s, rest) }
+}
+fn gd_ask(s: St, ps: List(Ty), a: Int, b: Int) -> St {
+  match ps {
+    Cons(TVar(v), Cons(t, rest)) -> {
+      let s2 = match get_eq(s) { R(Eqs(ms, _, _), s1) -> match mark_of(ms, v) { Yes(o) -> require_data(s1, t, a, b, o, True)  No -> s1 } }
+      let s3 = match get_af(s2) { R(Af(_, dv, _, _, _, _, _), s1) -> match dv_get(dv, v) { Yes(mk) -> require_dup(s1, t, through(mk, a, b), Nil)  No -> s1 } }
+      gd_ask(s3, rest, a, b)
+    }
+    _ -> s
+  }
+}
+fn dec_of(s: String) -> Int { dec_from(s, 0, 0) }
+fn dec_from(s: String, i: Int, acc: Int) -> Int { if i >= string.length(s) { acc } else { dec_from(s, i + 1, acc * 10 + string.byte_at(s, i) - 48) } }
+
+// An arm's own types stay in it: a node outside with one in its type is
+// refused, once for each.
+type GOwn { GOwn(Int, Int, Int) }
+fn gd_escapes(s: St, on: Bool) -> St {
+  if !on { s } else { match s { St(sub, lv, cur, ds, rs, cx, rw, gx, eq, hx) -> {
+    let own = gd_owns(rs, Nil)
+    let st = St(sub, lv, cur, ds, rs, cx, rw, gx, eq, hx)
+    if own == Nil || any_error(ds) { st } else { gd_outside(st, rs, own) }
+  } } }
+}
+fn gd_owns(rs: List(Rec), acc: List(GOwn)) -> List(GOwn) {
+  match rs {
+    Nil -> acc
+    Cons(Rec(p, _, TCon("$own", Cons(TCon(a, _), Cons(TCon(b, _), vs)))), rest) -> gd_owns(rest, if p == 0 - 1 { gd_own(vs, dec_of(a), dec_of(b), acc) } else { acc })
+    Cons(_, rest) -> gd_owns(rest, acc)
+  }
+}
+fn gd_own(vs: List(Ty), a: Int, b: Int, acc: List(GOwn)) -> List(GOwn) { match vs { Nil -> acc  Cons(TVar(v), rest) -> gd_own(rest, a, b, Cons(GOwn(v, a, b), acc))  Cons(_, rest) -> gd_own(rest, a, b, acc) } }
+fn gd_outside(s: St, rs: List(Rec), own: List(GOwn)) -> St {
+  match rs {
+    Nil -> s
+    Cons(Rec(a, b, t), rest) -> if a < 0 { gd_outside(s, rest, own) } else {
+      match resolve(s, t) { R(rt, s2) -> match gd_left(free_vars(rt, Nil), own, a, b) {
+        0 -> gd_outside(s2, rest, own)
+        w -> gd_outside(diag_lh(s2, "E0446", "the type of this is known only in the arm that takes it apart", a, b, "it leaves that arm here", "write the type it has outside: the function's result, or `let x: T = match ..`"), rest, gd_not(own, w - 1))
+      } }
+    }
+  }
+}
+// One more than the variable, 0 for none.
+fn gd_left(vs: List(Int), own: List(GOwn), a: Int, b: Int) -> Int {
+  match vs { Nil -> 0  Cons(v, rest) -> if gd_is_out(own, v, a, b) { v + 1 } else { gd_left(rest, own, a, b) } }
+}
+fn gd_is_out(own: List(GOwn), v: Int, a: Int, b: Int) -> Bool { match own { Nil -> False  Cons(GOwn(w, x, y), rest) -> if w == v { a < x || b > y } else { gd_is_out(rest, v, a, b) } } }
+fn gd_not(own: List(GOwn), v: Int) -> List(GOwn) { match own { Nil -> Nil  Cons(GOwn(w, x, y), rest) -> if w == v { gd_not(rest, v) } else { Cons(GOwn(w, x, y), gd_not(rest, v)) } } }

@@ -1,0 +1,47 @@
+// The same with effects, units, sizes, functions held, and equality
+// (spec 2026-12-24-elya-gadts).
+type List(a) { Nil, Cons(a, List(a)) }
+type Pair(a, b) { Pair(a, b) }
+type Eq(a, b) { Same -> Eq(c, c) }
+unit Metre
+unit Second
+effect Log { fn log(s: String) -> Unit }
+effect Ask { fn ask(q: Q(Int)) -> Int }
+type Q(a) { Age -> Q(Int), Name -> Q(String), Both(Q(x), Q(y)) -> Q(Pair(x, y)), Opt(Q(a)) }
+type Vec(n: Int, a) { V0 -> Vec(0, a), V1(a) -> Vec(1, a), V2(a, a) -> Vec(2, a) }
+type M(a) { Len(Float(Metre)) -> M(Float(Metre)), Dur(Float(Second)) -> M(Float(Second)), F32(Float32) -> M(Float32) }
+type Fun(a) { Lit(a), Lam(fn(a) -> b) -> Fun(fn(a) -> b), App(Fun(fn(b) -> a), Fun(b)) -> Fun(Pair(b, a)) }
+type Door(s) { Open(Int) -> Door(IsOpen), Shut(Int) -> Door(IsShut) }
+type IsOpen { IsOpen }
+type IsShut { IsShut }
+fn close(d: Door(IsOpen)) -> Door(IsShut) { match d { Open(n) -> Shut(n + 1) } }
+fn uses(d: Door(s)) -> Int { match d { Open(n) -> n  Shut(n) -> n } }
+fn cast(e: Eq(a, b), x: a) -> b { match e { Same -> x } }
+fn loop(n: Int) -> Eq(Int, String) { loop(n + 1) }
+fn first(v: Vec(1, a)) -> a { match v { V1(x) -> x } }
+fn dot(a: Vec(n, Int), b: Vec(n, Int)) -> Int { match Pair(a, b) { Pair(V0, V0) -> 0  Pair(V1(x), V1(y)) -> x * y  Pair(V2(x, y), V2(z, w)) -> x * z + y * w } }
+fn ans(q: Q(a)) / {Log} -> a {
+  match q {
+    Age -> { log("age")  42 }
+    Name -> { log("name")  "Elya" }
+    Both(x, y) -> { let l = ans(x)  let r = ans(y)  Pair(l, r) }
+    Opt(x) -> ans(x)
+  }
+}
+fn meas(m: M(a)) -> String { match m { Len(x) -> float.to_string(x /. Metre(1.0))  Dur(_) -> "s"  F32(x) -> float32.to_string(x) } }
+fn run(f: Fun(a), d: a) -> a { match f { Lit(x) -> x  Lam(g) -> g  App(g, x) -> match d { Pair(p, q) -> { let h = run(g, fn(z) { q })  let v = run(x, p)  Pair(v, h(v)) } } } }
+fn count(q: Q(a), n: Int) -> Int { if n == 0 { 0 } else { match q { Opt(x) -> 1 + count(x, n - 1)  Both(a, b) -> count(a, n - 1) + count(b, n - 1)  _ -> 0 } } }
+fn mk(n: Int) -> Q(Int) { if n == 0 { Age } else { Opt(mk(n - 1)) } }
+pub fn main() / {IO} -> Unit {
+  if io.arg_count() > 50 { io.println(cast(loop(0), 1)) } else { Unit }
+  io.println(int.to_string(uses(close(Open(4)))) <> cast(Same, "!"))
+  io.println(int.to_string(first(V1(7)) + dot(V2(1, 2), V2(3, 4)) + dot(V0, V0)))
+  let r = handle ans(Both(Opt(Age), Both(Name, Age))) with { Log.log(s) -> { io.println(s)  resume(Unit) } }
+  match r { Pair(a, Pair(n, b)) -> io.println(int.to_string(a + b) <> n) }
+  io.println(meas(Len(Metre(2.5))) <> meas(Dur(Second(1.0))) <> meas(F32(float32.of_float(0.5))))
+  match run(App(Lam(fn(x: Int) { int.to_string(x * 2) }), Lit(21)), Pair(1, "d")) { Pair(n, s) -> io.println(int.to_string(n) <> s) }
+  io.println((if Both(Age, Name) == Both(Age, Name) { "eq" } else { "ne" }) <> (if Opt(Age) == Age { "eq" } else { "ne" }))
+  io.println(int.to_string(count(mk(300), 1000)))
+  let k = handle ask(Opt(Age)) with { Ask.ask(q) -> resume(handle ans(q) with { Log.log(t) -> resume(Unit) }) }
+  io.println(int.to_string(k))
+}

@@ -298,6 +298,34 @@ An arm that cannot match anything not already covered by an
 earlier arm is reported as the warning E0431,
 `unreachable match arm`.
 
+### Constructors that say their type
+
+A constructor can say which type it makes, after `->`:
+
+```elya
+type Expr(a) {
+  Num(Int) -> Expr(Int),
+  IsZero(Expr(Int)) -> Expr(Bool),
+  If(Expr(Bool), Expr(a), Expr(a))
+}
+
+fn eval(e: Expr(a)) -> a {
+  match e {
+    Num(n) -> n
+    IsZero(x) -> eval(x) == 0
+    If(c, x, y) -> if eval(c) { eval(x) } else { eval(y) }
+  }
+}
+```
+
+`IsZero(IsZero(Num(1)))` is now a type error, and `eval` needs no case for
+it. In the arm of `Num`, `a` is `Int`; in that of `IsZero`, it is `Bool`. A
+match on an `Expr(Int)` leaves `IsZero` out, since it can never be there.
+
+Write the types of all the parameters and the result of a function that
+takes such a value apart. Every name in the constructor's fields must be in
+the type it makes (E0446).
+
 ## 5. Recursion over lists
 
 A recursive type gives a computation a natural structure.
@@ -600,6 +628,7 @@ Other data errors you may meet:
 | E0443 | A value of a `must type` may be lost. |
 | E0444 | An `any` type cannot have this class, or be taken apart. |
 | E0445 | A `forall` type, or a function that takes one, is used where it cannot be. |
+| E0446 | A constructor says a type it cannot, or an arm is for another type. |
 
 To find the cause of an affine error, follow the binding
 from the place it is made to the place it is consumed.

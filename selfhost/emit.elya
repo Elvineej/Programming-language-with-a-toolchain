@@ -1563,6 +1563,8 @@ fn branch_on(em: Emit, cond: String, fail: String) -> Emit {
 }
 fn test_pat(cx: ECx, v: Val, t: Ty, p: CPat, fail: String, keep: List(String), env: List(EBind), em: Emit) -> Tested {
   match p {
+    // The monomorphizer leaves none.
+    QGadt(_, _, q) -> test_pat(cx, v, t, q, fail, keep, env, em)
     QWild -> Tested(env, em)
     QVar(n) -> Tested(Cons(EBind(n, v), env), em)
     QLit(LUnit) -> Tested(env, em)
@@ -2009,12 +2011,14 @@ fn instances_ok(ts: List(CType), gs: List(CGeneric), fs: List(CFn)) -> Stage {
 fn add_ctors(cs: List(CCtor), args: List(Ty), key: String, ins: Insts) -> Insts {
   match cs {
     Nil -> ins
-    Cons(CCtor(c, fs), rest) -> match ins { Insts(acc, tag, k, ks) -> add_ctors(rest, args, key, Insts(Cons(CInfo(c, key, tag, inst_tys(args, fs)), acc), tag + 1, k, ks)) }
+    Cons(CCtor(c, fs), rest) -> match ins { Insts(acc, tag, k, ks) -> add_ctors(rest, args, key, Insts(Cons(CInfo(c, key, tag, fields_at(args, fs)), acc), tag + 1, k, ks)) }
   }
 }
 fn ctor_fields(cs: List(CCtor), args: List(Ty)) -> List(Ty) {
-  match cs { Nil -> Nil  Cons(CCtor(_, fs), rest) -> rev_onto(inst_tys(args, fs), ctor_fields(rest, args)) }
+  match cs { Nil -> Nil  Cons(CCtor(_, fs), rest) -> rev_onto(fields_at(args, fs), ctor_fields(rest, args)) }
 }
+// A constructor never of this type keeps its place, with no fields.
+fn fields_at(args: List(Ty), fs: List(Ty)) -> List(Ty) { match fs { Cons(TCon("$Is", _), _) -> match core.ctor_at(args, fs) { CNever -> Nil  CFields(ts) -> ts }  _ -> inst_tys(args, fs) } }
 fn use_ty(gs: List(CGeneric), t: Ty, ins: Insts) -> Insts {
   match t {
     TFn(ps, _, r) -> use_ty(gs, r, use_tys(gs, ps, ins))

@@ -1253,3 +1253,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-23: arguments after the third no longer allocate (a fixed area); vectors pass between functions without an object: SIMD loops 6 to 11 times as fast, the compiler 13%.
 - 2026-12-23: `vector.sqrt`, `abs`, `where_less`, `where_equal`; `float.sqrt` by the processor's instruction with the same bits, 100 times as fast.
 - 2026-12-23: `forall` parameters: a function given to another and used at several types.
+- 2026-12-23: GADTs: constructors that say their type, checked arm by arm.
