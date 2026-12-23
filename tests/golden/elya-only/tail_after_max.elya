@@ -1,0 +1,13 @@
+// A maximum over a recursion beside a tail call of another function: clang
+// refused what it made of it (spec 2026-12-23-elya-fewer-roots R4).
+type E { V(Int), A(L2), B(E, E), G(L3, L2) }
+type L2 { N2, C2(E, L2) }
+type L3 { N3, C3(Bool, L3) }
+fn big(a: Int, b: Int) -> Int { if a > b { a } else { b } }
+fn how(x: Int, e: E) -> Int { match e { V(n) -> if n == x { 2 } else { 0 }  A(es) -> all(x, es)  B(a, b) -> big(how(x, a), how(x, b))  G(rs, es) -> args(x, rs, es) } }
+fn all(x: Int, es: L2) -> Int { match es { N2 -> 0  C2(e, r) -> big(how(x, e), all(x, r)) } }
+fn reg(x: Int, e: E) -> Int { match e { V(n) -> if n == x { 1 } else { 0 }  _ -> how(x, e) } }
+fn args(x: Int, rs: L3, es: L2) -> Int {
+  match es { N2 -> 0  C2(e, r) -> match rs { C3(True, m) -> big(reg(x, e), args(x, m, r))  C3(False, m) -> big(how(x, e), args(x, m, r))  N3 -> all(x, es) } }
+}
+pub fn main() / {IO} -> Unit { io.println(int.to_string(how(1, G(C3(True, C3(False, N3)), C2(V(1), C2(B(V(2), V(3)), C2(V(1), N2)))))) <> int.to_string(how(1, G(C3(True, N3), C2(V(1), N2))))) }

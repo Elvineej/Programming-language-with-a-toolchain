@@ -19,6 +19,13 @@ of it values with two names, stored twice, or values nothing uses again.
     is named after the pointer (`%t12.w40`), so its use is the pointer's.
   - Functions that read or set the current handler keep all their roots
     (`line_h`), as do the pieces of functions that perform (`define_mode`).
+- **R4** A call of the program's own that is not a tail call is `notail`.
+  Clang turned `max(x, f(r))` in `f` into a loop with the maximum so far
+  and put it after the `musttail` call of another function that `f` ended
+  with elsewhere, which it then refused: "failed to perform tail call
+  elimination" (LLVM 18). The roots stored around such a call had mostly
+  kept it from that; R2 took them away, so befc93a did not build some
+  programs that 39e7ec9 did (`tail_after_max`).
 
 The compiler's own passes: 4.4 s to 4.2, the new pass included; its file
 a sixth smaller. `clang -O0` on its text takes a fifth less time; `-O2`

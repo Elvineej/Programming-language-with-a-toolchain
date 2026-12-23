@@ -597,8 +597,13 @@ fn before(s: String, labs: LabT, live: List(Int)) -> Maybe(List(Int)) {
 fn needed(rs: List(String), live: List(Int)) -> List(String) {
   match rs { Nil -> Nil  Cons(r, rest) -> { let v = value_at(r, 0)  if v < 0 || val_in(live, v) { Cons(r, needed(rest, live)) } else { needed(rest, live) } } }
 }
+// A call of the program's own that is not a tail call is `notail`: clang
+// made `max(x, f(r))` in `f` a loop with the maximum so far, and put it after
+// the `musttail` call of another function `f` ended with elsewhere, which it
+// then refused (LLVM 18; spec 2026-12-23-elya-fewer-roots R4).
 fn call_text(rs: List(String), at: String, v: String, call: String, out: List(String)) -> List(String) {
-  push_roots(rs, at, Cons("  " <> (if v == "" { call } else { v <> " = " <> call }) <> "\n", pop_roots(rs, out)))
+  let c = if string.byte_at(call, 5) == 116 { "notail " <> call } else { call }
+  push_roots(rs, at, Cons("  " <> (if v == "" { c } else { v <> " = " <> c }) <> "\n", pop_roots(rs, out)))
 }
 // The lines, last first, as text in order; `No` when the roots must stay.
 fn fewer(ls: List(Ln), live: List(Int), labs: LabT, out: List(String)) -> Maybe(List(String)) {
