@@ -8,6 +8,7 @@
 // printer names them as Rust's one `TyPrinter` does.
 import parse / {IO}
 import check / {IO}
+import names / {IO}
 
 fn rev_onto(xs: List(a), acc: List(a)) -> List(a) {
   match xs { Nil -> acc  Cons(x, rest) -> rev_onto(rest, Cons(x, acc)) }
@@ -77,7 +78,7 @@ type OpEff { OpEff(String, String) }
 // The last field: whether the lowering is for the back end, which needs only
 // a literal's bytes; `pretty` writes a string as Rust's `{:?}` does, so the
 // lowering for it refuses a literal it cannot write (`plain`).
-type Cx { Cx(Tab, List(String), List(OpEff), List(String), Bool) }
+type Cx { Cx(Tab, Names2(Bool), List(OpEff), List(String), Bool) }
 
 fn op_effect(xs: List(OpEff), op: String) -> Maybe(String) {
   match xs { Nil -> No  Cons(OpEff(o, e), rest) -> if o == op { Yes(e) } else { op_effect(rest, op) } }
@@ -259,7 +260,7 @@ fn ty_at(cx: Cx, a: Int, b: Int) -> Low(Ty) {
   match cx { Cx(tab, _, _, _, _) -> match lookup(tab, a, b) { Yes(t) -> Ok(t)  No -> Refused(untyped(a, b)) } }
 }
 fn is_unit(cx: Cx, n: String) -> Bool { is_ctor(cx, "unit$" <> n) }
-fn is_ctor(cx: Cx, n: String) -> Bool { match cx { Cx(_, cs, _, _, _) -> has(cs, n) } }
+fn is_ctor(cx: Cx, n: String) -> Bool { match cx { Cx(_, cs, _, _, _) -> names.has(cs, n) } }
 
 fn params(cx: Cx, ps: List(Sp(Param))) -> Low(List(CParam)) {
   match ps {
@@ -584,16 +585,17 @@ fn effect_io(ds: List(Sp(Decl))) -> Bool {
 pub fn lower(m: Module, size: Int) -> Low(CModule) { lower_for(m, size, False) }
 // The same, for the back end: any literal.
 pub fn lower_built(m: Module, size: Int) -> Low(CModule) { lower_for(m, size, True) }
+// With the types the checker found (`check_parts_full`'s).
+pub fn lower_typed(m: Module, recs: List(Rec)) -> Low(CModule) { lower_recs(m, recs, True) }
 fn built_only(cx: Cx) -> Bool { match cx { Cx(_, _, _, _, b) -> b } }
-fn lower_for(m: Module, size: Int, built: Bool) -> Low(CModule) {
+fn lower_for(m: Module, size: Int, built: Bool) -> Low(CModule) { match check.typed(m, size) { Typed(recs, _) -> lower_recs(m, recs, built) } }
+fn lower_recs(m: Module, recs: List(Rec), built: Bool) -> Low(CModule) {
   match m {
     Module(_, ds) -> if effect_io(ds) { Refused(unsupported("effect IO")) } else {
-      match check.typed(m, size) {
-        Typed(recs, _) -> match facts(ds, Nil, Nil, Nil) {
-          Facts3(ctors, ops, mul) -> {
-            let cx = Cx(match build(recs, len(recs)) { Built(t, _) -> t }, ctors, ops, mul, built)
-            match lower_fns(cx, ds) { Refused(w) -> Refused(w)  Ok(fns) -> { let ds = without_units(ds, unit_names(ds))  Ok(CModule(ground_types(ds), generic_types(ds), fns)) } }
-          }
+      match facts(ds, Nil, Nil, Nil) {
+        Facts3(ctors, ops, mul) -> {
+          let cx = Cx(match build(recs, len(recs)) { Built(t, _) -> t }, names.of_list(ctors, names.empty()), ops, mul, built)
+          match lower_fns(cx, ds) { Refused(w) -> Refused(w)  Ok(fns) -> { let ds = without_units(ds, unit_names(ds))  Ok(CModule(ground_types(ds), generic_types(ds), fns)) } }
         }
       }
     }

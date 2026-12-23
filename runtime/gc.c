@@ -69,7 +69,9 @@ void elya_platform_fail(const char *message);
 /* ---- counters (read by elya_gc_report, tests read them by name, D8) ---- */
 
 /* Words handed out since the last collection (a flow); collections and freed
- * objects only ever climb; live is a LEVEL: the slot words the last mark
+ * objects only ever climb (outside the stress mode freed counts the large
+ * objects alone: the sweep does not visit the small ones, spec
+ * 2026-12-23-elya-faster-collector F2); live is a LEVEL: the slot words the last mark
  * reached. */
 static int64_t gc_allocated = 0, gc_collections = 0, gc_freed = 0, gc_live = 0;
 /* Collections that ran inside a multi-shot copy (spec
@@ -146,8 +148,10 @@ typedef struct Page {
     uint32_t slot_words; /* small: words per slot; large: the object's words */
     uint32_t nslots;     /* small: slots; large: 1 */
     uint32_t npages;     /* large: pages in the run */
-    uint32_t unswept;    /* marked by the last collection, not swept since */
-    uint32_t rescan;     /* on the rescan list (D5) */
+    uint16_t unswept;    /* marked by the last collection, not swept since */
+    uint16_t rescan;     /* on the rescan list (D5) */
+    uint32_t inverse;    /* small: 2^32 / slot_words, rounded up, 0 for
+                          * one word (spec 2026-12-23-elya-faster-collector F1) */
     void *free;          /* small: its free slots, linked through word 0 */
     struct Page *rescan_next;
     uint64_t marks[GC_BITMAP_WORDS];
@@ -186,8 +190,18 @@ static size_t gc_next_chunk = ELYA_CHUNK_BYTES;
 static size_t gc_total_pages = 0;
 
 /* The chunk holding `p`, or NULL. */
+static size_t gc_last_chunk = 0; /* the last answer, tried first (F1) */
 static Chunk *gc_chunk_of(const void *ptr) {
     const char *p = (const char *)ptr;
+    if (gc_last_chunk < gc_n_chunks) {
+        Chunk *c = &gc_chunks[gc_last_chunk];
+        if (p >= c->base && p < c->base + c->npages * ELYA_PAGE_BYTES) {
+            return c;
+        }
+    }
+    if (gc_n_chunks == 0 || p < gc_chunks[0].base) {
+        return NULL; /* the program's own constants are below the heap */
+    }
     size_t lo = 0, hi = gc_n_chunks;
     while (lo < hi) {
         size_t mid = (lo + hi) / 2;
@@ -197,6 +211,7 @@ static Chunk *gc_chunk_of(const void *ptr) {
         } else if (p >= c->base + c->npages * ELYA_PAGE_BYTES) {
             lo = mid + 1;
         } else {
+            gc_last_chunk = mid;
             return c;
         }
     }
@@ -209,8 +224,8 @@ static inline size_t chunk_index(Chunk *c, const void *p) {
 
 static inline Page *chunk_page(Chunk *c, size_t i) { return (Page *)(c->base + i * ELYA_PAGE_BYTES); }
 
-/* Does the heap hold `p` in an object? Then its page (D3). */
-static Page *gc_page_of(void *ptr) {
+/* Does the heap hold `p` in an object? Then its page (D3), and its kind. */
+static inline Page *gc_page_kind(void *ptr, uint8_t *kind) {
     Chunk *c = gc_chunk_of(ptr);
     if (!c) {
         return NULL;
@@ -220,7 +235,13 @@ static Page *gc_page_of(void *ptr) {
         i -= c->back[i];
     }
     uint8_t k = c->kinds[i];
+    *kind = k;
     return k == PAGE_SMALL || k == PAGE_LARGE || k == PAGE_ARENA ? chunk_page(c, i) : NULL;
+}
+
+static Page *gc_page_of(void *ptr) {
+    uint8_t kind;
+    return gc_page_kind(ptr, &kind);
 }
 
 /* The kind of the page holding `p` (its run's head's), or PAGE_FREE. */
@@ -404,7 +425,10 @@ static inline int bit_get(const uint64_t *m, uint32_t i) { return (int)((m[i >> 
 static inline void bit_set(uint64_t *m, uint32_t i) { m[i >> 6] |= (uint64_t)1 << (i & 63); }
 
 static inline uint32_t gc_slot_index(Page *pg, void *p) {
-    return (uint32_t)(((char *)p - (char *)page_slots(pg)) / ((size_t)pg->slot_words * 8));
+    /* A division by the slot's words, as a multiplication: exact, since a
+     * span's words times a slot's are far below 2^32 (F1). */
+    uint32_t word = (uint32_t)((int64_t *)p - page_slots(pg));
+    return pg->inverse ? (uint32_t)(((uint64_t)word * pg->inverse) >> 32) : word;
 }
 
 static inline void bit_clear(uint64_t *m, uint32_t i) { m[i >> 6] &= ~((uint64_t)1 << (i & 63)); }
@@ -430,6 +454,38 @@ static void gc_check_poison(const int64_t *s, uint32_t words) {
 static uint32_t gc_sweep_page(Page *pg) {
     pg->unswept = 0;
     int64_t *slots = page_slots(pg);
+    if (gc_stress == 0) {
+        /* Every unmarked slot is free, whether it was or not (F2): nothing
+         * is read of the slots, and a page nothing marked is not written
+         * either, the caller giving it back. */
+        uint32_t live = 0, words = (pg->nslots + 63) / 64;
+        for (uint32_t w = 0; w < words; w++) {
+            live += (uint32_t)__builtin_popcountll(pg->marks[w]);
+        }
+        if (live == 0) {
+            pg->free = NULL;
+            return 0;
+        }
+        void *free = NULL;
+        size_t step = pg->slot_words;
+        for (uint32_t w = words; w-- > 0;) {
+            uint32_t from = w * 64, n = pg->nslots - from < 64 ? pg->nslots - from : 64;
+            uint64_t unmarked = ~pg->marks[w];
+            if (n < 64) {
+                unmarked &= ((uint64_t)1 << n) - 1;
+            }
+            pg->marks[w] = 0;
+            while (unmarked) {
+                uint32_t b = 63 - (uint32_t)__builtin_clzll(unmarked);
+                unmarked &= ~((uint64_t)1 << b);
+                int64_t *s = slots + (size_t)(from + b) * step;
+                *(void **)s = free;
+                free = s;
+            }
+        }
+        pg->free = free;
+        return live;
+    }
     /* What was free when the page was marked: its free list, read here
      * rather than a bitmap kept up at every allocation. */
     uint64_t was_free[GC_BITMAP_WORDS] = {0};
@@ -506,6 +562,7 @@ static Page *gc_new_small_page(int cls) {
     pg->rescan = 0;
     pg->cls = (uint32_t)cls;
     pg->slot_words = words;
+    pg->inverse = words == 1 ? 0 : (uint32_t)((((uint64_t)1 << 32) + words - 1) / words);
     pg->npages = gc_class_pages[cls];
     pg->nslots =
         (uint32_t)(((size_t)pg->npages * ELYA_PAGE_BYTES - GC_PAGE_HEADER) / ((size_t)words * 8));
@@ -685,11 +742,12 @@ static void gc_gray_push(void *p) {
     if (!p) {
         return;
     }
-    Page *pg = gc_page_of(p);
+    uint8_t kind;
+    Page *pg = gc_page_kind(p, &kind);
     if (!pg) {
         return; /* not the heap's: a static block (D3) */
     }
-    int arena = gc_kind_of(p) == PAGE_ARENA;
+    int arena = kind == PAGE_ARENA;
     uint32_t i = arena ? (uint32_t)((int64_t *)p - page_slots(pg)) : pg->large ? 0 : gc_slot_index(pg, p);
     if (!arena && gc_stress > 0 && bit_get(pg->dead, i)) {
         /* Stress mode (spec 2026-10-31-elya-scalability D13): nothing
@@ -739,9 +797,28 @@ static void gc_scan(int64_t *obj) {
     }
 }
 
+/* An object is fetched into the cache when it leaves the worklist, and
+ * scanned a few objects later (F3): the ones between are what it waits on. */
+enum { GC_AHEAD = 8 };
 static void gc_drain(void) {
-    while (gc_gray_top > 0) {
-        gc_scan((int64_t *)gc_gray[--gc_gray_top]);
+    void *ahead[GC_AHEAD] = {0};
+    uint32_t at = 0, waiting = 0;
+    for (;;) {
+        void *next = NULL;
+        if (gc_gray_top > 0) {
+            next = gc_gray[--gc_gray_top];
+            __builtin_prefetch(next);
+            waiting++;
+        } else if (waiting == 0) {
+            return;
+        }
+        void *now = ahead[at];
+        ahead[at] = next;
+        at = (at + 1) % GC_AHEAD;
+        if (now) {
+            waiting--;
+            gc_scan((int64_t *)now);
+        }
     }
 }
 
@@ -1070,6 +1147,7 @@ void *elya_alloc(int64_t words) {
     pg->free = *(void **)s;
     for (int64_t i = 0; i < words; i++) {
         s[i] = 0;
+        __asm__("" : : "r"(i)); /* a few stores, not a call of memset (F4) */
     }
     return s;
 }

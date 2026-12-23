@@ -5243,12 +5243,15 @@ fn resolve_recs(s: St, rs: List(Rec), acc: List(Rec)) -> List(Rec) {
 }
 pub fn typed(m: Module, size: Int) -> Typed {
   match infer_module(m, size) {
-    Ran(_, _, s) -> match s {
-      St(sub, lv, cur, ds0, rs, cx, rw, gx, eq, hx) -> {
-        let err = any_error(all_diags(ds0, hx))
-        let recs = last_per_span(sort_by(rs, rec_le), 0 - 1, 0 - 1, Nil)
-        Typed(no_units_recs(resolve_recs(St(sub, lv, cur, Nil, Nil, cx, rw, gx, eq, hx), recs, Nil), Nil), err)
-      }
+    Ran(_, _, s) -> typed_of(s)
+  }
+}
+fn typed_of(s: St) -> Typed {
+  match s {
+    St(sub, lv, cur, ds0, rs, cx, rw, gx, eq, hx) -> {
+      let err = any_error(all_diags(ds0, hx))
+      let recs = last_per_span(sort_by(rs, rec_le), 0 - 1, 0 - 1, Nil)
+      Typed(no_units_recs(resolve_recs(St(sub, lv, cur, Nil, Nil, cx, rw, gx, eq, hx), recs, Nil), Nil), err)
     }
   }
 }
@@ -5271,20 +5274,24 @@ pub fn diagnostics(m: Module, size: Int) -> Checked {
 // error: inference's, the affine pass's (none after an inference error),
 // and the grants' (E0606), for Rust's order with exhaustiveness between the
 // first two (`front_end_with`).
-type Parts { Parts(String, Bool, String, Bool, String, Bool) }
-pub fn check_parts(m: Module, size: Int, grants: F6Grants) -> Parts { check_parts_full(m, size, grants, False) }
+// And the types inference found, by span, for the lowering (`keep`; else
+// none): inferring them again was a quarter of a build's work (spec
+// 2026-12-23-elya-quick-build Q4).
+type Parts { Parts(String, Bool, String, Bool, String, Bool, List(Rec)) }
+pub fn check_parts(m: Module, size: Int, grants: F6Grants) -> Parts { check_parts_full(m, size, grants, False, False) }
 // With `full`, each diagnostic's labels and helps too, for the renderer.
-pub fn check_parts_full(m: Module, size: Int, grants: F6Grants, full: Bool) -> Parts {
+pub fn check_parts_full(m: Module, size: Int, grants: F6Grants, full: Bool, keep: Bool) -> Parts {
   match infer_module(m, size) {
     Ran(_, env, s0) -> match f6_pass(m, must_check(m, class_check(m, s0)), env, grants) {
       F6Diags(gds, s) -> match s {
-        St(_, _, _, ds0, _, _, _, _, _, Hx(_, _, _, _, _, _, _, _, Af(_, _, _, _, _, ad, _))) -> {
+        St(sub, lv, cur, ds0, rs, cx, rw, gx, eq, Hx(h1, h2, h3, h4, h5, h6, h7, h8, Af(a1, a2, a3, a4, a5, ad, a7))) -> {
           let ibad = any_error(ds0)
           let made = match m { Module(_, decls) -> made_spans(decls) }
           let affine = if ibad { Nil } else { at_source(rev(ad), made) }
           let ds0 = at_source(ds0, made)
           Parts(buffer.finish(dump_diags_with(rev(ds0), buffer.new(), full)), ibad, buffer.finish(dump_diags_with(affine, buffer.new(), full)), any_error(affine),
-            buffer.finish(dump_diags_with(gds, buffer.new(), full)), any_error(gds))
+            buffer.finish(dump_diags_with(gds, buffer.new(), full)), any_error(gds),
+            if keep && !ibad { match typed_of(St(sub, lv, cur, Nil, rs, cx, rw, gx, eq, Hx(h1, h2, h3, h4, h5, h6, h7, h8, Af(a1, a2, a3, a4, a5, Nil, a7)))) { Typed(recs, _) -> recs } } else { Nil })
         }
       }
     }

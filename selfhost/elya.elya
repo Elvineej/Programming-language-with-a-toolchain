@@ -146,8 +146,8 @@ fn made(o: Opts, quiet: Bool, dump: Bool, check: Bool) -> Made {
         Made(1, "") } else {
         // Rust's order (`front_end_with`): inference, and only without its
         // errors exhaustiveness, the affine pass, the grants (E0606).
-        match check.check_parts_full(m, size, grants, !dump) {
-          Parts(itext, ibad, atext, abad, gtext, gbad) -> if ibad { show(itext, files, dump)
+        match check.check_parts_full(m, size, grants, !dump, !check) {
+          Parts(itext, ibad, atext, abad, gtext, gbad, recs) -> if ibad { show(itext, files, dump)
             Made(1, "") } else {
             match exhaust.diagnostics_full(m, !dump) {
               Exhausted(etext, ebad) -> {
@@ -158,7 +158,7 @@ fn made(o: Opts, quiet: Bool, dump: Bool, check: Bool) -> Made {
                 }
                 if ebad || abad || gbad { Made(1, "") } else { if check { io.println("ok")
                   Made(0, "") } else {
-                  match emit.compile(m, size) {
+                  match emit.compile(m, recs, target() == "host" || target() == "wasm32") {
                     NotBuilt(w) -> { io.eprintln("elya: build: unsupported " <> w)
                       Made(1, "") }
                     BuiltIr(ir) -> if target() != "host" { for_board(ir, out, runtime) } else {
@@ -280,8 +280,8 @@ fn dump(c: String, full: Bool, file: String) -> Int {
         if ebad { 1 } else { 0 } } } } else {
       if c == "affine" { say(affine.affine_dump(m, size))
         0 } else {
-      match check.check_parts_full(m, size, grants, full) {
-        Parts(itext, ibad, atext, abad, gtext, gbad) -> {
+      match check.check_parts_full(m, size, grants, full, False) {
+        Parts(itext, ibad, atext, abad, gtext, gbad, _) -> {
           // `core`: the front end's errors (not its warnings), in its order,
           // stop it, as Rust's `core --dump` (exhaustiveness only after
           // inference without errors).
@@ -309,8 +309,8 @@ fn check_dump(m: Module, size: Int, bad: Bool, rtext: String, grants: F6Grants, 
   if bad && string.length(before) > 0 { say(before)
     1 } else {
     say(check.check_dump_full(m, size, grants, full))
-    match check.check_parts_full(m, size, grants, full) {
-      Parts(_, ibad, _, abad, _, gbad) -> {
+    match check.check_parts_full(m, size, grants, full, False) {
+      Parts(_, ibad, _, abad, _, gbad, _) -> {
         let ebad = if ibad { False } else { match exhaust.diagnostics_full(m, False) { Exhausted(_, b) -> b } }
         if bad || ibad || abad || gbad || ebad { 1 } else { 0 }
       }

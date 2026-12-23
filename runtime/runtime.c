@@ -545,7 +545,20 @@ int64_t elya_str_eq(void *a, void *b) {
     if (la != lb) {
         return 0;
     }
-    return memcmp(&((int64_t *)a)[2], &((int64_t *)b)[2], (size_t)la) == 0;
+    /* A word at a time (F6): most names are one or two words, and a string's
+     * last word is all its own (the zero byte after it is in it). */
+    const uint64_t *x = (const uint64_t *)a + 2, *y = (const uint64_t *)b + 2;
+    if (la > 64) {
+        return memcmp(x, y, (size_t)la) == 0;
+    }
+    int64_t words = la / 8;
+    for (int64_t i = 0; i < words; i++) {
+        if (x[i] != y[i]) {
+            return 0;
+        }
+    }
+    /* Every target is little-endian: the bytes past the end are the high ones. */
+    return ((x[words] ^ y[words]) & (((uint64_t)1 << (8 * (la % 8))) - 1)) == 0;
 }
 
 /* A string by byte (spec 2026-10-24-elya-trace-text D1), with the

@@ -38,3 +38,12 @@ included: `tailcc` calls are jumps at every level.
    kept beside the output under a hash of its text.
 4. The front end, 11 s of the 41 for the compiler, is a separate step: a
    module's inferred types kept while it and what it imports are the same.
+
+## Q4 The compiler's own passes first
+
+With `--quick`, clang is about 2 s of the build of the compiler, so keeping
+its output for unchanged parts would save little; Elya's own passes were the
+rest. They are what was made faster instead: inference runs once (the
+lowering takes the checker's types), and the runtime and the emitter's tables
+(spec 2026-12-23-elya-faster-collector). The compiler with `--quick`: 14 s to
+8. Q3 stands for when the passes themselves are to be skipped.

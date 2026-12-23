@@ -22,7 +22,9 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   `Vec(3, Float)`, `int.of_size(n)`; a size is a type named by its number. Not yet:
   arithmetic on sizes, constants as sizes. Next: incremental compilation (measured, with what it needs, in spec
   2026-12-23-elya-quick-build: the heap tags are numbered across the program), then the
-  research-sized items. `--quick` builds the program at -O0 (the compiler: 41 s to 13).
+  research-sized items. `--quick` builds the program at -O0. The compiler
+  and the collector are faster (spec 2026-12-23-elya-faster-collector): the compiler
+  builds itself in 30 s (was 40), with `--quick` in 8 (was 14).
 - **Existential types** (spec 2026-12-23-elya-existential-types): `type Drawable = any(Area, Show)`,
   expanded after linking (`selfhost/exists.elya`) into closures and instances.
 - **Must types** (spec 2026-12-23-elya-must-types): `must type File`, used on every path

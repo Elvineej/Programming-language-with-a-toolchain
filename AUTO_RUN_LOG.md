@@ -1245,3 +1245,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-23: `must type`: a value that has to be used on every path, checked through effects and generic functions.
 - 2026-12-23: existential types (`type Drawable = any(Area, Show)`); missing instances found across files.
 - 2026-12-23: `--quick`: a build at -O0, the compiler's 41 s to 13 s; incremental compilation measured.
+- 2026-12-23: a faster collector, constant string literals, inference once, tables by name: the compiler builds itself in 30 s (was 40), `--quick` in 8 (was 14).

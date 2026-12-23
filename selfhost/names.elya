@@ -1,0 +1,29 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// A table by name: a search tree on the names' hashes, unbalanced, the
+// hashes' order being as good as random. For the tables a pass searches once
+// an expression (the functions, the constructors), where a list's walk made
+// the pass's time the square of the program's (spec
+// 2026-12-23-elya-faster-collector F7).
+import parse / {IO}
+
+type Names2(a) { NmTip, NmBin(Int, String, a, Names2(a), Names2(a)) }
+
+pub fn empty() -> Names2(a) { NmTip }
+fn hash(n: String, i: Int, h: Int) -> Int { if i == string.length(n) { h } else { hash(n, i + 1, int.wrapping_mul(int.xor(h, string.byte_at(n, i)), 1099511628211)) } }
+// Its entry; the first put of a name stands, as a list's walk finds it.
+pub fn get(t: Names2(a), n: String) -> Maybe(a) { find(t, n, hash(n, 0, 0 - 3750763034362895579)) }
+fn find(t: Names2(a), n: String, h: Int) -> Maybe(a) {
+  match t { NmTip -> No  NmBin(k, m, x, l, r) -> if h < k { find(l, n, h) } else { if h == k && m == n { Yes(x) } else { find(r, n, h) } } }
+}
+pub fn put(t: Names2(a), n: String, x: a) -> Names2(a) { insert(t, n, x, hash(n, 0, 0 - 3750763034362895579)) }
+fn insert(t: Names2(a), n: String, x: a, h: Int) -> Names2(a) {
+  match t {
+    NmTip -> NmBin(h, n, x, NmTip, NmTip)
+    NmBin(k, m, y, l, r) -> if h < k { NmBin(k, m, y, insert(l, n, x, h), r) } else {
+      if h == k && m == n { NmBin(k, m, y, l, r) } else { NmBin(k, m, y, l, insert(r, n, x, h)) }
+    }
+  }
+}
+pub fn has(t: Names2(a), n: String) -> Bool { match get(t, n) { No -> False  Yes(_) -> True } }
+pub fn of_list(ns: List(String), t: Names2(Bool)) -> Names2(Bool) { match ns { Nil -> t  Cons(n, rest) -> of_list(rest, put(t, n, True)) } }
