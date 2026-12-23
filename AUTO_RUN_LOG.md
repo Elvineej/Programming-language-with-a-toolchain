@@ -1255,3 +1255,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-23: `forall` parameters: a function given to another and used at several types.
 - 2026-12-23: GADTs: constructors that say their type, checked arm by arm.
 - 2026-12-23: Refinement: conditions on functions and constructors, proved at compile time.
+- 2026-12-23: Sums of sizes in types: `Vec(n + m, a)`, vectors that know their length.

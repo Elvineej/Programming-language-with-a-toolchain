@@ -172,6 +172,7 @@ fn position(ps: List(String), n: String, i: Int) -> Int {
 }
 fn ann_to_ty(a: TypeAnn, ps: List(String)) -> Ty {
   match a {
+    TypeAnn("$add", xs, _) -> check.size_norm(TCon("$n", ann_list(xs, ps)))
     TypeAnn(name, args, row) -> if name == "fn" && len(args) > 0 {
       let r = match row { No -> Row(Nil, RClosed)  Yes(RowAnn(ls, _)) -> Row(ann_labels(ls, ps, Nil), RClosed) }
       TFn(ann_list(split_last(args, Nil), ps), r, ann_to_ty(last_ann(args), ps))
@@ -197,7 +198,7 @@ type CFields { CNever, CFields(List(Ty)) }
 type CB { CB(Int, Ty) }
 pub fn ctor_at(args: List(Ty), fs: List(Ty)) -> CFields {
   match fs {
-    Cons(TCon("$Is", Cons(TCon(_, rs), _)), rest) -> match cb_all(rs, args, CBs(Nil)) { CBNo -> CNever  CBs(bs) -> CFields(cb_puts(bs, rest)) }
+    Cons(TCon("$Is", Cons(TCon(_, rs), _)), rest) -> match cb_twice(rs, args) { CBNo -> CNever  CBs(bs) -> CFields(cb_puts(bs, rest)) }
     _ -> CFields(cb_puts(cb_args(args, 0), fs))
   }
 }
@@ -209,21 +210,32 @@ fn cb_put(bs: List(CB), t: Ty) -> Ty {
     TVar(i) -> match cb_get(bs, i) { Yes(u) -> u  No -> TB(4) }
     TFn(ps, rw, r) -> TFn(cb_puts(bs, ps), rw, cb_put(bs, r))
     TCon("$app", Cons(f, xs)) -> match cb_put(bs, f) { TCon(n, ys) -> TCon(n, cb_onto(ys, cb_puts(bs, xs)))  _ -> t }
-    TCon(n, xs) -> TCon(n, cb_puts(bs, xs))
+    TCon(n, xs) -> check.size_norm(TCon(n, cb_puts(bs, xs)))
     _ -> t
   }
 }
 fn cb_onto(xs: List(Ty), ys: List(Ty)) -> List(Ty) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, cb_onto(rest, ys)) } }
 fn cb_puts(bs: List(CB), ts: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(cb_put(bs, t), cb_puts(bs, rest)) } }
+// A sum is told once its other names are, wherever they stand.
+fn cb_twice(rs: List(Ty), args: List(Ty)) -> CBs { match cb_all(rs, args, CBs(Nil)) { CBNo -> CBNo  CBs(bs) -> cb_all(rs, args, CBs(bs)) } }
 fn cb_all(ps: List(Ty), us: List(Ty), bs: CBs) -> CBs {
   match ps { Nil -> bs  Cons(p, pr) -> match us { Nil -> CBNo  Cons(u, ur) -> cb_all(pr, ur, cb_ty(p, u, bs)) } }
 }
+fn cb_sum(bs: List(CB), p: Ty) -> Ty { match p { TCon(n, xs) -> TCon(n, cb_known(bs, xs))  _ -> p } }
+fn cb_known(bs: List(CB), xs: List(Ty)) -> List(Ty) { match xs { Nil -> Nil  Cons(TVar(i), rest) -> Cons(match cb_get(bs, i) { Yes(t) -> t  No -> TVar(i) }, cb_known(bs, rest))  Cons(x, rest) -> Cons(x, cb_known(bs, rest)) } }
+fn cb_free(p: Ty, bs: List(CB)) -> List(Int) { match p { TCon(_, xs) -> cb_frees(xs, bs)  _ -> Nil } }
+fn cb_frees(xs: List(Ty), bs: List(CB)) -> List(Int) { match xs { Nil -> Nil  Cons(TVar(i), rest) -> match cb_get(bs, i) { Yes(_) -> cb_frees(rest, bs)  No -> Cons(i, cb_frees(rest, bs)) }  Cons(_, rest) -> cb_frees(rest, bs) } }
 // Rows are not compared: they do not change a value (as `mono.key_of`).
 fn cb_ty(p: Ty, u: Ty, bs0: CBs) -> CBs {
   match bs0 { CBNo -> CBNo  CBs(bs) -> match p {
     TVar(i) -> match cb_get(bs, i) { No -> CBs(Cons(CB(i, u), bs))  Yes(t) -> cb_ty(t, u, bs0) }
     TB(a) -> match u { TB(b) -> if a == b { bs0 } else { CBNo }  _ -> CBNo }
     TFn(ps, _, r) -> match u { TFn(us, _, ur) -> if len(ps) == len(us) { cb_ty(r, ur, cb_all(ps, us, bs0)) } else { CBNo }  _ -> CBNo }
+    TCon("$n", _) -> match check.size_solve(check.size_add(u, 0 - 1, check.size_add(cb_sum(bs, p), 1, SzS(0, SzEnd))), cb_free(p, bs)) {
+      SzNever -> CBNo
+      SzIs(i, t) -> CBs(Cons(CB(i, t), bs))
+      _ -> bs0
+    }
     TCon(n, xs) -> match u { TCon(m, ys) -> if n == m && len(xs) == len(ys) { cb_all(xs, ys, bs0) } else { CBNo }  _ -> CBNo }
     _ -> bs0
   } }

@@ -793,6 +793,7 @@ fn adapt_upcasts(m: CModule) -> ZSpecialized {
 fn app_norm(t: Ty) -> Ty {
   match t {
     TCon("$app", Cons(TCon(n, ys), args)) -> if n == "$app" { t } else { app_norm(TCon(n, app_cat(ys, args))) }
+    TCon("$n", _) -> check.size_norm(t)
     _ -> t
   }
 }

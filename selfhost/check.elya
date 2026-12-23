@@ -346,6 +346,7 @@ fn shape_not_data(adts: List(Adt), t: Ty, ps: List(Int), seen: List(String)) -> 
     TVar(v) -> Why(if has_int(ps, v) { "" } else { "a type not known to be data" }, seen)
     TCon("$Q", _) -> Why("", seen)
     TCon("$u", _) -> Why("", seen)
+    TCon("$n", _) -> Why("", seen)
     TCon(n, args) -> match shapes_not_data(adts, args, ps, seen) {
       Why(w, seen2) -> if w != "" { Why(w, seen2) } else { decl_not_data(adts, n, seen2) }
     }
@@ -779,6 +780,7 @@ fn eq_resolved(s: St, t: Ty, o: Span2) -> R(String) {
     TCon("$Op", _) -> R("", s)
     TCon("$Q", _) -> R("", s)
     TCon("$u", _) -> R("", s)
+    TCon("$n", _) -> R("", s)
     TCon(n, args) -> if n == "Buffer" { R("buffers", s) } else { if n == "Array" || n == "Vector" { R(if n == "Array" { "arrays" } else { "vectors" }, s) } else {
       match eq_args(s, args, o, "") {
         R(w, s2) -> if w != "" { R(w, s2) } else {
@@ -1358,6 +1360,8 @@ fn head(s: St, t: Ty) -> R(Ty) {
     // Units (spec 2026-12-23-elya-units U2): a Float of no unit is Float.
     TCon("$Q", Cons(u, _)) -> match u_factors(s, u, 1, Nil) { R(fs, s2) -> R(match fs { Nil -> TB(1)  _ -> TCon("$Q", Cons(u_make(fs), Nil)) }, s2) }
     TCon("$u", _) -> match u_factors(s, t, 1, Nil) { R(fs, s2) -> R(u_make(fs), s2) }
+    // Sums of sizes (spec 2026-12-24-elya-size-sums S2).
+    TCon("$n", _) -> match sz_sum(s, t, 1, SzS(0, SzEnd)) { R(d, s2) -> R(size_make(d), s2) }
     _ -> R(t, s)
   }
 }
@@ -1697,6 +1701,7 @@ fn soft(s: St, t: Ty) -> R(Ty) {
   match t { TVar(v) -> match bound(s, v) { R(b, s2) -> match b { TNone -> R(t, s2)  TCon("$rigid", _) -> R(t, s2)  _ -> soft(s2, b) } }  _ -> R(t, s) }
 }
 fn unify_heads(s: St, x: Ty, y: Ty, start: Int, end: Int) -> St {
+  if is_sum(x) || is_sum(y) { match x { TErr -> s  _ -> match y { TErr -> s  _ -> unify_sizes(s, x, y, start, end) } } } else {
   if is_unit_ty(x) || is_unit_ty(y) { match x { TErr -> s  _ -> match y { TErr -> s  _ -> unify_units(s, x, y, x, y, start, end) } } } else {
   match x {
     TErr -> s
@@ -1712,7 +1717,106 @@ fn unify_heads(s: St, x: Ty, y: Ty, start: Int, end: Int) -> St {
         unify_units(s, u_of(x), u_of(y), x, y, start, end)
       } else { unify_rigid(s, x, y, start, end) }
     }
+  } } }
+}
+// ---- Sums of sizes (spec 2026-12-24-elya-size-sums) --------------------------
+// `$n(k, a, b, ..)`: `k` and each variable, one as often as it is added. With
+// no variable it is the number; the others are put in as they are found.
+type SzV { SzV(Int, Int, SzV), SzEnd }
+type SzS { SzS(Int, SzV) }
+pub fn size_number(n: String) -> Bool { string.length(n) > 0 && string.byte_at(n, 0) >= 48 && string.byte_at(n, 0) <= 57 }
+fn sz_int(n: String, i: Int, acc: Int) -> Int { if i >= string.length(n) { acc } else { sz_int(n, i + 1, acc * 10 + string.byte_at(n, i) - 48) } }
+fn sz_put(vs: SzV, v: Int, k: Int) -> SzV {
+  match vs {
+    SzEnd -> if k == 0 { SzEnd } else { SzV(v, k, SzEnd) }
+    SzV(w, j, rest) -> if w == v { if j + k == 0 { rest } else { SzV(w, j + k, rest) } } else { if v < w && k != 0 { SzV(v, k, vs) } else { SzV(w, j, sz_put(rest, v, k)) } }
+  }
+}
+// `t` added `k` times.
+pub fn size_add(t: Ty, k: Int, acc: SzS) -> SzS {
+  match acc { SzS(c, vs) -> match t {
+    TVar(v) -> SzS(c, sz_put(vs, v, k))
+    TCon("$n", xs) -> sz_all(xs, k, acc)
+    TCon(n, _) -> if size_number(n) { SzS(c + k * sz_int(n, 0, 0), vs) } else { acc }
+    _ -> acc
   } }
+}
+fn sz_all(xs: List(Ty), k: Int, acc: SzS) -> SzS { match xs { Nil -> acc  Cons(x, rest) -> sz_all(rest, k, size_add(x, k, acc)) } }
+pub fn size_make(s: SzS) -> Ty {
+  match s { SzS(c, SzEnd) -> TCon(int.to_string(c), Nil)  SzS(0, SzV(v, 1, SzEnd)) -> TVar(v)  SzS(c, vs) -> TCon("$n", Cons(TCon(int.to_string(c), Nil), sz_vars(vs))) }
+}
+fn sz_vars(vs: SzV) -> List(Ty) { match vs { SzEnd -> Nil  SzV(v, k, rest) -> if k <= 0 { sz_vars(rest) } else { Cons(TVar(v), sz_vars(if k == 1 { rest } else { SzV(v, k - 1, rest) })) } } }
+pub fn size_norm(t: Ty) -> Ty { match t { TCon("$n", _) -> size_make(size_add(t, 1, SzS(0, SzEnd)))  _ -> t } }
+// No less than 0 whatever the variables are.
+pub fn size_whole(s: SzS) -> Bool { match s { SzS(c, vs) -> c >= 0 && sz_signs(vs, 1) } }
+fn sz_signs(vs: SzV, k: Int) -> Bool { match vs { SzEnd -> True  SzV(_, j, rest) -> j * k > 0 && sz_signs(rest, k) } }
+fn sz_scale(vs: SzV, k: Int) -> SzV { match vs { SzEnd -> SzEnd  SzV(v, j, rest) -> SzV(v, j * k, sz_scale(rest, k)) } }
+// A difference that must be 0: it is, it never is, a variable that is then a
+// size (the first `may` allows), every variable 0, or not to be told.
+type SzR { SzSame, SzNever, SzIs(Int, Ty), SzZero(List(Int)), SzOpen }
+pub fn size_solve(s: SzS, may: List(Int)) -> SzR {
+  match s { SzS(c, vs) -> match vs {
+    SzEnd -> if c == 0 { SzSame } else { SzNever }
+    SzV(v, k, SzEnd) -> if (0 - c) % k == 0 && (0 - c) / k >= 0 { if sz_in(may, v) { SzIs(v, TCon(int.to_string((0 - c) / k), Nil)) } else { SzOpen } } else { SzNever }
+    _ -> {
+      let up = sz_signs(vs, 1)
+      let down = sz_signs(vs, 0 - 1)
+      if (up && c > 0) || (down && c < 0) { SzNever } else {
+        if (up || down) && c == 0 { SzZero(sz_ids(vs)) } else { sz_one(vs, vs, c, may) }
+      }
+    }
+  } }
+}
+fn sz_ids(vs: SzV) -> List(Int) { match vs { SzEnd -> Nil  SzV(v, _, rest) -> Cons(v, sz_ids(rest)) } }
+fn sz_in(xs: List(Int), v: Int) -> Bool { match xs { Nil -> False  Cons(x, rest) -> x == v || sz_in(rest, v) } }
+// The latest variable that is there once, and is what the others make.
+fn sz_one(vs: SzV, all: SzV, c: Int, may: List(Int)) -> SzR {
+  match vs {
+    SzEnd -> SzOpen
+    SzV(v, k, rest) -> match sz_one(rest, all, c, may) {
+      SzOpen -> if (k == 1 || k == 0 - 1) && sz_in(may, v) {
+        let is = SzS(0 - c * k, sz_scale(sz_put(all, v, 0 - k), 0 - k))
+        if size_whole(is) { SzIs(v, size_make(is)) } else { SzOpen }
+      } else { SzOpen }
+      r -> r
+    }
+  }
+}
+// ---- Sums of sizes (spec 2026-12-24-elya-size-sums S2) ------------------------
+fn is_sum(t: Ty) -> Bool { match t { TCon("$n", _) -> True  _ -> False } }
+fn sz_sum(s: St, t: Ty, k: Int, acc: SzS) -> R(SzS) {
+  match t {
+    TCon("$n", xs) -> sz_sums(s, xs, k, acc)
+    TVar(_) -> match head(s, t) { R(h, s2) -> R(size_add(h, k, acc), s2) }
+    _ -> R(size_add(t, k, acc), s)
+  }
+}
+fn sz_sums(s: St, xs: List(Ty), k: Int, acc: SzS) -> R(SzS) { match xs { Nil -> R(acc, s)  Cons(x, rest) -> match sz_sum(s, x, k, acc) { R(a, s2) -> sz_sums(s2, rest, k, a) } } }
+fn sz_diff(s: St, x: Ty, y: Ty) -> R(SzS) { match sz_sum(s, x, 1, SzS(0, SzEnd)) { R(d, s2) -> sz_sum(s2, y, 0 - 1, d) } }
+fn is_size(t: Ty) -> Bool { match t { TVar(_) -> True  TCon("$n", _) -> True  TCon(n, Nil) -> is_number(n)  _ -> False } }
+// The variables of a difference that may be found: not a signature's own.
+fn sz_flex(s: St, vs: SzV, acc: List(Int)) -> R(List(Int)) {
+  match vs { SzEnd -> R(acc, s)  SzV(v, _, rest) -> match is_rigid(s, v) { R(r, s2) -> sz_flex(s2, rest, if r { acc } else { Cons(v, acc) }) } }
+}
+fn sz_every(xs: List(Int), ys: List(Int)) -> Bool { match xs { Nil -> True  Cons(x, rest) -> has_int(ys, x) && sz_every(rest, ys) } }
+fn sz_zero(s: St, vs: List(Int), start: Int, end: Int) -> St { match vs { Nil -> s  Cons(v, rest) -> sz_zero(bind(s, v, TCon("0", Nil), start, end), rest, start, end) } }
+fn unify_sizes(s: St, x: Ty, y: Ty, start: Int, end: Int) -> St {
+  if !is_size(x) || !is_size(y) { mismatch(s, x, y, start, end) } else {
+    match sz_diff(s, x, y) { R(d, s2) -> match sz_flex(s2, match d { SzS(_, vs) -> vs }, Nil) { R(may, s3) -> match size_solve(d, may) {
+      SzSame -> s3
+      SzIs(v, t) -> bind(s3, v, t, start, end)
+      SzZero(vs) -> if sz_every(vs, may) { sz_zero(s3, vs, start, end) } else { mismatch(s3, x, y, start, end) }
+      _ -> mismatch(s3, x, y, start, end)
+    } } }
+  }
+}
+fn show_sum(xs: List(Ty), names: Names, acc: String) -> Shown {
+  match xs {
+    Nil -> Shown(acc, names)
+    Cons(TCon("0", _), rest) -> show_sum(rest, names, acc)
+    Cons(TCon(k, _), rest) -> match show_sum(rest, names, acc) { Shown(t, n2) -> Shown(t <> " + " <> k, n2) }
+    Cons(x, rest) -> match show(x, names) { Shown(a, n2) -> show_sum(rest, n2, if acc == "" { a } else { acc <> " + " <> a }) }
+  }
 }
 // Functions: the parameters, the result, then the rows (`unify_heads`).
 fn unify_rigid(s: St, x: Ty, y: Ty, start: Int, end: Int) -> St {
@@ -2217,6 +2321,7 @@ fn elaborate_inner(s: St, a: Sp(TypeAnn), cov: Bool) -> R(Ty) {
       } } else {
       // A type variable applied (K1): `f(a)`, `f` a type constructor.
       if name == "Float" && n == 1 { match args { Cons(x, _) -> quantity(unit_ann(s, x, No))  _ -> R(TErr, s) } } else {
+      if name == "$add" { R(TErr, diag_l(s, "E0400", "a size is not a type", start, end, "a type here")) } else {
       if name == "$mul" || name == "$div" { a_unit_not_type(s, start, end) } else {
       if n > 0 && is_lower(name) && name != "fn" {
         match elaborate(s, Sp(TypeAnn(name, Nil, No), start, end), cov) {
@@ -2273,7 +2378,7 @@ fn elaborate_inner(s: St, a: Sp(TypeAnn), cov: Bool) -> R(Ty) {
             }
           }
         }
-      } } } } } } } }
+      } } } } } } } } }
     }
   }
 }
@@ -2398,6 +2503,7 @@ fn elaborate_adt_inner(s: St, a: Sp(TypeAnn), cx: DeclCx) -> R(Ty) {
       let n = len(args)
       if name == "$Row" && n == 0 { R(TCon("$Row", Nil), s) } else { if name == "$All" { R(TErr, diag_lh(s, "E0445", "a `forall` type is only a function's parameter's", start, end, "not a parameter of a top-level function", "write it as the type of a parameter: `fn both(f: forall a. fn(a) -> a, ..)`")) } else {
       if name == "Float" && n == 1 { match args { Cons(x, _) -> quantity(unit_ann(s, x, Yes(cx)))  _ -> R(TErr, s) } } else {
+      if name == "$add" { R(TErr, diag_l(s, "E0400", "a size is not a type", start, end, "a type here")) } else {
       if name == "$mul" || name == "$div" { a_unit_not_type(s, start, end) } else {
       if name == "fn" && n > 0 {
         // A declaration's rows are exactly what is written: none is pure.
@@ -2431,7 +2537,7 @@ fn elaborate_adt_inner(s: St, a: Sp(TypeAnn), cx: DeclCx) -> R(Ty) {
               No ->
             match p {
               Yes(t) -> match get_kinds(s) {
-                R(kd, s2) -> if is_size_param(kind_params(kd, decl), name) {
+                R(kd, s2) -> if size_name(kd, decl, pe, name) {
                   R(TErr, diag_l(s2, "E0400", "`" <> name <> "` is a size parameter of `" <> decl <> "`: a type goes here", start, end, "a type here"))
                 } else { R(t, s2) }
               }
@@ -2456,7 +2562,7 @@ fn elaborate_adt_inner(s: St, a: Sp(TypeAnn), cx: DeclCx) -> R(Ty) {
             }
           }
         }
-      } } } }
+      } } } } }
     }
   } }
 }
@@ -2771,6 +2877,11 @@ fn size_at(kd: List(Kind), name: String, j: Int) -> Bool {
 fn is_size_param(ps: List(KP), p: String) -> Bool {
   match ps { Nil -> False  Cons(KP(q, _, z), rest) -> if q == p { z } else { is_size_param(rest, p) } }
 }
+// A declaration's size parameter, or a constructor's own size, `$size$n`
+// (`gd_ctor`).
+fn size_name(kd: List(Kind), decl: String, pe: List(Named), n: String) -> Bool {
+  match named_get(pe, "$own") { No -> is_size_param(kind_params(kd, decl), n)  Yes(_) -> match named_get(pe, "$size$" <> n) { No -> False  Yes(_) -> True } }
+}
 fn is_number(n: String) -> Bool { string.length(n) > 0 && string.byte_at(n, 0) >= 48 && string.byte_at(n, 0) <= 57 }
 fn wants_size(decl: String, param: String) -> String { "`" <> decl <> "`'s parameter `" <> param <> "` is a size: a number, or a size parameter" }
 fn number_not_type(s: St, n: String, start: Int, end: Int) -> R(Ty) {
@@ -2779,6 +2890,7 @@ fn number_not_type(s: St, n: String, start: Int, end: Int) -> R(Ty) {
 // A size argument in a signature or a body (G2): a number or a variable.
 fn ann_size_arg(s: St, a: Sp(TypeAnn), decl: String, param: String) -> R(Ty) {
   match a {
+    Sp(TypeAnn("$add", Cons(x, Cons(y, _)), _), _, _) -> match ann_size_arg(s, x, decl, param) { R(t, s2) -> match ann_size_arg(s2, y, decl, param) { R(u, s3) -> size_sum(s3, t, u) } }
     Sp(TypeAnn(n, Nil, No), start, end) -> if is_number(n) { R(TCon(n, Nil), s) } else {
       if is_lower(n) { elaborate(s, a, False) } else { R(TErr, diag_l(s, "E0400", wants_size(decl, param), start, end, "a type here")) }
     }
@@ -2786,11 +2898,13 @@ fn ann_size_arg(s: St, a: Sp(TypeAnn), decl: String, param: String) -> R(Ty) {
   }
 }
 // The same in a declaration's fields: a number or its own size parameter.
+fn size_sum(s: St, t: Ty, u: Ty) -> R(Ty) { match t { TErr -> R(t, s)  _ -> match u { TErr -> R(u, s)  _ -> head(s, TCon("$n", Cons(t, Cons(u, Nil)))) } } }
 fn decl_size_arg(s: St, a: Sp(TypeAnn), cx: DeclCx, decl: String, param: String) -> R(Ty) {
   match a {
+    Sp(TypeAnn("$add", Cons(x, Cons(y, _)), _), _, _) -> match decl_size_arg(s, x, cx, decl, param) { R(t, s2) -> match decl_size_arg(s2, y, cx, decl, param) { R(u, s3) -> size_sum(s3, t, u) } }
     Sp(TypeAnn(n, Nil, No), start, end) -> if is_number(n) { R(TCon(n, Nil), s) } else {
       match cx { DeclCx(own, pe, _, _) -> match get_kinds(s) {
-        R(kd, s2) -> match (if is_size_param(kind_params(kd, own), n) { named_get(pe, n) } else { No }) {
+        R(kd, s2) -> match (if size_name(kd, own, pe, n) { named_get(pe, n) } else { No }) {
           Yes(t) -> R(t, s2)
           No -> R(TErr, diag_l(s2, "E0400", wants_size(decl, param), start, end, "not a size"))
         }
@@ -5266,6 +5380,7 @@ fn show(t: Ty, names: Names) -> Shown {
     }
     TCon("$Q", Cons(u, _)) -> match show(u, names) { Shown(a, n2) -> Shown("Float(" <> a <> ")", n2) }
     TCon("$u", fs) -> show_unit(fs, names, "", "")
+    TCon("$n", xs) -> show_sum(xs, names, "")
     TCon("$app", Cons(f, args)) -> match show(f, names) {
       Shown(fs, n2) -> match show_list(args, n2, "") { Shown(a, n3) -> Shown(fs <> "(" <> a <> ")", n3) }
     }
@@ -6614,12 +6729,12 @@ fn gd_ctor(s: St, cname: String, res: Sp(TypeAnn), fields: List(Sp(TypeAnn)), re
       if n != decl { GBad(ra, rb, "`" <> cname <> "` is a constructor of `" <> packed_name(decl) <> "`, and this is another type", "a `" <> packed_name(decl) <> "` here") } else {
       if vars == Nil { GBad(ra, rb, "`" <> packed_name(decl) <> "` has no parameters, so there is nothing to say", "leave this out") } else {
       if rvs != Nil { GBad(ra, rb, "`" <> packed_name(decl) <> "` has a row parameter, so its constructors cannot say their type", "leave this out") } else {
-        match gd_stray(fields, own) { No -> GFine  Yes(Sp(n, x, y)) -> GBad(x, y, "`" <> n <> "` is not in the type `" <> cname <> "` makes", "the type after `->` must name it, or what the constructor holds could not be known") }
+        match gd_stray(fields, own) { No -> match gd_untold(own, gd_told(Cons(res, Nil), Nil)) { "" -> GFine  n -> GBad(ra, rb, "`" <> n <> "` cannot be told from the type `" <> cname <> "` makes", "of a sum, one name can be told: the others must stand elsewhere in the type too") }  Yes(Sp(n, x, y)) -> GBad(x, y, "`" <> n <> "` is not in the type `" <> cname <> "` makes", "the type after `->` must name it, or what the constructor holds could not be known") }
       } } }
     }
     match bad {
       GBad(x, y, w, l) -> R(Cons(Entry(cname, Scheme(vars, rvs, result)), env), diag_l(s1, "E0446", w, x, y, l))
-      GFine -> match gd_fresh(s1, own, Nil) { R(pe, s2) -> {
+      GFine -> match get_kinds(s1) { R(kd, s1) -> match gd_fresh(s1, own, Cons(Named("$own", TErr), gd_marks(gd_sizes(kd, res, Nil)))) { R(pe, s2) -> {
         let cx2 = DeclCx(decl, pe, Nil, eff)
         match elaborate_adt(s2, res, cx2) { R(rt, s3) -> match elaborate_adt_list(s3, fields, cx2, Nil) { R(fts, s4) -> {
           let ids = free_vars(rt, Nil)
@@ -6629,7 +6744,7 @@ fn gd_ctor(s: St, cname: String, res: Sp(TypeAnn), fields: List(Sp(TypeAnn)), re
           let s5 = add_adt_fields(s4, result, vars, subst_list(fts, gd_params(ids, rargs, vars, Nil), Nil, Nil))
           R(Cons(Entry(cname, Scheme(ids, Nil, match fts { Nil -> rt  _ -> TFn(fts, pure_row(), rt) })), env), s5)
         } } }
-      } }
+      } } }
     }
   } }
 }
@@ -6647,6 +6762,25 @@ fn gd_stray(xs: List(Sp(TypeAnn)), own: List(String)) -> Maybe(Sp(String)) {
       match gd_stray(args, own) { No -> gd_stray(rest, own)  Yes(x) -> Yes(x) } }
   }
 }
+// The names that are sizes in a type, and those that it tells: of a sum, its
+// one name.
+fn gd_sizes(kd: List(Kind), a: Sp(TypeAnn), acc: List(String)) -> List(String) { match a { Sp(TypeAnn(n, args, _), _, _) -> gd_sizes_in(kd, n, args, 0, acc) } }
+fn gd_sizes_in(kd: List(Kind), n: String, args: List(Sp(TypeAnn)), j: Int, acc: List(String)) -> List(String) {
+  match args { Nil -> acc  Cons(x, rest) -> gd_sizes_in(kd, n, rest, j + 1, if size_at(kd, n, j) { gd_names(Cons(x, Nil), acc) } else { gd_sizes(kd, x, acc) }) }
+}
+fn gd_marks(ns: List(String)) -> List(Named) { match ns { Nil -> Nil  Cons(n, rest) -> Cons(Named("$size$" <> n, TErr), gd_marks(rest)) } }
+fn gd_told(xs: List(Sp(TypeAnn)), acc: List(String)) -> List(String) {
+  match xs {
+    Nil -> acc
+    Cons(Sp(TypeAnn("$add", args, _), _, _), rest) -> gd_told(rest, match gd_added(args, Nil) { Cons(n, Nil) -> Cons(n, acc)  _ -> acc })
+    Cons(Sp(TypeAnn(n, args, _), _, _), rest) -> gd_told(rest, gd_told(args, if is_lower(n) && n != "fn" { Cons(n, acc) } else { acc }))
+  }
+}
+fn gd_added(xs: List(Sp(TypeAnn)), acc: List(String)) -> List(String) {
+  match xs { Nil -> acc  Cons(Sp(TypeAnn("$add", args, _), _, _), rest) -> gd_added(rest, gd_added(args, acc))  Cons(Sp(TypeAnn(n, _, _), _, _), rest) -> gd_added(rest, if is_lower(n) { Cons(n, acc) } else { acc }) }
+}
+// More than one missing: the others would each need the rest told.
+fn gd_untold(own: List(String), told: List(String)) -> String { match own { Nil -> ""  Cons(n, rest) -> if has_str(told, n) { gd_untold(rest, told) } else { n } } }
 fn gd_params(ids: List(Int), rargs: List(Ty), vars: List(Int), acc: List(Pair)) -> List(Pair) {
   match ids { Nil -> acc  Cons(v, rest) -> gd_params(rest, rargs, vars, Cons(Pair(v, gd_param(v, rargs, vars)), acc)) }
 }
@@ -6739,6 +6873,11 @@ fn gd_never(s: St, name: String, result: Ty, expected: Ty, start: Int, end: Int)
 fn gd_assign(s: St, c: Ty, t: Ty, out: List(Int)) -> R(List(Int)) {
   match c {
     TVar(v) -> match bound(s, v) { R(b, s2) -> match b { TNone -> R(out, match t { TVar(u) -> if u == v { s2 } else { set_var(s2, v, t) }  _ -> set_var(s2, v, t) })  _ -> R(out, s2) } }
+    // A sum: its name is what is left of the size, where that is one.
+    TCon("$n", _) -> match head(s, t) { R(h, s2) -> match h {
+      TVar(u) -> match is_rigid(s2, u) { R(r, s3) -> if r { R(out, s3) } else { match resolve(s3, c) { R(rc, s4) -> R(free_vars(rc, out), bind(s4, u, rc, 0, 0)) } } }
+      _ -> match sz_diff(s2, c, h) { R(d, s3) -> match sz_flex(s3, match d { SzS(_, vs) -> vs }, Nil) { R(may, s4) -> match size_solve(d, may) { SzIs(v, x) -> R(out, set_var(s4, v, x))  _ -> R(out, s4) } } }
+    } }
     _ -> match head(s, t) { R(h, s2) -> match h {
       TVar(u) -> match is_rigid(s2, u) { R(r, s3) -> if r { R(out, s3) } else { match resolve(s3, c) { R(rc, s4) -> R(free_vars(rc, out), bind(s4, u, rc, 0, 0)) } } }
       TCon(n, ys) -> match c { TCon(m, xs) -> if m == n && len(xs) == len(ys) { gd_assign_all(s2, xs, ys, out) } else { R(out, s2) }  _ -> R(out, s2) }
@@ -6761,7 +6900,7 @@ fn gd_unknown(s: St, m: List(Pair), out: List(Int), acc: List(Int)) -> R(List(In
 // for it, or that they never are.
 type GV { GEq(List(Int)), GNever(List(Int)) }
 fn gd_given(s: St, a: Ty, b: Ty, ids: List(Int), start: Int, end: Int) -> R(GV) {
-  match head(s, a) { R(x, s1) -> match head(s1, b) { R(y, s2) -> match x {
+  match head(s, a) { R(x, s1) -> match head(s1, b) { R(y, s2) -> if (is_sum(x) || is_sum(y)) && is_size(x) && is_size(y) { gd_sizes_given(s2, x, y, ids, start, end) } else { match x {
     TVar(v) -> match y {
       // The arm's own variable is the later one: it is told by the other.
       TVar(w) -> if v == w { R(GEq(ids), s2) } else { if v > w { gd_tell(s2, v, y, ids, start, end) } else { gd_tell(s2, w, x, ids, start, end) } }
@@ -6784,7 +6923,21 @@ fn gd_given(s: St, a: Ty, b: Ty, ids: List(Int), start: Int, end: Int) -> R(GV) 
       TB(n) -> match x { TB(m) -> R(if m == n { GEq(ids) } else { GNever(ids) }, s2)  _ -> if is_quantity(x) { R(GEq(ids), unify(s2, x, y, start, end)) } else { R(GNever(ids), s2) } }
       _ -> R(GEq(ids), s2)
     }
-  } } }
+  } } } }
+}
+// Two sizes: a variable of them is what makes them so, if one is; else
+// nothing is known but that it is no error.
+fn gd_sizes_given(s: St, x: Ty, y: Ty, ids: List(Int), start: Int, end: Int) -> R(GV) {
+  match sz_diff(s, x, y) { R(d, s2) -> match size_solve(d, match d { SzS(_, vs) -> sz_every_id(vs) }) {
+    SzNever -> R(GNever(ids), s2)
+    SzIs(v, t) -> gd_tell(s2, v, t, ids, start, end)
+    SzZero(vs) -> gd_tell_zero(s2, vs, ids, start, end)
+    _ -> R(GEq(ids), s2)
+  } }
+}
+fn sz_every_id(vs: SzV) -> List(Int) { match vs { SzEnd -> Nil  SzV(v, _, rest) -> Cons(v, sz_every_id(rest)) } }
+fn gd_tell_zero(s: St, vs: List(Int), ids: List(Int), start: Int, end: Int) -> R(GV) {
+  match vs { Nil -> R(GEq(ids), s)  Cons(v, rest) -> match gd_tell(s, v, TCon("0", Nil), ids, start, end) { R(GEq(is), s2) -> gd_tell_zero(s2, rest, is, start, end)  R(g, s2) -> R(g, s2) } }
 }
 fn gd_tell(s: St, v: Int, t: Ty, ids: List(Int), start: Int, end: Int) -> R(GV) {
   match is_rigid(s, v) { R(r, s2) -> if !r { R(GEq(ids), bind(s2, v, t, start, end)) } else {

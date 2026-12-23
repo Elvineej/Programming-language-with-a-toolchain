@@ -815,6 +815,7 @@ fn pk(pt: PTys, e: CExpr) -> PE {
 fn app_norm(t: Ty) -> Ty {
   match t {
     TCon("$app", Cons(TCon(n, ys), args)) -> if n == "$app" { t } else { app_norm(TCon(n, app_cat(ys, args))) }
+    TCon("$n", _) -> check.size_norm(t)
     _ -> t
   }
 }

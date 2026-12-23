@@ -1,0 +1,17 @@
+// Sizes that do not agree
+// (spec 2026-12-24-elya-size-sums).
+type P(a, b) { P(a, b) }
+type Vec(n: Int, a) { VNil -> Vec(0, a), VCons(a, Vec(n, a)) -> Vec(n + 1, a) }
+type Row(n: Int, a) { Row(Int) }
+type Q(n: Int) { Q(Vec(n, Int), Vec(m, Int)) -> Q(n + m) }
+type W(n: Int) { W(n) -> W(n + 1) }
+fn head(v: Vec(n + 1, a)) -> a { match v { VCons(x, _) -> x } }
+fn app(x: Row(n, a), y: Row(m, a)) -> Row(n + m, a) { Row(1) }
+fn of_none() -> Int { head(VNil) }
+fn one_less(v: Vec(n + 1, a)) -> Vec(n, a) { v }
+fn dropped(v: Vec(n, a), w: Vec(m, a)) -> Vec(n + m, a) { match v { VNil -> w  VCons(_, t) -> dropped(t, w) } }
+fn off(x: Row(2, Int), y: Row(3, Int)) -> Row(6, Int) { app(x, y) }
+fn untyped(v: Vec(Int + 1, a)) -> Int { 1 }
+fn a_type(x: P(n + 1, a)) -> Int { 1 }
+fn any_order(x: Row(a + b, Int)) -> Row(b + a, Int) { x }
+pub fn main() -> Int { 1 }

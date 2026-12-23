@@ -1,0 +1,11 @@
+// What a match on sized values must cover
+// (spec 2026-12-24-elya-size-sums).
+type P(a, b) { P(a, b) }
+type Vec(n: Int, a) { VNil -> Vec(0, a), VCons(a, Vec(n, a)) -> Vec(n + 1, a) }
+fn some(v: Vec(n + 1, a)) -> a { match v { VCons(x, _) -> x } }
+fn two(v: Vec(2, a)) -> a { match v { VCons(_, VCons(x, VNil)) -> x } }
+fn less(v: Vec(n, a)) -> Int { match v { VCons(_, _) -> 1 } }
+fn equal(v: Vec(n, a), w: Vec(n, a)) -> Int { match P(v, w) { P(VNil, VNil) -> 1  P(VCons(_, _), VCons(_, _)) -> 2 } }
+fn equal_less(v: Vec(n, a), w: Vec(n, a)) -> Int { match P(v, w) { P(VNil, VNil) -> 1 } }
+fn longer(v: Vec(n, a), w: Vec(n + 1, a)) -> Int { match P(v, w) { P(VNil, VCons(_, VNil)) -> 1  P(VCons(_, _), VCons(_, VCons(_, _))) -> 2 } }
+pub fn main() -> Int { 1 }

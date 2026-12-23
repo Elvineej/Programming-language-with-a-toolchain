@@ -37,6 +37,7 @@ fn sub_ty(ss: List(MSub), t: Ty) -> Ty {
 fn app_norm(t: Ty) -> Ty {
   match t {
     TCon("$app", Cons(TCon(n, ys), args)) -> if n == "$app" { t } else { app_norm(TCon(n, cat_tys(ys, args))) }
+    TCon("$n", _) -> check.size_norm(t)
     _ -> t
   }
 }
@@ -70,6 +71,10 @@ fn has_var(t: Ty) -> Bool {
 fn any_var(ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, rest) -> has_var(t) || any_var(rest) } }
 
 // The variables of a generic signature as a use instantiates them.
+fn size_vars(t: Ty) -> List(Int) { match t { TVar(v) -> Cons(v, Nil)  TCon(_, xs) -> size_vars_in(xs)  _ -> Nil } }
+fn size_vars_in(ts: List(Ty)) -> List(Int) { match ts { Nil -> Nil  Cons(TVar(v), rest) -> Cons(v, size_vars_in(rest))  Cons(_, rest) -> size_vars_in(rest) } }
+// Twice, for a sum whose other variables are told after it.
+fn match_twice(p: Ty, u: Ty, acc: List(MSub)) -> List(MSub) { match_ty(p, u, match_ty(p, u, acc)) }
 fn match_ty(p: Ty, u: Ty, acc: List(MSub)) -> List(MSub) {
   match p {
     TVar(v) -> match sub_get(acc, v) { Yes(_) -> acc  No -> Cons(MSub(v, u), acc) }
@@ -81,6 +86,8 @@ fn match_ty(p: Ty, u: Ty, acc: List(MSub)) -> List(MSub) {
         if k < 0 { acc } else { match_all(args, after_tys(us, k), match_ty(f, TCon(n, first_tys(us, k)), acc)) } }
       _ -> acc
     }
+    // A sum (spec 2026-12-24-elya-size-sums) tells its one variable left.
+    TCon("$n", _) -> match check.size_solve(check.size_add(u, 0 - 1, check.size_add(sub_ty(acc, p), 1, SzS(0, SzEnd))), size_vars(sub_ty(acc, p))) { SzIs(v, t) -> Cons(MSub(v, t), acc)  _ -> acc }
     TCon(_, args) -> match u { TCon(_, us) -> match_all(args, us, acc)  _ -> acc }
     _ -> acc
   }
@@ -170,7 +177,7 @@ fn instance(st: MState, f: String, t: Ty) -> MR(String) {
           Yes(n) -> MR(n, st)
           No -> {
             let n = f <> ".mono." <> int.to_string(k)
-            MR(n, MSt(fs, Cons(MInst(f, key, n), is), Cons(MJob(g, n, match_ty(sig(g), t, Nil)), jobs), k + 1))
+            MR(n, MSt(fs, Cons(MInst(f, key, n), is), Cons(MJob(g, n, match_twice(sig(g), t, Nil)), jobs), k + 1))
           }
         }
       }
@@ -205,7 +212,7 @@ fn mpat(ss: List(MSub), p: CPat) -> MPat {
   match p {
     QGadt(st, r, q) -> {
       let t = at(ss, st)
-      let ss2 = match_ty(r, t, ss)
+      let ss2 = match_twice(r, t, ss)
       if key_of(at(ss2, r)) == key_of(t) { mpat(ss2, q) } else { MNever }
     }
     QCtor(n, ps) -> match mpats(ss, ps, Nil) { MPats(qs, ss2) -> MPat(QCtor(n, qs), ss2)  MPatsNever -> MNever }
@@ -315,7 +322,7 @@ fn class_call(st: MState, a: Int, b: Int, t: Ty, n: String, xs: List(CExpr)) -> 
         No -> MR(CExpr(a, b, t, KBuiltin("$noinst." <> cname <> "." <> key_of(wt) <> "." <> m, xs)), st)
         Yes(CFn(g, _, _)) -> match instance(st, g, ft) { MR(fname, st2) -> MR(CExpr(a, b, t, KApp(CExpr(a, b, ft, KVar(fname)), xs)), st2) }
       }
-      Yes(CFn(g, gps, gb)) -> if key_of(ground(sub_ty(match_ty(sig(CFn(g, gps, gb)), ft, Nil), sig(CFn(g, gps, gb))))) != key_of(ft) {
+      Yes(CFn(g, gps, gb)) -> if key_of(ground(sub_ty(match_twice(sig(CFn(g, gps, gb)), ft, Nil), sig(CFn(g, gps, gb))))) != key_of(ft) {
         MR(CExpr(a, b, t, KBuiltin("$badinst." <> cname <> "." <> key_of(wt) <> "." <> m, xs)), st)
       } else {
         match instance(st, g, ft) { MR(fname, st2) -> MR(CExpr(a, b, t, KApp(CExpr(a, b, ft, KVar(fname)), xs)), st2) }

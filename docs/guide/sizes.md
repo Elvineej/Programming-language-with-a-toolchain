@@ -41,9 +41,32 @@ a constructor holds: `Vec(Nil)` can be given the type `Vec(3, Float)`, so
 keep the constructor inside the functions that build it properly, as `make`
 does.
 
+## Sums
+
+Sizes can be added in types:
+
+```elya
+fn append(x: Row(n, a), y: Row(m, a)) -> Row(n + m, a) { … }
+```
+
+A `Row(2, Int)` appended to a `Row(3, Int)` is a `Row(5, Int)`, and
+`n + m` is the same size as `m + n`.
+
+With constructors that [say their type](types.md), the compiler counts what
+is held, too:
+
+```elya
+type Vec(n: Int, a) { VNil -> Vec(0, a), VCons(a, Vec(n, a)) -> Vec(n + 1, a) }
+
+fn head(v: Vec(n + 1, a)) -> a { match v { VCons(x, _) -> x } }
+```
+
+`head(VNil)` is a type error, and `head` needs no arm for `VNil`: a size is
+never below 0, so `n + 1` is never `0`.
+
 ## Not yet
 
-- Arithmetic on sizes, `Vec(n + m, a)`.
+- Subtraction and products of sizes: write `Vec(n + 1, a) -> Vec(n, a)`.
 - A constant's name as a size, `Vec(side, a)`.
 - Sizes on an effect's or a class's parameters.
 - A function that calls itself at an ever larger size.

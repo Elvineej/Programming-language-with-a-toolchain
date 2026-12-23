@@ -326,7 +326,7 @@ type XBs { XNever, XBs(List(XB)) }
 fn xb_unify(bs: List(XB), a: Ty, b: Ty) -> XBs {
   let x = xb_head(bs, a)
   let y = xb_head(bs, b)
-  match x {
+  if xb_sum(x) || xb_sum(y) { xb_sizes(bs, x, y) } else { match x {
     TVar(v) -> match y { TVar(w) -> if v == w { XBs(bs) } else { XBs(Cons(XB(v, y), bs)) }  _ -> if xb_in(bs, v, y) { XNever } else { XBs(Cons(XB(v, y), bs)) } }
     _ -> match y {
       TVar(w) -> if xb_in(bs, w, x) { XNever } else { XBs(Cons(XB(w, x), bs)) }
@@ -335,8 +335,23 @@ fn xb_unify(bs: List(XB), a: Ty, b: Ty) -> XBs {
       TFn(ys, _, yr) -> match x { TFn(xs, _, xr) -> if lent(xs, 0) == lent(ys, 0) { xb_all(bs, Cons(xr, xs), Cons(yr, ys)) } else { XNever }  TErr -> XBs(bs)  TNone -> XBs(bs)  _ -> XNever }
       _ -> XBs(bs)
     }
+  } }
+}
+// Sums of sizes (spec 2026-12-24-elya-size-sums): not told is as good as may be.
+fn xb_sum(t: Ty) -> Bool { match t { TCon("$n", _) -> True  _ -> False } }
+fn xb_sizes(bs: List(XB), x: Ty, y: Ty) -> XBs {
+  let d = check.size_add(xb_put(bs, y), 0 - 1, check.size_add(xb_put(bs, x), 1, SzS(0, SzEnd)))
+  match check.size_solve(d, match d { SzS(_, vs) -> xb_ids(vs) }) {
+    SzNever -> XNever
+    SzIs(v, t) -> XBs(Cons(XB(v, t), bs))
+    SzZero(vs) -> XBs(xb_zero(vs, bs))
+    _ -> XBs(bs)
   }
 }
+fn xb_ids(vs: SzV) -> List(Int) { match vs { SzEnd -> Nil  SzV(v, _, rest) -> Cons(v, xb_ids(rest)) } }
+fn xb_zero(vs: List(Int), bs: List(XB)) -> List(XB) { match vs { Nil -> bs  Cons(v, rest) -> xb_zero(rest, Cons(XB(v, TCon("0", Nil)), bs)) } }
+fn xb_put(bs: List(XB), t: Ty) -> Ty { match xb_head(bs, t) { TCon("$n", xs) -> TCon("$n", xb_puts(bs, xs))  u -> u } }
+fn xb_puts(bs: List(XB), ts: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, rest) -> Cons(xb_put(bs, t), xb_puts(bs, rest)) } }
 fn xb_all(bs: List(XB), xs: List(Ty), ys: List(Ty)) -> XBs {
   match xs { Nil -> XBs(bs)  Cons(x, xr) -> match ys { Nil -> XBs(bs)  Cons(y, yr) -> match xb_unify(bs, x, y) { XNever -> XNever  XBs(bs2) -> xb_all(bs2, xr, yr) } } }
 }

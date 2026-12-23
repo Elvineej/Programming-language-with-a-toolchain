@@ -1,0 +1,33 @@
+// Sums of sizes: vectors that know their length, trees their depth
+// (spec 2026-12-24-elya-size-sums).
+type List(a) { Nil, Cons(a, List(a)) }
+type Pair(a, b) { Pair(a, b) }
+type Vec(n: Int, a) { VNil -> Vec(0, a), VCons(a, Vec(n, a)) -> Vec(n + 1, a) }
+type Row(n: Int, a) { Row(List(a)) }
+type Tree(d: Int) { Leaf(Int) -> Tree(0), Node(Tree(d), Tree(d)) -> Tree(d + 1) }
+fn head(v: Vec(n + 1, a)) -> a { match v { VCons(x, _) -> x } }
+fn tail(v: Vec(n + 1, a)) -> Vec(n, a) { match v { VCons(_, r) -> r } }
+fn append(x: Vec(n, a), y: Vec(m, a)) -> Vec(n + m, a) { match x { VNil -> y  VCons(h, t) -> VCons(h, append(t, y)) } }
+fn map(v: Vec(n, a), f: fn(a) -> b) -> Vec(n, b) { match v { VNil -> VNil  VCons(h, t) -> VCons(f(h), map(t, f)) } }
+fn zip(x: Vec(n, a), y: Vec(n, b)) -> Vec(n, Pair(a, b)) {
+  match Pair(x, y) { Pair(VNil, VNil) -> VNil  Pair(VCons(a, s), VCons(b, t)) -> VCons(Pair(a, b), zip(s, t)) }
+}
+fn dot(x: Vec(n, Int), y: Vec(n, Int)) -> Int { match x { VNil -> 0  VCons(a, s) -> match y { VCons(b, t) -> a * b + dot(s, t) } } }
+fn show(v: Vec(n, Int)) -> String { match v { VNil -> "."  VCons(h, t) -> int.to_string(h) <> " " <> show(t) } }
+fn rows(n: Row(n, a), m: Row(m, a)) -> Row(n + m, a) { match n { Row(x) -> match m { Row(y) -> Row(cat(x, y)) } } }
+fn cat(x: List(a), y: List(a)) -> List(a) { match x { Nil -> y  Cons(h, t) -> Cons(h, cat(t, y)) } }
+fn pad(r: Row(n, Int)) -> Row(n + 2, Int) { rows(rows(one(0), r), one(0)) }
+fn one(x: a) -> Row(1, a) { Row(Cons(x, Nil)) }
+fn width(r: Row(n, a)) -> Int { int.of_size(n) }
+fn sum(t: Tree(d)) -> Int { match t { Leaf(n) -> n  Node(l, r) -> sum(l) + sum(r) } }
+fn split(v: Vec(n + 2, a)) -> Pair(a, Pair(a, Vec(n, a))) { match v { VCons(x, VCons(y, r)) -> Pair(x, Pair(y, r)) } }
+fn twice(v: Vec(n, a)) -> Vec(n + n, a) { append(v, v) }
+pub fn main() / {IO} -> Unit {
+  let a = VCons(1, VCons(2, VNil))
+  let b: Vec(3, Int) = VCons(3, VCons(4, VCons(5, VNil)))
+  let c: Vec(5, Int) = append(a, b)
+  io.println(show(c) <> int.to_string(head(tail(c))) <> " " <> show(twice(tail(a))))
+  io.println(int.to_string(dot(b, map(b, fn(x) { x + 1 }))) <> " " <> show(map(zip(a, tail(b)), fn(p) { match p { Pair(x, y) -> x * y } })))
+  io.println(int.to_string(width(pad(rows(one(7), one(8))))) <> " " <> int.to_string(sum(Node(Node(Leaf(1), Leaf(2)), Node(Leaf(3), Leaf(4))))))
+  match split(c) { Pair(x, Pair(y, r)) -> io.println(int.to_string(x + y) <> " " <> show(r)) }
+}

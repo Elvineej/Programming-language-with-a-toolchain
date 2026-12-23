@@ -422,10 +422,11 @@ fn unit_ops(borrow ts: Array(Token), src: String, r: Read(Sp(TypeAnn))) -> Read(
     Failed(s) -> Failed(s)
     Read(l, s) -> {
       let k = peek(ts, src, s)
-      if k != 48 && k != 49 { Read(l, s) } else {
+      // Sizes are added, `Vec(n + 1, a)` (spec 2026-12-24-elya-size-sums).
+      if k != 48 && k != 49 && k != 46 { Read(l, s) } else {
         match parse_type_arg(ts, src, bump(ts, src, s)) {
           Failed(s) -> Failed(s)
-          Read(x, s) -> unit_ops(ts, src, Read(Sp(TypeAnn(if k == 48 { "$mul" } else { "$div" }, Cons(l, Cons(x, Nil)), No), sp_start(l), sp_end(x)), s))
+          Read(x, s) -> unit_ops(ts, src, Read(Sp(TypeAnn(if k == 48 { "$mul" } else { if k == 49 { "$div" } else { "$add" } }, Cons(l, Cons(x, Nil)), No), sp_start(l), sp_end(x)), s))
         }
       }
     }
