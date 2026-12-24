@@ -1,0 +1,26 @@
+status 0 stdout 187 stderr 62
+status 0
+status 0
+889786
+880003
+odd 2.0
+no arguments
+to stderr
+as an ordinary run
+status 7
+odd 2.0
+one two|x
+status 1
+status 1
+build: status 2
+status 1
+a
+ae
+b
+bad.elya
+be
+c
+p.elya
+z.elya
+elya: division by zero
+elya: run: `--link` is not for `--jit`

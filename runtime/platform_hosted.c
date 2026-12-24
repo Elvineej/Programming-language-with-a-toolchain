@@ -38,6 +38,10 @@
 #endif
 #endif
 
+#ifdef ELYA_JIT
+void elya_jit_report(void);
+#endif
+
 /* Memory from the operating system (the collector's page source). */
 void *elya_platform_pages(size_t bytes, size_t align) {
     size_t want = bytes + (align > 4096 ? align : 0);
@@ -94,7 +98,18 @@ void elya_platform_write(int stream, const char *bytes, size_t n) {
 
 void elya_platform_flush(void) { fflush(stdout); }
 
-void elya_platform_exit(int code) { exit(code); }
+void elya_platform_exit(int code) {
+#ifdef ELYA_JIT
+    /* Its second thread may be compiling: nothing of LLVM's is taken down. */
+    if (getenv("ELYA_JIT_STATS")) {
+        elya_jit_report();
+    }
+    fflush(NULL);
+    _exit(code);
+#else
+    exit(code);
+#endif
+}
 
 const char *elya_platform_getenv(const char *name) { return getenv(name); }
 

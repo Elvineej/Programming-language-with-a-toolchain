@@ -53,6 +53,10 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
 - **Concurrent marking** (spec 2026-12-24-elya-concurrent-marking): `runtime/gc.c`, a second
   thread marks a large heap into a second set of bits; `gc_concurrent_finish` ends it. Any new
   in-place write of a heap value must call `elya_gc_wrote`, or a live object is lost.
+- **The JIT** (spec 2026-12-24-elya-jit): `elya run --jit`; `runtime/jit.c` holds the runtime, reads
+  the program's IR as text and compiles through LLVM's C interface, loaded when it runs. It reads
+  the shapes `emit.elya` writes (`define tailcc`, helpers `define internal` without `tailcc`, private
+  constants): a new kind of line there needs `jx_read`. `ELYA_JIT_OFTEN=2`, `ELYA_JIT_STATS=1`.
 - **Borrows** (spec 2026-12-23-elya-borrows): `match borrow m`, `let borrow r = array.get(g, i)`,
   parts of a `borrow` parameter borrowed; arrays of linear values, `array.update`. In
   `affine.elya` a part's owner is in `outer` (plus 2), and a read of it is the owner's.
