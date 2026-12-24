@@ -1332,7 +1332,9 @@ fn theirs_labs(al: List(Lab), ls: List(Lab), rho: Int) -> List(Lab) {
 fn add_row_labs(s1: St, amb: Int, ls: List(Lab), t: Tail, start: Int, end: Int) -> R(List(Lab)) {
   match add_labs(s1, amb, ls) {
     R(c, s2) -> match c {
-      Nil -> match t { ROpen(rho) -> unify_row(s2, ropen(amb), ropen(rho), start, end)  _ -> R(Nil, s2) }
+      // Its labels beside the tail: met with the tail alone, the ambient's
+      // would go into it, and `{Put | e}` handled would still leave `Put` in e.
+      Nil -> match t { ROpen(_) -> unify_row(s2, ropen(amb), Row(ls, t), start, end)  _ -> R(Nil, s2) }
       _ -> R(c, s2)
     }
   }

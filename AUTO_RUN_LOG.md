@@ -1277,3 +1277,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-24: BigFloat: decimals with as many digits as asked for; a faster `bigint.isqrt`.
 - 2026-12-24: `elya/matrix` and `elya/geometry`: linear algebra; vectors, turns, cameras.
 - 2026-12-24: `elya/fail`: stopping with a message; the number and matrix libraries use it.
+- 2026-12-24: Drawing: the `Draw` effect, an image handler, PNG, shapes and a camera; a checker fault with written-out handler rows mended.

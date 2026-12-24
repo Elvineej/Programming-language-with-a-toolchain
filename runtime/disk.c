@@ -157,3 +157,58 @@ void elya_disk_store(const void *xs, int64_t h, int64_t at, int64_t n) {
         memcpy(d->at + at * d->w, xs, (size_t)(n * d->w));
     }
 }
+
+/* ---- A file's bytes, one to an element (std/bytes.elya) ---- */
+
+static _Noreturn void bytes_fail(const char *what, const char *path) {
+    elya_platform_flush();
+    fprintf(stderr, "elya: cannot %s `%s`\n", what, path);
+    elya_platform_exit(1);
+}
+static FILE *bytes_open(const char *path, const char *how) {
+    FILE *f = fopen(path, how);
+    if (f == NULL) {
+        bytes_fail(how[0] == 'w' ? "write" : "read", path);
+    }
+    return f;
+}
+void elya_bytes_write(const int64_t *xs, const char *path, int64_t n) {
+    unsigned char part[4096];
+    FILE *f = bytes_open(path, "wb");
+    int64_t i = 0;
+    while (i < n) {
+        size_t k = 0;
+        while (k < sizeof part && i < n) {
+            part[k++] = (unsigned char)xs[i++];
+        }
+        if (fwrite(part, 1, k, f) != k) {
+            bytes_fail("write", path);
+        }
+    }
+    if (fclose(f) != 0) {
+        bytes_fail("write", path);
+    }
+}
+int64_t elya_bytes_size(const char *path) {
+    unsigned char part[4096];
+    FILE *f = bytes_open(path, "rb");
+    int64_t n = 0;
+    size_t k;
+    while ((k = fread(part, 1, sizeof part, f)) > 0) {
+        n += (int64_t)k;
+    }
+    fclose(f);
+    return n;
+}
+void elya_bytes_read(int64_t *xs, const char *path, int64_t n) {
+    unsigned char part[4096];
+    FILE *f = bytes_open(path, "rb");
+    int64_t i = 0;
+    size_t k;
+    while (i < n && (k = fread(part, 1, sizeof part, f)) > 0) {
+        for (size_t j = 0; j < k && i < n; j++) {
+            xs[i++] = part[j];
+        }
+    }
+    fclose(f);
+}

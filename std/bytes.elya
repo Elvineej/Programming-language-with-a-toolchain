@@ -1,0 +1,21 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/bytes: files that are not text (spec 2026-12-24-elya-draw), as an array
+// with a number from 0 to 255 for each byte.
+
+extern "elya_bytes_write" fn c_write(xs: Array(Int), path: String, n: Int) -> Array(Int)
+extern "elya_bytes_size" fn c_size(path: String) -> Int
+extern "elya_bytes_read" fn c_read(xs: Array(Int), path: String, n: Int) -> Array(Int)
+
+// Makes the file these bytes, whatever was in it. One that cannot be written
+// stops the program.
+pub fn write_file(path: String, xs: Array(Int)) / {IO} -> Unit {
+  let n = array.length(xs)
+  let ys = c_write(xs, path, n)
+  if array.length(ys) == n { Unit } else { Unit }
+}
+// Every byte of a file. One that cannot be read stops the program.
+pub fn read_file(path: String) / {IO} -> Array(Int) {
+  let n = c_size(path)
+  c_read(array.build(n, fn(i: Int) { 0 }), path, n)
+}

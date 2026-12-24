@@ -1,0 +1,93 @@
+// elya/draw and elya/mesh (spec 2026-12-24-elya-draw).
+import elya/draw / {Draw}
+import elya/geometry
+import elya/mesh / {Draw}
+
+fn red() -> Colour { Rgb(1.0, 0.0, 0.0) }
+fn flat(x: Float, y: Float, z: Float, c: Colour) -> Corner { Corner(Vec4(x, y, z, 1.0), c) }
+
+// ---- As text ----
+fn mark(c: Int) -> String { string.slice(" .:-=+*#%@", int.and(c, 255) * 9 / 255, int.and(c, 255) * 9 / 255 + 1) }
+fn line_of(borrow i: Image, x: Int, y: Int, t: String) -> String { if x == draw.width(i) { t } else { line_of(i, x + 1, y, t <> mark(draw.colour_at(i, x, y))) } }
+fn show(borrow i: Image, y: Int) / {IO} -> Unit { if y == draw.height(i) { Unit } else { io.println("|" <> line_of(i, 0, y, "") <> "|")  show(i, y + 1) } }
+fn hash(borrow xs: Array(Int), i: Int, h: Int) -> Int { if i == array.length(xs) { h } else { hash(xs, i + 1, int.wrapping_mul(int.xor(h, array.get(xs, i)), 1099511628211)) } }
+
+fn grey(p: Vec3, n: Vec3) -> Colour { mesh.lit(Rgb(1.0, 1.0, 1.0), Vec3(1.0, 2.0, 2.0), n) }
+fn scene() / {Draw} -> Unit {
+  let sight = mesh.view(mesh.camera(Vec3(0.0, 1.5, 4.0), Vec3(0.0, 0.0, 0.0)), 1.5)
+  let ball = mesh.sphere(24)
+  let box = mesh.cube()
+  mesh.draw(ball, geometry.translation(Vec3(0.0 -. 0.9, 0.0, 0.0)), sight, grey)
+  mesh.draw(box, geometry.mul(geometry.translation(Vec3(1.2, 0.0, 0.0)), geometry.rotation(geometry.turn(Vec3(0.0, 1.0, 0.0), 0.5))), sight, grey)
+}
+
+// ---- Each point once ----
+// A sheet of 8 by 8 crooked squares, two triangles each, over all of the image.
+// Its corners inside are moved about, also onto points' very middles.
+fn off(i: Int, j: Int, k: Int) -> Float { if i == 0 || i == 8 || j == 0 || j == 8 { 0.0 } else { float.of_int((i * 37 + j * 101 + k * 53) % 17 - 8) /. 128.0 } }
+fn spot(i: Int, j: Int) -> Corner { flat(float.of_int(i) /. 4.0 -. 1.0 +. off(i, j, 0), float.of_int(j) /. 4.0 -. 1.0 +. off(i, j, 1), 0.5, red()) }
+fn painted(borrow i: Image, k: Int, n: Int) -> Int { if k < 0 { n } else { painted(i, k - 1, if draw.colour_at(i, k % 64, k / 64) == 0 { n } else { n + 1 }) } }
+fn one(a: Corner, b: Corner, c: Corner) -> Int { let i = draw.image(64, 64, fn() { triangle(a, b, c) })  painted(i, 4095, 0) }
+fn apart(k: Int, n: Int) -> Int {
+  if k == 64 { n } else {
+    let i = k % 8
+    let j = k / 8
+    apart(k + 1, n + one(spot(i, j), spot(i + 1, j), spot(i + 1, j + 1)) + one(spot(i, j), spot(i, j + 1), spot(i + 1, j + 1)))
+  }
+}
+fn sheet(k: Int) / {Draw} -> Unit {
+  if k == 64 { Unit } else {
+    let i = k % 8
+    let j = k / 8
+    triangle(spot(i, j), spot(i + 1, j), spot(i + 1, j + 1))
+    triangle(spot(i, j), spot(i, j + 1), spot(i + 1, j + 1))
+    sheet(k + 1)
+  }
+}
+
+// ---- The same drawing, to other places ----
+fn counted(body: fn() / {Draw | e} -> Unit) / {| e} -> Int {
+  let run = handle { body() } with {
+    Draw.clear(c) -> fn(n: Int) { resume(Unit)(n) }
+    Draw.triangle(a, b, c) -> fn(n: Int) { resume(Unit)(n + 1) }
+    Draw.line(a, b) -> fn(n: Int) { resume(Unit)(n) }
+    Draw.pixel(x, y, c) -> fn(n: Int) { resume(Unit)(n) }
+    return(_) -> fn(n: Int) { n }
+  }
+  run(0)
+}
+// Every triangle as its three sides.
+fn wires(body: fn() / {Draw | e} -> Unit) / {Draw | e} -> Unit {
+  handle { body() } with {
+    Draw.clear(c) -> { clear(c)  resume(Unit) }
+    Draw.triangle(a, b, c) -> { line(a, b)  line(b, c)  line(c, a)  resume(Unit) }
+    Draw.line(a, b) -> { line(a, b)  resume(Unit) }
+    Draw.pixel(x, y, c) -> { pixel(x, y, c)  resume(Unit) }
+    return(_) -> Unit
+  }
+}
+
+pub fn main() {
+  let i = draw.image(60, 24, scene)
+  show(i, 0)
+  io.println(int.to_string(counted(scene)) <> " triangles face the camera")
+  let bytes = draw.png(i)
+  io.println("png " <> int.to_string(array.length(bytes)) <> " bytes, " <> int.to_string(hash(bytes, 0, 0 - 3750763034362895579)))
+  let w = draw.image(60, 24, fn() { wires(scene) })
+  let wb = draw.png(w)
+  io.println("wires " <> int.to_string(hash(wb, 0, 0 - 3750763034362895579)))
+  let all = draw.image(64, 64, fn() { sheet(0) })
+  io.println(int.to_string(painted(all, 4095, 0)) <> " points of 4096, " <> int.to_string(apart(0, 0)) <> " one triangle at a time")
+  // Nearer hides farther, whichever is drawn first; what is too far is not seen.
+  let near = fn(z: Float, c: Colour) { triangle(flat(-1.0, -1.0, z, c), flat(3.0, -1.0, z, c), flat(-1.0, 3.0, z, c)) }
+  let blue = Rgb(0.0, 0.0, 1.0)
+  let two = draw.image(2, 2, fn() { near(0.3, red())  near(0.6, blue) })
+  let three = draw.image(2, 2, fn() { near(0.6, blue)  near(0.3, red())  near(1.5, blue) })
+  let none = draw.image(2, 2, fn() { near(1.5, blue)  near(-0.5, blue) })
+  io.println(int.to_string(draw.colour_at(two, 1, 1)) <> " " <> int.to_string(draw.colour_at(three, 1, 1)) <> " " <> int.to_string(draw.colour_at(none, 1, 1)))
+  // A floor that goes under the camera and behind it, a corner very far to the
+  // side: the lower half, and nothing above.
+  let sight = mesh.view(mesh.camera(Vec3(0.0, 1.0, 0.0), Vec3(0.0, 1.0, 0.0 -. 1.0)), 1.0)
+  let under = draw.image(64, 64, fn() { let floor = mesh.plane(1)  mesh.draw(floor, geometry.scaling(Vec3(1000000.0, 1.0, 1900.0)), sight, fn(p: Vec3, n: Vec3) { red() }) })
+  io.println(int.to_string(painted(under, 2047, 0)) <> " above, " <> int.to_string(painted(under, 4095, 0)) <> " in all")
+}

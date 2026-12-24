@@ -58,8 +58,9 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   constants): a new kind of line there needs `jx_read`. `ELYA_JIT_OFTEN=2`, `ELYA_JIT_STATS=1`.
 - **Number types** (spec 2026-12-24-elya-number-types): `elya/bigint`, `elya/rational`,
   `elya/complex`, `elya/interval`, `elya/dual`, and `elya/bigfloat` (spec 2026-12-24-elya-bigfloat),
-  in Elya alone; `elya/matrix` and `elya/geometry` (spec 2026-12-24-elya-matrices). Next in
-  phase 7: ODE solvers, symbolic maths, then graphics G2 (the drawing effect).
+  in Elya alone; `elya/matrix` and `elya/geometry` (spec 2026-12-24-elya-matrices).
+- **Drawing** (spec 2026-12-24-elya-draw): `elya/draw` (the `Draw` effect, an image, PNG), `elya/mesh`,
+  `elya/bytes`. Next in phase 7: the browser (G5), then G6, ODE solvers, symbolic maths.
 - **`elya/fail`** (spec 2026-12-24-elya-fail): `fail.stop`, `fail.unless`, for libraries too: say what was
   wrong instead of dividing by zero.
 - **Stages** (spec 2026-12-24-elya-stages): `code.of`, `code.splice`; `selfhost/levels.elya` (names),

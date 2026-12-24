@@ -1,0 +1,34 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Draws a few shapes and keeps the picture as `scene.png`
+// (docs/guide/drawing.md).
+import elya/bytes / {IO}
+import elya/draw / {Draw}
+import elya/geometry
+import elya/mesh / {Draw}
+fn lamp() -> Vec3 { Vec3(2.0, 4.0, 3.0) }
+fn paint(c: Colour) -> fn(Vec3, Vec3) -> Colour { fn(p: Vec3, n: Vec3) { mesh.lit(c, lamp(), n) } }
+fn scene(sight: Mat4) / {Draw} -> Unit {
+  clear(Rgb(0.09, 0.10, 0.14))
+  let ball = mesh.sphere(48)
+  let box = mesh.cube()
+  let ring = mesh.torus(0.35, 48, 24)
+  let tube = mesh.cylinder(32)
+  let spike = mesh.cone(0.0, 32)
+  let floor = mesh.plane(12)
+  mesh.draw(floor, geometry.scaling(Vec3(12.0, 1.0, 12.0)), sight, fn(p: Vec3, n: Vec3) { match p { Vec3(x, y, z) -> if float.round(x +. z) % 2 == 0 { Rgb(0.30, 0.33, 0.40) } else { Rgb(0.20, 0.22, 0.28) } } })
+  mesh.draw(ball, geometry.translation(Vec3(0.0, 1.0, 0.0)), sight, paint(Rgb(0.95, 0.35, 0.30)))
+  mesh.draw(box, geometry.mul(geometry.translation(Vec3(0.0 -. 2.6, 0.75, 0.4)), geometry.mul(geometry.rotation(geometry.turn(Vec3(0.0, 1.0, 0.0), 0.6)), geometry.scaling(Vec3(1.5, 1.5, 1.5)))), sight, paint(Rgb(0.30, 0.65, 0.95)))
+  mesh.draw(ring, geometry.mul(geometry.translation(Vec3(2.7, 1.1, 0.0 -. 0.3)), geometry.rotation(geometry.turn(Vec3(1.0, 0.0, 0.3), 1.0))), sight, paint(Rgb(0.98, 0.78, 0.25)))
+  mesh.draw(tube, geometry.mul(geometry.translation(Vec3(0.0 -. 1.2, 0.6, 0.0 -. 2.8)), geometry.scaling(Vec3(0.6, 0.6, 0.6))), sight, paint(Rgb(0.45, 0.80, 0.45)))
+  mesh.draw(spike, geometry.mul(geometry.translation(Vec3(1.3, 0.8, 1.9)), geometry.scaling(Vec3(0.5, 0.8, 0.5))), sight, paint(Rgb(0.75, 0.50, 0.90)))
+}
+pub fn main() {
+  let w = 480
+  let h = 270
+  let c = mesh.lens(mesh.camera(Vec3(1.5, 3.6, 7.5), Vec3(0.0, 0.8, 0.0)), 0.8)
+  let i = draw.image(w, h, fn() { scene(mesh.view(c, float.of_int(w) /. float.of_int(h))) })
+  let b = draw.png(i)
+  io.println("scene.png: " <> int.to_string(array.length(b)) <> " bytes")
+  bytes.write_file("scene.png", b)
+}

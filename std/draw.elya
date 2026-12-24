@@ -1,0 +1,296 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/draw: drawing as an effect, and a handler that draws into an image (spec
+// 2026-12-24-elya-draw).
+//
+// A function that draws performs `Draw` and does not say where to. `draw.image`
+// runs it and gives the image: triangles filled, nearer ones hiding farther
+// ones, the same bytes on every machine. `png` gives an image as a file's bytes,
+// for `bytes.write_file`.
+//
+// Corners are what `geometry.perspective` and its like give: seen are x and y
+// from -w to w, right and up, and z from 0 (near) to w (far).
+
+import elya/fail
+import elya/geometry
+import elya/math
+
+// Red, green and blue from 0 to 1, as bright as they look.
+type Colour { Rgb(Float, Float, Float) }
+type Corner { Corner(Vec4, Colour) }
+effect Draw {
+  // Everything drawn before is gone.
+  fn clear(c: Colour) -> Unit
+  fn triangle(a: Corner, b: Corner, c: Corner) -> Unit
+  fn line(a: Corner, b: Corner) -> Unit
+  // One point of the image, from 0 at the left and the top; none outside it.
+  fn pixel(x: Int, y: Int, c: Colour) -> Unit
+}
+
+// Width, height, the colours (red * 65536 + green * 256 + blue, row after row
+// from the top) and how far each is.
+type Image { Image(Int, Int, Array(Int), Array(Float)) }
+
+pub fn blank(width: Int, height: Int) -> Image {
+  fail.unless(width > 0 && height > 0, "draw: an image of " <> int.to_string(width) <> " by " <> int.to_string(height))
+  Image(width, height, array.build(width * height, fn(i: Int) { 0 }), array.build(width * height, fn(i: Int) { 1.0 }))
+}
+// What `body` draws on a black image. Whatever else it performs it still does.
+pub fn image(width: Int, height: Int, body: fn() / {Draw | e} -> Unit) / {| e} -> Image {
+  let run = handle { body() } with {
+    Draw.clear(c) -> fn(s: Image) { resume(Unit)(cleared(s, packed(c))) }
+    Draw.triangle(a, b, c) -> fn(s: Image) { resume(Unit)(filled(s, a, b, c)) }
+    Draw.line(a, b) -> fn(s: Image) { resume(Unit)(lined(s, a, b)) }
+    Draw.pixel(x, y, c) -> fn(s: Image) { resume(Unit)(dotted(s, x, y, packed(c))) }
+    return(_) -> fn(s: Image) { s }
+  }
+  run(blank(width, height))
+}
+
+pub fn width(borrow s: Image) -> Int { match s { Image(w, _, _, _) -> w } }
+pub fn height(borrow s: Image) -> Int { match s { Image(_, h, _, _) -> h } }
+// red * 65536 + green * 256 + blue.
+pub fn colour_at(borrow s: Image, x: Int, y: Int) -> Int {
+  match s { Image(w, _, px, _) -> array.get(px, if x >= 0 && x < w { y * w + x } else { fail.stop("draw.colour_at: outside the image") }) }
+}
+
+fn level(x: Float) -> Int { if x >. 0.0 { if x <. 1.0 { float.truncate(x *. 255.0 +. 0.5) } else { 255 } } else { 0 } }
+fn packed(c: Colour) -> Int { match c { Rgb(r, g, b) -> level(r) * 65536 + level(g) * 256 + level(b) } }
+// a at t = 0, b at t = 1.
+pub fn mix(a: Colour, b: Colour, t: Float) -> Colour {
+  match a { Rgb(r, g, l) -> match b { Rgb(s, h, m) -> Rgb(r +. (s -. r) *. t, g +. (h -. g) *. t, l +. (m -. l) *. t) } }
+}
+pub fn shade(c: Colour, k: Float) -> Colour { match c { Rgb(r, g, b) -> Rgb(r *. k, g *. k, b *. k) } }
+
+fn cleared(s: Image, c: Int) -> Image {
+  match s { Image(w, h, _, _) -> Image(w, h, array.build(w * h, fn(i: Int) { c }), array.build(w * h, fn(i: Int) { 1.0 })) }
+}
+fn dotted(s: Image, x: Int, y: Int, c: Int) -> Image {
+  match s { Image(w, h, px, zs) -> if x >= 0 && x < w && y >= 0 && y < h { Image(w, h, array.set(px, y * w + x, c), zs) } else { Image(w, h, px, zs) } }
+}
+
+// ---- What is in sight ----
+
+// A shape with a corner after another.
+type DrawShape { DrawEnd, DrawCorner(Corner, DrawShape) }
+
+// How far inside of plane k a corner is: before the near end, and not so far to
+// a side that its place in the image would be past counting.
+fn inside(k: Int, c: Corner) -> Float {
+  match c { Corner(Vec4(x, y, z, w), _) ->
+    if k == 0 { z } else { if k == 1 { w -. 0.000001 } else { if k == 2 { 8.0 *. w -. x } else { if k == 3 { 8.0 *. w +. x } else { if k == 4 { 8.0 *. w -. y } else { 8.0 *. w +. y } } } } }
+  }
+}
+fn between(a: Corner, b: Corner, t: Float) -> Corner { match a { Corner(p, c) -> match b { Corner(q, d) -> Corner(geometry.lerp(p, q, t), mix(c, d, t)) } } }
+fn cut(k: Int, from: Corner, s: DrawShape) -> DrawShape {
+  match s {
+    DrawEnd -> DrawEnd
+    DrawCorner(c, rest) -> {
+      let a = inside(k, from)
+      let b = inside(k, c)
+      let more = if b >=. 0.0 { DrawCorner(c, cut(k, c, rest)) } else { cut(k, c, rest) }
+      // The crossing is worked out from the inner end, so that two triangles
+      // with this side get the same point.
+      if a >=. 0.0 && b <. 0.0 { DrawCorner(between(from, c, a /. (a -. b)), more) } else {
+        if a <. 0.0 && b >=. 0.0 { DrawCorner(between(c, from, b /. (b -. a)), more) } else { more }
+      }
+    }
+  }
+}
+fn last(s: DrawShape, c: Corner) -> Corner { match s { DrawEnd -> c  DrawCorner(d, r) -> last(r, d) } }
+fn cuts(k: Int, s: DrawShape) -> DrawShape { if k == 6 { s } else { match s { DrawEnd -> DrawEnd  DrawCorner(c, _) -> cuts(k + 1, cut(k, last(s, c), s)) } } }
+fn seen(k: Int, c: Corner) -> Bool { if k == 6 { True } else { if inside(k, c) >=. 0.0 { seen(k + 1, c) } else { False } } }
+
+// A corner's place: x and y in 256ths of a point, how far, and the colour over
+// w with 1 over w, which change evenly across the image.
+type DrawSpot { DrawSpot(Int, Int, Float, Float, Float, Float, Float) }
+fn spot(c: Corner, w: Int, h: Int) -> DrawSpot {
+  match c { Corner(Vec4(x, y, z, d), Rgb(r, g, b)) -> {
+    let k = 1.0 /. d
+    DrawSpot(float.round((x *. k +. 1.0) *. float.of_int(w) *. 128.0), float.round((1.0 -. y *. k) *. float.of_int(h) *. 128.0), z *. k, r *. k, g *. k, b *. k, k)
+  } }
+}
+
+// ---- Filling ----
+
+fn filled(s: Image, a: Corner, b: Corner, c: Corner) -> Image {
+  if seen(0, a) && seen(0, b) && seen(0, c) { three(s, a, b, c) } else {
+    match cuts(0, DrawCorner(a, DrawCorner(b, DrawCorner(c, DrawEnd)))) { DrawEnd -> s  DrawCorner(p, rest) -> fan(s, p, rest) }
+  }
+}
+fn fan(s: Image, a: Corner, r: DrawShape) -> Image {
+  match r { DrawCorner(b, DrawCorner(c, more)) -> fan(three(s, a, b, c), a, DrawCorner(c, more))  _ -> s }
+}
+fn three(s: Image, a: Corner, b: Corner, c: Corner) -> Image {
+  match s { Image(w, h, px, zs) -> {
+    let p = spot(a, w, h)
+    let q = spot(b, w, h)
+    let r = spot(c, w, h)
+    match p { DrawSpot(ax, ay, _, _, _, _, _) -> match q { DrawSpot(bx, by, _, _, _, _, _) -> match r { DrawSpot(cx, cy, _, _, _, _, _) -> {
+      let area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
+      if area == 0 { Image(w, h, px, zs) } else { if area > 0 { across(w, h, px, zs, p, q, r, area) } else { across(w, h, px, zs, p, r, q, 0 - area) } }
+    } } } }
+  } }
+}
+fn low(a: Int, b: Int, c: Int) -> Int { math.min(a, math.min(b, c)) }
+fn high(a: Int, b: Int, c: Int) -> Int { math.max(a, math.max(b, c)) }
+// A point on a side belongs to the triangle to the right of it or below it, so
+// that of two with the side in common one has it, not both, not none.
+fn owned(dx: Int, dy: Int) -> Int { if dy < 0 || dy == 0 && dx > 0 { 0 } else { 0 - 1 } }
+
+fn across(w: Int, h: Int, px: Array(Int), zs: Array(Float), p: DrawSpot, q: DrawSpot, r: DrawSpot, area: Int) -> Image {
+  match p { DrawSpot(ax, ay, az, ar, ag, ab, ak) -> match q { DrawSpot(bx, by, bz, br, bg, bb, bk) -> match r { DrawSpot(cx, cy, cz, cr, cg, cb, ck) -> {
+    let x0 = math.max(0, int.shr(low(ax, bx, cx), 8))
+    let x1 = math.min(w - 1, int.shr(high(ax, bx, cx), 8))
+    let y0 = math.max(0, int.shr(low(ay, by, cy), 8))
+    let y1 = math.min(h - 1, int.shr(high(ay, by, cy), 8))
+    // The middle of the first point.
+    let mx = x0 * 256 + 128
+    let my = y0 * 256 + 128
+    let ea = (cx - bx) * (my - by) - (cy - by) * (mx - bx) + owned(cx - bx, cy - by)
+    let eb = (ax - cx) * (my - cy) - (ay - cy) * (mx - cx) + owned(ax - cx, ay - cy)
+    let ec = (bx - ax) * (my - ay) - (by - ay) * (mx - ax) + owned(bx - ax, by - ay)
+    let k = 1.0 /. float.of_int(area)
+    rows(w, h, px, zs, x0, x1, y0, y1, ea, eb, ec, 0 - (cy - by) * 256, 0 - (ay - cy) * 256, 0 - (by - ay) * 256, (cx - bx) * 256, (ax - cx) * 256, (bx - ax) * 256,
+      az *. k, bz *. k, cz *. k, DrawTint(ar *. k, ag *. k, ab *. k, ak *. k), DrawTint(br *. k, bg *. k, bb *. k, bk *. k), DrawTint(cr *. k, cg *. k, cb *. k, ck *. k))
+  } } } }
+}
+type DrawTint { DrawTint(Float, Float, Float, Float) }
+fn rows(w: Int, h: Int, px: Array(Int), zs: Array(Float), x0: Int, x1: Int, y: Int, y1: Int, ea: Int, eb: Int, ec: Int, ax: Int, bx: Int, cx: Int, ay: Int, by: Int, cy: Int, az: Float, bz: Float, cz: Float, a: DrawTint, b: DrawTint, c: DrawTint) -> Image {
+  if y > y1 { Image(w, h, px, zs) } else {
+    match row(px, zs, y * w + x0, y * w + x1, ea, eb, ec, ax, bx, cx, az, bz, cz, a, b, c) { DrawRow(ps, ds) ->
+      rows(w, h, ps, ds, x0, x1, y + 1, y1, ea + ay, eb + by, ec + cy, ax, bx, cx, ay, by, cy, az, bz, cz, a, b, c) }
+  }
+}
+type DrawRow { DrawRow(Array(Int), Array(Float)) }
+fn row(px: Array(Int), zs: Array(Float), i: Int, end: Int, ea: Int, eb: Int, ec: Int, ax: Int, bx: Int, cx: Int, az: Float, bz: Float, cz: Float, a: DrawTint, b: DrawTint, c: DrawTint) -> DrawRow {
+  if i > end { DrawRow(px, zs) } else {
+    if ea < 0 || eb < 0 || ec < 0 { row(px, zs, i + 1, end, ea + ax, eb + bx, ec + cx, ax, bx, cx, az, bz, cz, a, b, c) } else {
+      let fa = float.of_int(ea)
+      let fb = float.of_int(eb)
+      let fc = float.of_int(ec)
+      let z = fa *. az +. fb *. bz +. fc *. cz
+      if z <. array.get(zs, i) { row(array.set(px, i, tinted(fa, fb, fc, a, b, c)), array.set(zs, i, z), i + 1, end, ea + ax, eb + bx, ec + cx, ax, bx, cx, az, bz, cz, a, b, c) } else {
+        row(px, zs, i + 1, end, ea + ax, eb + bx, ec + cx, ax, bx, cx, az, bz, cz, a, b, c)
+      }
+    }
+  }
+}
+fn tinted(fa: Float, fb: Float, fc: Float, a: DrawTint, b: DrawTint, c: DrawTint) -> Int {
+  match a { DrawTint(ar, ag, ab, ak) -> match b { DrawTint(br, bg, bb, bk) -> match c { DrawTint(cr, cg, cb, ck) -> {
+    let d = 1.0 /. (fa *. ak +. fb *. bk +. fc *. ck)
+    level((fa *. ar +. fb *. br +. fc *. cr) *. d) * 65536 + level((fa *. ag +. fb *. bg +. fc *. cg) *. d) * 256 + level((fa *. ab +. fb *. bb +. fc *. cb) *. d)
+  } } } }
+}
+
+// ---- Lines ----
+
+fn lined(s: Image, a: Corner, b: Corner) -> Image {
+  match cuts(0, DrawCorner(a, DrawCorner(b, DrawEnd))) {
+    DrawCorner(p, DrawCorner(q, _)) -> match s { Image(w, h, px, zs) -> {
+      let c = spot(p, w, h)
+      let d = spot(q, w, h)
+      match c { DrawSpot(ax, ay, _, _, _, _, _) -> match d { DrawSpot(bx, by, _, _, _, _, _) -> {
+        let n = math.max(1, math.max(math.abs(bx - ax), math.abs(by - ay)) / 256)
+        steps(w, h, px, zs, c, d, 0, n)
+      } } }
+    } }
+    _ -> s
+  }
+}
+fn steps(w: Int, h: Int, px: Array(Int), zs: Array(Float), c: DrawSpot, d: DrawSpot, i: Int, n: Int) -> Image {
+  if i > n { Image(w, h, px, zs) } else {
+    match c { DrawSpot(ax, ay, az, ar, ag, ab, ak) -> match d { DrawSpot(bx, by, bz, br, bg, bb, bk) -> {
+      let x = int.shr(ax + (bx - ax) * i / n, 8)
+      let y = int.shr(ay + (by - ay) * i / n, 8)
+      let t = float.of_int(i) /. float.of_int(n)
+      let u = 1.0 -. t
+      let z = az *. u +. bz *. t
+      if x < 0 || x >= w || y < 0 || y >= h { steps(w, h, px, zs, c, d, i + 1, n) } else {
+        if z <=. array.get(zs, y * w + x) {
+          let k = 1.0 /. (ak *. u +. bk *. t)
+          let v = level((ar *. u +. br *. t) *. k) * 65536 + level((ag *. u +. bg *. t) *. k) * 256 + level((ab *. u +. bb *. t) *. k)
+          steps(w, h, array.set(px, y * w + x, v), array.set(zs, y * w + x, z), c, d, i + 1, n)
+        } else { steps(w, h, px, zs, c, d, i + 1, n) }
+      }
+    } } }
+  }
+}
+
+// ---- PNG ----
+
+fn crc_step(c: Int, k: Int) -> Int { if k == 0 { c } else { crc_step(if int.and(c, 1) == 1 { int.xor(int.ushr(c, 1), 3988292384) } else { int.ushr(c, 1) }, k - 1) } }
+fn crc_of(borrow xs: Array(Int), borrow t: Array(Int), i: Int, c: Int) -> Int {
+  if i == array.length(xs) { int.xor(c, 4294967295) } else { crc_of(xs, t, i + 1, int.xor(array.get(t, int.and(int.xor(c, array.get(xs, i)), 255)), int.ushr(c, 8))) }
+}
+fn adler(borrow xs: Array(Int), i: Int, a: Int, b: Int) -> Int {
+  if i == array.length(xs) { b * 65536 + a } else { let c = (a + array.get(xs, i)) % 65521  adler(xs, i + 1, c, (b + c) % 65521) }
+}
+fn four(xs: Array(Int), n: Int) -> Array(Int) {
+  array.push(array.push(array.push(array.push(xs, int.and(int.ushr(n, 24), 255)), int.and(int.ushr(n, 16), 255)), int.and(int.ushr(n, 8), 255)), int.and(n, 255))
+}
+fn text(xs: Array(Int), s: String, i: Int) -> Array(Int) { if i == string.length(s) { xs } else { text(array.push(xs, string.byte_at(s, i)), s, i + 1) } }
+fn all_of(xs: Array(Int), borrow ys: Array(Int), i: Int) -> Array(Int) { if i == array.length(ys) { xs } else { all_of(array.push(xs, array.get(ys, i)), ys, i + 1) } }
+// A part of the file: its length, its name and what is in it, and their check.
+fn part(out: Array(Int), name: String, data: Array(Int), borrow table: Array(Int)) -> Array(Int) {
+  let n = array.length(data)
+  let body = all_of(text(array.new(), name, 0), data, 0)
+  let c = crc_of(body, table, 0, 4294967295)
+  four(all_of(four(out, n), body, 0), c)
+}
+// Each row as its difference from the one above: where the image is even, that
+// is zeros, which pack well.
+fn differences(borrow px: Array(Int), w: Int, h: Int) -> Array(Int) {
+  let n = w * 3 + 1
+  array.build(n * h, fn(k: Int) {
+    let y = k / n
+    let j = k % n - 1
+    if j < 0 { 2 } else {
+      let shift = 16 - j % 3 * 8
+      let v = int.and(int.ushr(array.get(px, y * w + j / 3), shift), 255)
+      if y == 0 { v } else { int.and(v - int.and(int.ushr(array.get(px, (y - 1) * w + j / 3), shift), 255), 255) }
+    }
+  })
+}
+// Bits, the lowest first, eight to a byte.
+type DrawBits { DrawBits(Array(Int), Int, Int) }
+fn put(s: DrawBits, v: Int, n: Int) -> DrawBits { match s { DrawBits(xs, b, k) -> full(xs, int.or(b, int.shl(v, k)), k + n) } }
+fn full(xs: Array(Int), b: Int, k: Int) -> DrawBits { if k < 8 { DrawBits(xs, b, k) } else { full(array.push(xs, int.and(b, 255)), int.ushr(b, 8), k - 8) } }
+fn reversed(v: Int, n: Int, t: Int) -> Int { if n == 0 { t } else { reversed(int.ushr(v, 1), n - 1, t * 2 + int.and(v, 1)) } }
+// Deflate's fixed code for a byte, the end (256) or a length.
+fn symbol(s: DrawBits, v: Int) -> DrawBits {
+  if v < 144 { put(s, reversed(48 + v, 8, 0), 8) } else { if v < 256 { put(s, reversed(400 + v - 144, 9, 0), 9) } else {
+    if v < 280 { put(s, reversed(v - 256, 7, 0), 7) } else { put(s, reversed(192 + v - 280, 8, 0), 8) } } }
+}
+fn length_from(n: Int, v: Int, base: Int, extra: Int, left: Int) -> DrawLength {
+  if n < base + int.shl(1, extra) { DrawLength(v, extra, n - base) } else {
+    if left == 1 { length_from(n, v + 1, base + int.shl(1, extra), extra + 1, 4) } else { length_from(n, v + 1, base + int.shl(1, extra), extra, left - 1) }
+  }
+}
+type DrawLength { DrawLength(Int, Int, Int) }
+// Again the byte before, n times, from 3 to 258.
+fn again(s: DrawBits, n: Int) -> DrawBits {
+  if n == 258 { put(symbol(s, 285), 0, 5) } else {
+    match length_from(n, 257, 3, 0, 8) { DrawLength(v, extra, more) -> put(put(symbol(s, v), more, extra), 0, 5) }
+  }
+}
+fn same(borrow xs: Array(Int), i: Int, v: Int, n: Int) -> Int { if n == 258 || i == array.length(xs) { n } else { if array.get(xs, i) == v { same(xs, i + 1, v, n + 1) } else { n } } }
+fn squeezed(borrow xs: Array(Int), i: Int, s: DrawBits) -> DrawBits {
+  if i == array.length(xs) { put(symbol(s, 256), 0, 7) } else {
+    let v = array.get(xs, i)
+    let n = if i > 0 { if array.get(xs, i - 1) == v { same(xs, i, v, 0) } else { 0 } } else { 0 }
+    if n >= 3 { squeezed(xs, i + n, again(s, n)) } else { squeezed(xs, i + 1, symbol(s, v)) }
+  }
+}
+// The image as a PNG file's bytes, for `bytes.write_file`.
+pub fn png(borrow s: Image) -> Array(Int) {
+  match s { Image(w, h, px, _) -> {
+    let table = array.build(256, fn(i: Int) { crc_step(i, 8) })
+    let raw = differences(px, w, h)
+    let start = array.push(array.push(array.new(), 120), 1)
+    let packed = match squeezed(raw, 0, put(DrawBits(start, 0, 0), 3, 3)) { DrawBits(xs, _, _) -> four(xs, adler(raw, 0, 1, 0)) }
+    let sign = array.push(array.push(array.push(array.push(text(array.push(array.new(), 137), "PNG", 0), 13), 10), 26), 10)
+    let size = array.push(array.push(array.push(array.push(array.push(four(four(array.new(), w), h), 8), 2), 0), 0), 0)
+    part(part(part(sign, "IHDR", size, table), "IDAT", packed, table), "IEND", array.new(), table)
+  } }
+}

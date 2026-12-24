@@ -1,0 +1,17 @@
+// A handler function with every effect written out: what it handles is gone
+// from what it leaves (`{Put | e}` in, `{| e}` out), and only that.
+effect Put { fn put(n: Int) -> Unit }
+effect Ask { fn ask() -> Int }
+fn total(body: fn() / {Put | e} -> Unit) / {| e} -> Int {
+  let run = handle { body() } with { Put.put(n) -> fn(s: Int) { resume(Unit)(s + n) }  return(_) -> fn(s: Int) { s } }
+  run(0)
+}
+fn quiet(body: fn() / {Ask, Put | e} -> Int) / {Ask | e} -> Int { handle { body() } with { Put.put(n) -> resume(Unit)  return(x) -> x } }
+fn told(n: Int, body: fn() / {Ask | e} -> a) / {| e} -> a { handle { body() } with { Ask.ask() -> resume(n)  return(x) -> x } }
+fn twice(body: fn() / {Put | e} -> Unit, after: fn() / {| e} -> Unit) / {| e} -> Int { let a = total(body)  after()  a * 2 }
+pub fn main() {
+  io.println(int.to_string(total(fn() { put(3)  put(4) })))
+  io.println(int.to_string(told(5, fn() { quiet(fn() { put(1)  ask() + 1 }) })))
+  io.println(int.to_string(told(6, fn() { total(fn() { put(ask()) }) })))
+  io.println(int.to_string(twice(fn() { put(8) }, fn() { io.println("after") })))
+}
