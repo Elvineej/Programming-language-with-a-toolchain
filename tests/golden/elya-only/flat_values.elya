@@ -1,0 +1,49 @@
+// Values of one constructor, passed through functions written out where they
+// are called (spec 2026-12-24-elya-flat-values): the same names in both, what is
+// known in one arm only, order, and what must still be made.
+type P { P(Float, Float) }
+type Seg { Seg(P, P) }
+type Deep { Deep(Seg, Maybe2) }
+type Maybe2 { None2, Some2(P) }
+
+fn plus(a: P, b: P) -> P { match a { P(x, y) -> match b { P(p, q) -> P(x +. p, y +. q) } } }
+fn times(k: Float, a: P) -> P { match a { P(x, y) -> P(k *. x, k *. y) } }
+fn dot(a: P, b: P) -> Float { match a { P(x, y) -> match b { P(p, q) -> x *. p +. y *. q } } }
+fn swap(x: P) -> P { match x { P(y, x) -> P(x, y) } }
+fn axis(i: Int) -> P { if i == 0 { P(1.0, 0.0) } else { P(0.0, 1.0) } }
+fn mid(s: Seg) -> P { match s { Seg(P(a, b), P(c, d)) -> times(0.5, P(a +. c, b +. d)) } }
+fn show(p: P) -> String { match p { P(x, y) -> float.to_string(x) <> "," <> float.to_string(y) } }
+
+// The names here are those inside the functions called.
+fn names(x: Float, y: Float, p: P, q: P) -> P {
+  let a = plus(P(y, x), p)
+  let b = plus(a, times(x, q))
+  let x = dot(a, b)
+  let a = swap(plus(b, P(x, y)))
+  plus(a, times(2.0, swap(swap(a))))
+}
+// Taken apart in one arm: the other must read it itself.
+fn arms(p: P, k: Int) -> Float {
+  let first = if k == 0 { match p { P(x, y) -> x *. y } } else { 0.5 }
+  first +. (if k > 1 { match p { P(a, b) -> a -. b } } else { match p { P(b, a) -> dot(P(a, b), p) } })
+}
+fn noisy(n: Int) / {IO} -> P { io.println("made " <> int.to_string(n))  P(float.of_int(n), 1.0) }
+fn first(a: P, b: P) -> Float { match a { P(x, _) -> x } }
+fn many(n: Int, p: P, s: Seg) -> P {
+  if n == 0 { plus(p, mid(s)) } else { many(n - 1, plus(times(0.5, p), axis(n % 2)), match s { Seg(a, b) -> Seg(plus(b, p), swap(a)) }) }
+}
+fn kept(d: Deep) -> String { match d { Deep(s, m) -> show(mid(s)) <> (match m { None2 -> " none"  Some2(p) -> " " <> show(times(3.0, p)) }) } }
+fn over(p: P, f: fn(P) -> P) -> P { f(plus(p, p)) }
+
+pub fn main() / {IO} -> Unit {
+  let p = P(1.5, -2.0)
+  let q = P(0.25, 4.0)
+  io.println(show(names(2.0, 3.0, p, q)))
+  io.println(float.to_string(arms(p, 0)) <> " " <> float.to_string(arms(p, 1)) <> " " <> float.to_string(arms(p, 2)))
+  io.println(float.to_string(first(noisy(1), noisy(2))))
+  io.println(show(many(9, p, Seg(p, q))))
+  io.println(kept(Deep(Seg(p, q), None2)) <> kept(Deep(Seg(q, plus(p, q)), Some2(swap(q)))))
+  let k = 3.0
+  io.println(show(over(p, fn(x: P) { plus(times(k, x), q) })))
+  io.println(show(axis(0)) <> " " <> show(plus(axis(1), axis(1))) <> " " <> float.to_string(dot(axis(0), axis(1))))
+}

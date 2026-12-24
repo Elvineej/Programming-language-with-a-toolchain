@@ -1,0 +1,293 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Values that are only passed through (spec 2026-12-24-elya-flat-values).
+// `add(a, scale(k, b))` makes a vector in `scale` only for `add` to take apart.
+// Here the two functions are written out where they are called, what each value
+// is made of is remembered, and a `match` on it takes the parts: the vector is
+// never made. Only for types of one constructor, where a `match` has one way.
+//
+// Every name is made the only one of its kind in its function first, so that a
+// `let` can be moved out of another's value without meeting its namesake.
+import parse / {IO}
+import check / {IO}
+import core / {IO}
+import names / {IO}
+
+// The functions to write out, with their size; every function's name; the
+// constructors that are alone in their type, with their fields; how deep in
+// written-out ones.
+type FlC { FlC(Names2(FlF), Names2(Bool), Names2(List(Ty)), Int) }
+type FlF { FlF(List(CParam), CExpr, Int) }
+// The names taken; the next number; how much may still be written out; what a
+// name was made of.
+type FlS { FlS(Names2(Bool), Int, Int, Names2(FlK)) }
+type FlK { FlK(String, List(CExpr)), FlUnknown }
+type FlR { FlR(CExpr, FlS) }
+type FlRs { FlRs(List(CExpr), FlS) }
+type FlAs { FlAs(List(CArm), FlS) }
+type FlCs { FlCs(List(CClause), FlS) }
+type FlPs { FlPs(List(CParam), Names2(CExpr), FlS) }
+type FlP { FlP(CPat, Names2(CExpr), FlS) }
+type FlQs { FlQs(List(CPat), Names2(CExpr), FlS) }
+type FlN { FlN(String, FlS) }
+
+fn fl_rev(xs: List(a), acc: List(a)) -> List(a) { match xs { Nil -> acc  Cons(x, r) -> fl_rev(r, Cons(x, acc)) } }
+fn fl_len(xs: List(a), n: Int) -> Int { match xs { Nil -> n  Cons(_, r) -> fl_len(r, n + 1) } }
+fn fl_ty(e: CExpr) -> Ty { match e { CExpr(_, _, t, _) -> t } }
+fn alone(c: FlC, k: String) -> Bool { match c { FlC(_, _, one, _) -> names.has(one, k) } }
+fn atom(e: CExpr) -> Bool { match e { CExpr(_, _, _, KVar(_)) -> True  CExpr(_, _, _, KLit(_)) -> True  _ -> False } }
+fn around(outer: CExpr, k: CKind, inner: CExpr) -> CExpr { match outer { CExpr(a, b, _, _) -> CExpr(a, b, fl_ty(inner), k) } }
+
+// A name nothing in the function has, `n` itself if it can be.
+fn fresh(c: FlC, n: String, s: FlS) -> FlN {
+  match s { FlS(seen, i, f, kn) -> match c { FlC(_, tops, _, _) ->
+    if n != "$cont" && (names.has(seen, n) || names.has(tops, n)) { let m = n <> "$v" <> int.to_string(i)  FlN(m, FlS(names.put(seen, m, True), i + 1, f, kn)) }
+    else { FlN(n, FlS(names.put(seen, n, True), i, f, kn)) }
+  } }
+}
+fn made_of(s: FlS, n: String, k: FlK) -> FlS { match s { FlS(a, i, f, kn) -> FlS(a, i, f, names.over(kn, n, k)) } }
+fn known(s: FlS, x: CExpr) -> Maybe(FlK) { match x { CExpr(_, _, _, KVar(n)) -> match s { FlS(_, _, _, kn) -> match names.get(kn, n) { Yes(FlUnknown) -> No  k -> k } }  _ -> No } }
+
+// `k` goes on with `v`'s last part: what it does first goes out before it.
+fn bind(v: CExpr, s: FlS, k: fn(CExpr, FlS) -> FlR) -> FlR {
+  match v {
+    CExpr(_, _, _, KLet(n, x, b)) -> match bind(b, s, k) { FlR(r, s2) -> FlR(around(v, KLet(n, x, r), r), s2) }
+    CExpr(_, _, _, KMatch(x, Cons(CArm(p, b), Nil))) -> match bind(b, s, k) { FlR(r, s2) -> FlR(around(v, KMatch(x, Cons(CArm(p, r), Nil)), r), s2) }
+    _ -> k(v, s)
+  }
+}
+// The same with a name or a literal for it.
+fn held(c: FlC, n: String, v: CExpr, s: FlS, k: fn(CExpr, FlS) -> FlR) -> FlR {
+  bind(v, s, fn(w: CExpr, s1: FlS) {
+    if atom(w) { k(w, s1) } else {
+      match w {
+        CExpr(a, b, t, KCtor(d, xs)) -> if alone(c, d) {
+          all_held(c, xs, s1, Nil, fn(ys: List(CExpr), s2: FlS) {
+            match fresh(c, n, s2) { FlN(m, s3) -> match k(CExpr(a, b, t, KVar(m)), made_of(s3, m, FlK(d, ys))) { FlR(r, s4) -> FlR(around(w, KLet(m, CExpr(a, b, t, KCtor(d, ys)), r), r), s4) } }
+          })
+        } else { named(c, n, w, s1, k) }
+        _ -> named(c, n, w, s1, k)
+      }
+    }
+  })
+}
+fn named(c: FlC, n: String, w: CExpr, s: FlS, k: fn(CExpr, FlS) -> FlR) -> FlR {
+  match fresh(c, n, s) { FlN(m, s1) -> match k(match w { CExpr(a, b, t, _) -> CExpr(a, b, t, KVar(m)) }, s1) { FlR(r, s2) -> FlR(around(w, KLet(m, w, r), r), s2) } }
+}
+fn all_held(c: FlC, xs: List(CExpr), s: FlS, acc: List(CExpr), k: fn(List(CExpr), FlS) -> FlR) -> FlR {
+  match xs { Nil -> k(fl_rev(acc, Nil), s)  Cons(x, r) -> held(c, "part$", x, s, fn(y: CExpr, s1: FlS) { all_held(c, r, s1, Cons(y, acc), k) }) }
+}
+
+fn go(c: FlC, env: Names2(CExpr), s: FlS, e: CExpr) -> FlR {
+  match e { CExpr(a, b, t, k) -> match k {
+    KVar(n) -> FlR(match names.get(env, n) { Yes(CExpr(_, _, _, k1)) -> CExpr(a, b, t, k1)  No -> e }, s)
+    KApp(f, xs) -> match go(c, env, s, f) { FlR(f1, s1) -> match go_all(c, env, s1, xs, Nil) { FlRs(ys, s2) -> call(c, a, b, t, f1, ys, s2) } }
+    KBuiltin(n, xs) -> match go_all(c, env, s, xs, Nil) { FlRs(ys, s1) -> FlR(CExpr(a, b, t, KBuiltin(n, ys)), s1) }
+    KCtor(n, xs) -> match go_all(c, env, s, xs, Nil) { FlRs(ys, s1) -> FlR(CExpr(a, b, t, KCtor(n, ys)), s1) }
+    KPrim(n, xs) -> match go_all(c, env, s, xs, Nil) { FlRs(ys, s1) -> FlR(CExpr(a, b, t, folded(n, ys)), s1) }
+    KPerform(x, o, ot, xs) -> match go_all(c, env, s, xs, Nil) { FlRs(ys, s1) -> FlR(CExpr(a, b, t, KPerform(x, o, ot, ys)), s1) }
+    KLambda(ps, body) -> match params(c, env, s, ps, Nil) { FlPs(qs, env1, s1) -> match go(c, env1, s1, body) { FlR(r, s2) -> FlR(CExpr(a, b, t, KLambda(qs, r)), s2) } }
+    KLet(n, v, body) -> match go(c, env, s, v) { FlR(w, s1) -> held(c, n, w, s1, fn(x: CExpr, s2: FlS) { go(c, names.over(env, n, x), s2, body) }) }
+    KIf(x, y, z) -> match go(c, env, s, x) { FlR(w, s1) -> match w {
+      CExpr(_, _, _, KLit(LBool(v))) -> go(c, env, s1, if v { y } else { z })
+      _ -> match go(c, env, s1, y) { FlR(y1, s2) -> match go(c, env, s2, z) { FlR(z1, s3) -> FlR(CExpr(a, b, t, KIf(w, y1, z1)), s3) } }
+    } }
+    KMatch(x, arms) -> match go(c, env, s, x) { FlR(w, s1) -> if one_way(c, arms) { bind(w, s1, fn(v: CExpr, s2: FlS) { taken(c, env, a, b, t, v, arms, s2) }) } else { all_ways(c, env, a, b, t, w, arms, s1) } }
+    KResume(v) -> match go(c, env, s, v) { FlR(w, s1) -> FlR(CExpr(a, b, t, KResume(w)), s1) }
+    KHandle(body, i, cls, ret) -> match go(c, env, s, body) { FlR(b1, s1) -> match clauses(c, env, s1, cls, Nil) { FlCs(cs, s2) -> match ret {
+      No -> FlR(CExpr(a, b, t, KHandle(b1, i, cs, No)), s2)
+      Yes(CRet(n, rb)) -> match fresh(c, n, s2) { FlN(m, s3) -> match go(c, names.over(env, n, CExpr(a, b, t, KVar(m))), s3, rb) { FlR(r, s4) -> FlR(CExpr(a, b, t, KHandle(b1, i, cs, Yes(CRet(m, r)))), s4) } }
+    } } }
+    _ -> FlR(e, s)
+  } }
+}
+fn go_all(c: FlC, env: Names2(CExpr), s: FlS, xs: List(CExpr), acc: List(CExpr)) -> FlRs {
+  match xs { Nil -> FlRs(fl_rev(acc, Nil), s)  Cons(x, r) -> match go(c, env, s, x) { FlR(y, s1) -> go_all(c, env, s1, r, Cons(y, acc)) } }
+}
+fn params(c: FlC, env: Names2(CExpr), s: FlS, ps: List(CParam), acc: List(CParam)) -> FlPs {
+  match ps { Nil -> FlPs(fl_rev(acc, Nil), env, s)  Cons(CParam(n, t), r) -> match fresh(c, n, s) { FlN(m, s1) -> params(c, names.over(env, n, CExpr(0, 0, t, KVar(m))), s1, r, Cons(CParam(m, t), acc)) } }
+}
+fn clauses(c: FlC, env: Names2(CExpr), s: FlS, cls: List(CClause), acc: List(CClause)) -> FlCs {
+  match cls { Nil -> FlCs(fl_rev(acc, Nil), s)  Cons(CClause(x, o, ps, body), r) -> match params(c, env, s, ps, Nil) { FlPs(qs, env1, s1) -> match go(c, env1, s1, body) { FlR(b, s2) -> clauses(c, env, s2, r, Cons(CClause(x, o, qs, b), acc)) } } }
+}
+fn whole(e: CExpr) -> Maybe(Int) { match e { CExpr(_, _, _, KLit(LInt(n))) -> Yes(n)  _ -> No } }
+// Two whole numbers compared: which axis, say, in a function written out.
+fn folded(n: String, xs: List(CExpr)) -> CKind {
+  match xs {
+    Cons(x, Cons(y, Nil)) -> match whole(x) { Yes(p) -> match whole(y) { Yes(q) ->
+      if n == "Eq" { KLit(LBool(p == q)) } else { if n == "Ne" { KLit(LBool(p != q)) } else { if n == "Lt" { KLit(LBool(p < q)) } else { if n == "Le" { KLit(LBool(p <= q)) } else {
+      if n == "Gt" { KLit(LBool(p > q)) } else { if n == "Ge" { KLit(LBool(p >= q)) } else { KPrim(n, xs) } } } } } }
+      No -> KPrim(n, xs) }  No -> KPrim(n, xs) }
+    _ -> KPrim(n, xs)
+  }
+}
+
+fn call(c: FlC, a: Int, b: Int, t: Ty, f: CExpr, xs: List(CExpr), s: FlS) -> FlR {
+  let plain = FlR(CExpr(a, b, t, KApp(f, xs)), s)
+  match f { CExpr(_, _, _, KVar(g)) -> match c { FlC(fs, tops, one, deep) -> if deep > 6 { plain } else { match names.get(fs, g) {
+    No -> plain
+    Yes(FlF(ps, body, size)) -> match s { FlS(seen, i, fuel, kn) ->
+      if fuel < size || fl_len(ps, 0) != fl_len(xs, 0) { plain } else { written(FlC(fs, tops, one, deep + 1), ps, xs, names.empty(), FlS(seen, i, fuel - size, kn), body) } }
+  } } }  _ -> plain }
+}
+fn written(c: FlC, ps: List(CParam), xs: List(CExpr), env: Names2(CExpr), s: FlS, body: CExpr) -> FlR {
+  match ps { Nil -> go(c, env, s, body)  Cons(CParam(p, _), pr) -> match xs { Nil -> go(c, env, s, body)  Cons(x, xr) ->
+    held(c, p, x, s, fn(y: CExpr, s1: FlS) { written(c, pr, xr, names.over(env, p, y), s1, body) }) } }
+}
+
+// A pattern that always fits.
+fn fits(c: FlC, p: CPat) -> Bool { match p { QWild -> True  QVar(_) -> True  QCtor(d, ps) -> alone(c, d) && all_fit(c, ps)  _ -> False } }
+fn all_fit(c: FlC, ps: List(CPat)) -> Bool { match ps { Nil -> True  Cons(p, r) -> fits(c, p) && all_fit(c, r) } }
+fn one_way(c: FlC, arms: List(CArm)) -> Bool { match arms { Cons(CArm(p, _), _) -> fits(c, p)  Nil -> False } }
+fn taken(c: FlC, env: Names2(CExpr), a: Int, b: Int, t: Ty, v: CExpr, arms: List(CArm), s: FlS) -> FlR {
+  match arms { Nil -> all_ways(c, env, a, b, t, v, arms, s)  Cons(CArm(p, body), _) ->
+    match v {
+      // Not made at all.
+      CExpr(_, _, _, KCtor(_, xs)) -> match p {
+        QCtor(_, ps) -> all_held(c, xs, s, Nil, fn(ys: List(CExpr), s1: FlS) { parts(c, env, ps, ys, s1, fn(env1: Names2(CExpr), s2: FlS) { go(c, env1, s2, body) }) })
+        _ -> held(c, "part$", v, s, fn(y: CExpr, s1: FlS) { fitted(c, env, p, y, s1, fn(env1: Names2(CExpr), s2: FlS) { go(c, env1, s2, body) }) })
+      }
+      _ -> if atom(v) { fitted(c, env, p, v, s, fn(env1: Names2(CExpr), s1: FlS) { go(c, env1, s1, body) }) } else { all_ways(c, env, a, b, t, v, Cons(CArm(p, body), Nil), s) }
+    } }
+}
+// The names of a pattern, for a value that has one itself.
+fn fitted(c: FlC, env: Names2(CExpr), p: CPat, v: CExpr, s: FlS, k: fn(Names2(CExpr), FlS) -> FlR) -> FlR {
+  match p {
+    QVar(n) -> k(names.over(env, n, v), s)
+    QCtor(_, ps) -> match known(s, v) {
+      Yes(FlK(_, ys)) -> parts(c, env, ps, ys, s, k)
+      _ -> match pat(c, env, s, p) { FlP(q, env1, s1) -> match k(env1, noted(c, s1, v, q)) { FlR(r, s2) -> FlR(around(v, KMatch(v, Cons(CArm(q, r), Nil)), r), forgotten(s2, v)) } }
+    }
+    _ -> k(env, s)
+  }
+}
+fn parts(c: FlC, env: Names2(CExpr), ps: List(CPat), ys: List(CExpr), s: FlS, k: fn(Names2(CExpr), FlS) -> FlR) -> FlR {
+  match ps { Nil -> k(env, s)  Cons(p, pr) -> match ys { Nil -> k(env, s)  Cons(y, yr) ->
+    fitted(c, env, p, y, s, fn(env1: Names2(CExpr), s1: FlS) { parts(c, env1, pr, yr, s1, k) }) } }
+}
+// Taken apart into names, all of it: the next `match` on it needs no reading.
+fn noted(c: FlC, s: FlS, v: CExpr, q: CPat) -> FlS {
+  match v { CExpr(_, _, TCon(_, args), KVar(n)) -> match q { QCtor(d, ps) -> match c { FlC(_, _, one, _) -> match names.get(one, d) { No -> s  Yes(fs) -> match core.ctor_at(args, fs) { CNever -> s  CFields(ts) ->
+    if vars(ps) { made_of(s, n, FlK(d, var_exprs(ps, ts))) } else { s } } } }  _ -> s }  _ -> s }
+}
+// The names are the arm's: past it they mean nothing.
+fn forgotten(s: FlS, v: CExpr) -> FlS { match v { CExpr(_, _, _, KVar(n)) -> made_of(s, n, FlUnknown)  _ -> s } }
+fn vars(ps: List(CPat)) -> Bool { match ps { Nil -> True  Cons(QVar(_), r) -> vars(r)  _ -> False } }
+fn var_exprs(ps: List(CPat), ts: List(Ty)) -> List(CExpr) {
+  match ps { Cons(QVar(n), r) -> match ts { Cons(t, tr) -> Cons(CExpr(0, 0, t, KVar(n)), var_exprs(r, tr))  Nil -> Nil }  _ -> Nil }
+}
+
+fn all_ways(c: FlC, env: Names2(CExpr), a: Int, b: Int, t: Ty, v: CExpr, arms: List(CArm), s: FlS) -> FlR {
+  match ways(c, env, s, arms, Nil) { FlAs(xs, s1) -> FlR(CExpr(a, b, t, KMatch(v, xs)), s1) }
+}
+fn ways(c: FlC, env: Names2(CExpr), s: FlS, arms: List(CArm), acc: List(CArm)) -> FlAs {
+  match arms { Nil -> FlAs(fl_rev(acc, Nil), s)  Cons(CArm(p, body), r) -> match pat(c, env, s, p) { FlP(q, env1, s1) -> match go(c, env1, s1, body) { FlR(b, s2) -> ways(c, env, s2, r, Cons(CArm(q, b), acc)) } } }
+}
+// The names of a pattern made the only ones.
+fn pat(c: FlC, env: Names2(CExpr), s: FlS, p: CPat) -> FlP {
+  match p {
+    QVar(n) -> match fresh(c, n, s) { FlN(m, s1) -> FlP(QVar(m), names.over(env, n, CExpr(0, 0, TB(4), KVar(m))), s1) }
+    QCtor(d, ps) -> match pats(c, env, s, ps, Nil) { FlQs(qs, env1, s1) -> FlP(QCtor(d, qs), env1, s1) }
+    QGadt(t, u, q) -> match pat(c, env, s, q) { FlP(q1, env1, s1) -> FlP(QGadt(t, u, q1), env1, s1) }
+    _ -> FlP(p, env, s)
+  }
+}
+fn pats(c: FlC, env: Names2(CExpr), s: FlS, ps: List(CPat), acc: List(CPat)) -> FlQs {
+  match ps { Nil -> FlQs(fl_rev(acc, Nil), env, s)  Cons(p, r) -> match pat(c, env, s, p) { FlP(q, env1, s1) -> pats(c, env1, s1, r, Cons(q, acc)) } }
+}
+
+// ---- What nothing reads ------------------------------------------------------------------
+
+type PrR { PrR(CExpr, Names2(Bool)) }
+type PrRs { PrRs(List(CExpr), Names2(Bool)) }
+type PrAs { PrAs(List(CArm), Names2(Bool)) }
+type PrCs { PrCs(List(CClause), Names2(Bool)) }
+// Not made after all, when no name in it is read: it does nothing else.
+fn idle(e: CExpr) -> Bool {
+  match e { CExpr(_, _, _, k) -> match k {
+    KVar(_) -> True
+    KLit(_) -> True
+    KCtor(_, xs) -> all_idle(xs)
+    KPrim(n, xs) -> (n == "AddF" || n == "SubF" || n == "MulF" || n == "DivF") && all_idle(xs)
+    _ -> False
+  } }
+}
+fn all_idle(xs: List(CExpr)) -> Bool { match xs { Nil -> True  Cons(x, r) -> idle(x) && all_idle(r) } }
+fn pr(e: CExpr, u: Names2(Bool)) -> PrR {
+  match e { CExpr(a, b, t, k) -> match k {
+    KVar(n) -> PrR(e, names.put(u, n, True))
+    KApp(f, xs) -> match pr(f, u) { PrR(f1, u1) -> match pr_all(xs, u1, Nil) { PrRs(ys, u2) -> PrR(CExpr(a, b, t, KApp(f1, ys)), u2) } }
+    KBuiltin(n, xs) -> match pr_all(xs, u, Nil) { PrRs(ys, u1) -> PrR(CExpr(a, b, t, KBuiltin(n, ys)), u1) }
+    KCtor(n, xs) -> match pr_all(xs, u, Nil) { PrRs(ys, u1) -> PrR(CExpr(a, b, t, KCtor(n, ys)), u1) }
+    KPrim(n, xs) -> match pr_all(xs, u, Nil) { PrRs(ys, u1) -> PrR(CExpr(a, b, t, KPrim(n, ys)), u1) }
+    KPerform(x, o, ot, xs) -> match pr_all(xs, u, Nil) { PrRs(ys, u1) -> PrR(CExpr(a, b, t, KPerform(x, o, ot, ys)), u1) }
+    KLambda(ps, x) -> match pr(x, u) { PrR(y, u1) -> PrR(CExpr(a, b, t, KLambda(ps, y)), u1) }
+    KLet(n, v, x) -> match pr(x, u) { PrR(y, u1) -> if idle(v) && !names.has(u1, n) { PrR(y, u1) } else { match pr(v, u1) { PrR(w, u2) -> PrR(CExpr(a, b, t, KLet(n, w, y)), u2) } } }
+    KIf(x, y, z) -> match pr(x, u) { PrR(x1, u1) -> match pr(y, u1) { PrR(y1, u2) -> match pr(z, u2) { PrR(z1, u3) -> PrR(CExpr(a, b, t, KIf(x1, y1, z1)), u3) } } }
+    KMatch(x, arms) -> match pr_arms(arms, u, Nil) { PrAs(as, u1) -> match pr(x, u1) { PrR(y, u2) -> PrR(CExpr(a, b, t, KMatch(y, as)), u2) } }
+    KResume(v) -> match pr(v, u) { PrR(w, u1) -> PrR(CExpr(a, b, t, KResume(w)), u1) }
+    KHandle(x, i, cls, ret) -> match pr(x, u) { PrR(y, u1) -> match pr_clauses(cls, u1, Nil) { PrCs(cs, u2) -> match ret {
+      No -> PrR(CExpr(a, b, t, KHandle(y, i, cs, No)), u2)
+      Yes(CRet(n, rb)) -> match pr(rb, u2) { PrR(r, u3) -> PrR(CExpr(a, b, t, KHandle(y, i, cs, Yes(CRet(n, r)))), u3) }
+    } } }
+    _ -> PrR(e, u)
+  } }
+}
+fn pr_all(xs: List(CExpr), u: Names2(Bool), acc: List(CExpr)) -> PrRs { match xs { Nil -> PrRs(fl_rev(acc, Nil), u)  Cons(x, r) -> match pr(x, u) { PrR(y, u1) -> pr_all(r, u1, Cons(y, acc)) } } }
+fn pr_arms(xs: List(CArm), u: Names2(Bool), acc: List(CArm)) -> PrAs { match xs { Nil -> PrAs(fl_rev(acc, Nil), u)  Cons(CArm(p, x), r) -> match pr(x, u) { PrR(y, u1) -> pr_arms(r, u1, Cons(CArm(p, y), acc)) } } }
+fn pr_clauses(xs: List(CClause), u: Names2(Bool), acc: List(CClause)) -> PrCs { match xs { Nil -> PrCs(fl_rev(acc, Nil), u)  Cons(CClause(e, o, ps, x), r) -> match pr(x, u) { PrR(y, u1) -> pr_clauses(r, u1, Cons(CClause(e, o, ps, y), acc)) } } }
+
+// ---- Which functions are written out ---------------------------------------------------------
+
+// Those with a value made of numbers only, in or out: a vector, a complex
+// number, a colour. Each type's only constructor.
+type FlT { FlT(Names2(List(Ty)), Names2(List(Ty))) }
+fn put_type(n: String, cs: List(CCtor), t: FlT) -> FlT { match cs { Cons(CCtor(d, fs), Nil) -> match t { FlT(by, one) -> FlT(names.put(by, n, fs), names.put(one, d, fs)) }  _ -> t } }
+fn of_types(ts: List(CType), t: FlT) -> FlT { match ts { Nil -> t  Cons(CType(n, cs), r) -> of_types(r, put_type(n, cs, t)) } }
+fn of_generics(gs: List(CGeneric), t: FlT) -> FlT { match gs { Nil -> t  Cons(CGeneric(n, _, cs), r) -> of_generics(r, put_type(n, cs, t)) } }
+fn numbers(by: Names2(List(Ty)), t: Ty, deep: Int) -> Bool {
+  match t {
+    TB(n) -> deep > 0 && (n <= 2 || n >= 6 && n <= 9)
+    TCon(n, args) -> deep < 3 && (match names.get(by, n) { No -> False  Yes(fs) -> match core.ctor_at(args, fs) { CNever -> False  CFields(ts) -> all_numbers(by, ts, deep + 1) } })
+    _ -> False
+  }
+}
+fn all_numbers(by: Names2(List(Ty)), ts: List(Ty), deep: Int) -> Bool { match ts { Nil -> True  Cons(t, r) -> numbers(by, t, deep) && all_numbers(by, r, deep) } }
+fn some_numbers(by: Names2(List(Ty)), ps: List(CParam)) -> Bool { match ps { Nil -> False  Cons(CParam(_, t), r) -> numbers(by, t, 0) || some_numbers(by, r) } }
+fn most() -> Int { 60 }
+// How large, or too large: what makes a closure, handles or performs, calls
+// what it was given, or calls itself.
+fn size(tops: Names2(Bool), me: String, e: CExpr, n: Int) -> Int {
+  if n > most() { n } else { match e { CExpr(_, _, _, k) -> match k {
+    KApp(CExpr(_, _, _, KVar(g)), xs) -> if g == me || !names.has(tops, g) { 1000 } else { sizes(tops, me, xs, n + 1) }
+    KApp(_, _) -> 1000
+    KBuiltin(b, xs) -> if string.length(b) > 0 && string.byte_at(b, 0) == 36 { 1000 } else { sizes(tops, me, xs, n + 1) }
+    KCtor(_, xs) -> sizes(tops, me, xs, n + 1)
+    KPrim(_, xs) -> sizes(tops, me, xs, n + 1)
+    KLet(_, v, b) -> size(tops, me, b, size(tops, me, v, n + 1))
+    KIf(x, y, z) -> size(tops, me, z, size(tops, me, y, size(tops, me, x, n + 1)))
+    KMatch(x, arms) -> size_arms(tops, me, arms, size(tops, me, x, n + 1))
+    KVar(_) -> n + 1
+    KLit(_) -> n + 1
+    _ -> 1000
+  } } }
+}
+fn sizes(tops: Names2(Bool), me: String, xs: List(CExpr), n: Int) -> Int { match xs { Nil -> n  Cons(x, r) -> sizes(tops, me, r, size(tops, me, x, n)) } }
+fn size_arms(tops: Names2(Bool), me: String, xs: List(CArm), n: Int) -> Int { match xs { Nil -> n  Cons(CArm(_, x), r) -> size_arms(tops, me, r, size(tops, me, x, n)) } }
+fn all_tops(fs: List(CFn), t: Names2(Bool)) -> Names2(Bool) { match fs { Nil -> t  Cons(CFn(n, _, _), r) -> all_tops(r, names.put(t, n, True)) } }
+fn chosen(by: Names2(List(Ty)), tops: Names2(Bool), fs: List(CFn), t: Names2(FlF)) -> Names2(FlF) {
+  match fs { Nil -> t  Cons(CFn(n, ps, b), r) -> chosen(by, tops, r, if n == "main" || !(numbers(by, fl_ty(b), 0) || some_numbers(by, ps)) { t } else {
+    let k = size(tops, n, b, 0)
+    if k > most() { t } else { names.put(t, n, FlF(ps, b, k)) }
+  }) }
+}
+fn one_fn(c: FlC, f: CFn) -> CFn {
+  match f { CFn(n, ps, b) -> match params(c, names.empty(), FlS(names.empty(), 0, 1500, names.empty()), ps, Nil) { FlPs(qs, env, s) -> match go(c, env, s, b) { FlR(e, _) -> match pr(e, names.empty()) { PrR(w, _) -> CFn(n, qs, w) } } } }
+}
+fn each(c: FlC, fs: List(CFn), acc: List(CFn)) -> List(CFn) { match fs { Nil -> fl_rev(acc, Nil)  Cons(f, r) -> each(c, r, Cons(one_fn(c, f), acc)) } }
+pub fn run(m: CModule) -> CModule {
+  match m { CModule(ts, gs, fs) -> match of_generics(gs, of_types(ts, FlT(names.empty(), names.empty()))) { FlT(by, one) -> {
+    let tops = all_tops(fs, names.empty())
+    CModule(ts, gs, each(FlC(chosen(by, tops, fs, names.empty()), tops, one, 0), fs, Nil))
+  } } }
+}

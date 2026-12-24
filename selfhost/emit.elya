@@ -26,6 +26,7 @@ import own / {IO}
 import region / {IO}
 import vecregs / {IO}
 import returns / {IO}
+import flat / {IO}
 import sized / {IO}
 
 fn rev_onto(xs: List(a), acc: List(a)) -> List(a) {
@@ -1334,14 +1335,15 @@ fn io_data(cx: ECx, rs: List(String), n: String, args: List(CExpr), t: Ty, vs: L
   // whether it is a heap value, to be copied out.
   if n == "region.begin" { assign(em, "call i64 @elya_arena_begin()", LI64) } else {
   // An array C keeps (spec 2026-12-23-elya-pinned): that `unpin` uses it is
-  // what keeps it a root until then.
-  if n == "region.pin" || n == "region.unpin" { Gotv(nth(vs, 0), em) } else {
+  // what keeps it a root until then, so a line must name it (`fewer`).
+  if n == "region.pin" { Gotv(nth(vs, 0), em) } else {
+  if n == "region.unpin" { match to_word(em, nth(vs, 0)) { Gotv(_, em2) -> Gotv(nth(vs, 0), em2) } } else {
   if n == "region.finish" { match nth(vs, 1) { Val(x, lt) -> match to_word(em, Val(x, lt)) {
     Gotv(Val(w, _), em2) -> match rooted(em2, rs, "call i64 @elya_arena_finish(i64 " <> a <> ", i64 " <> w <> ", i64 " <> (match lt { LPtr -> "1"  _ -> "0" }) <> ")", LI64) {
       Gotv(Val(r, _), em3) -> from_word(em3, r, lt_of(t)) } } } } else {
   // What a page runs next, and how to (spec 2026-12-24-elya-window N4).
   if n == "time.later" { rooted(em, rs, "call void @elya_time_later(ptr " <> a <> ", ptr @elya_call_later)", LNone) } else {
-  if n == "time.sleep_ms" { rooted(em, rs, "call void @elya_time_sleep_ms(i64 " <> a <> ")", LNone) } else { mmio_call(em, rs, n, a, b) } } } } } } } } } } } } } } } } } } } } } } } } } }
+  if n == "time.sleep_ms" { rooted(em, rs, "call void @elya_time_sleep_ms(i64 " <> a <> ")", LNone) } else { mmio_call(em, rs, n, a, b) } } } } } } } } } } } } } } } } } } } } } } } } } } }
 }
 
 fn emit(cx: ECx, env: List(EBind), pend: List(Val), e: CExpr, em: Emit) -> Gotv {
@@ -3067,7 +3069,8 @@ fn up_to(n: Int, g: Int) -> Int { (n + g - 1) / g * g }
 fn pow_over(n: Int, g: Int) -> Int { if g >= n { g } else { pow_over(n, g * 2) } }
 fn roomy_effs(e: EffCx, room: Bool) -> EffCx { match e { EffCx(ns, ops, a, b) -> EffCx(ns, ops, roomy(a, room), roomy(b, room)) } }
 fn owned_up(m: CModule, quick: Bool) -> CModule { if quick { m } else { match m { CModule(ts, gs, fs) -> { let cps = cps_names(fs, Nil)  region.run(own.run(m, cps), cps) } } } }
-pub fn emit_module(m1: CModule, ktext: String, static: Bool, room: Bool, quick: Bool) -> String {
+pub fn emit_module(m0: CModule, ktext: String, static: Bool, room: Bool, quick: Bool) -> String {
+  let m1 = if quick { m0 } else { flat.run(m0) }
   match owned_up(returns.run(m1, match m1 { CModule(_, _, fs) -> cps_names(fs, Nil) }), quick) {
     CModule(ts, gs, fs0) -> {
       let fs = multi_marks_fns(anf_fns(mark_fns(ops_fns(fs0, False, Nil), fs0)))
