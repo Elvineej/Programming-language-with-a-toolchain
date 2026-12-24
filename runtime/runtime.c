@@ -391,7 +391,11 @@ void *elya_array_push(void *array, int64_t x) {
         /* The element, then the length that counts it: a second thread may be
          * marking (spec 2026-12-24-elya-concurrent-marking). */
         a[3 + len] = x;
+#ifdef ELYA_FREESTANDING
+        a[1] = len + 1;
+#else
         __atomic_store_n(&a[1], len + 1, __ATOMIC_RELEASE);
+#endif
         if (gc_descriptors[2 * a[0]] < 0) {
             elya_gc_wrote(a);
         }
