@@ -12,9 +12,12 @@ jobs:
         run: |
           Invoke-WebRequest https://github.com/Elvineej/Programming-language-with-a-toolchain/releases/download/v0.2.0/elya-v0.2.0-windows-x86_64.zip -OutFile seed.zip
           Expand-Archive seed.zip seed
-          seed\elya\bin\elya.exe build selfhost/elya.elya --quick -o new.exe
+          seed\elya\bin\elya.exe build selfhost/elya.elya --quick --runtime runtime --std std -o new.exe
           New-Item -ItemType Directory pack | Out-Null
           Copy-Item seed\elya pack\elya -Recurse
+          Remove-Item pack\elya\lib\runtime\runtime-*.o
+          Copy-Item runtime\*.c pack\elya\lib\runtime\ -Force
+          Copy-Item std\* pack\elya\lib\std\ -Recurse -Force
           Copy-Item new.exe pack\elya\bin\elya.exe -Force
           Compress-Archive pack\elya elya-test.zip
           (Get-FileHash elya-test.zip -Algorithm SHA256).Hash.ToLower() + "  elya-test.zip" | Set-Content elya-test.zip.sha256
