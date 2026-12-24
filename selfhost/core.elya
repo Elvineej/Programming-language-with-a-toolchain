@@ -434,6 +434,7 @@ fn expr_at(cx: Cx, locals: List(String), x: Expr, a: Int, b: Int, ty: Ty) -> Low
         }))
       }
     }
+    EUnary("borrow", v) -> expr(cx, locals, v)
     EUnary(op, v) -> match expr(cx, locals, v) {
       Refused(w) -> Refused(w)
       Ok(ve) -> Ok(CExpr(a, b, ty, if op == "!" { KPrim("Eq", Cons(ve, Cons(lit(LBool(False), a, b, TB(2)), Nil))) } else {
@@ -538,6 +539,20 @@ fn lower_arms(cx: Cx, locals: List(String), arms: List(Sp(MatchArm))) -> Low(Lis
 
 fn call(cx: Cx, locals: List(String), callee: Sp(Expr), args: List(Sp(Expr)), a: Int, b: Int, ty: Ty) -> Low(CExpr) {
   match callee {
+    // The element taken, given to the function, and put back (spec
+    // 2026-12-23-elya-borrows B5).
+    Sp(EQualified("array", "update"), _, _) -> match exprs(cx, locals, args) {
+      Refused(w) -> Refused(w)
+      Ok(Cons(xs, Cons(i, Cons(f, Nil)))) -> {
+        let el = match ty { TCon(_, Cons(t, _)) -> t  _ -> TNone }
+        let vx = CExpr(a, b, ty, KVar("$ux"))
+        let vi = CExpr(a, b, TB(0), KVar("$ui"))
+        let new = CExpr(a, b, el, KApp(CExpr(a, b, expr_ty(f), KVar("$uf")), Cons(CExpr(a, b, el, KBuiltin("array.get", Cons(vx, Cons(vi, Nil)))), Nil)))
+        let set = CExpr(a, b, ty, KBuiltin("array.set", Cons(vx, Cons(vi, Cons(new, Nil)))))
+        Ok(CExpr(a, b, ty, KLet("$ux", xs, CExpr(a, b, ty, KLet("$ui", i, CExpr(a, b, ty, KLet("$uf", f, set)))))))
+      }
+      Ok(_) -> Refused(unsupported("`array.update` of other than three"))
+    }
     Sp(EQualified(m, n), ca, cb) -> if is_builtin(m <> "." <> n) || m == "$extern" || m == "$class" {
       match exprs(cx, locals, args) { Refused(w) -> Refused(w)  Ok(xs) -> Ok(match xs { Cons(x, Nil) -> if m == "float" && (n == "value" || n == "with_unit") { x } else { CExpr(a, b, ty, KBuiltin(m <> "." <> n, xs)) }  _ -> CExpr(a, b, ty, KBuiltin(m <> "." <> n, xs)) }) }
     } else { plain_call(cx, locals, callee, args, a, b, ty) }

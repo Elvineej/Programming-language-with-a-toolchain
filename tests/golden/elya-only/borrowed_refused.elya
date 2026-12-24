@@ -1,0 +1,23 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// A part given away, or read after its owner changed (spec
+// 2026-12-23-elya-borrows).
+type Box { Box(Array(Int), Int) }
+fn eat(b: Box) -> Int { match b { Box(xs, n) -> n + array.length(xs) } }
+fn take(xs: Array(Int)) -> Int { array.length(array.push(xs, 1)) }
+fn b1(b: Box) -> Int { match borrow b { Box(xs, _) -> { let n = eat(b)  array.length(xs) + n } } }
+fn b2(borrow b: Box) -> Array(Int) { match b { Box(xs, _) -> xs } }
+fn b3(borrow b: Box) -> Int { match b { Box(xs, _) -> take(xs) } }
+fn b4(borrow b: Box) -> fn() -> Int { match b { Box(xs, _) -> fn() { array.length(xs) } } }
+fn b5(g: Array(Array(Int))) -> Int { let r = array.get(g, 0)  array.length(r) }
+fn b6(g: Array(Array(Int))) -> Int { two(array.get(g, 0), gone(g)) }
+fn two(borrow r: Array(Int), n: Int) -> Int { array.length(r) + n }
+fn gone(g: Array(Array(Int))) -> Int { array.length(array.update(g, 0, fn(r) { array.push(r, 1) })) }
+fn b7(g: Array(Array(Int))) -> Int { let borrow r = array.get(g, 0)  let n = gone(g)  array.length(r) + n }
+fn b8(b: Box) -> Box { match borrow b { Box(xs, n) -> Box(xs, n) } }
+fn b9(borrow b: Box) -> Int { match b { Box(xs, _) -> { let ys = xs  array.length(ys) } } }
+fn c1(b: Box) -> Int { match borrow b { Box(xs, _) -> match xs { ys -> { let n = eat(b)  array.length(ys) + n } } } }
+fn ok1(b: Box) -> Int { match borrow b { Box(xs, n) -> { let k = array.length(xs)  eat(b) + n + k } } }
+fn gen(borrow xs: Array(a)) -> a { array.get(xs, 0) }
+fn c2(g: Array(Array(Int))) -> Int { array.length(gen(g)) }
+pub fn main() { io.println("no") }

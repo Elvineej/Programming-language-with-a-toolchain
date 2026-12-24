@@ -50,6 +50,9 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
 - **Results off the heap** (spec 2026-12-23-elya-returned-values): `selfhost/returns.elya`, after
   inlining and before the CPS passes: a function called where its result is taken apart gets a
   copy that leaves the fields in `@elya_ret`.
+- **Borrows** (spec 2026-12-23-elya-borrows): `match borrow m`, `let borrow r = array.get(g, i)`,
+  parts of a `borrow` parameter borrowed; arrays of linear values, `array.update`. In
+  `affine.elya` a part's owner is in `outer` (plus 2), and a read of it is the owner's.
 - **Proofs** (spec 2026-12-23-elya-proofs): conditions may call pure functions that surely
   finish, whose bodies `refine.elya` puts for the calls (held calls, congruence, case splits in
   `proved`); `gives`, `ends`, `ends(count)`; calls that only prove are dropped (`without`).

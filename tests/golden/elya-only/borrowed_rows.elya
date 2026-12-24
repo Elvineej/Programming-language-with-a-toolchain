@@ -1,0 +1,33 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Rows changed while others are read, a must type borrowed (spec
+// 2026-12-23-elya-borrows).
+type Box { Box(Array(Int), Int) }
+fn add(k: Int, i: Int, r: Array(Int), borrow s: Array(Int)) -> Array(Int) { if i == array.length(r) { r } else { add(k, i + 1, array.set(r, i, array.get(r, i) + k * array.get(s, i)), s) } }
+// Row j of `b`, k times, added to row i of `a`; `other` read inside.
+fn step(a: Array(Array(Int)), borrow b: Array(Array(Int)), i: Int, j: Int, k: Int) -> Array(Array(Int)) { array.update(a, i, fn(r) { add(k, 0, r, array.get(b, j)) }) }
+fn swap_in(a: Array(Array(Int)), x: Array(Int)) -> Array(Array(Int)) { array.update(a, 0, fn(_r) { x }) }
+fn v(x: Int, y: Int) -> Array(Int) { array.push(array.push(array.new(), x), y) }
+fn show(borrow a: Array(Array(Int)), i: Int) { if i == array.length(a) { Unit } else { let borrow r = array.get(a, i)  io.println(int.to_string(array.get(r, 0)) <> " " <> int.to_string(array.get(r, 1)))  show(a, i + 1) } }
+must type File { File(String, Int) }
+fn close(f: File) / {IO} { match f { File(n, _) -> io.println("closed " <> n) } }
+fn head(borrow f: File) -> String { match f { File(n, _) -> n } }
+type List(a) { Nil, Cons(a, List(a)) }
+fn first(borrow xs: List(a), none: a) -> a { match xs { Nil -> none  Cons(x, _) -> x } }
+fn count(borrow xs: List(a)) -> Int { match xs { Nil -> 0  Cons(_, r) -> 1 + count(r) } }
+pub fn main() {
+  let a = array.push(array.push(array.new(), v(1, 2)), v(3, 4))
+  let b = array.push(array.new(), v(10, 20))
+  let a = step(a, b, 1, 0, 2)
+  let a = step(a, b, 0, 0, 0 - 1)
+  show(a, 0)
+  show(swap_in(a, v(5, 6)), 0)
+  let f = File("log", 3)
+  io.println(head(f))
+  let n = match borrow f { File(_, n) -> n }
+  io.println(int.to_string(n))
+  close(f)
+  let bs = Cons(v(1, 1), Cons(v(2, 2), Nil))
+  io.println(int.to_string(count(bs)) <> int.to_string(first(Cons(7, Nil), 0)))
+  io.println(int.to_string(match bs { Cons(x, _) -> array.get(x, 0)  Nil -> 0 }))
+}

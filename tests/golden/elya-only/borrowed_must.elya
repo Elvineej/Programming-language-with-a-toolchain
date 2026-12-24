@@ -1,0 +1,10 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Borrowing is not using; an array cannot hold a must type (spec
+// 2026-12-23-elya-borrows).
+must type File { File(String) }
+fn close(f: File) / {IO} { match f { File(n) -> io.println(n) } }
+fn d2() { let xs = array.push(array.new(), File("a"))  io.println(int.to_string(array.length(xs))) }
+fn d3(f: File) { match borrow f { File(n) -> io.println(n) } }
+fn d3b(f: File) { match borrow f { File(n) -> io.println(n) }  close(f) }
+pub fn main() { io.println("no") }

@@ -867,7 +867,7 @@ fn parse_block_items(borrow ts: Array(Token), src: String, s: State, start: Int,
     let first_start = start_at(ts, src, s)
     let first_end = end_at(ts, src, s)
     let reported = state_raised(s)
-    if k == 5 {
+    if k == 5 && is_lent(ts, src, s, 1) { parse_let_lent(ts, src, s, start, stmts) } else { if k == 5 {
       let name = if tk(ts, src, at + 1) == 24 { Yes(payload(ts, src, at + 1)) } else { No }
       match parse_let(ts, src, s) {
         Read(st, s) -> parse_block_items(ts, src, s, start, Cons(st, stmts), tail)
@@ -895,7 +895,7 @@ fn parse_block_items(borrow ts: Array(Token), src: String, s: State, start: Int,
           }
         }
       }
-    }
+    } }
   }
 }
 fn check_block_value(src: String, s: State, start: Int, end: Int, stmts: List(Sp(Stmt))) -> State {
@@ -910,6 +910,42 @@ fn check_block_value(src: String, s: State, start: Int, end: Int, stmts: List(Sp
           }
         }
         _ -> s
+      }
+    }
+  }
+}
+// `borrow`, and then a name.
+fn is_lent(borrow ts: Array(Token), src: String, s: State, at: Int) -> Bool { let i = state_pos(s) + at  tk(ts, src, i) == 24 && payload(ts, src, i) == "borrow" && tk(ts, src, i + 1) == 24 }
+// `borrow m` or `borrow array.get(m, i)`, a unary that is only at a `match`.
+fn parse_lent(borrow ts: Array(Token), src: String, s: State, braces: Bool) -> Read(Sp(Expr)) {
+  let start = start_at(ts, src, s)
+  match parse_expr(ts, src, bump(ts, src, s), 0, braces) {
+    Failed(s) -> Failed(s)
+    Read(e, s) -> if lendable(e) { Read(Sp(EUnary("borrow", e), start, sp_end(e)), s) } else { err_at(s, src, sp_start(e), sp_end(e), "`borrow` takes a name, or `array.get` of one: what else it is has no owner") }
+  }
+}
+fn lendable(e: Sp(Expr)) -> Bool { match e { Sp(EVar(_), _, _) -> True  Sp(ECall(Sp(EQualified("array", "get"), _, _), Cons(x, _)), _, _) -> lendable(x)  _ -> False } }
+// `let borrow x = m` and the rest of its block: `match borrow m { x -> { rest } }`.
+fn parse_let_lent(borrow ts: Array(Token), src: String, s: State, start: Int, stmts: List(Sp(Stmt))) -> Read(Sp(Block)) {
+  let from = start_at(ts, src, s)
+  let s = bump(ts, src, s)
+  let is = start_at(ts, src, s)
+  let s = bump(ts, src, s)
+  let name = Sp(PVar(text_at(ts, src, s)), start_at(ts, src, s), end_at(ts, src, s))
+  let s = bump(ts, src, s)
+  if peek(ts, src, s) != 51 { err(ts, src, s, "expected `=` in let binding") } else {
+    match parse_expr(ts, src, bump(ts, src, s), 0, True) {
+      Failed(s) -> Failed(s)
+      Read(e, s) -> if !lendable(e) { err_at(s, src, sp_start(e), sp_end(e), "`borrow` takes a name, or `array.get` of one: what else it is has no owner") } else {
+        let after = start_at(ts, src, s)
+        match parse_block_items(ts, src, s, after, Nil, No) {
+          Failed(s) -> Failed(s)
+          Read(Sp(rest, ra, rb), s) -> {
+            let body = Sp(EBlock(rest), ra, rb)
+            let whole = Sp(EMatch(Sp(EUnary("borrow", e), is, sp_end(e)), Cons(Sp(MatchArm(name, body), sp_start(name), rb), Nil)), from, rb)
+            Read(Sp(Block(rev(stmts), Yes(whole)), start, rb), s)
+          }
+        }
       }
     }
   }
@@ -1051,7 +1087,10 @@ fn parse_lambda_param_end(borrow ts: Array(Token), src: String, s: State, params
 }
 fn parse_match(borrow ts: Array(Token), src: String, s: State, braces: Bool) -> Read(Sp(Expr)) {
   let start = start_at(ts, src, s)
-  match parse_expr(ts, src, bump(ts, src, s), 0, braces) {
+  let s = bump(ts, src, s)
+  // `match borrow m { .. }` takes `m` apart and leaves it whole (spec
+  // 2026-12-23-elya-borrows).
+  match (if is_lent(ts, src, s, 0) { parse_lent(ts, src, s, braces) } else { parse_expr(ts, src, s, 0, braces) }) {
     Failed(s) -> Failed(s)
     Read(scrutinee, s) -> {
       if peek(ts, src, s) != 61 { err(ts, src, s, "expected `{` after match scrutinee") } else {

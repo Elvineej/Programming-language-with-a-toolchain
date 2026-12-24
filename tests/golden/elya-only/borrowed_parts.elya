@@ -1,0 +1,34 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// What is borrowed taken apart, arrays of arrays (spec 2026-12-23-elya-borrows).
+type Grid { Grid(Array(Array(Int)), Int, String) }
+type Shape { Dot, Row(Array(Int)), Two(Shape, Shape) }
+fn sum(borrow xs: Array(Int), i: Int, acc: Int) -> Int { if i == array.length(xs) { acc } else { sum(xs, i + 1, acc + array.get(xs, i)) } }
+fn row(n: Int, k: Int, xs: Array(Int)) -> Array(Int) { if n == 0 { xs } else { row(n - 1, k, array.push(xs, k * n)) } }
+fn rows(n: Int, w: Int, g: Array(Array(Int))) -> Array(Array(Int)) { if n == 0 { g } else { rows(n - 1, w, array.push(g, row(w, n, array.new()))) } }
+fn total(borrow g: Grid) -> Int { match g { Grid(cells, _, _) -> all(cells, 0, 0) } }
+fn all(borrow c: Array(Array(Int)), i: Int, acc: Int) -> Int { if i == array.length(c) { acc } else { all(c, i + 1, sum(array.get(c, i), 0, acc)) } }
+fn name(borrow g: Grid) -> String { match g { Grid(_, w, n) -> n <> int.to_string(w) } }
+fn at(borrow g: Grid, y: Int, x: Int) -> Int { match g { Grid(cells, _, _) -> array.get(array.get(cells, y), x) } }
+fn put(g: Grid, y: Int, x: Int, v: Int) -> Grid { match g { Grid(cells, w, n) -> Grid(array.update(cells, y, fn(r) { array.set(r, x, v) }), w, n) } }
+fn size(borrow s: Shape) -> Int { match s { Dot -> 1  Row(xs) -> array.length(xs)  Two(a, b) -> size(a) + size(b) } }
+fn grow(k: Int, xs: Array(Array(Int))) / {IO} -> Array(Array(Int)) {
+  array.update(xs, k, fn(r) { io.println("was " <> int.to_string(array.length(r)))  array.push(r, 7) })
+}
+pub fn main() {
+  let g = Grid(rows(3, 4, array.new()), 4, "grid")
+  io.println(int.to_string(total(g)) <> " " <> name(g) <> " " <> int.to_string(at(g, 2, 3)))
+  let g = put(g, 2, 3, 100)
+  io.println(int.to_string(total(g)) <> " " <> int.to_string(at(g, 2, 3)))
+  let first = match borrow g { Grid(cells, w, _) -> sum(array.get(cells, 0), 0, 0) + w }
+  io.println(int.to_string(first))
+  let s = Two(Two(Dot, Row(row(5, 1, array.new()))), Dot)
+  io.println(int.to_string(size(s)) <> " " <> int.to_string(size(s)))
+  match g { Grid(cells, _, _) -> {
+    let cells = grow(0, cells)
+    let borrow r = array.get(cells, 0)
+    io.println(int.to_string(array.length(r)) <> " " <> int.to_string(array.get(r, 4)))
+    let borrow top = cells
+    io.println(int.to_string(array.length(top)))
+  } }
+}

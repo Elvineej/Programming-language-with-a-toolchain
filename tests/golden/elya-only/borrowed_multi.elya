@@ -1,0 +1,25 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Borrows across what may run again, and the array an update holds (spec
+// 2026-12-23-elya-borrows).
+must type File { File(String) }
+type List(a) { Nil, Cons(a, List(a)) }
+effect multi Pick { fn pick() -> Bool }
+effect Ask { fn ask() -> Int }
+type Box { Box(Array(Int), Int) }
+fn close(f: File) / {IO} { match f { File(n) -> io.println(n) } }
+fn first(borrow xs: List(a), none: a) -> a { match xs { Nil -> none  Cons(x, _) -> x } }
+fn d1(bs: List(Array(Int))) -> Int { array.length(first(bs, array.new())) }
+fn d4(b: Box) / {Pick} -> Int { match borrow b { Box(xs, _) -> if pick() { array.length(xs) } else { 0 } } }
+fn d5(g: Array(Array(Int))) / {Pick} -> Array(Array(Int)) { array.update(g, 0, fn(r) { if pick() { array.push(r, 1) } else { r } }) }
+fn d6(g: Array(Array(Int))) -> Array(Array(Int)) { array.update(g, 0, fn(r) { array.push(r, array.length(g)) }) }
+fn d7(g: Array(Array(Int)), x: Array(Int)) -> Int { let g = array.update(g, 0, fn(_r) { x })  array.length(x) + array.length(g) }
+fn d8(b: Box) -> Int { handle { match borrow b { Box(xs, _) -> ask() + array.length(xs) } } with { Ask.ask() -> resume(1) } }
+fn d9(borrow b: Box) -> Int { match b { Box(xs, _) -> { let f = fn() { array.length(xs) }  f() } } }
+pub fn main() { io.println("no") }
+fn e1(g: Array(Array(Int))) / {Pick} -> Array(Array(Int)) { array.update(g, 0, fn(_r) { if pick() { array.new() } else { array.push(array.new(), 1) } }) }
+fn e2(g: Array(Int)) / {Pick} -> Array(Int) { array.update(g, 0, fn(n) { if pick() { n } else { 1 } }) }
+fn e3(g: Array(Int), f: fn(Int) / {Pick} -> Int) / {Pick} -> Array(Int) { array.update(g, 0, f) }
+fn fine(g: Array(Int), f: fn(Int) / {IO} -> Int) / {IO} -> Array(Int) { array.update(g, 0, f) }
+fn passes(g: Array(Int), f: fn(Int) / {| e} -> Int) / {| e} -> Array(Int) { array.update(g, 0, f) }
+fn use(g: Array(Int)) / {Pick} -> Array(Int) { passes(g, fn(n) { if pick() { n } else { 2 } }) }

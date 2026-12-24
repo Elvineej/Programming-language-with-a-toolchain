@@ -497,19 +497,58 @@ The array builtins are:
 | `array.new()` | Make an empty `Array(a)`. |
 | `array.push(xs, x)` | Consume an array and append an element. |
 | `array.set(xs, i, x)` | Consume an array and replace an element. |
+| `array.update(xs, i, f)` | Consume an array and put `f` of an element in its place. |
 | `array.get(xs, i)` | Borrow an array and read an element. |
 | `array.length(xs)` | Borrow an array and read its length. |
 
-Both updates answer the array. An index outside the array
+The updates answer the array. An index outside the array
 stops the program; `array.set` does not extend it.
-
-An array's elements must be duplicable: reading an element
-copies its value out of the array. An array of buffers or
-of other linear arrays is therefore refused.
 
 Borrowing does not make a second owner. A borrowed parameter
 cannot give its linear value away, and a binding cannot be
 borrowed after it has been consumed.
+
+### Taking apart what is borrowed
+
+`match` on a `borrow` parameter gives its parts, borrowed too:
+
+```elya
+type Grid { Grid(Array(Array(Int)), Int) }
+
+fn at(borrow g: Grid, y: Int, x: Int) -> Int {
+  match g { Grid(cells, _) -> array.get(array.get(cells, y), x) }
+}
+```
+
+On something of your own, `match` consumes. Say `match borrow g { .. }` to
+only look, or `let borrow r = array.get(cells, y)` to name a part for the
+rest of the block. `borrow` takes a name, or `array.get` of one.
+
+The compiler checks two things. A borrowed part with an array, a buffer or
+another linear value in it may only be read, never returned, stored or used
+in a function made with `fn`. And it is not read after its owner is given
+away or changed:
+
+```elya
+let borrow r = array.get(cells, 0)
+let cells = array.push(cells, array.new())
+array.length(r)                    // E0438: `r` is read after `cells` was given away
+```
+
+Any other part, an `Int` or a `String` say, is an ordinary value.
+
+### Arrays of arrays
+
+An array may hold arrays. `array.get` cannot copy a row out (E0437), but it
+can be read where it is, and `array.update` changes it there:
+
+```elya
+let cells = array.update(cells, y, fn(row) { array.set(row, x, 7) })
+```
+
+The function runs once, so when it is written there, as here, it may use
+what is around it: borrow another array, or give away a value. It cannot
+use the array being changed.
 
 These operations are pure: updating an array does not
 perform `IO`.
@@ -623,7 +662,7 @@ Other data errors you may meet:
 | E0436 | Values that are not comparable as data are compared. |
 | E0437 | A value is required to be duplicable but is not. |
 | E0438 | An affine binding is read after being given away. |
-| E0439 | A borrow would violate the borrowing rules. |
+| E0439 | A borrowed value, or a part of one, is given away. |
 | E0442 | A value of a `must type` is not used on every path. |
 | E0443 | A value of a `must type` may be lost. |
 | E0444 | An `any` type cannot have this class, or be taken apart. |

@@ -33,6 +33,9 @@ These do not count as using it, and are errors:
 - giving it to a generic function that drops what it is given
   (E0443, with where it is dropped).
 
+Taking a value apart with `match borrow f { .. }` only reads it: `f` must
+still be used. An array cannot hold a `must type` (E0437).
+
 ## Effects
 
 An effect's handler may never come back, and whatever was held then is

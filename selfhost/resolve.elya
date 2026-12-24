@@ -18,7 +18,7 @@ fn builtin_names() -> List(String) {
   Cons("io.println", Cons("io.eprintln", Cons("io.read_file", Cons("io.file_exists", Cons("io.write_file",
   Cons("io.read_stdin", Cons("io.read_line", Cons("io.arg_count", Cons("io.arg", Cons("io.run", Cons("io.exit", Cons("io.os", Cons("io.exe_path", Cons("io.set_env",Cons("io.remove_file", 
   Cons("buffer.new", Cons("buffer.push", Cons("buffer.finish", Cons("buffer.length",
-  Cons("array.new", Cons("array.push", Cons("array.set", Cons("array.get", Cons("array.length",
+  Cons("array.new", Cons("array.push", Cons("array.set", Cons("array.update", Cons("array.get", Cons("array.length",
   Cons("int.to_string", Cons("float.to_string", Cons("float.of_int", Cons("float.truncate", Cons("float.round", Cons("float.parse", Cons("float.to_bits", Cons("float.of_bits", Cons("float.sqrt",
   Cons("string.length", Cons("string.byte_at", Cons("string.slice",
   Cons("int.wrapping_add", Cons("int.wrapping_sub", Cons("int.wrapping_mul",
@@ -27,7 +27,7 @@ fn builtin_names() -> List(String) {
   Cons("mmio.read8", Cons("mmio.read16", Cons("mmio.read32", Cons("mmio.write8", Cons("mmio.write16", Cons("mmio.write32", Cons("irq.enable", Cons("irq.disable", Cons("irq.pending",
   Cons("op.name", Cons("op.show", Cons("op.perform", Cons("op.encode", Cons("op.decode",
   Cons("float16.to_string", Cons("float16.of_float", Cons("float16.to_float", Cons("float16.of_bits", Cons("float16.to_bits", Cons("float16.add", Cons("float16.sub", Cons("float16.mul", Cons("float16.div", Cons("float16.sqrt", Cons("float16.neg", Cons("float16.lt", Cons("float16.le", Cons("float16.eq", Cons("bfloat16.to_string", Cons("bfloat16.of_float", Cons("bfloat16.to_float", Cons("bfloat16.of_bits", Cons("bfloat16.to_bits", Cons("bfloat16.add", Cons("bfloat16.sub", Cons("bfloat16.mul", Cons("bfloat16.div", Cons("bfloat16.sqrt", Cons("bfloat16.neg", Cons("bfloat16.lt", Cons("bfloat16.le", Cons("bfloat16.eq", Cons("float128.to_string", Cons("float128.of_float", Cons("float128.to_float", Cons("float128.of_int", Cons("float128.add", Cons("float128.sub", Cons("float128.mul", Cons("float128.div", Cons("float128.sqrt", Cons("float128.neg", Cons("float128.lt", Cons("float128.le", Cons("float128.eq", Cons("float128.high", Cons("float128.low", Cons("float128.of_halves", Cons("float32.to_string", Cons("float32.of_float", Cons("float32.to_float", Cons("float32.of_bits", Cons("float32.to_bits", Cons("float32.add", Cons("float32.sub", Cons("float32.mul", Cons("float32.div", Cons("float32.sqrt", Cons("float32.neg", Cons("float32.lt", Cons("float32.le", Cons("float32.eq", 
-  Nil)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  Nil))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 }
 // `resolve::INT_BINARY_BUILTINS`.
 fn int_binary_builtins() -> List(String) {
@@ -41,7 +41,7 @@ fn string_builtins() -> List(String) { Cons("length", Cons("byte_at", Cons("slic
 // `resolve::BUFFER_BUILTINS`.
 fn buffer_builtins() -> List(String) { Cons("new", Cons("push", Cons("finish", Cons("length", Nil)))) }
 // `resolve::ARRAY_BUILTINS`.
-fn array_builtins() -> List(String) { Cons("new", Cons("push", Cons("set", Cons("get", Cons("length", Nil))))) }
+fn array_builtins() -> List(String) { Cons("new", Cons("push", Cons("set", Cons("update", Cons("get", Cons("length", Nil)))))) }
 // `resolve::IO_BUILTINS`.
 fn io_builtins() -> List(String) {
   Cons("read_file", Cons("file_exists", Cons("write_file", Cons("read_stdin", Cons("read_line", Cons("arg_count", Cons("arg", Cons("run", Cons("exit", Cons("os", Cons("exe_path", Cons("set_env",Cons("remove_file",  Nil)))))))))))))
@@ -1010,7 +1010,7 @@ fn builtin_arity(md: String, n: String) -> Int {
   let full = md <> "." <> n
   if full == "vector.where_less" || full == "vector.where_equal" { 4 } else { if full == "time.now_ms" || full == "region.begin" || full == "io.read_stdin" || full == "io.read_line" || full == "io.arg_count" || full == "io.os" || full == "io.exe_path" || full == "buffer.new" || full == "array.new" { 0 } else {
     if full == "float.derivative" || full == "op.encode" || full == "op.decode" || full == "string.byte_at" || full == "io.write_file" || full == "io.set_env" || full == "mmio.write8" || full == "mmio.write16" || full == "mmio.write32" || full == "buffer.push" || full == "array.push" || full == "array.get" || full == "region.finish" || full == "vector.get" || full == "vector.load" || md == "vector" && (n == "add" || n == "sub" || n == "mul" || n == "div" || n == "min" || n == "max") { 2 } else {
-      if full == "string.slice" || full == "array.set" || full == "vector.set" || full == "vector.store" { 3 } else {
+      if full == "string.slice" || full == "array.set" || full == "array.update" || full == "vector.set" || full == "vector.store" { 3 } else {
         if (md == "float32" || md == "float16" || md == "bfloat16") && (n == "add" || n == "sub" || n == "mul" || n == "div" || n == "lt" || n == "le" || n == "eq") { 2 } else {
         if md == "int" && has_str(int_binary_builtins(), n) { 2 } else { 1 }
         }

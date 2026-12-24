@@ -412,11 +412,11 @@ fn builtin(cx: RfC, m: String, n: String, vs: List(RfV), fs: List(PvF), st: RfS,
   let z = prove.number(0)
   if q == "string.length" || q == "array.length" || q == "buffer.length" { length_of(x, fs, st) } else {
   if q == "io.exit" { known(cx, a, b, "", if runs(cx) { Cons(PvFalse, fs) } else { fs }, st) } else {
-  let key = if m == "string" || m == "array" || m == "int" || m == "float" { q <> "(" <> vkeys(vs) <> ")" } else { "" }
+  let key = if m == "string" || (m == "array" && n != "update") || m == "int" || m == "float" { q <> "(" <> vkeys(vs) <> ")" } else { "" }
   match known(cx, a, b, key, fs, st) { RfR(v, fs1, st1) ->
     if q == "array.new" || q == "buffer.new" { sized(v, number_v(0), PvTrue, fs1, st1) } else {
     if q == "array.push" { match length_of(x, fs1, st1) { RfR(k, fs2, st2) -> sized(v, RfInt(prove.plus(lin(k), prove.number(1))), PvTrue, fs2, st2) } } else {
-    if q == "array.set" { match length_of(x, fs1, st1) { RfR(k, fs2, st2) -> sized(v, k, if runs(cx) { in_range(lin(nth(vs, 1)), lin(k)) } else { PvTrue }, fs2, st2) } } else {
+    if q == "array.set" || q == "array.update" { match length_of(x, fs1, st1) { RfR(k, fs2, st2) -> sized(v, k, if runs(cx) { in_range(lin(nth(vs, 1)), lin(k)) } else { PvTrue }, fs2, st2) } } else {
     // It stops the program where the index is out of range.
     if q == "array.get" || q == "string.byte_at" { match length_of(x, fs1, st1) { RfR(k, fs2, st2) ->
       RfR(v, Cons(if runs(cx) { in_range(lin(nth(vs, 1)), lin(k)) } else { PvTrue }, if q == "array.get" { fs2 } else { if runs(cx) { Cons(prove.le(z, lin(v)), Cons(prove.lt(lin(v), prove.number(256)), fs2)) } else { fs2 } }), st2) } } else {
@@ -656,7 +656,7 @@ fn ok_expr(t: Names2(RfDef), f: String, ps: List(Part), floor: List(Int), e: Sp(
     EVar(n) -> if part_of(ps, n) != 0 - 2 || upper(n) { s } else { no_way() }
     ECall(Sp(EVar(g), _, _), args) -> { let s1 = ok_exprs(t, f, ps, floor, args, s)
       if part_of(ps, g) != 0 - 2 { no_way() } else { if g == f { if names.has(t, "$less") { s1 } else { less(ps, floor, args, 0, s1, Nil) } } else { if upper(g) || names.has(t, g) { s1 } else { no_way() } } } }
-    ECall(Sp(EQualified(m, n), _, _), args) -> if names.has(t, "$ends") && !upper(m) && m != "arena" && m != "region" && n != "derivative" || n == "length" || m == "int" && (n == "to_string" || n == "wrapping_add" || n == "wrapping_sub" || n == "wrapping_mul" || n == "and" || n == "or" || n == "xor") { ok_exprs(t, f, ps, floor, args, s) } else { no_way() }
+    ECall(Sp(EQualified(m, n), _, _), args) -> if names.has(t, "$ends") && !upper(m) && n != "update" && m != "arena" && m != "region" && n != "derivative" || n == "length" || m == "int" && (n == "to_string" || n == "wrapping_add" || n == "wrapping_sub" || n == "wrapping_mul" || n == "and" || n == "or" || n == "xor") { ok_exprs(t, f, ps, floor, args, s) } else { no_way() }
     EUnary(_, y) -> ok_expr(t, f, ps, floor, y, s)
     EBinary(op, l, r) -> { let s1 = ok_expr(t, f, ps, floor, l, s)  let more = if op == "&&" { floors(ps, l, True, floor) } else { if op == "||" { floors(ps, l, False, floor) } else { floor } }
       if (op == "/" || op == "%") && !names.has(t, "$ends") && !(match r { Sp(EInt(k), _, _) -> k != 0  _ -> False }) { no_way() } else { ok_expr(t, f, ps, more, r, s1) } }

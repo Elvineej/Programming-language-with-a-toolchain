@@ -148,7 +148,7 @@ type Gn { Gn(Int, List(Int), List(GSite)) }
 // the `linear` types.
 // Why many (the affine pass's, its spans as keys); read after the use (a
 // key) that gave it away.
-type DK { KMany(AWhy), KHeld(Int, Int, String), KAnyOp(String), KLate(Int), KGiven, KElement, KValue }
+type DK { KMany(AWhy), KHeld(Int, Int, String), KAnyOp(String), KLate(Int), KGiven(Bool), KElement, KValue }
 // Why a type must be duplicable: the binding's name ("" for none), the use
 // that requires it, the kind, and the instantiation it came through (-1:
 // none).
@@ -527,19 +527,19 @@ fn dup_violation(s: St, m: Mark, what: String) -> St {
                 DLab(a, b, "read here", DLab(kstart(g), kend(g), "given away here",
                   DHelp(holds <> ": the use that consumes it must be its last; a call reads what it borrows when it is made, after its arguments are evaluated", DXEnd))))
             }
-            KGiven -> if via {
+            KGiven(param) -> if via {
               Diag("error", "E0437", "this would give away a borrowed value", va, vb,
-                DLab(va, vb, reaches, DLab(a, b, "`" <> name <> "` is a `borrow` parameter, used here",
-                  DHelp(holds <> ", and the caller still has it: a `borrow` parameter may only be read", DXEnd))))
+                DLab(va, vb, reaches, DLab(a, b, if param { "`" <> name <> "` is a `borrow` parameter, used here" } else { "`" <> name <> "` is part of something borrowed, used here" },
+                  DHelp(if param { holds <> ", and the caller still has it: a `borrow` parameter may only be read" } else { holds <> ", and its owner still has it: what is borrowed may only be read" }, DXEnd))))
             } else {
               Diag("error", "E0439", "a borrowed value is given away here", a, b,
-                DLab(a, b, "`" <> name <> "` is a `borrow` parameter",
-                  DHelp(holds <> ", and the caller still has it: a `borrow` parameter may only be read (given where a parameter borrows), never consumed, returned, stored or captured", DXEnd)))
+                DLab(a, b, if param { "`" <> name <> "` is a `borrow` parameter" } else { "`" <> name <> "` is part of something borrowed" },
+                  DHelp(holds <> (if param { ", and the caller still has it: a `borrow` parameter" } else { ", and its owner still has it: what is borrowed" }) <> " may only be read (given where a parameter borrows), never consumed, returned, stored or captured", DXEnd)))
             }
             KElement -> {
-              let help = DHelp("`array.get` copies an element out, and a `" <> what <> "` is `linear` (used at most once): it would be held twice", DXEnd)
-              Diag("error", "E0437", "an array's elements must not be affine", a, b,
-                DLab(a, b, "this array would hold a `" <> what <> "`", if via { DLab(va, vb, reaches, help) } else { help }))
+              let help = DHelp("a `" <> what <> "` is `linear` (used at most once), and the array still has it: read it there, given where a parameter borrows or with `match borrow array.get(xs, i) { .. }`, or change it with `array.update(xs, i, f)`", DXEnd)
+              Diag("error", "E0437", "`array.get` would copy an affine value out", a, b,
+                DLab(a, b, "this takes a `" <> what <> "` out of the array", if via { DLab(va, vb, reaches, help) } else { help }))
             }
             KValue -> {
               let help = DHelp("a function value does not say which arguments it borrows, so its caller would give the argument away; call it directly, or wrap the call in a lambda", DXEnd)
@@ -567,7 +567,8 @@ fn note_binder(s: St, a: Int, b: Int, name: String, sc: Scheme) -> St {
           Facts(many, _, _, late, given, _) -> {
             let s4 = match me_get(many, k) { MeAt(at, why) -> require_dup(s3, t, Mark(name, kstart(at), kend(at), KMany(why), 0 - 1, 0 - 1), vars)  MeNo -> s3 }
             let s5 = match le_get(late, k) { LeAt(at, g) -> require_dup(s4, t, Mark(name, kstart(at), kend(at), KLate(g), 0 - 1, 0 - 1), vars)  LeNo -> s4 }
-            match kv_get(given, k) { Yes(at) -> require_dup(s5, t, Mark(name, kstart(at), kend(at), KGiven, 0 - 1, 0 - 1), vars)  No -> s5 }
+            match kv_get(given, k) { No -> s5  Yes(0) -> s5
+              Yes(u) -> { let at = if u < 0 { u + 1152921504606846976 } else { u }  require_dup(s5, t, Mark(name, kstart(at), kend(at), KGiven(u > 0), 0 - 1, 0 - 1), vars) } }
           }
         }
       }
@@ -3139,6 +3140,7 @@ fn infer_inner(s: St, node: Expr, start: Int, end: Int, env: List(Entry), amb: I
       No -> R(TErr, s)
     }
     EQualified(_, _) -> R(TErr, s)
+    EUnary("borrow", x) -> infer_expr(s, x, env, amb)
     EUnary(op, x) -> match infer_expr(s, x, env, amb) {
       R(t, s2) -> if op == "-." { match unit_neg(s2, t) { R(q, s2) -> if q { R(t, s2) } else { match float_want(s2, t, False) { R(want, s3) -> R(want, unify(s3, t, want, start, end)) } } } } else {
         match (if op == "!" { R(TB(2), s2) } else { int_want(s2, t) }) { R(want, s3) -> R(want, unify(s3, t, want, start, end)) }
@@ -3340,6 +3342,17 @@ fn host_signature(m: String, n: String) -> Sig {
 // The array builtins (spec 2026-11-14-elya-arrays-and-borrowing D2), pure,
 // at a fresh element type; where an array is made its element must be
 // duplicable (D1: a read copies one out).
+// `array.update(xs, i, f)`: `xs` with `f` of its element there in its place
+// (spec 2026-12-23-elya-borrows B5), a call like a function's.
+fn array_update(s: St, args: List(Sp(Expr)), cs: Int, ce: Int, start: Int, end: Int, env: List(Entry), amb: Int) -> R(Ty) {
+  match fresh(s) { R(a, s1) -> match fresh_row(s1) { R(h, s2) -> {
+    let xs = TCon("Array", Cons(a, Nil))
+    let want = TFn(Cons(xs, Cons(TB(0), Cons(TFn(Cons(a, Nil), ropen(h), a), Nil))), ropen(h), xs)
+    match call_with(record(s2, cs, ce, want), want, args, start, end, env, amb) { R(t, s3) -> R(match t { TErr -> TErr  _ -> xs }, s3) }
+  } } }
+}
+// Whether the element this reads stays where it is.
+fn lent_get(s: St, a: Int, b: Int) -> R(Bool) { match get_af(s) { R(Af(Facts(_, _, _, _, given, _), _, _, _, _, _, _), s2) -> R(match kv_get(given, skey(a, b)) { Yes(0) -> True  _ -> False }, s2) } }
 fn array_call(s: St, n: String, args: List(Sp(Expr)), cs: Int, ce: Int, start: Int, end: Int, env: List(Entry), amb: Int) -> R(Ty) {
   match infer_args(s, args, env, Nil, amb) {
     R(ts, s1) -> match fresh(s1) {
@@ -3349,7 +3362,8 @@ fn array_call(s: St, n: String, args: List(Sp(Expr)), cs: Int, ce: Int, start: I
         let ret = if n == "new" || n == "push" || n == "set" { xs } else { if n == "get" { a } else { TB(0) } }
         let want = TFn(params, pure_row(), ret)
         let s3 = unify(s2, want, TFn(ts, pure_row(), ret), start, end)
-        let s4 = if n == "new" { require_dup(s3, a, Mark("", start, end, KElement, 0 - 1, 0 - 1), Nil) } else { s3 }
+        // An element taken out is copied, so it must be duplicable.
+        let s4 = if n != "get" { s3 } else { match lent_get(s3, start, end) { R(True, s4) -> s4  R(_, s4) -> require_dup(s4, a, Mark("", start, end, KElement, 0 - 1, 0 - 1), Nil) } }
         R(ret, record(s4, cs, ce, want))
       }
     }
@@ -3501,7 +3515,7 @@ fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: In
       }
       _ -> R(TB(0), diag_l(s, "E0400", "`int.of_size` takes a size of the function's signature by its name, `int.of_size(n)`", start, end, "not a size's name"))
     }
-    Sp(EQualified(m, n), cs, ce) -> if m == "array" && (n == "new" || n == "push" || n == "set" || n == "get" || n == "length") { array_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "region" && (n == "begin" || n == "finish" || n == "pin" || n == "unpin") { arena_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "buffer" && (n == "new" || n == "push" || n == "finish" || n == "length") { buffer_call(s, n, args, cs, ce, start, end, env, amb) } else { match host_signature(m, n) {
+    Sp(EQualified(m, n), cs, ce) -> if m == "array" && n == "update" { array_update(s, args, cs, ce, start, end, env, amb) } else { if m == "array" && (n == "new" || n == "push" || n == "set" || n == "get" || n == "length") { array_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "region" && (n == "begin" || n == "finish" || n == "pin" || n == "unpin") { arena_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "buffer" && (n == "new" || n == "push" || n == "finish" || n == "length") { buffer_call(s, n, args, cs, ce, start, end, env, amb) } else { match host_signature(m, n) {
       // The host's builtins perform `IO` (`type_builtin_call`).
       Sig(params, ret) -> match infer_args(s, args, env, Nil, amb) {
         R(ts, s2) -> {
@@ -3519,7 +3533,7 @@ fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: In
           }
         }
       } }
-    } } } }
+    } } } } }
     Sp(EVar(name), cs, ce) -> match ctor_arity(s, name) {
       R(k, s1) -> if k >= 0 {
         match infer_args(s1, args, env, Nil, amb) { R(ts, s2) -> ctor_call(s2, name, k, args, ts, start, end, env) }
@@ -6366,7 +6380,8 @@ fn mu_expr(mu: Mu, amb: List(String), e: Sp(Expr), r: MuR) -> MuR {
       mu_join(live, Cons(MuP(r1, ta, tb), Cons(MuP(r2, fa, fb), Nil)), mu_w(r2))
     } }
     Sp(EBlock(b), _, _) -> mu_block(mu, amb, b, r)
-    Sp(EMatch(x, arms), _, _) -> match mu_expr(mu, amb, x, r) { MuR(live, d, w) -> match x { Sp(_, xa, xb) -> mu_arms(mu, amb, arms, mu_ty(mu, xa, xb), live, d, w, Nil) } }
+    Sp(EMatch(x, arms), _, _) -> { let lent = mu_lent(x, r)
+      match (if lent { r } else { mu_expr(mu, amb, x, r) }) { MuR(live, d, w) -> match x { Sp(_, xa, xb) -> mu_arms(mu, amb, arms, mu_ty(mu, xa, xb), lent, live, d, w, Nil) } } }
     Sp(ELambda(ps, Sp(body, ba, bb)), a, b) -> match r { MuR(live, d, w) -> {
       let inner = match mu_ty(mu, a, b) { TFn(_, row, _) -> mu_labels(row)  _ -> Nil }
       let scope = mu_params(mu, ps, mu_safe(live, Cons("*", Nil)))
@@ -6402,26 +6417,30 @@ fn mu_stmts(mu: Mu, amb: List(String), ss: List(Sp(Stmt)), tail: Maybe(Sp(Expr))
   }
 }
 // Each arm from the same bindings, its pattern's added.
-fn mu_arms(mu: Mu, amb: List(String), arms: List(Sp(MatchArm)), t: Ty, live: List(MuB), d: Bool, w: MuW, acc: List(MuP)) -> MuR {
+fn mu_arms(mu: Mu, amb: List(String), arms: List(Sp(MatchArm)), t: Ty, lent: Bool, live: List(MuB), d: Bool, w: MuW, acc: List(MuP)) -> MuR {
   match arms {
     Nil -> if acc == Nil { MuR(live, d, w) } else { mu_join(live, acc, w) }
-    Cons(Sp(MatchArm(p, x), _, _), rest) -> match mu_pat(mu, p, t, live, if d { MuW(Nil, Nil) } else { w }) { MuR(scope, _, w2) -> match x { Sp(_, a, b) -> {
+    Cons(Sp(MatchArm(p, x), _, _), rest) -> match mu_pat(mu, p, t, lent, live, if d { MuW(Nil, Nil) } else { w }) { MuR(scope, _, w2) -> match x { Sp(_, a, b) -> {
       let r = mu_close(mu_expr(mu, amb, x, MuR(scope, d, if d { w } else { w2 })), mu_len(scope, 0) - mu_len(live, 0))
-      mu_arms(mu, amb, rest, t, live, d, mu_w(r), Cons(MuP(r, a, b), acc))
+      mu_arms(mu, amb, rest, t, lent, live, d, mu_w(r), Cons(MuP(r, a, b), acc))
     } } }
   }
 }
-fn mu_pat(mu: Mu, p: Sp(Pattern), t: Ty, live: List(MuB), w: MuW) -> MuR {
+// A `match` that leaves what it is on whole: on something borrowed.
+fn mu_lent(x: Sp(Expr), r: MuR) -> Bool {
+  match x { Sp(EUnary("borrow", _), _, _) -> True  Sp(EVar(n), _, _) -> match r { MuR(live, _, _) -> match mu_find_name(live, n) { Yes(MuB(_, _, _, br, _, _, _)) -> br  No -> False } }  _ -> False }
+}
+fn mu_pat(mu: Mu, p: Sp(Pattern), t: Ty, lent: Bool, live: List(MuB), w: MuW) -> MuR {
   match p {
-    Sp(PVar(n), a, b) -> MuR(mu_bind(mu, n, t, False, a, b, live), False, w)
-    Sp(PWild, a, b) -> { let h = mu_holds(mu, t)  MuR(live, False, if mu_any(h) { mu_dropped(w, h, a, b, "`_` drops it") } else { w }) }
-    Sp(PCtor(c, ps), _, _) -> mu_pats(mu, ps, mu_ctor_tys(mu, c, t), live, w)
+    Sp(PVar(n), a, b) -> MuR(mu_bind(mu, n, t, lent, a, b, live), False, w)
+    Sp(PWild, a, b) -> { let h = mu_holds(mu, t)  MuR(live, False, if mu_any(h) && !lent { mu_dropped(w, h, a, b, "`_` drops it") } else { w }) }
+    Sp(PCtor(c, ps), _, _) -> mu_pats(mu, ps, mu_ctor_tys(mu, c, t), lent, live, w)
     _ -> MuR(live, False, w)
   }
 }
-fn mu_pats(mu: Mu, ps: List(Sp(Pattern)), ts: List(Ty), live: List(MuB), w: MuW) -> MuR {
-  match ps { Nil -> MuR(live, False, w)  Cons(p, rest) -> match mu_pat(mu, p, match ts { Cons(t, _) -> t  Nil -> TErr }, live, w) {
-    MuR(live2, _, w2) -> mu_pats(mu, rest, match ts { Cons(_, more) -> more  Nil -> Nil }, live2, w2)
+fn mu_pats(mu: Mu, ps: List(Sp(Pattern)), ts: List(Ty), lent: Bool, live: List(MuB), w: MuW) -> MuR {
+  match ps { Nil -> MuR(live, False, w)  Cons(p, rest) -> match mu_pat(mu, p, match ts { Cons(t, _) -> t  Nil -> TErr }, lent, live, w) {
+    MuR(live2, _, w2) -> mu_pats(mu, rest, match ts { Cons(_, more) -> more  Nil -> Nil }, lent, live2, w2)
   } }
 }
 fn mu_ctor_tys(mu: Mu, c: String, t: Ty) -> List(Ty) {
@@ -6491,6 +6510,17 @@ fn mu_once(ds: List(Diag), acc: List(Diag)) -> List(Diag) {
   match ds { Nil -> acc  Cons(Diag(k, c, m, a, b, dx), rest) -> mu_once(rest, if mu_said(rest, m, a, b) { acc } else { Cons(Diag(k, c, m, a, b, dx), acc) }) }
 }
 fn mu_said(ds: List(Diag), m: String, a: Int, b: Int) -> Bool { match ds { Nil -> False  Cons(Diag(_, _, n, c, d, _), rest) -> (a == c && b == d && m == n) || mu_said(rest, m, a, b) } }
+// The first array of a must type: its last element could never be used.
+fn mu_arrays(mu: Mu, t: MuT) -> List(Diag) {
+  match t { MuTip -> Nil  MuBin(l, k, ty, r) -> match mu_arrays(mu, l) {
+    Nil -> match (match ty { TCon("Array", Cons(e, _)) -> mu_holds(mu, e)  _ -> mu_none() }) {
+      MuH("", _) -> mu_arrays(mu, r)
+      MuH(w, _) -> Cons(Diag("error", "E0437", "an array cannot hold a `must type`", k / 1048576, k % 1048576,
+        DLab(k / 1048576, k % 1048576, "this array holds " <> mu_an(w), DHelp("an array is let go with all that is in it, and " <> mu_an(w) <> " must be used: hold it in a declared type, such as a list, which `match` takes apart", DXEnd))), Nil)
+    }
+    ds -> ds
+  } }
+}
 fn must_check(m: Module, s: St) -> St {
   match m { Module(_, ds) -> {
     let must = must_names(ds, Nil)
@@ -6500,7 +6530,8 @@ fn must_check(m: Module, s: St) -> St {
         match resolve_keep(St(sub, lv, cur, Nil, Nil, cx, rw, gx, eq, hx), recs, Nil) { KeptRecs(typed_recs, St(sub2, lv2, cur2, _, _, cx2, rw2, gx2, eq2, hx2)) -> match eq2 { Eqs(e1, e2, adts) -> {
           let t = match mu_build(typed_recs, len(typed_recs)) { MuBuilt(t, _) -> t }
           let fs = mu_fns(t, ds, Nil)
-          let found = mu_once(mu_fix(Mu(t, adts, mu_ctors(ds, Nil), mu_decls(adts, adts, must, MuDTip), fs, mu_ops(ds, Nil), mu_g_all(fs, MuGTip)), fs, Nil), Nil)
+          let mu = Mu(t, adts, mu_ctors(ds, Nil), mu_decls(adts, adts, must, MuDTip), fs, mu_ops(ds, Nil), mu_g_all(fs, MuGTip))
+          let found = mu_once(append(mu_arrays(mu, t), mu_fix(mu, fs, Nil)), Nil)
           St(sub2, lv2, cur2, append(rev(found), ds0), rs, cx2, rw2, gx2, Eqs(e1, e2, adts), hx2)
         } } }
       }

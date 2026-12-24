@@ -186,7 +186,36 @@ fn r_var(r: RS, name: String, sk: Int) -> RS {
 }
 fn r_function(r: RS, ps: List(Sp(Param)), body: Sp(Block)) -> RS {
   let names = param_names(ps)
-  match body { Sp(b, _, _) -> unbind_n(r_block(bind_all(r, names), b), len(names)) }
+  match body { Sp(b, _, _) -> unbind_n(r_block(bind_all(lent_params(r, ps), names), b), len(names)) }
+}
+// ---- What is borrowed (spec 2026-12-23-elya-borrows) ----
+//
+// `outer` also has, for a `borrow` parameter and for the names a `match` on
+// something borrowed gives, whose they are: the owner's binding, plus 2.
+fn lent_params(r: RS, ps: List(Sp(Param))) -> RS {
+  match ps { Nil -> r  Cons(Sp(Param(_, _, br), a, b), rest) -> lent_params(if br { lend(r, key(a, b), key(a, b)) } else { r }, rest) }
+}
+fn lend(r: RS, k: Int, owner: Int) -> RS { match r { RS(sc, d, fr, ba, Tabs(occ, caps, outer)) -> RS(sc, d, fr, ba, Tabs(occ, caps, tab_put(outer, k, owner + 2))) } }
+fn lend_all(r: RS, ns: List(NK), owner: Int) -> RS { match ns { Nil -> r  Cons(NK(_, k), rest) -> lend_all(lend(r, k, owner), rest, owner) } }
+fn owner_of(b: Int, borrow outer: Array(List(KV))) -> Int { let o = tab_get(outer, b)  if o >= 2 { o - 2 } else { b } }
+// The name in `m`, `array.get(m, i)`, `array.get(array.get(m, i), j)`: its
+// use, or -1.
+fn place_use(e: Sp(Expr)) -> Int {
+  match e { Sp(EVar(_), a, b) -> key(a, b)  Sp(EUnary("borrow", x), _, _) -> place_use(x)  Sp(ECall(Sp(EQualified("array", "get"), _, _), Cons(x, _)), _, _) -> place_use(x)  _ -> 0 - 1 }
+}
+fn place_indexes(e: Sp(Expr), acc: List(Sp(Expr))) -> List(Sp(Expr)) {
+  match e { Sp(EUnary("borrow", x), _, _) -> place_indexes(x, acc)  Sp(ECall(Sp(EQualified("array", "get"), _, _), Cons(x, rest)), _, _) -> place_indexes(x, append(rest, acc))  _ -> acc }
+}
+fn place_gets(e: Sp(Expr), acc: List(Int)) -> List(Int) {
+  match e { Sp(EUnary("borrow", x), _, _) -> place_gets(x, acc)  Sp(ECall(Sp(EQualified("array", "get"), _, _), Cons(x, _)), a, b) -> place_gets(x, Cons(key(a, b), acc))  _ -> acc }
+}
+// A name of the body it is in (1 in `outer` is one from outside it).
+fn is_here(u: Int, borrow occ: Array(List(KV)), borrow outer: Array(List(KV))) -> Bool { u >= 0 && tab_get(occ, u) >= 0 && tab_get(outer, u) != 1 }
+// What a `match` borrows: `borrow ..`, or a name that is itself borrowed;
+// -1 where it consumes.
+fn matched_use(s: Sp(Expr), borrow occ: Array(List(KV)), borrow outer: Array(List(KV))) -> Int {
+  let u = match s { Sp(EUnary("borrow", x), _, _) -> place_use(x)  Sp(EVar(_), a, b) -> (if is_here(key(a, b), occ, outer) && tab_get(outer, tab_get(occ, key(a, b))) >= 2 { key(a, b) } else { 0 - 1 })  _ -> 0 - 1 }
+  if is_here(u, occ, outer) { u } else { 0 - 1 }
 }
 fn r_block(r: RS, b: Block) -> RS {
   match b { Block(stmts, tail) -> r_stmts(r, stmts, tail, 0) }
@@ -205,6 +234,11 @@ fn r_exprs(r: RS, xs: List(Sp(Expr))) -> RS { match xs { Nil -> r  Cons(x, rest)
 fn r_expr(r: RS, e: Sp(Expr)) -> RS {
   match e {
     Sp(EVar(name), a, b) -> r_var(r, name, key(a, b))
+    // The function runs once, there: its body is part of this one.
+    Sp(ECall(Sp(EQualified("array", "update"), _, _), Cons(xs, Cons(i, Cons(Sp(ELambda(params, Sp(body, _, _)), _, _), Nil)))), _, _) -> {
+      let names = param_names(params)
+      unbind_n(r_block(bind_all(r_expr(r_expr(r, xs), i), names), body), len(names))
+    }
     Sp(ECall(callee, args), _, _) -> r_exprs(r_expr(r, callee), args)
     Sp(ELambda(params, body), a, b) -> match r {
       RS(sc, d, fr, ba, t) -> {
@@ -220,7 +254,11 @@ fn r_expr(r: RS, e: Sp(Expr)) -> RS {
     Sp(EUnary(_, x), _, _) -> r_expr(r, x)
     Sp(EIf(c, t, el), _, _) -> match t { Sp(tb, _, _) -> match el { Sp(eb, _, _) -> r_block(r_block(r_expr(r, c), tb), eb) } }
     Sp(EBlock(b), _, _) -> r_block(r, b)
-    Sp(EMatch(s, arms), _, _) -> r_arms(r_expr(r, s), arms)
+    Sp(EMatch(s, arms), _, _) -> match r_expr(r, s) { RS(sc, d, fr, ba, Tabs(occ, caps, outer)) -> {
+      let u = matched_use(s, occ, outer)
+      let owner = if u < 0 { 0 - 1 } else { owner_of(tab_get(occ, u), outer) }
+      r_arms(RS(sc, d, fr, ba, Tabs(occ, caps, outer)), arms, owner)
+    } }
     Sp(EHandle(body, Handler(_, _, clauses, ret)), _, _) -> {
       // A continuation that may escape: what follows the `handle` can run
       // while a borrow in the body is pending.
@@ -233,10 +271,13 @@ fn r_expr(r: RS, e: Sp(Expr)) -> RS {
     _ -> r
   }
 }
-fn r_arms(r: RS, arms: List(Sp(MatchArm))) -> RS {
+fn r_arms(r: RS, arms: List(Sp(MatchArm)), owner: Int) -> RS {
   match arms {
     Nil -> r
-    Cons(Sp(MatchArm(p, body), _, _), rest) -> r_arms(r_scoped(r, pattern_vars(p, Nil), body), rest)
+    Cons(Sp(MatchArm(p, body), _, _), rest) -> {
+      let ns = pattern_vars(p, Nil)
+      r_arms(r_scoped(if owner < 0 { r } else { lend_all(r, ns, owner) }, ns, body), rest, owner)
+    }
   }
 }
 fn r_clauses(r: RS, cs: List(Sp(OpClause))) -> RS {
@@ -316,10 +357,7 @@ fn nth_bool(xs: List(Bool), i: Int) -> Bool {
 }
 // A borrowed position given a binding of the body the call is in.
 fn is_borrow(pos: List(Bool), i: Int, arg: Sp(Expr), borrow occ: Array(List(KV)), borrow outer: Array(List(KV))) -> Bool {
-  nth_bool(pos, i) && (match arg {
-    Sp(EVar(_), a, b) -> tab_get(occ, key(a, b)) >= 0 && tab_get(outer, key(a, b)) < 0
-    _ -> False
-  })
+  nth_bool(pos, i) && is_here(place_use(arg), occ, outer)
 }
 
 // ---- Counter: the bindings used many times ---------------------------------
@@ -544,6 +582,8 @@ fn occurrence(cs: CS, sk: Int, callee: Bool) -> CR {
 fn c_expr(cs: CS, e: Sp(Expr)) -> CR {
   match e {
     Sp(EVar(_), a, b) -> occurrence(cs, key(a, b), False)
+    Sp(ECall(Sp(EQualified("array", "update"), _, _), Cons(xs, Cons(i, Cons(Sp(ELambda(ps, body), _, _), Nil)))), _, _) -> match c_expr(cs, xs) {
+      CR(fa, cs2) -> match c_expr(cs2, i) { CR(fi, cs3) -> match c_lambda(cs3, ps, body) { CR(fb, cs4) -> CR(add(add(fa, fi), fb), cs4) } } }
     Sp(ECall(callee, args), _, _) -> {
       let first = match callee {
         Sp(EVar(_), a, b) -> occurrence(cs, key(a, b), True)
@@ -564,7 +604,11 @@ fn c_expr(cs: CS, e: Sp(Expr)) -> CR {
       CR(fa, cs2) -> match c_block(cs2, t) { CR(ft, cs3) -> match c_block(cs3, f) { CR(fe, cs4) -> CR(add(fa, max_of(ft, fe)), cs4) } }
     }
     Sp(EBlock(b), _, _) -> c_block(cs, b)
-    Sp(EMatch(s, arms), _, _) -> match c_expr(cs, s) { CR(fa, cs2) -> match c_arms(cs2, arms, empty()) { CR(best, cs3) -> CR(add(fa, best), cs3) } }
+    Sp(EMatch(s, arms), _, _) -> match (match cs { CS(Tabs(occ, caps, outer), ms, bo, many, bodies) -> {
+      let u = matched_use(s, occ, outer)
+      let cs1 = CS(Tabs(occ, caps, outer), ms, bo, many, bodies)
+      if u < 0 { c_expr(cs1, s) } else { c_place(CR(empty(), cs1), s) }
+    } }) { CR(fa, cs2) -> match c_arms(cs2, arms, empty()) { CR(best, cs3) -> CR(add(fa, best), cs3) } }
     Sp(EHandle(body, Handler(_, _, clauses, ret)), _, _) -> match c_expr(cs, body) {
       CR(fa, cs2) -> {
         let r1 = match ret {
@@ -583,12 +627,21 @@ fn c_args(c: CR, pos: List(Bool), args: List(Sp(Expr)), i: Int) -> CR {
     Nil -> c
     Cons(a, rest) -> match c {
       CR(acc, CS(Tabs(occ, caps, outer), ms, bo, many, bodies)) -> if is_borrow(pos, i, a, occ, outer) {
-        c_args(CR(acc, CS(Tabs(occ, caps, outer), ms, tab_put(bo, spk(a), 1), many, bodies)), pos, rest, i + 1)
+        c_args(c_place(CR(acc, CS(Tabs(occ, caps, outer), ms, bo, many, bodies)), a), pos, rest, i + 1)
       } else {
         match c_expr(CS(Tabs(occ, caps, outer), ms, bo, many, bodies), a) { CR(f, cs2) -> c_args(CR(add(acc, f), cs2), pos, rest, i + 1) }
       }
     }
   }
+}
+// A place read where it is: its name, and each `array.get` on the way, noted;
+// its indexes are ordinary.
+fn c_place(c: CR, e: Sp(Expr)) -> CR {
+  match c { CR(acc, CS(t, ms, bo, many, bodies)) -> c_list(CR(acc, CS(t, ms, put_ones(bo, Cons(place_use(e), place_gets(e, Nil))), many, bodies)), place_indexes(e, Nil)) }
+}
+fn put_ones(t: Array(List(KV)), ks: List(Int)) -> Array(List(KV)) { match ks { Nil -> t  Cons(k, rest) -> put_ones(tab_put(t, k, 1), rest) } }
+fn c_list(c: CR, xs: List(Sp(Expr))) -> CR {
+  match xs { Nil -> c  Cons(x, rest) -> match c { CR(acc, cs) -> match c_expr(cs, x) { CR(f, cs2) -> c_list(CR(add(acc, f), cs2), rest) } } }
 }
 fn c_arms(cs: CS, arms: List(Sp(MatchArm)), best: CFrame) -> CR {
   match arms {
@@ -655,6 +708,8 @@ fn o_expr(o: OS, e: Sp(Expr), g: List(KV)) -> OR {
         OR(g2, OS(Tabs(occ, caps, outer), ms, late))
       }
     }
+    Sp(ECall(Sp(EQualified("array", "update"), _, _), Cons(xs, Cons(i, Cons(Sp(ELambda(_, Sp(body, _, _)), _, _), Nil)))), _, _) -> match o_args(o, Nil, Cons(xs, Cons(i, Nil)), 0, g, Nil, Nil) {
+      OA(g1, o1, _, given) -> match o_list(o1, rev(given), g1) { OR(g2, o2) -> o_block(o2, body, g2) } }
     // A binding given as an argument is given away when the call is made,
     // after the call's other arguments, before its borrows take place.
     Sp(ECall(callee, args), _, _) -> match o_expr(o, callee, g) {
@@ -682,7 +737,12 @@ fn o_expr(o: OS, e: Sp(Expr), g: List(KV)) -> OR {
       }
     }
     Sp(EBlock(b), _, _) -> o_block(o, b, g)
-    Sp(EMatch(s, arms), _, _) -> match o_expr(o, s, g) { OR(g1, o1) -> o_arms(o1, arms, g1, g1) }
+    Sp(EMatch(s, arms), _, _) -> match o { OS(Tabs(occ, caps, outer), ms, late) -> {
+      let u = matched_use(s, occ, outer)
+      let o0 = OS(Tabs(occ, caps, outer), ms, late)
+      if u < 0 { match o_expr(o0, s, g) { OR(g1, o1) -> o_arms(o1, arms, g1, g1) } } else {
+        match o_list(o0, place_indexes(s, Nil), g) { OR(g1, o1) -> o_arms(o_reads(o1, Cons(u, Nil), g1), arms, g1, g1) } }
+    } }
     // A clause is a body of its own.
     Sp(EHandle(body, Handler(_, _, clauses, ret)), _, _) -> match o_expr(o, body, g) {
       OR(g1, o1) -> match (match ret { Yes(ReturnClause(_, rb)) -> o_expr(o1, rb, g1)  No -> OR(g1, o1) }) {
@@ -698,7 +758,9 @@ fn o_args(o: OS, pos: List(Bool), args: List(Sp(Expr)), i: Int, g: List(KV), rea
   match args {
     Nil -> OA(g, o, reads, given)
     Cons(a, rest) -> match o {
-      OS(Tabs(occ, caps, outer), ms, late) -> if is_borrow(pos, i, a, occ, outer) { o_args(OS(Tabs(occ, caps, outer), ms, late), pos, rest, i + 1, g, Cons(spk(a), reads), given) } else {
+      OS(Tabs(occ, caps, outer), ms, late) -> if is_borrow(pos, i, a, occ, outer) {
+        match o_list(OS(Tabs(occ, caps, outer), ms, late), place_indexes(a, Nil), g) { OR(g2, o2) -> o_args(o2, pos, rest, i + 1, g2, Cons(place_use(a), reads), given) }
+      } else {
         match a {
           Sp(EVar(_), _, _) -> o_args(OS(Tabs(occ, caps, outer), ms, late), pos, rest, i + 1, g, reads, Cons(a, given))
           _ -> match o_expr(OS(Tabs(occ, caps, outer), ms, late), a, g) { OR(g2, o2) -> o_args(o2, pos, rest, i + 1, g2, reads, given) }
@@ -716,7 +778,9 @@ fn o_reads(o: OS, reads: List(Int), g: List(KV)) -> OS {
     Cons(at, rest) -> match o {
       OS(Tabs(occ, caps, outer), ms, late) -> {
         let bnd = tab_get(occ, at)
-        let late2 = if bnd >= 0 && has_k(g, bnd) && !has_le(late, bnd) { Cons(LE(bnd, at, kv_get(g, bnd)), late) } else { late }
+        // What is borrowed is read as its owner is.
+        let own = if bnd < 0 { bnd } else { owner_of(bnd, outer) }
+        let late2 = if bnd >= 0 && has_k(g, own) && !has_le(late, bnd) { Cons(LE(bnd, at, kv_get(g, own)), late) } else { late }
         o_reads(OS(Tabs(occ, caps, outer), ms, late2), rest, g)
       }
     }
@@ -895,8 +959,14 @@ fn l_expr(l: LS, e: Sp(Expr), s: List(KV)) -> LR {
       LS(Tabs(occ, caps, outer), ctors, held, res, cls, pending) -> {
         let pt = is_point(occ, ctors, callee)
         let l1 = LS(Tabs(occ, caps, outer), ctors, held, res, cls, pending)
-        let l2 = if pt { point(l1, key(a, b), s) } else { l1 }
+        // `array.update` still has the array while its function runs.
+        let mid = match callee { Sp(EQualified("array", "update"), _, _) -> True  _ -> False }
+        match l1 { LS(Tabs(occ, caps, outer), c1, h1, r1, cl1, p1) -> {
+        let kept = if mid { pend_into(s, values_of(occ, caps, take(args, 1), Nil)) } else { s }
+        let l1 = LS(Tabs(occ, caps, outer), c1, h1, r1, cl1, p1)
+        let l2 = if pt || mid { point(l1, key(a, b), kept) } else { l1 }
         match l_args(l2, callee, rev(args), len(args), args, s) { LR(s2, l3) -> l_expr(l3, callee, s2) }
+        } }
       }
     }
     Sp(ELambda(params, Sp(body, _, _)), _, _) -> match split_pending(l) {
@@ -1024,19 +1094,18 @@ fn values_fns(borrow occ: Array(List(KV)), ms: List(Mode), fs: List(FnI), acc: L
 fn live_fns(l: LS, fs: List(FnI)) -> LS {
   match fs { Nil -> l  Cons(FnI(_, Sp(b, _, _)), rest) -> match l_block(l, b, Nil) { LR(_, l2) -> live_fns(l2, rest) } }
 }
-// D5: a `borrow` parameter's first use (by span) that is not a borrow.
-fn given_fns(fs: List(FnI), uses: List(KV), borrow bo: Array(List(KV)), acc: List(KV)) -> List(KV) {
-  match fs { Nil -> acc  Cons(FnI(ps, _), rest) -> given_fns(rest, uses, bo, given_params(ps, uses, bo, acc)) }
+// D5: the first use (by span) of a borrowed binding that is not a borrow: a
+// `borrow` parameter's as it is, a part's as its use less 2 to the 60. And each
+// `array.get` whose element is only read where it is, with 0.
+fn given_uses(uses: List(KV), borrow outer: Array(List(KV)), borrow bo: Array(List(KV)), seen: Ints, acc: List(KV)) -> List(KV) {
+  match uses { Nil -> acc  Cons(KV(at, b), rest) -> {
+    let o = tab_get(outer, b)
+    if o < 2 || tab_get(bo, at) >= 0 || ints_has(seen, b) { given_uses(rest, outer, bo, seen, acc) } else {
+      given_uses(rest, outer, bo, ints_put(seen, b, 1), Cons(KV(b, if o - 2 == b { at } else { at - 1152921504606846976 }), acc)) }
+  } }
 }
-fn given_params(ps: List(Sp(Param)), uses: List(KV), borrow bo: Array(List(KV)), acc: List(KV)) -> List(KV) {
-  match ps {
-    Nil -> acc
-    Cons(Sp(Param(_, _, True), a, b), rest) -> given_params(rest, uses, bo, match first_given(uses, key(a, b), bo) { Yes(at) -> kv_put(acc, key(a, b), at)  No -> acc })
-    Cons(_, rest) -> given_params(rest, uses, bo, acc)
-  }
-}
-fn first_given(uses: List(KV), b: Int, borrow bo: Array(List(KV))) -> Maybe(Int) {
-  match uses { Nil -> No  Cons(KV(at, bb), rest) -> if bb == b && tab_get(bo, at) < 0 { Yes(at) } else { first_given(rest, b, bo) } }
+fn lent_gets(bs: List(KV), borrow occ: Array(List(KV)), acc: List(KV)) -> List(KV) {
+  match bs { Nil -> acc  Cons(KV(k, _), rest) -> lent_gets(rest, occ, if tab_get(occ, k) >= 0 { acc } else { Cons(KV(k, 0), acc) }) }
 }
 
 fn why_text(w: AWhy) -> String {
@@ -1070,7 +1139,7 @@ fn d_late(xs: List(LE), b: Buffer) -> Buffer {
   match xs { Nil -> b  Cons(LE(k, r, y), rest) -> d_late(rest, buffer.push(b, "late " <> show_key(k) <> " " <> show_key(r) <> " " <> show_key(y) <> "\n")) }
 }
 fn d_given(xs: List(KV), b: Buffer) -> Buffer {
-  match xs { Nil -> b  Cons(KV(k, u), rest) -> d_given(rest, buffer.push(b, "given " <> show_key(k) <> " " <> show_key(u) <> "\n")) }
+  match xs { Nil -> b  Cons(KV(k, u), rest) -> d_given(rest, if u == 0 { b } else { buffer.push(b, "given " <> show_key(k) <> " " <> show_key(if u < 0 { u + 1152921504606846976 } else { u }) <> "\n") }) }
 }
 fn bits(ms: List(Bool)) -> String { match ms { Nil -> ""  Cons(m, rest) -> (if m { "1" } else { "0" }) <> bits(rest) } }
 fn d_bv(xs: List(BV), b: Buffer) -> Buffer {
@@ -1114,7 +1183,7 @@ pub fn facts(m: Module, size: Int) -> Facts {
             CS(t2, _, bo, many, _) -> match order_fns(OS(t2, ms, Nil), fs) {
               OS(Tabs(occ, caps, outer), _, late) -> {
                 let uses = tab_entries(occ, size + 1, Nil)
-                let given = given_fns(fs, uses, bo, Nil)
+                let given = given_uses(uses, outer, bo, NoInts, lent_gets(tab_entries(bo, size + 1, Nil), occ, Nil))
                 let bvs = match ms { Nil -> Nil  _ -> values_fns(occ, ms, fs, Nil) }
                 let mny = me_tree(many_sorted(many))
                 let lt = sort_by_insert(late, Nil, insert_le)
