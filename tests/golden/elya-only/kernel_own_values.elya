@@ -1,0 +1,25 @@
+// A kernel reads values of the program's own from around it (spec
+// 2026-12-24-elya-kernels): taken apart on the way in, nested ones and ones
+// of a generic type too, in `gpu.build`, `array.build` and a loop of one's own.
+type Pair(a) { Pair(a, a) }
+type Spot { Spot(Float, Float) }
+type Frame2 { Frame2(Pair(Spot), Int, Bool) }
+type Kind { Near(Float), Far }
+fn along(f: Frame2, i: Int) -> Float {
+  match f { Frame2(Pair(Spot(a, b), Spot(c, d)), n, up) -> { let t = float.of_int(i % n) /. float.of_int(n)  let v = a +. (c -. a) *. t  if up { v } else { b +. (d -. b) *. t } } }
+}
+fn sum(borrow xs: Array(Float), i: Int, t: Float) -> Float { if i == array.length(xs) { t } else { sum(xs, i + 1, t +. array.get(xs, i)) } }
+fn mine(i: Int, n: Int, f: Frame2, acc: Array(Float)) -> Array(Float) { if i == n { acc } else { mine(i + 1, n, f, array.push(acc, along(f, i))) } }
+pub fn main() {
+  let k = io.arg_count() + 7
+  let f = Frame2(Pair(Spot(1.0, 2.0), Spot(3.0, 4.0)), k, k > 0)
+  let g = Frame2(Pair(Spot(1.0, 2.0), Spot(3.0, 4.0)), k + 4, k < 0)
+  let a = array.build(200000, fn(i: Int) { along(f, i) +. along(g, i) })
+  let b = gpu.build(200000, fn(i: Int) { along(f, i) +. along(g, i) })
+  let c = mine(0, 200000, g, array.new())
+  io.println(float.to_string(sum(a, 0, 0.0)) <> " " <> float.to_string(sum(b, 0, 0.0)) <> " " <> float.to_string(sum(c, 0, 0.0)))
+  // One of several shapes is still done, one element after another.
+  let far = if k > 100 { Far } else { Near(2.5) }
+  let d = array.build(1000, fn(i: Int) { match far { Near(x) -> x *. float.of_int(i)  Far -> 0.0 } })
+  io.println(float.to_string(sum(d, 0, 0.0)))
+}

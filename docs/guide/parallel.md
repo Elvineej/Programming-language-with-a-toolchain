@@ -40,6 +40,9 @@ those; `if`, `match`, `let`; `array.get` and `array.length` of arrays of numbers
 the same kind, which may call themselves only last (a loop). Anything else still works in
 `array.build`, one element after another.
 
+From around it the function may read numbers, arrays of numbers, and your own values of one shape made of
+numbers, such as a `Vec3` or a `Mat4`.
+
 ## The graphics card
 
 `gpu.build(n, f)` is the same, on the computer's graphics card:

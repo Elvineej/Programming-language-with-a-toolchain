@@ -1,0 +1,47 @@
+// elya/scene and elya/motion (spec 2026-12-24-elya-scene).
+import elya/draw / {Draw}
+import elya/geometry
+import elya/math
+import elya/mesh / {Draw}
+import elya/motion
+import elya/scene
+fn white() -> Colour { Rgb(1.0, 1.0, 1.0) }
+fn hash(borrow xs: Array(Int), i: Int, h: Int) -> Int { if i == array.length(xs) { h } else { hash(xs, i + 1, int.wrapping_mul(int.xor(h, array.get(xs, i)), 1099511628211)) } }
+fn above() -> Camera { mesh.camera(Vec3(0.0, 8.0, 0.01), Vec3(0.0, 0.0, 0.0)) }
+fn ground() -> Scene { scene.sized(20.0, 1.0, 20.0, scene.floor(scene.matte(Rgb(0.8, 0.8, 0.8)))) }
+fn show(name: String, c: Int) / {IO} -> Unit { io.println(name <> " " <> int.to_string(c / 65536) <> " " <> int.to_string(c / 256 % 256) <> " " <> int.to_string(c % 256)) }
+fn r3(x: Float) -> String { float.to_string(math.round(x *. 1000.0) /. 1000.0 +. 0.0) }
+fn mix(a: Float, b: Float, t: Float) -> Float { a +. (b -. a) *. t }
+pub fn main() {
+  // A ball up in the air, a sun from the left and above: its shadow is to the
+  // right, and nowhere else.
+  let sunny = scene.both(scene.both(scene.sun(Vec3(-1.0, 1.0, 0.0), white()), ground()), scene.at(0.0, 2.0, 0.0, scene.sized(0.7, 0.7, 0.7, scene.ball(scene.matte(Rgb(1.0, 0.0, 0.0))))))
+  let a = scene.render(sunny, above(), 80, 80)
+  show("in the sun", draw.colour_at(a, 22, 40))
+  show("in the shadow", draw.colour_at(a, 57, 40))
+  show("beside it", draw.colour_at(a, 57, 60))
+  // A lamp goes where what it is part of goes. It lights what is near it.
+  let lit = fn(x: Float) { scene.render(scene.both(ground(), scene.at(x, 0.0, 0.0, scene.at(0.0, 1.0, 0.0, scene.lamp(Rgb(0.0, 1.0, 0.0), 1.0)))), above(), 80, 80) }
+  let left = lit(-3.0)
+  let right = lit(3.0)
+  show("under it", draw.colour_at(left, 14, 40))
+  show("far from it", draw.colour_at(left, 66, 40))
+  show("moved", draw.colour_at(right, 66, 40))
+  // What glows is as bright as it says, and nothing is behind it but the sky.
+  let night = scene.render(scene.both(scene.sky(Rgb(0.0, 0.0, 0.5)), scene.ball(scene.glowing(Rgb(1.0, 0.5, 0.0)))), above(), 80, 80)
+  show("glowing", draw.colour_at(night, 40, 40))
+  show("sky", draw.colour_at(night, 2, 2))
+  let shiny = scene.render(scene.both(scene.sun(Vec3(0.0, 1.0, 0.0), white()), scene.ball(scene.shiny(Rgb(0.0, 0.0, 0.6)))), above(), 80, 80)
+  show("gleam", draw.colour_at(shiny, 40, 40))
+  let bytes = draw.png(a)
+  io.println("png " <> int.to_string(hash(bytes, 0, -3750763034362895579)))
+  // ---- Motion ----
+  io.println(r3(motion.round_of(7.5, 2.0)) <> " " <> r3(motion.round_of(-0.5, 2.0)) <> " " <> r3(motion.wave(0.5, 2.0)) <> " " <> r3(motion.passed(3.0, 2.0, 6.0)))
+  io.println(r3(motion.ease(0.25)) <> " " <> r3(motion.ease_in(0.5)) <> " " <> r3(motion.ease_out(0.5)) <> " " <> r3(motion.overshoot(0.7)) <> " " <> r3(motion.overshoot(1.0)) <> " " <> r3(motion.bounce(0.5)) <> " " <> r3(motion.bounce(1.0)))
+  let ks = Key(1.0, 10.0, Key(2.0, 20.0, Key(4.0, 0.0, KeysEnd)))
+  io.println(r3(motion.along(ks, 0.0, mix, -1.0)) <> " " <> r3(motion.along(ks, 1.5, mix, -1.0)) <> " " <> r3(motion.along(ks, 2.0, mix, -1.0)) <> " " <> r3(motion.along(ks, 3.0, mix, -1.0)) <> " " <> r3(motion.along(ks, 9.0, mix, -1.0)) <> " " <> r3(motion.along(KeysEnd, 9.0, mix, -1.0)))
+  // As far in one long frame as in ten short ones.
+  let ten = fn(k: Int, x: Float) { motion.follow(x, 8.0, 0.5, 0.1) }
+  let x1 = ten(1, ten(1, ten(1, ten(1, ten(1, ten(1, ten(1, ten(1, ten(1, ten(1, 0.0))))))))))
+  io.println(r3(motion.follow(0.0, 8.0, 0.5, 1.0)) <> " " <> r3(x1))
+}

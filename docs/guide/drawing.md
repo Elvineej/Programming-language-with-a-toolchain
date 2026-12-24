@@ -102,6 +102,52 @@ There, what comes after `window.run` in your program is done before the first fr
 
 The processor draws, not the graphics card: 640 by 360 is quick, a whole large screen is not.
 
+## Scenes, lights and shadows
+
+![Towers, a ball, a box and a ring in the sun](lights.png)
+
+`examples/14_lights.elya` moves this scene in a window. `elya/scene` describes what there is as one value, and
+`scene.render` makes the picture: every point is lit by itself, on every core.
+
+```elya
+import elya/bytes / {IO}
+import elya/draw / {Draw}
+import elya/geometry
+import elya/mesh / {Draw}
+import elya/scene
+
+fn all() -> Scene {
+  let ground = scene.sized(12.0, 1.0, 12.0, scene.floor(scene.matte(Rgb(0.5, 0.6, 0.45))))
+  let ball = scene.at(0.0, 1.0, 0.0, scene.ball(scene.shiny(Rgb(0.9, 0.25, 0.3))))
+  let light = scene.both(scene.sky(Rgb(0.6, 0.8, 0.9)), scene.sun(Vec3(-1.0, 1.5, 1.0), Rgb(1.0, 0.95, 0.85)))
+  scene.both(light, scene.both(ground, ball))
+}
+pub fn main() {
+  let picture = scene.render(all(), mesh.camera(Vec3(0.0, 3.0, 6.0), Vec3(0.0, 0.7, 0.0)), 640, 360)
+  bytes.write_file("ball.png", draw.png(picture))
+}
+```
+
+- **Things**: `ball`, `box`, `cylinder`, `cone`, `ring(tube, look)`, `floor`, and `shape(fn() { … }, look)` for a mesh
+  of your own.
+- **Looks**: `matte(c)`, `shiny(c)` with highlights, `glowing(c)` for what gives its own light.
+- **Lights**: `sun(toward, c)`, whose shadows are drawn (the first one's); `lamp(c, reach)`, which has a place; and
+  `sky(c)`, the colour behind everything.
+- **Together**: `both(a, b)`; `at(x, y, z, s)`, `turned(axis, angle, s)`, `sized(x, y, z, s)`, `placed(matrix, s)` move all
+  that is in `s`, lamps too, so a lantern is a lamp and a glowing ball in one `both`.
+
+In a window, use `window.images`, whose `step` gives `Drawn(picture, next)`:
+
+```elya
+window.images("Ball", 640, 360, 0.0, fn(t: Float, f: Frame) {
+  Drawn(scene.render(all_at(t), camera, 640, 360), t +. window.seconds(f))
+})
+```
+
+`elya/motion` has what moving things need: `wave`, `round_of` and `passed` for time; `ease`, `ease_in`, `ease_out`,
+`overshoot` and `bounce` for how; `along(keys, t, mix, none)` through given places at given times; and
+`follow(now, goal, half, seconds)` to go after something.
+
 ## Somewhere else
 
 As `Draw` is an effect, your own handler can send a drawing anywhere. This one draws only the sides of the

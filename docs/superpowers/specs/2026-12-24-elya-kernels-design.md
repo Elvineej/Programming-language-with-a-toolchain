@@ -42,5 +42,10 @@ Checked by a fuzzer of kernels (loops, declared types, all the operations,
 some that stop): the plain loop, the cores and OpenCL (pocl) agree on every
 element's bits. `scripts/kernels.sh` runs the golden ones each way in CI.
 
+Later the same day: a value of a type with one constructor, of numbers and such
+types, may be read from around a kernel. Outside it is matched into its numbers, which
+are what the kernel is given; inside it is made again, which costs nothing there.
+Golden: `kernel_own_values`.
+
 Not here: kernels that make arrays or vectors; reductions of Floats; a card's
 arrays kept there between kernels; loops that count down.

@@ -1,0 +1,224 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/scene: things, lights and what they are part of, as one tree, and a
+// picture of it (spec 2026-12-24-elya-scene).
+//
+// A scene is a value: made anew for each frame, with things where they are
+// then. What is moved, turned or stretched takes all that is in it along, lights
+// too. `render` lights every point by itself, with highlights, and one sun's
+// shadows; it works on every core and gives the same bytes on every machine.
+
+import elya/draw / {Draw}
+import elya/geometry
+import elya/math
+import elya/mesh / {Draw}
+
+// A colour, whether it shines, and whether it gives its own light.
+type Look { Look(Colour, Bool, Bool) }
+type Scene {
+  SceneNothing,
+  SceneShape(fn() -> Mesh, Look),
+  ScenePlaced(Mat4, Scene),
+  SceneBoth(Scene, Scene),
+  // A lamp's colour and how far it reaches; a sun's direction and colour; the
+  // colour behind everything, of which a little comes from everywhere.
+  SceneLamp(Colour, Float),
+  SceneSun(Vec3, Colour),
+  SceneSky(Colour)
+}
+
+pub fn matte(c: Colour) -> Look { Look(c, False, False) }
+pub fn shiny(c: Colour) -> Look { Look(c, True, False) }
+pub fn glowing(c: Colour) -> Look { Look(c, False, True) }
+
+// ---- Things: around the origin, y up ----
+
+pub fn nothing() -> Scene { SceneNothing }
+// Any mesh; the function is asked for it when the picture is made.
+pub fn shape(m: fn() -> Mesh, l: Look) -> Scene { SceneShape(m, l) }
+// Of radius 1.
+pub fn ball(l: Look) -> Scene { SceneShape(fn() { mesh.sphere(40) }, l) }
+// One unit along each side.
+pub fn box(l: Look) -> Scene { SceneShape(fn() { mesh.cube() }, l) }
+// Radius 1, from y = -1 to y = 1.
+pub fn cylinder(l: Look) -> Scene { SceneShape(fn() { mesh.cylinder(36) }, l) }
+pub fn cone(l: Look) -> Scene { SceneShape(fn() { mesh.cone(0.0, 36) }, l) }
+// Radius 1 around y, of a tube this thick.
+pub fn ring(tube: Float, l: Look) -> Scene { SceneShape(fn() { mesh.torus(tube, 48, 20) }, l) }
+// One unit wide and deep, seen from above.
+pub fn floor(l: Look) -> Scene { SceneShape(fn() { mesh.plane(8) }, l) }
+
+// ---- Lights ----
+
+// At the origin; `at` puts it somewhere. At `reach` it lights half as well as
+// near by.
+pub fn lamp(c: Colour, reach: Float) -> Scene { SceneLamp(c, reach) }
+// From far away in this direction. The first sun has shadows.
+pub fn sun(toward: Vec3, c: Colour) -> Scene { SceneSun(toward, c) }
+pub fn sky(c: Colour) -> Scene { SceneSky(c) }
+
+// ---- Together ----
+
+pub fn both(a: Scene, b: Scene) -> Scene { SceneBoth(a, b) }
+pub fn placed(m: Mat4, s: Scene) -> Scene { ScenePlaced(m, s) }
+pub fn at(x: Float, y: Float, z: Float, s: Scene) -> Scene { ScenePlaced(geometry.translation(Vec3(x, y, z)), s) }
+pub fn sized(x: Float, y: Float, z: Float, s: Scene) -> Scene { ScenePlaced(geometry.scaling(Vec3(x, y, z)), s) }
+pub fn turned(axis: Vec3, angle: Float, s: Scene) -> Scene { ScenePlaced(geometry.rotation(geometry.turn(axis, angle)), s) }
+
+// ---- Drawing its parts ----
+
+// The shapes with a colour that says what is there. Two of the parts have a bit
+// of their own at the top: whether it shines, and whether it glows.
+fn marked(l: Look) -> Colour {
+  match l { Look(Rgb(r, g, b), shines, glows) -> Rgb(part(r) +. (if shines { 0.5 } else { 0.0 }), part(g) +. (if glows { 0.5 } else { 0.0 }), part(b)) }
+}
+fn part(x: Float) -> Float { math.fmin(1.0, math.fmax(0.0, x)) *. 0.49 }
+fn direction(n: Vec3) -> Colour { match n { Vec3(x, y, z) -> Rgb(x *. 0.5 +. 0.5, y *. 0.5 +. 0.5, z *. 0.5 +. 0.5) } }
+// kind 0: what is there; 1: which way it faces; 2: only how far it is.
+fn shapes(s: Scene, m: Mat4, sight: Mat4, kind: Int) / {Draw} -> Unit {
+  match s {
+    SceneShape(f, l) -> match l { Look(_, _, glows) -> if kind == 2 && glows { Unit } else {
+      let a = f()
+      let c = marked(l)
+      if kind == 1 { mesh.draw(a, m, sight, fn(p: Vec3, n: Vec3) { direction(n) }) } else { mesh.draw(a, m, sight, fn(p: Vec3, n: Vec3) { c }) }
+    } }
+    ScenePlaced(n, t) -> shapes(t, geometry.mul(m, n), sight, kind)
+    SceneBoth(a, b) -> { shapes(a, m, sight, kind)  shapes(b, m, sight, kind) }
+    _ -> Unit
+  }
+}
+
+// ---- The lights, as numbers ----
+
+// Eight for each: 1 for a sun or 2 for a lamp, where it is or toward it, its
+// colour, its reach.
+fn lights(s: Scene, m: Mat4, xs: Array(Float)) -> Array(Float) {
+  match s {
+    ScenePlaced(n, t) -> lights(t, geometry.mul(m, n), xs)
+    SceneBoth(a, b) -> lights(b, m, lights(a, m, xs))
+    SceneLamp(c, reach) -> eight(xs, 2.0, geometry.move_point(m, Vec3(0.0, 0.0, 0.0)), c, reach)
+    SceneSun(d, c) -> eight(xs, 1.0, geometry.normalize(geometry.move_direction(m, d)), c, 1.0)
+    _ -> xs
+  }
+}
+fn eight(xs: Array(Float), kind: Float, v: Vec3, c: Colour, reach: Float) -> Array(Float) {
+  match v { Vec3(x, y, z) -> match c { Rgb(r, g, b) ->
+    array.push(array.push(array.push(array.push(array.push(array.push(array.push(array.push(xs, kind), x), y), z), r), g), b), reach)
+  } }
+}
+fn sky_of(s: Scene, c: Colour) -> Colour {
+  match s { SceneSky(d) -> d  ScenePlaced(_, t) -> sky_of(t, c)  SceneBoth(a, b) -> sky_of(b, sky_of(a, c))  _ -> c }
+}
+// The first sun's place in the numbers, -1 without one.
+fn first_sun(borrow xs: Array(Float), i: Int) -> Int { if i >= array.length(xs) { -1 } else { if array.get(xs, i) == 1.0 { i } else { first_sun(xs, i + 8) } } }
+
+// ---- Each point ----
+
+fn twenty(v: Int, k: Int) -> Float { float.of_int(int.and(int.shr(v, k), 1048575)) /. 1048575.0 }
+type SceneSum { SceneSum(Float, Float, Float) }
+// The light that comes to a point: `p` is where, `n` which way it faces, `e`
+// toward the eye.
+fn lit(borrow ls: Array(Float), i: Int, p: Vec3, n: Vec3, e: Vec3, base: Vec3, shines: Bool, shade: Float, sum: SceneSum) -> SceneSum {
+  if i >= array.length(ls) { sum } else {
+    let v = Vec3(array.get(ls, i + 1), array.get(ls, i + 2), array.get(ls, i + 3))
+    let lamp = array.get(ls, i) == 2.0
+    let to = if lamp { geometry.sub(v, p) } else { v }
+    let far = if lamp { geometry.length(to) } else { 1.0 }
+    let d = geometry.scale(1.0 /. (far +. 0.000001), to)
+    let near = if lamp { let q = far /. array.get(ls, i + 7)  1.0 /. (1.0 +. q *. q) } else { 1.0 }
+    let much = math.fmax(0.0, geometry.dot(n, d)) *. near *. (if i == 0 { shade } else { 1.0 })
+    // How nearly it is thrown back at the eye.
+    let half = geometry.normalize(geometry.add(d, e))
+    let k = math.fmax(0.0, geometry.dot(n, half))
+    let k2 = k *. k
+    let k4 = k2 *. k2
+    let k16 = k4 *. k4 *. k4 *. k4
+    let gleam = if shines { k16 *. k16 *. k16 *. 0.7 *. much } else { 0.0 }
+    match base { Vec3(br, bg, bb) -> match sum { SceneSum(r, g, b) ->
+      lit(ls, i + 8, p, n, e, base, shines, shade, SceneSum(
+        r +. array.get(ls, i + 4) *. (br *. much +. gleam), g +. array.get(ls, i + 5) *. (bg *. much +. gleam), b +. array.get(ls, i + 6) *. (bb *. much +. gleam)))
+    } }
+  }
+}
+// How much of nine points of the sun's view have nothing nearer to it.
+fn open(borrow zs: Array(Float), size: Int, x: Int, y: Int, z: Float, k: Int, n: Int) -> Float {
+  if k == 9 { float.of_int(n) /. 9.0 } else {
+    let u = x + k % 3 - 1
+    let v = y + k / 3 - 1
+    let free = if u < 0 || v < 0 || u >= size || v >= size { True } else { z <=. array.get(zs, v * size + u) }
+    open(zs, size, x, y, z, k + 1, if free { n + 1 } else { n })
+  }
+}
+fn place(x: Float, size: Int) -> Int { if x >. -2.0 && x <. 2.0 { float.truncate((x +. 1.0) *. 0.5 *. float.of_int(size) +. 8.0) - 8 } else { -9 } }
+fn eight_bits(x: Float) -> Int { if x >=. 1.0 { 255 } else { if x >. 0.0 { float.truncate(float.sqrt(x) *. 255.0 +. 0.5) } else { 0 } } }
+
+// A picture of the scene, from a camera.
+pub fn render(s: Scene, c: Camera, width: Int, height: Int) -> Image {
+  let aspect = float.of_int(width) /. float.of_int(height)
+  let sight = mesh.view(c, aspect)
+  let back = geometry.inverse(sight)
+  let here = geometry.identity()
+  let ls = sorted(lights(s, here, array.new()))
+  let sun = first_sun(ls, 0)
+  let toward = if sun < 0 { Vec3(0.0, 1.0, 0.0) } else { Vec3(array.get(ls, sun + 1), array.get(ls, sun + 2), array.get(ls, sun + 3)) }
+  match c { Camera(eye, target, _, _, _, _) -> {
+    // What the sun sees: a box around what is looked at.
+    let reach = geometry.distance(eye, target) *. 1.6
+    let size = if sun < 0 { 1 } else { math.clamp(width * 5 / 4, 256, 1536) }
+    let up = match toward { Vec3(_, y, _) -> if math.fabs(y) >. 0.99 { Vec3(1.0, 0.0, 0.0) } else { Vec3(0.0, 1.0, 0.0) } }
+    let from = geometry.mul(geometry.orthographic(2.0 *. reach, 2.0 *. reach, 0.0, 8.0 *. reach), geometry.look_at(geometry.add(target, geometry.scale(4.0 *. reach, toward)), target, up))
+    let step = 2.0 *. reach /. float.of_int(size)
+    match draw.fine(width, height, fn() { shapes(s, here, sight, 0) }) { Image(_, _, what, far) ->
+    match draw.fine(width, height, fn() { shapes(s, here, sight, 1) }) { Image(_, _, ways, _) ->
+    match draw.depths(size, size, fn() { if sun < 0 { Unit } else { shapes(s, here, from, 2) } }) { Image(_, _, _, shadow) -> {
+      match sky_of(s, Rgb(0.0, 0.0, 0.0)) { Rgb(sr, sg, sb) -> {
+        let behind = eight_bits(sr *. sr) * 65536 + eight_bits(sg *. sg) * 256 + eight_bits(sb *. sb)
+        let all = 0.12
+        let px = array.build(width * height, fn(i: Int) {
+          let z = array.get(far, i)
+          if z >=. 1.0 { behind } else {
+            let v = array.get(what, i)
+            let r1 = twenty(v, 40)
+            let g1 = twenty(v, 20)
+            let shines = r1 >. 0.495
+            let glows = g1 >. 0.495
+            // Light adds up as light, not as it looks: colours are squared on
+            // the way in and rooted on the way out.
+            let r = (if shines { r1 -. 0.5 } else { r1 }) /. 0.49
+            let g = (if glows { g1 -. 0.5 } else { g1 }) /. 0.49
+            let b = twenty(v, 0) /. 0.49
+            let base = Vec3(r *. r, g *. g, b *. b)
+            if glows { eight_bits(r *. r) * 65536 + eight_bits(g *. g) * 256 + eight_bits(b *. b) } else {
+              let w = array.get(ways, i)
+              let n = geometry.normalize(Vec3(twenty(w, 40) *. 2.0 -. 1.0, twenty(w, 20) *. 2.0 -. 1.0, twenty(w, 0) *. 2.0 -. 1.0))
+              let x = (float.of_int(i % width) +. 0.5) /. float.of_int(width) *. 2.0 -. 1.0
+              let y = 1.0 -. (float.of_int(i / width) +. 0.5) /. float.of_int(height) *. 2.0
+              let p = geometry.move_point(back, Vec3(x, y, z))
+              let e = geometry.normalize(geometry.sub(eye, p))
+              let shade = if size == 1 { 1.0 } else {
+                // From a little off the surface, so that it is not in its own shadow.
+                match geometry.move_point(from, geometry.add(p, geometry.scale(2.0 *. step, n))) { Vec3(a, d, t) ->
+                  open(shadow, size, place(a, size), place(0.0 -. d, size), t, 0, 0) }
+              }
+              let sum = SceneSum(r *. r *. (all +. 0.5 *. sr), g *. g *. (all +. 0.5 *. sg), b *. b *. (all +. 0.5 *. sb))
+              match lit(ls, 0, p, n, e, base, shines, shade, sum) { SceneSum(lr, lg, lb) -> eight_bits(lr) * 65536 + eight_bits(lg) * 256 + eight_bits(lb) }
+            }
+          }
+        })
+        Image(width, height, px, far)
+      } }
+    } } } }
+  } }
+}
+// The first sun first, so that its shadows are the first light's.
+fn sorted(xs: Array(Float)) -> Array(Float) {
+  let k = first_sun(xs, 0)
+  let n = array.length(xs)
+  if k <= 0 { if k == 0 || n == 0 { xs } else { shifted(xs, n) } } else {
+    array.build(n, fn(i: Int) { array.get(xs, if i < 8 { k + i } else { if i < k + 8 { i - 8 } else { i } }) })
+  }
+}
+// With no sun, a dark one goes first.
+fn shifted(xs: Array(Float), n: Int) -> Array(Float) {
+  array.build(n + 8, fn(i: Int) { if i < 8 { if i == 0 { 3.0 } else { if i == 2 || i == 7 { 1.0 } else { 0.0 } } } else { array.get(xs, i - 8) } })
+}

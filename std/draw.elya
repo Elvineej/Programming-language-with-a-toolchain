@@ -39,12 +39,18 @@ pub fn blank(width: Int, height: Int) -> Image {
 pub fn image(width: Int, height: Int, body: fn() / {Draw | e} -> Unit) / {| e} -> Image { match drawn(width, height, body) { Drawn(i, _) -> i } }
 // The same with what `body` gives.
 type Drawn(a) { Drawn(Image, a) }
-pub fn drawn(width: Int, height: Int, body: fn() / {Draw | e} -> a) / {| e} -> Drawn(a) {
+pub fn drawn(width: Int, height: Int, body: fn() / {Draw | e} -> a) / {| e} -> Drawn(a) { onto(width, height, 255, body) }
+// The same with 20 bits for each of the three, red * 2^40 + green * 2^20 + blue:
+// for what is worked with further, not looked at.
+pub fn fine(width: Int, height: Int, body: fn() / {Draw | e} -> Unit) / {| e} -> Image { match onto(width, height, 1048575, body) { Drawn(i, _) -> i } }
+// Only how far things are, the colours left out.
+pub fn depths(width: Int, height: Int, body: fn() / {Draw | e} -> Unit) / {| e} -> Image { match onto(width, height, 0, body) { Drawn(i, _) -> i } }
+fn onto(width: Int, height: Int, top: Int, body: fn() / {Draw | e} -> a) / {| e} -> Drawn(a) {
   let run = handle { body() } with {
-    Draw.clear(c) -> fn(s: Image) { resume(Unit)(cleared(s, packed(c))) }
-    Draw.triangle(a, b, c) -> fn(s: Image) { resume(Unit)(filled(s, a, b, c)) }
-    Draw.line(a, b) -> fn(s: Image) { resume(Unit)(lined(s, a, b)) }
-    Draw.pixel(x, y, c) -> fn(s: Image) { resume(Unit)(dotted(s, x, y, packed(c))) }
+    Draw.clear(c) -> fn(s: Image) { resume(Unit)(cleared(s, packed(c, top))) }
+    Draw.triangle(a, b, c) -> fn(s: Image) { resume(Unit)(filled(s, top, a, b, c)) }
+    Draw.line(a, b) -> fn(s: Image) { resume(Unit)(lined(s, top, a, b)) }
+    Draw.pixel(x, y, c) -> fn(s: Image) { resume(Unit)(dotted(s, x, y, packed(c, top))) }
     return(x) -> fn(s: Image) { Drawn(s, x) }
   }
   run(blank(width, height))
@@ -57,8 +63,11 @@ pub fn colour_at(borrow s: Image, x: Int, y: Int) -> Int {
   match s { Image(w, _, px, _) -> array.get(px, if x >= 0 && x < w { y * w + x } else { fail.stop("draw.colour_at: outside the image") }) }
 }
 
-fn level(x: Float) -> Int { if x >. 0.0 { if x <. 1.0 { float.truncate(x *. 255.0 +. 0.5) } else { 255 } } else { 0 } }
-fn packed(c: Colour) -> Int { match c { Rgb(r, g, b) -> level(r) * 65536 + level(g) * 256 + level(b) } }
+// A part of a colour as a whole number up to `top`, 255 or, for `fine`,
+// 1048575; and the three in one.
+fn level(x: Float, top: Int) -> Int { if x >. 0.0 { if x <. 1.0 { float.truncate(x *. float.of_int(top) +. 0.5) } else { top } } else { 0 } }
+fn three_in_one(r: Float, g: Float, b: Float, top: Int) -> Int { (level(r, top) * (top + 1) + level(g, top)) * (top + 1) + level(b, top) }
+fn packed(c: Colour, top: Int) -> Int { match c { Rgb(r, g, b) -> three_in_one(r, g, b, top) } }
 // a at t = 0, b at t = 1.
 pub fn mix(a: Colour, b: Colour, t: Float) -> Colour {
   match a { Rgb(r, g, l) -> match b { Rgb(s, h, m) -> Rgb(r +. (s -. r) *. t, g +. (h -. g) *. t, l +. (m -. l) *. t) } }
@@ -116,22 +125,22 @@ fn spot(c: Corner, w: Int, h: Int) -> DrawSpot {
 
 // ---- Filling ----
 
-fn filled(s: Image, a: Corner, b: Corner, c: Corner) -> Image {
-  if seen(0, a) && seen(0, b) && seen(0, c) { three(s, a, b, c) } else {
-    match cuts(0, DrawCorner(a, DrawCorner(b, DrawCorner(c, DrawEnd)))) { DrawEnd -> s  DrawCorner(p, rest) -> fan(s, p, rest) }
+fn filled(s: Image, top: Int, a: Corner, b: Corner, c: Corner) -> Image {
+  if seen(0, a) && seen(0, b) && seen(0, c) { three(s, top, a, b, c) } else {
+    match cuts(0, DrawCorner(a, DrawCorner(b, DrawCorner(c, DrawEnd)))) { DrawEnd -> s  DrawCorner(p, rest) -> fan(s, top, p, rest) }
   }
 }
-fn fan(s: Image, a: Corner, r: DrawShape) -> Image {
-  match r { DrawCorner(b, DrawCorner(c, more)) -> fan(three(s, a, b, c), a, DrawCorner(c, more))  _ -> s }
+fn fan(s: Image, top: Int, a: Corner, r: DrawShape) -> Image {
+  match r { DrawCorner(b, DrawCorner(c, more)) -> fan(three(s, top, a, b, c), top, a, DrawCorner(c, more))  _ -> s }
 }
-fn three(s: Image, a: Corner, b: Corner, c: Corner) -> Image {
+fn three(s: Image, top: Int, a: Corner, b: Corner, c: Corner) -> Image {
   match s { Image(w, h, px, zs) -> {
     let p = spot(a, w, h)
     let q = spot(b, w, h)
     let r = spot(c, w, h)
     match p { DrawSpot(ax, ay, _, _, _, _, _) -> match q { DrawSpot(bx, by, _, _, _, _, _) -> match r { DrawSpot(cx, cy, _, _, _, _, _) -> {
       let area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
-      if area == 0 { Image(w, h, px, zs) } else { if area > 0 { across(w, h, px, zs, p, q, r, area) } else { across(w, h, px, zs, p, r, q, 0 - area) } }
+      if area == 0 { Image(w, h, px, zs) } else { if area > 0 { across(w, h, top, px, zs, p, q, r, area) } else { across(w, h, top, px, zs, p, r, q, 0 - area) } }
     } } } }
   } }
 }
@@ -141,7 +150,7 @@ fn high(a: Int, b: Int, c: Int) -> Int { math.max(a, math.max(b, c)) }
 // that of two with the side in common one has it, not both, not none.
 fn owned(dx: Int, dy: Int) -> Int { if dy < 0 || dy == 0 && dx > 0 { 0 } else { 0 - 1 } }
 
-fn across(w: Int, h: Int, px: Array(Int), zs: Array(Float), p: DrawSpot, q: DrawSpot, r: DrawSpot, area: Int) -> Image {
+fn across(w: Int, h: Int, top: Int, px: Array(Int), zs: Array(Float), p: DrawSpot, q: DrawSpot, r: DrawSpot, area: Int) -> Image {
   match p { DrawSpot(ax, ay, az, ar, ag, ab, ak) -> match q { DrawSpot(bx, by, bz, br, bg, bb, bk) -> match r { DrawSpot(cx, cy, cz, cr, cg, cb, ck) -> {
     let x0 = math.max(0, int.shr(low(ax, bx, cx), 8))
     let x1 = math.min(w - 1, int.shr(high(ax, bx, cx), 8))
@@ -154,54 +163,54 @@ fn across(w: Int, h: Int, px: Array(Int), zs: Array(Float), p: DrawSpot, q: Draw
     let eb = (ax - cx) * (my - cy) - (ay - cy) * (mx - cx) + owned(ax - cx, ay - cy)
     let ec = (bx - ax) * (my - ay) - (by - ay) * (mx - ax) + owned(bx - ax, by - ay)
     let k = 1.0 /. float.of_int(area)
-    rows(w, h, px, zs, x0, x1, y0, y1, ea, eb, ec, 0 - (cy - by) * 256, 0 - (ay - cy) * 256, 0 - (by - ay) * 256, (cx - bx) * 256, (ax - cx) * 256, (bx - ax) * 256,
+    rows(w, h, top, px, zs, x0, x1, y0, y1, ea, eb, ec, 0 - (cy - by) * 256, 0 - (ay - cy) * 256, 0 - (by - ay) * 256, (cx - bx) * 256, (ax - cx) * 256, (bx - ax) * 256,
       az *. k, bz *. k, cz *. k, DrawTint(ar *. k, ag *. k, ab *. k, ak *. k), DrawTint(br *. k, bg *. k, bb *. k, bk *. k), DrawTint(cr *. k, cg *. k, cb *. k, ck *. k))
   } } } }
 }
 type DrawTint { DrawTint(Float, Float, Float, Float) }
-fn rows(w: Int, h: Int, px: Array(Int), zs: Array(Float), x0: Int, x1: Int, y: Int, y1: Int, ea: Int, eb: Int, ec: Int, ax: Int, bx: Int, cx: Int, ay: Int, by: Int, cy: Int, az: Float, bz: Float, cz: Float, a: DrawTint, b: DrawTint, c: DrawTint) -> Image {
+fn rows(w: Int, h: Int, top: Int, px: Array(Int), zs: Array(Float), x0: Int, x1: Int, y: Int, y1: Int, ea: Int, eb: Int, ec: Int, ax: Int, bx: Int, cx: Int, ay: Int, by: Int, cy: Int, az: Float, bz: Float, cz: Float, a: DrawTint, b: DrawTint, c: DrawTint) -> Image {
   if y > y1 { Image(w, h, px, zs) } else {
-    match row(px, zs, y * w + x0, y * w + x1, ea, eb, ec, ax, bx, cx, az, bz, cz, a, b, c) { DrawRow(ps, ds) ->
-      rows(w, h, ps, ds, x0, x1, y + 1, y1, ea + ay, eb + by, ec + cy, ax, bx, cx, ay, by, cy, az, bz, cz, a, b, c) }
+    match row(top, px, zs, y * w + x0, y * w + x1, ea, eb, ec, ax, bx, cx, az, bz, cz, a, b, c) { DrawRow(ps, ds) ->
+      rows(w, h, top, ps, ds, x0, x1, y + 1, y1, ea + ay, eb + by, ec + cy, ax, bx, cx, ay, by, cy, az, bz, cz, a, b, c) }
   }
 }
 type DrawRow { DrawRow(Array(Int), Array(Float)) }
-fn row(px: Array(Int), zs: Array(Float), i: Int, end: Int, ea: Int, eb: Int, ec: Int, ax: Int, bx: Int, cx: Int, az: Float, bz: Float, cz: Float, a: DrawTint, b: DrawTint, c: DrawTint) -> DrawRow {
+fn row(top: Int, px: Array(Int), zs: Array(Float), i: Int, end: Int, ea: Int, eb: Int, ec: Int, ax: Int, bx: Int, cx: Int, az: Float, bz: Float, cz: Float, a: DrawTint, b: DrawTint, c: DrawTint) -> DrawRow {
   if i > end { DrawRow(px, zs) } else {
-    if ea < 0 || eb < 0 || ec < 0 { row(px, zs, i + 1, end, ea + ax, eb + bx, ec + cx, ax, bx, cx, az, bz, cz, a, b, c) } else {
+    if ea < 0 || eb < 0 || ec < 0 { row(top, px, zs, i + 1, end, ea + ax, eb + bx, ec + cx, ax, bx, cx, az, bz, cz, a, b, c) } else {
       let fa = float.of_int(ea)
       let fb = float.of_int(eb)
       let fc = float.of_int(ec)
       let z = fa *. az +. fb *. bz +. fc *. cz
-      if z <. array.get(zs, i) { row(array.set(px, i, tinted(fa, fb, fc, a, b, c)), array.set(zs, i, z), i + 1, end, ea + ax, eb + bx, ec + cx, ax, bx, cx, az, bz, cz, a, b, c) } else {
-        row(px, zs, i + 1, end, ea + ax, eb + bx, ec + cx, ax, bx, cx, az, bz, cz, a, b, c)
+      if z <. array.get(zs, i) { row(top, array.set(px, i, if top == 0 { 0 } else { tinted(fa, fb, fc, a, b, c, top) }), array.set(zs, i, z), i + 1, end, ea + ax, eb + bx, ec + cx, ax, bx, cx, az, bz, cz, a, b, c) } else {
+        row(top, px, zs, i + 1, end, ea + ax, eb + bx, ec + cx, ax, bx, cx, az, bz, cz, a, b, c)
       }
     }
   }
 }
-fn tinted(fa: Float, fb: Float, fc: Float, a: DrawTint, b: DrawTint, c: DrawTint) -> Int {
+fn tinted(fa: Float, fb: Float, fc: Float, a: DrawTint, b: DrawTint, c: DrawTint, top: Int) -> Int {
   match a { DrawTint(ar, ag, ab, ak) -> match b { DrawTint(br, bg, bb, bk) -> match c { DrawTint(cr, cg, cb, ck) -> {
     let d = 1.0 /. (fa *. ak +. fb *. bk +. fc *. ck)
-    level((fa *. ar +. fb *. br +. fc *. cr) *. d) * 65536 + level((fa *. ag +. fb *. bg +. fc *. cg) *. d) * 256 + level((fa *. ab +. fb *. bb +. fc *. cb) *. d)
+    three_in_one((fa *. ar +. fb *. br +. fc *. cr) *. d, (fa *. ag +. fb *. bg +. fc *. cg) *. d, (fa *. ab +. fb *. bb +. fc *. cb) *. d, top)
   } } } }
 }
 
 // ---- Lines ----
 
-fn lined(s: Image, a: Corner, b: Corner) -> Image {
+fn lined(s: Image, top: Int, a: Corner, b: Corner) -> Image {
   match cuts(0, DrawCorner(a, DrawCorner(b, DrawEnd))) {
     DrawCorner(p, DrawCorner(q, _)) -> match s { Image(w, h, px, zs) -> {
       let c = spot(p, w, h)
       let d = spot(q, w, h)
       match c { DrawSpot(ax, ay, _, _, _, _, _) -> match d { DrawSpot(bx, by, _, _, _, _, _) -> {
         let n = math.max(1, math.max(math.abs(bx - ax), math.abs(by - ay)) / 256)
-        steps(w, h, px, zs, c, d, 0, n)
+        steps(w, h, top, px, zs, c, d, 0, n)
       } } }
     } }
     _ -> s
   }
 }
-fn steps(w: Int, h: Int, px: Array(Int), zs: Array(Float), c: DrawSpot, d: DrawSpot, i: Int, n: Int) -> Image {
+fn steps(w: Int, h: Int, top: Int, px: Array(Int), zs: Array(Float), c: DrawSpot, d: DrawSpot, i: Int, n: Int) -> Image {
   if i > n { Image(w, h, px, zs) } else {
     match c { DrawSpot(ax, ay, az, ar, ag, ab, ak) -> match d { DrawSpot(bx, by, bz, br, bg, bb, bk) -> {
       let x = int.shr(ax + (bx - ax) * i / n, 8)
@@ -209,12 +218,12 @@ fn steps(w: Int, h: Int, px: Array(Int), zs: Array(Float), c: DrawSpot, d: DrawS
       let t = float.of_int(i) /. float.of_int(n)
       let u = 1.0 -. t
       let z = az *. u +. bz *. t
-      if x < 0 || x >= w || y < 0 || y >= h { steps(w, h, px, zs, c, d, i + 1, n) } else {
+      if x < 0 || x >= w || y < 0 || y >= h { steps(w, h, top, px, zs, c, d, i + 1, n) } else {
         if z <=. array.get(zs, y * w + x) {
           let k = 1.0 /. (ak *. u +. bk *. t)
-          let v = level((ar *. u +. br *. t) *. k) * 65536 + level((ag *. u +. bg *. t) *. k) * 256 + level((ab *. u +. bb *. t) *. k)
-          steps(w, h, array.set(px, y * w + x, v), array.set(zs, y * w + x, z), c, d, i + 1, n)
-        } else { steps(w, h, px, zs, c, d, i + 1, n) }
+          let v = three_in_one((ar *. u +. br *. t) *. k, (ag *. u +. bg *. t) *. k, (ab *. u +. bb *. t) *. k, top)
+          steps(w, h, top, array.set(px, y * w + x, v), array.set(zs, y * w + x, z), c, d, i + 1, n)
+        } else { steps(w, h, top, px, zs, c, d, i + 1, n) }
       }
     } } }
   }

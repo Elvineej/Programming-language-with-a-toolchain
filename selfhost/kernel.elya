@@ -579,6 +579,39 @@ fn sum_chunk(k: Int, name: String, caps: List(CParam)) -> String {
 }
 fn all_plain(caps: List(CParam)) -> Bool { match caps { Nil -> True  Cons(CParam(_, t), r) -> (kn_scalar(t) || elem_size(t) > 0) && all_plain(r) } }
 
+// A value of the program's own that a kernel reads from around it, such as a
+// matrix, is taken apart into its numbers on the way in and put together again
+// inside, where that costs nothing. For one shape only, of numbers and such.
+type KnOv { KnOv(String, Ty, CPat, CExpr) }
+type KnOp { KnOp(List(CParam), List(KnOv)) }
+type KnPart { KnPart(CPat, CExpr, List(CParam)), KnWhole }
+fn opened(x: KnX, caps: List(CParam)) -> KnOp {
+  match caps { Nil -> KnOp(Nil, Nil)  Cons(CParam(n, t), r) -> match opened(x, r) { KnOp(ps, ovs) ->
+    if kn_scalar(t) || is_array(t) { KnOp(Cons(CParam(n, t), ps), ovs) } else {
+      match a_part(x, n, t, 0) { KnPart(p, e, mine) -> KnOp(kn_onto(mine, ps), Cons(KnOv(n, t, p, e), ovs))  KnWhole -> KnOp(Cons(CParam(n, t), ps), ovs) }
+    }
+  } }
+}
+fn a_part(x: KnX, n: String, t: Ty, deep: Int) -> KnPart {
+  if kn_scalar(t) { KnPart(QVar(n), CExpr(0, 0, t, KVar(n)), Cons(CParam(n, t), Nil)) } else {
+    if deep > 4 || is_array(t) { KnWhole } else { match ctors_of(x, t) {
+      Cons(CCtor(c, fs), Nil) -> match all_parts(x, n, fs, 0, deep + 1) { KnParts(ps, es, mine) -> KnPart(QCtor(c, ps), CExpr(0, 0, t, KCtor(c, es)), mine)  KnNoParts -> KnWhole }
+      _ -> KnWhole
+    } }
+  }
+}
+type KnParts { KnParts(List(CPat), List(CExpr), List(CParam)), KnNoParts }
+fn all_parts(x: KnX, n: String, fs: List(Ty), i: Int, deep: Int) -> KnParts {
+  match fs { Nil -> KnParts(Nil, Nil, Nil)  Cons(t, r) -> match a_part(x, n <> "$" <> is(i), t, deep) {
+    KnWhole -> KnNoParts
+    KnPart(p, e, mine) -> match all_parts(x, n, r, i + 1, deep) { KnParts(ps, es, more) -> KnParts(Cons(p, ps), Cons(e, es), kn_onto(mine, more))  KnNoParts -> KnNoParts }
+  } }
+}
+fn put_together(ovs: List(KnOv), e: CExpr) -> CExpr { match ovs { Nil -> e  Cons(KnOv(n, _, _, v), r) -> CExpr(0, 0, te(e), KLet(n, v, put_together(r, e))) } }
+fn taken_apart(ovs: List(KnOv), e: CExpr) -> CExpr {
+  match ovs { Nil -> e  Cons(KnOv(n, t, p, _), r) -> CExpr(0, 0, te(e), KMatch(CExpr(0, 0, t, KVar(n)), Cons(CArm(p, taken_apart(r, e)), Nil))) }
+}
+
 fn cl_head(double: Bool) -> String {
   (if double { "#pragma OPENCL EXTENSION cl_khr_fp64 : enable\n" } else { "" }) <>
   "#pragma OPENCL FP_CONTRACT OFF\n#ifdef cl_khr_fp64\n#define FDIV(a, b) ((float)((double)(a) / (double)(b)))\n#define FSQRT(a) ((float)sqrt((double)(a)))\n#else\n#define FDIV(a, b) ((a) / (b))\n#define FSQRT(a) sqrt(a)\n#endif\n" <> cl_words(2)
@@ -688,8 +721,8 @@ fn auto(m: KnM, fn1: CFn, k: KnN) -> KnA2 {
     KnNoLoop -> KnA2(Cons(fn1, Nil), k)
     KnLoop(kind, i, limit, acc, e) -> match k { KnN(made, texts, num, bad) -> {
       let t = te(body)
-      let caps = kn_rev(takes(e, Cons(i, Nil), kn_params(ps, Nil), Nil), Nil)
-      match if !all_plain(caps) || kn_len(caps, 0) > 60 { KnWhy("") } else { written(KnX(False, num, ts, gs, fs), kn_onto(Cons(CParam(i, TB(0)), Nil), caps), e) } {
+      match opened(KnX(False, num, ts, gs, fs), kn_rev(takes(e, Cons(i, Nil), kn_params(ps, Nil), Nil), Nil)) { KnOp(caps, ovs) -> {
+      match if !all_plain(caps) || kn_len(caps, 0) > 60 { KnWhy("") } else { written(KnX(False, num, ts, gs, fs), kn_onto(Cons(CParam(i, TB(0)), Nil), caps), put_together(ovs, e)) } {
         KnWhy(_) -> KnA2(Cons(fn1, Nil), k)
         KnMade(cn, ctexts, _) -> {
           let g = f <> "$turns"
@@ -701,7 +734,7 @@ fn auto(m: KnM, fn1: CFn, k: KnN) -> KnA2 {
           let left = at(0, 0, TB(0), KBuiltin("int.wrapping_sub", two(vn, vi)))
           let turns = at(0, 0, t, KApp(at(0, 0, gt, KVar(g)), args_with(ps, acc, va)))
           let target = if kind == "p" { at(0, 0, t, KVar("$bo")) } else { va }
-          let asked = at(0, 0, TB(2), KBuiltin("$kernel.run." <> kind <> is(num) <> "." <> is(w), Cons(target, Cons(vi, Cons(vn, cap_vars(caps))))))
+          let asked = taken_apart(ovs, at(0, 0, TB(2), KBuiltin("$kernel.run." <> kind <> is(num) <> "." <> is(w), Cons(target, Cons(vi, Cons(vn, cap_vars(caps)))))))
           let many = if kind == "p" { at(0, 0, t, KLet("$bo", at(0, 0, t, KBuiltin("$kernel.grow", two(va, left))), at(0, 0, t, KIf(asked, target, at(0, 0, t, KApp(at(0, 0, gt, KVar(g)), args_with(ps, acc, target))))))) } else {
             at(0, 0, t, KIf(asked, if kind == "s" { at(0, 0, TB(0), KBuiltin("$kernel.total", Nil)) } else { va }, turns)) }
           let whole = at(0, 0, t, KLet("$bn", limit, at(0, 0, t, KIf(at(0, 0, TB(2), KPrim("Ge", two(left, at(0, 0, TB(0), KLit(LInt(512)))))), many, turns))))
@@ -709,6 +742,7 @@ fn auto(m: KnM, fn1: CFn, k: KnN) -> KnA2 {
             KnN(made, Cons(kn_joined(kn_rev(ctexts, Nil)) <> (if kind == "s" { sum_chunk(num, cn, caps) } else { chunk(num, cn, caps, w) }), texts), num + 1, bad))
         }
       }
+      } }
     } }
   } } } }
 }
@@ -749,20 +783,22 @@ fn one_build(m: KnM, inside: List(String), gpu: Bool, a: Int, b: Int, t: Ty, n: 
     let vn = at(a, b, TB(0), KVar("$bn"))
     let plain = at(a, b, t, KLet("$bf", f, at(a, b, t, KApp(at(a, b, lt, KVar(name)), Cons(at(a, b, TB(0), KLit(LInt(0))), Cons(vn, Cons(at(a, b, t, KBuiltin("array.new", Nil)), Cons(at(a, b, te(f), KVar("$bf")), Nil))))))))
     let fun = match f { CExpr(_, _, _, KLambda(ps, body)) -> Yes(CFn("", ps, body))  CExpr(_, _, _, KVar(g)) -> if kn_has(inside, g) { No } else { names.get(fs, g) }  _ -> No }
-    let caps = match fun { Yes(CFn(_, ps, body)) -> kn_rev(takes(body, kn_params(ps, Nil), inside, Nil), Nil)  No -> Nil }
+    match opened(KnX(False, i, ts, gs, fs), match fun { Yes(CFn(_, ps, body)) -> kn_rev(takes(body, kn_params(ps, Nil), inside, Nil), Nil)  No -> Nil }) { KnOp(caps, ovs) -> {
     let w = elem_size(t)
-    let cpu = match fun { No -> KnWhy("its function is not known where it is called")  Yes(CFn(_, ps, body)) -> if w == 0 { KnWhy("its elements are not numbers") } else { if !all_plain(caps) || kn_len(caps, 0) > 60 { KnWhy("what it reads from around it is not numbers and arrays of them") } else { written(KnX(False, i, ts, gs, fs), kn_onto(ps, caps), body) } } }
+    let cpu = match fun { No -> KnWhy("its function is not known where it is called")  Yes(CFn(_, ps, body)) -> if w == 0 { KnWhy("its elements are not numbers") } else { if !all_plain(caps) || kn_len(caps, 0) > 60 { KnWhy("what it reads from around it is not numbers and arrays of them") } else { written(KnX(False, i, ts, gs, fs), kn_onto(ps, caps), put_together(ovs, body)) } } }
     match if on { cpu } else { KnWhy("") } {
       KnWhy(why) -> KnE(at(a, b, t, KLet("$bn", n, plain)), KnN(Cons(loop, made), texts, i + 1, if gpu && on && bad == "" { "`gpu.build`: " <> why } else { bad }))
       KnMade(cn, ctexts, _) -> {
-        let card = if !gpu { "" } else { match fun { Yes(CFn(_, ps, body)) -> match written(KnX(True, i, ts, gs, fs), kn_onto(ps, caps), body) { KnMade(gn, gtexts, d) -> d <> is(w) <> signature(caps) <> "\n" <> cl_head(d == "D") <> kn_joined(kn_rev(gtexts, Nil)) <> cl_kernel(gn, caps, w)  _ -> "" }  _ -> "" } }
+        let card = if !gpu { "" } else { match fun { Yes(CFn(_, ps, body)) -> match written(KnX(True, i, ts, gs, fs), kn_onto(ps, caps), put_together(ovs, body)) { KnMade(gn, gtexts, d) -> d <> is(w) <> signature(caps) <> "\n" <> cl_head(d == "D") <> kn_joined(kn_rev(gtexts, Nil)) <> cl_kernel(gn, caps, w)  _ -> "" }  _ -> "" } }
         let source = if card == "" { "" } else { "@.kc." <> is(i) <> " = private unnamed_addr constant [" <> is(string.length(card) + 1) <> " x i8] c\"" <> quoted(card, 0, 0) <> "\\00\"\n" }
         let vo = at(a, b, t, KVar("$bo"))
         let run = at(a, b, TB(2), KBuiltin("$kernel.run." <> (if card == "" { "p" } else { "g" }) <> is(i) <> (if w == 4 { ".4" } else { ".8" }), Cons(vo, Cons(at(a, b, TB(0), KLit(LInt(0))), Cons(vn, cap_vars(caps))))))
-        KnE(at(a, b, t, KLet("$bn", n, at(a, b, t, KLet("$bo", at(a, b, t, KBuiltin("$kernel.room", Cons(vn, Nil))), at(a, b, t, KIf(run, vo, plain)))))),
+        let asked = taken_apart(ovs, run)
+        KnE(at(a, b, t, KLet("$bn", n, at(a, b, t, KLet("$bo", at(a, b, t, KBuiltin("$kernel.room", Cons(vn, Nil))), at(a, b, t, KIf(asked, vo, plain)))))),
           KnN(Cons(loop, made), Cons(source <> kn_joined(kn_rev(ctexts, Nil)) <> chunk(i, cn, caps, w), texts), i + 1, bad))
       }
     }
+    } }
   } } }
 }
 // A text in an IR constant: `"` and `\` and a new line by their numbers.

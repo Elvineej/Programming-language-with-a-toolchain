@@ -1,0 +1,52 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// A scene with a sun, its shadows, a lamp going round and things that move
+// (docs/guide/drawing.md). `elya run examples/14_lights.elya` opens a window;
+// with `-- picture.png` after it, it keeps one frame as a file.
+import elya/bytes / {IO}
+import elya/draw / {Draw}
+import elya/geometry
+import elya/mesh / {Draw}
+import elya/motion
+import elya/scene
+import elya/window / {Draw, IO}
+
+fn up() -> Vec3 { Vec3(0.0, 1.0, 0.0) }
+fn tower() -> Scene {
+  let stone = scene.matte(Rgb(0.85, 0.82, 0.76))
+  scene.both(scene.at(0.0, 0.8, 0.0, scene.sized(0.45, 0.8, 0.45, scene.cylinder(stone))),
+    scene.at(0.0, 2.05, 0.0, scene.sized(0.62, 0.45, 0.62, scene.cone(scene.matte(Rgb(0.80, 0.30, 0.25))))))
+}
+// A lamp and the bulb it shines from, together.
+fn lantern(c: Colour) -> Scene { scene.both(scene.lamp(c, 1.6), scene.sized(0.12, 0.12, 0.12, scene.ball(scene.glowing(c)))) }
+fn mover(t: Float) -> Scene {
+  let height = 1.9 -. 1.2 *. motion.bounce(motion.round_of(t, 1.8))
+  scene.at(0.2, height, 0.6, scene.sized(0.6, 0.6, 0.6, scene.ball(scene.shiny(Rgb(0.90, 0.25, 0.30)))))
+}
+fn all(t: Float) -> Scene {
+  let ground = scene.sized(16.0, 1.0, 16.0, scene.floor(scene.matte(Rgb(0.50, 0.62, 0.45))))
+  let box = scene.at(-1.9, 0.5, 0.9, scene.turned(up(), 0.5, scene.box(scene.shiny(Rgb(0.25, 0.50, 0.85)))))
+  let ring = scene.at(1.9, 1.0, 0.9, scene.turned(Vec3(0.2, 1.0, 0.0), t *. 0.8, scene.turned(Vec3(1.0, 0.0, 0.0), 1.45, scene.sized(0.75, 0.75, 0.75, scene.ring(0.3, scene.shiny(Rgb(0.95, 0.75, 0.25)))))))
+  let round = scene.turned(up(), t *. 0.9, scene.at(2.7, 0.9, 0.0, lantern(Rgb(1.0, 0.65, 0.30))))
+  let towers = scene.both(scene.at(-1.2, 0.0, -1.8, tower()), scene.at(1.4, 0.0, -2.2, scene.sized(1.2, 1.2, 1.2, tower())))
+  let light = scene.both(scene.sky(Rgb(0.62, 0.78, 0.92)), scene.sun(Vec3(-1.0, 1.5, 0.9), Rgb(0.95, 0.90, 0.80)))
+  scene.both(scene.both(light, ground), scene.both(scene.both(box, ring), scene.both(towers, scene.both(round, mover(t)))))
+}
+fn view(a: Float) -> Camera { mesh.lens(mesh.orbit(mesh.camera(Vec3(0.0, 3.4, 7.6), Vec3(0.0, 0.8, 0.0)), a), 0.8) }
+
+// Seconds since the start and the view's angle.
+type Now { Now(Float, Float) }
+pub fn main() {
+  if io.arg_count() > 0 {
+    let picture = scene.render(all(1.05), view(0.35), 640, 360)
+    bytes.write_file(io.arg(0), draw.png(picture))
+  } else {
+    window.images("Elya: lights", 640, 360, Now(0.0, 0.35), fn(n: Now, f: Frame) {
+      match n { Now(t, a) -> {
+        let s = window.seconds(f)
+        let turn = (if window.held(f, "right") { s } else { 0.0 }) -. (if window.held(f, "left") { s } else { 0.0 })
+        Drawn(scene.render(all(t), view(a), 640, 360), Now(t +. s, a +. turn))
+      } }
+    })
+  }
+}

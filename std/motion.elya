@@ -1,0 +1,53 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/motion: numbers that change with time, for things that move (spec
+// 2026-12-24-elya-scene). Pure: the same time gives the same place.
+
+import elya/math
+
+// How far through a round of `period` seconds t is, from 0 up to 1.
+pub fn round_of(t: Float, period: Float) -> Float { let x = t /. period  x -. math.floor(x) }
+// Up and down between -1 and 1, once in `period` seconds, from 0 going up.
+pub fn wave(t: Float, period: Float) -> Float { math.sin(round_of(t, period) *. 6.283185307179586) }
+// 0 before `from`, 1 after `to`, and evenly between.
+pub fn passed(t: Float, from: Float, to: Float) -> Float { math.fmin(1.0, math.fmax(0.0, (t -. from) /. (to -. from))) }
+
+// ---- From 0 to 1, not evenly ----
+
+pub fn ease_in(x: Float) -> Float { x *. x *. x }
+pub fn ease_out(x: Float) -> Float { let y = 1.0 -. x  1.0 -. y *. y *. y }
+pub fn ease(x: Float) -> Float { x *. x *. (3.0 -. 2.0 *. x) }
+// A little too far, and back.
+pub fn overshoot(x: Float) -> Float { let y = x -. 1.0  1.0 +. y *. y *. (2.70158 *. y +. 1.70158) }
+// Falls to 1 and bounces there.
+pub fn bounce(x: Float) -> Float {
+  if x <. 0.36363636363636365 { 7.5625 *. x *. x } else {
+    if x <. 0.7272727272727273 { let y = x -. 0.5454545454545454  7.5625 *. y *. y +. 0.75 } else {
+      if x <. 0.9090909090909091 { let y = x -. 0.8181818181818182  7.5625 *. y *. y +. 0.9375 } else { let y = x -. 0.9545454545454546  7.5625 *. y *. y +. 0.984375 }
+    }
+  }
+}
+
+// ---- Through given places ----
+
+// What there is at given times, the earliest first:
+// `Key(0.0, a, Key(1.5, b, KeysEnd))`.
+type Keys(a) { KeysEnd, Key(Float, a, Keys(a)) }
+// At time t: between two keys, `mix` of them (such as `geometry.lerp`) at an
+// eased way between; before the first and after the last, those. `none` for no
+// keys at all.
+pub fn along(ks: Keys(a), t: Float, mix: fn(a, a, Float) -> a, none: a) -> a {
+  match ks {
+    KeysEnd -> none
+    Key(from, a, rest) -> match rest {
+      KeysEnd -> a
+      Key(to, b, _) -> if t <=. from { a } else { if t <. to { mix(a, b, ease((t -. from) /. (to -. from))) } else { along(rest, t, mix, none) } }
+    }
+  }
+}
+
+// ---- After something that moves ----
+
+// `now` brought nearer to `goal` in `seconds`: what is between them halves every
+// `half` seconds, however many frames that takes.
+pub fn follow(now: Float, goal: Float, half: Float, seconds: Float) -> Float { goal +. (now -. goal) *. math.fpow(0.5, seconds /. half) }

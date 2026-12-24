@@ -22,6 +22,10 @@ type Frame { Frame(Float, Int, Int, Int, Int, Int) }
 // the window is closed. On a page it does not wait: what comes after `run` is
 // done before the first frame, so put it last.
 pub fn run(title: String, width: Int, height: Int, start: a, step: fn(a, Frame) / {Draw, IO} -> a) / {IO} -> Unit {
+  images(title, width, height, start, fn(s: a, f: Frame) { draw.drawn(width, height, fn() { step(s, f) }) })
+}
+// The same for a `step` that makes the image itself, as `scene.render` does.
+pub fn images(title: String, width: Int, height: Int, start: a, step: fn(a, Frame) / {IO} -> Drawn(a)) / {IO} -> Unit {
   fail.unless(width > 0 && height > 0, "window: an image of " <> int.to_string(width) <> " by " <> int.to_string(height))
   if c_open(title, width, height) == 1 { frames(width, height, start, step, time.now_ms(), 0) } else {
     let now = time.now_ms()
@@ -35,20 +39,22 @@ fn frame(before: Int, now: Int, held: Int) / {IO} -> Frame {
   Frame(float.of_int(ms) /. 1000.0, c_input(0), c_input(1), c_input(2), c_input(3), held)
 }
 fn keys(f: Frame) -> Int { match f { Frame(_, _, _, _, k, _) -> k } }
-fn one(width: Int, height: Int, s: a, step: fn(a, Frame) / {Draw, IO} -> a, f: Frame) / {IO} -> a {
-  match draw.drawn(width, height, fn() { step(s, f) }) { Drawn(i, next) -> {
+fn one(width: Int, height: Int, s: a, step: fn(a, Frame) / {IO} -> Drawn(a), f: Frame) / {IO} -> a {
+  match step(s, f) { Drawn(i, next) -> {
+    let n = draw.width(i) * draw.height(i)
+    fail.unless(n == width * height, "window: the image is not as large as the window's")
     let ys = c_show(match i { Image(_, _, px, _) -> px })
     if array.length(ys) == 0 { next } else { next }
   } }
 }
-fn frames(width: Int, height: Int, s: a, step: fn(a, Frame) / {Draw, IO} -> a, before: Int, held: Int) / {IO} -> Unit {
+fn frames(width: Int, height: Int, s: a, step: fn(a, Frame) / {IO} -> Drawn(a), before: Int, held: Int) / {IO} -> Unit {
   if c_next() == 0 { c_close() } else {
     let now = time.now_ms()
     let f = frame(before, now, held)
     frames(width, height, one(width, height, s, step, f), step, now, keys(f))
   }
 }
-fn page(width: Int, height: Int, s: a, step: fn(a, Frame) / {Draw, IO} -> a, before: Int, held: Int) / {IO} -> Unit {
+fn page(width: Int, height: Int, s: a, step: fn(a, Frame) / {IO} -> Drawn(a), before: Int, held: Int) / {IO} -> Unit {
   let now = time.now_ms()
   let f = frame(before, now, held)
   let next = one(width, height, s, step, f)
