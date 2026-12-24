@@ -512,6 +512,33 @@ void *elya_array_grow(void *array, int64_t more, int64_t w) {
     return grown;
 }
 
+/* Records, one after another, `k` numbers of `w` bytes each, as a table with
+ * every record's first number, then every second (spec 2026-12-24-elya-layouts). */
+void *elya_columns_turn(void *array, int64_t k, int64_t w) {
+    int64_t *a = (int64_t *)array;
+    elya_gc_push(array);
+    int64_t *t = packed_alloc(a[0], a[1], w);
+    elya_gc_pop();
+    int64_t n = a[1] / k;
+    for (int64_t j = 0; j < k; j++) {
+        if (w == 4) {
+            const uint32_t *from = (const uint32_t *)&a[3] + j;
+            uint32_t *to = (uint32_t *)&t[3] + j * n;
+            for (int64_t i = 0; i < n; i++) {
+                to[i] = from[i * k];
+            }
+        } else {
+            const int64_t *from = &a[3] + j;
+            int64_t *to = &t[3] + j * n;
+            for (int64_t i = 0; i < n; i++) {
+                to[i] = from[i * k];
+            }
+        }
+    }
+    t[1] = a[1];
+    return t;
+}
+
 static void packed_put(int64_t *a, int64_t i, int64_t x, int64_t w) {
     unsigned char *d = (unsigned char *)&a[3];
     if (w == 4) {

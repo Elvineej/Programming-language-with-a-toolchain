@@ -1,0 +1,58 @@
+// Arrays of small records are kept as their numbers, one after another
+// (`selfhost/layout.elya`); every operation gives what it gave.
+import elya/geometry
+
+type Point { Point(Int, Int) }
+type Mixed { Mixed(Int, Float, Bool, Float32) }
+type Pair(a, b) { Pair(a, b) }
+type Id { Id(Int) }
+type Big { Big(Point, Point, Point, Point, Int) }
+type Shape { Dot, Ring(Float) }
+type Held(a) { Held(Array(a), Int) }
+
+fn yes(b: Bool) -> String { if b { "yes" } else { "no" } }
+fn point(p: Point) -> String { match p { Point(x, y) -> "(" <> int.to_string(x) <> ", " <> int.to_string(y) <> ")" } }
+fn mixed(m: Mixed) -> String { match m { Mixed(a, b, c, d) -> int.to_string(a) <> " " <> float.to_string(b) <> " " <> yes(c) <> " " <> float32.to_string(d) } }
+fn points(n: Int) -> Array(Point) { fill(0, n, array.new()) }
+fn fill(i: Int, n: Int, xs: Array(Point)) -> Array(Point) { if i == n { xs } else { fill(i + 1, n, array.push(xs, Point(i, i * i))) } }
+fn show(borrow xs: Array(Point), i: Int, acc: String) -> String { if i == array.length(xs) { acc } else { show(xs, i + 1, acc <> point(array.get(xs, i))) } }
+fn swap(xs: Array(Point), i: Int, j: Int) -> Array(Point) {
+  let a = array.get(xs, i)
+  let b = array.get(xs, j)
+  array.set(array.set(xs, i, b), j, a)
+}
+// An array inside a value, of any type.
+fn first(h: Held(a)) -> a { match h { Held(xs, i) -> array.get(xs, i) } }
+fn held(x: a, y: a) -> Held(a) { Held(array.push(array.push(array.new(), x), y), 1) }
+fn total(borrow xs: Array(Vec3), i: Int, acc: Vec3) -> Vec3 { if i == array.length(xs) { acc } else { total(xs, i + 1, geometry.add(acc, array.get(xs, i))) } }
+fn sum(c: Columns(Mixed), i: Int, acc: Float) -> Float { if i == columns.length(c) { acc } else { match columns.get(c, i) { Mixed(a, b, _, d) -> sum(c, i + 1, acc +. b +. float.of_int(a) +. float32.to_float(d)) } } }
+fn at_frozen(f: Frozen(Pair(Int, Float)), i: Int) -> Float { match frozen.get(f, i) { Pair(a, b) -> float.of_int(a) *. b } }
+
+pub fn main() / {IO} -> Unit {
+  let xs = points(5)
+  io.println(show(xs, 0, "") <> " " <> int.to_string(array.length(xs)))
+  let ys = array.update(swap(xs, 0, 4), 2, fn(p: Point) { match p { Point(x, y) -> Point(0 - x, 0 - y) } })
+  io.println(show(ys, 0, ""))
+  let ms = array.build(4, fn(i: Int) { Mixed(i, 0.0 -. float.of_int(i) /. 4.0, i % 2 == 0, float32.of_float(0.1)) })
+  io.println(mixed(array.get(ms, 3)) <> "; " <> mixed(array.get(ms, 0)))
+  io.println(int.to_string(match first(held(Id(3), Id(4))) { Id(n) -> n }) <> " " <> point(first(held(Point(1, 2), Point(3, 4)))) <> " " <> first(held("a", "b")))
+  let bs = array.push(array.new(), Big(Point(1, 2), Point(3, 4), Point(5, 6), Point(7, 8), 9))
+  io.println(match array.get(bs, 0) { Big(_, _, c, _, n) -> point(c) <> int.to_string(n) })
+  let ss = array.push(array.push(array.new(), Dot), Ring(2.5))
+  io.println(match array.get(ss, 1) { Dot -> "dot"  Ring(r) -> float.to_string(r) })
+  // Many: on every core.
+  let vs = array.build(100000, fn(i: Int) { Vec3(float.of_int(i), 1.0, 0.0 -. float.of_int(i % 7)) })
+  io.println(match total(vs, 0, Vec3(0.0, 0.0, 0.0)) { Vec3(x, y, z) -> float.to_string(x) <> " " <> float.to_string(y) <> " " <> float.to_string(z) })
+  // Each field on its own.
+  let c = columns.build(1000, fn(i: Int) { Mixed(i, 0.5, i == 3, float32.of_float(0.25)) })
+  io.println(mixed(columns.get(c, 3)) <> " " <> float.to_string(sum(c, 0, 0.0)) <> " " <> int.to_string(columns.length(c)))
+  io.println(columns.get(columns.build(3, fn(i: Int) { int.to_string(i) <> "!" }), 2) <> int.to_string(columns.length(columns.build(0, fn(i: Int) { Id(i) }))))
+  let f = array.freeze(array.build(10, fn(i: Int) { Pair(i, 1.5) }))
+  io.println(float.to_string(at_frozen(f, 9)))
+  // A read is as it was before what is written after it.
+  let ps = points(3)
+  let was = array.get(ps, 1)
+  let qs = array.set(ps, 1, Point(100, 100))
+  io.println(point(was) <> point(array.get(qs, 1)))
+  io.println(point(array.get(qs, 3)))
+}

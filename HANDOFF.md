@@ -35,6 +35,9 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   after the third go through a fixed area, not a heap record (spec
   2026-12-23-elya-argument-area), vectors too (2026-12-23-elya-vector-registers). Square
   roots are the processor's instruction, the runtime's bits (2026-12-23-elya-vector-more).
+- **After the first roadmap (the maintainer, 2026-12-24: "Finish to build those aswell")**: tensors with sizes in their types
+  (`std/shaped.elya`), pieces of arrays (`std/piece.elya`), arrays of records as their numbers and `Columns`
+  (`selfhost/layout.elya`, right after `prepared`; a new array builtin must be handled there), specs 2026-12-24 -shaped, -piece, -layouts.
 - **Rank-N** (spec 2026-12-23-elya-rank-n): `f: forall a. fn(a) -> a`, by copies (`selfhost/rank.elya`).
 - **GADTs** (spec 2026-12-24-elya-gadts): `Num(Int) -> Expr(Int)`; an arm binds rigid variables until
   it ends (check.elya, `gd_*`), exhaustiveness reads types.

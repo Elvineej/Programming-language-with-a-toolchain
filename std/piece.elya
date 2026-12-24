@@ -1,0 +1,36 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/piece: a part of a shared array, without a copy of it (spec 2026-12-24-elya-piece):
+// some of its elements from one place on, one after another or every so many, forwards or
+// backwards. A piece of a piece is one too. It is three numbers and the array.
+
+import elya/fail
+
+// The array, where the first element is, how far the next is, how many.
+type Piece(a) { Piece(Frozen(a), Int, Int, Int) }
+
+pub fn of(xs: Frozen(a)) -> Piece(a) { Piece(xs, 0, 1, frozen.length(xs)) }
+pub fn length(p: Piece(a)) -> Int { match p { Piece(_, _, _, n) -> n } }
+pub fn get(p: Piece(a), i: Int) -> a {
+  match p { Piece(xs, at, by, n) -> frozen.get(xs, if i >= 0 && i < n { at + i * by } else { fail.stop("piece.get: " <> int.to_string(i) <> " of " <> int.to_string(n)) }) }
+}
+// `n` of them from `from` on.
+pub fn slice(p: Piece(a), from: Int, n: Int) -> Piece(a) {
+  match p { Piece(xs, at, by, m) -> {
+    fail.unless(from >= 0 && n >= 0 && from + n <= m, "piece.slice: " <> int.to_string(n) <> " from " <> int.to_string(from) <> " of " <> int.to_string(m))
+    Piece(xs, at + from * by, by, n)
+  } }
+}
+pub fn first(p: Piece(a), n: Int) -> Piece(a) { slice(p, 0, n) }
+pub fn after(p: Piece(a), n: Int) -> Piece(a) { slice(p, n, length(p) - n) }
+// The first of them, and every k-th after it.
+pub fn every(p: Piece(a), k: Int) -> Piece(a) { match p { Piece(xs, at, by, n) -> { fail.unless(k > 0, "piece.every: every " <> int.to_string(k))  Piece(xs, at, by * k, (n + k - 1) / k) } } }
+pub fn backwards(p: Piece(a)) -> Piece(a) { match p { Piece(xs, at, by, n) -> if n == 0 { p } else { Piece(xs, at + (n - 1) * by, 0 - by, n) } } }
+// Of an array that is rows of `cols`.
+pub fn row(xs: Frozen(a), cols: Int, i: Int) -> Piece(a) { slice(of(xs), i * cols, cols) }
+pub fn column(xs: Frozen(a), cols: Int, j: Int) -> Piece(a) { fail.unless(j >= 0 && j < cols, "piece.column: " <> int.to_string(j) <> " of " <> int.to_string(cols))  every(after(of(xs), j), cols) }
+
+pub fn fold(p: Piece(a), start: b, f: fn(b, a) / {| e} -> b) / {| e} -> b { from(p, 0, start, f) }
+fn from(p: Piece(a), i: Int, t: b, f: fn(b, a) / {| e} -> b) / {| e} -> b { if i == length(p) { t } else { from(p, i + 1, f(t, get(p, i)), f) } }
+// An array of its own, where one is needed.
+pub fn copied(p: Piece(a)) -> Array(a) { array.build(length(p), fn(i: Int) { get(p, i) }) }

@@ -1,0 +1,29 @@
+// elya/piece (spec 2026-12-24-elya-piece): parts of a shared array without a copy.
+import elya/fail
+import elya/piece
+import elya/tensor
+fn shown(p: Piece(Int)) -> String { piece.fold(p, "", fn(t: String, x: Int) { t <> " " <> int.to_string(x) }) }
+fn total(p: Piece(Float), i: Int, t: Float) -> Float { if i == piece.length(p) { t } else { total(p, i + 1, t +. piece.get(p, i)) } }
+type Words { Words(Piece(String), Int) }
+// By halves, as sorting and searching go.
+fn most(p: Piece(Int)) -> Int { let n = piece.length(p)  if n == 1 { piece.get(p, 0) } else { let a = most(piece.first(p, n / 2))  let b = most(piece.after(p, n / 2))  if a > b { a } else { b } } }
+pub fn main() {
+  let xs = array.freeze(array.build(12, fn(i: Int) { i * i }))
+  let p = piece.of(xs)
+  io.println(shown(p))
+  io.println(shown(piece.slice(p, 3, 4)))
+  io.println(shown(piece.backwards(piece.slice(p, 3, 4))))
+  io.println(shown(piece.every(p, 5)))
+  io.println(shown(piece.every(piece.backwards(piece.after(p, 1)), 4)))
+  io.println(shown(piece.row(xs, 4, 1)) <> " |" <> shown(piece.column(xs, 4, 1)))
+  io.println(shown(piece.first(p, 0)) <> shown(piece.backwards(piece.first(p, 0))) <> "|")
+  io.println(int.to_string(most(piece.of(array.freeze(array.build(1000, fn(i: Int) { i * 7919 % 1009 }))))))
+  // Read by kernels, on every core.
+  let big = array.freeze(array.build(300000, fn(i: Int) { float.of_int(i % 1000) }))
+  let half = piece.every(piece.of(big), 2)
+  let ys = array.build(150000, fn(i: Int) { piece.get(half, i) *. 2.0 })
+  io.println(float.to_string(array.get(ys, 149999)) <> " " <> float.to_string(total(piece.slice(half, 10, 500), 0, 0.0)))
+  let words = Words(piece.of(array.freeze(array.build(5, fn(i: Int) { "w" <> int.to_string(i) }))), 3)
+  match words { Words(w, k) -> io.println(piece.get(w, k)) }
+  io.println(int.to_string(piece.get(p, 12)))
+}

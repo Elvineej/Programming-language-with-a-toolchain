@@ -17,19 +17,20 @@ import parse / {IO}
 import check / {IO}
 import core / {IO}
 import names / {IO}
+import layout / {IO}
 
 type Kernels { Kernels(CModule, String), NoKernels(String) }
 
 // An operand's words; an array (its address, its length in OpenCL, its
 // element's size); a function known here.
-type KnV { KnW(List(String)), KnA(String, String, Int), KnL(List(CParam), CExpr, List(KnB)) }
+type KnV { KnW(List(String)), KnA(String, String, Int), KnL(List(CParam), CExpr, List(KnB)), KnT(List(KnV)) }
 type KnB { KnB(String, KnV) }
 // Where a value goes: the function's answer, or variables.
 type KnD { KnRet, KnSet(List(String)) }
 // The function being written: its name and its parameters' variables (none
 // for an array).
 type KnF { KnF(String, List(KnP)) }
-type KnP { KnPs(List(String)), KnPa(String) }
+type KnP { KnPs(List(String)), KnPa(String), KnPt(List(KnP)) }
 type KnDone { KnDone(String, Int, Int) }
 // What does not change: whether OpenCL, the kernel's number, the types, the functions.
 //   0 for LLVM's text, 1 for OpenCL C, 2 for GLSL (a shader; spec 2026-12-24-elya-shader).
@@ -77,6 +78,13 @@ fn ctors_of(x: KnX, t: Ty) -> List(CCtor) {
 fn ground_ctors(ts: List(CType), n: String) -> List(CCtor) { match ts { Nil -> Nil  Cons(CType(m, cs), r) -> if m == n { cs } else { ground_ctors(r, n) } } }
 fn generic_ctors(gs: List(CGeneric), n: String, args: List(Ty)) -> List(CCtor) { match gs { Nil -> Nil  Cons(CGeneric(m, _, cs), r) -> if m == n { at_args(cs, args) } else { generic_ctors(r, n, args) } } }
 fn at_args(cs: List(CCtor), args: List(Ty)) -> List(CCtor) { match cs { Nil -> Nil  Cons(CCtor(c, fs), r) -> Cons(CCtor(c, match core.ctor_at(args, fs) { CNever -> Nil  CFields(gs) -> gs }), at_args(r, args)) } }
+// A value of one shape with an array in it, such as a tensor: kept as its parts (KnT).
+fn holds_array(x: KnX, t: Ty, deep: Int) -> Bool {
+  if kn_scalar(t) || is_array(t) || deep > 4 { False } else { match ctors_of(x, t) { Cons(CCtor(_, fs), Nil) -> all_known(x, fs, deep) && some_array(x, fs, deep)  _ -> False } }
+}
+fn all_known(x: KnX, fs: List(Ty), deep: Int) -> Bool { match fs { Nil -> True  Cons(t, r) -> (elem_size(t) > 0 || words(x, t, 0) >= 0 || holds_array(x, t, deep + 1)) && all_known(x, r, deep) } }
+fn some_array(x: KnX, fs: List(Ty), deep: Int) -> Bool { match fs { Nil -> False  Cons(t, r) -> elem_size(t) > 0 || holds_array(x, t, deep + 1) || some_array(x, r, deep) } }
+fn parts_of(x: KnX, t: Ty) -> List(Ty) { match ctors_of(x, t) { Cons(CCtor(_, fs), _) -> fs  _ -> Nil } }
 // The words of a value of a type; below 0 where it is none a kernel has.
 fn words(x: KnX, t: Ty, deep: Int) -> Int {
   if kn_scalar(t) { 1 } else { if deep > 5 { 0 - 1 } else {
@@ -296,20 +304,28 @@ fn val(x: KnX, f: KnF, env: List(KnB), e: CExpr, s: KnS) -> KnR {
       KnRs(_, s1) -> nov(s1, "an operator")
     }
     KBuiltin(n, args) -> match if kn_gl(x) { No } else { folded(n, args) } { Yes(w) -> KnR(KnW(Cons(lit(x, w), Nil)), s)  No -> match vals(x, f, env, args, s, Nil) { KnRs(vs, s1) -> built_in(x, s1, n, vs, match args { Cons(CExpr(_, _, _, KBuiltin("float.of_int", Cons(i, _))), _) -> True  _ -> False }) } }
-    KCtor(c, args) -> if words(x, t, 0) < 0 { nov(s, "a value on the heap: `" <> c <> "`") } else { match vals(x, f, env, args, s, Nil) { KnRs(vs, s1) -> match ctor_in(x, t, c) {
+    KCtor(c, args) -> if words(x, t, 0) < 0 && holds_array(x, t, 0) { match vals(x, f, env, args, s, Nil) { KnRs(vs, s1) -> KnR(KnT(vs), s1) } } else { if words(x, t, 0) < 0 { nov(s, "a value on the heap: `" <> c <> "`") } else { match vals(x, f, env, args, s, Nil) { KnRs(vs, s1) -> match ctor_in(x, t, c) {
       KnC(i, at, _, many) -> { let mine = flat(vs)  let n = words(x, t, 0)
         KnR(KnW(if many { Cons(lit(x, i), kn_onto(zeros(x, at - 1), kn_onto(mine, zeros(x, n - at - kn_len(mine, 0))))) } else { mine }), s1) }
-    } } }
+    } } } }
     KApp(CExpr(_, _, _, KLambda(ps, b)), args) -> match vals(x, f, env, args, s, Nil) { KnRs(vs, s1) -> val(x, f, bound_to(ps, vs, env), b, s1) }
+    // `fail.stop(..)` stops the element; the program then says why, in its own loop.
+    KApp(CExpr(_, _, _, KVar(g)), _) -> if stops(g) && words(x, t, 0) >= 0 { KnR(KnW(zeros(x, words(x, t, 0))), stop_if(x, s, "1")) } else { a_call(x, f, env, e, s) }
+    KApp(_, _) -> nov(s, "a call of something not known here")
+    KPerform(_, op, _, _) -> nov(s, "the effect `" <> op <> "`")
+    _ -> nov(s, "an effect")
+  } } }
+}
+fn stops(g: String) -> Bool { string.length(g) >= 14 && string.slice(g, 0, 14) == "elya.fail.stop" }
+fn a_call(x: KnX, f: KnF, env: List(KnB), e: CExpr, s: KnS) -> KnR {
+  match e { CExpr(_, _, _, k) -> match k {
     KApp(CExpr(_, _, _, KVar(g)), args) -> match vals(x, f, env, args, s, Nil) { KnRs(vs, s1) -> match var(env, g) {
       Yes(KnL(ps, b, there)) -> val(x, f, bound_to(ps, vs, there), b, s1)
       Yes(_) -> nov(s1, "a call of something not known here")
       No -> called(x, s1, g, vs)
     } }
-    KApp(_, _) -> nov(s, "a call of something not known here")
-    KPerform(_, op, _, _) -> nov(s, "the effect `" <> op <> "`")
-    _ -> nov(s, "an effect")
-  } } }
+    _ -> nov(s, "a call of something not known here")
+  } }
 }
 fn flat(vs: List(KnV)) -> List(String) { match vs { Nil -> Nil  Cons(KnW(ws), r) -> kn_onto(ws, flat(r))  Cons(_, r) -> flat(r) } }
 fn zeros(x: KnX, n: Int) -> List(String) { if n <= 0 { Nil } else { Cons(lit(x, 0), zeros(x, n - 1)) } }
@@ -353,6 +369,16 @@ fn built_in(x: KnX, s: KnS, n: String, vs: List(KnV), of_int: Bool) -> KnR {
   let b = match vs { Cons(_, Cons(v, _)) -> first_word(v)  _ -> "0" }
   if kn_gl(x) && n != "int.and" && n != "int.or" && n != "int.xor" && n != "int.shl" && n != "int.shr" && n != "int.ushr" && n != "float.truncate" && n != "float.round" { gl_built_in(x, s, n, a, b) } else {
   if n == "array.get" { match vs { Cons(KnA(p, len, w), _) -> if w == 0 { nov(s, "an array of values on the heap") } else { match number(s) { KnI(k, s1) -> if kn_cl(x) { word(element(x, s1, p, len, w, b)) } else { let q = "%l" <> is(k)  word(element(x, put(s1, "  " <> q <> " = getelementptr i64, ptr " <> p <> ", i64 1\n"), p, q, w, b)) } } }  _ -> nov(s, "an array made in the kernel") } } else {
+  // Of an array of records' numbers (`selfhost/layout.elya`).
+  if n == "$array.at" { match vs { Cons(KnA(p, len, _), Cons(_, Cons(kv, _))) -> match (if kn_cl(x) { KnO(len, s) } else { match number(s) { KnI(k, s1) -> one(x, put(s1, "  %l" <> is(k) <> " = getelementptr i64, ptr " <> p <> ", i64 1\n"), "load i64, ptr %l" <> is(k), "") } }) { KnO(ln, s2) -> {
+    let k = first_word(kv)
+    match one(x, s2, "udiv exact i64 " <> ln <> ", " <> k, ln <> " / " <> k) { KnO(m, s3) -> match number(s3) { KnI(q, s4) -> match (if kn_cl(x) { one(x, s4, "", "(ulong)" <> b <> " >= (ulong)" <> m) } else { one(x, put(s4, "  %q" <> is(q) <> " = icmp uge i64 " <> b <> ", " <> m <> "\n"), "zext i1 %q" <> is(q) <> " to i64", "") }) { KnO(bad, s5) -> word(one(x, stop_if(x, s5, bad), "mul i64 " <> b <> ", " <> k, b <> " * " <> k)) } } }
+  } }  _ -> nov(s, "an array made in the kernel") } } else {
+  if n == "$array.raw" { match vs { Cons(KnA(p, _, w), _) -> if kn_cl(x) { word(one(x, s, "", "*e ? 0 : (long)" <> p <> "[" <> b <> "]")) } else { match number(s) { KnI(k, s1) -> {
+    let q = "%r" <> is(k)
+    let s2 = put(s1, "  " <> q <> "b = getelementptr i64, ptr " <> p <> ", i64 3\n  " <> q <> "p = getelementptr " <> (if w == 4 { "i32" } else { "i64" }) <> ", ptr " <> q <> "b, i64 " <> b <> "\n")
+    if w == 4 { word(one(x, put(s2, "  " <> q <> "v = load i32, ptr " <> q <> "p\n"), "zext i32 " <> q <> "v to i64", "")) } else { word(one(x, s2, "load i64, ptr " <> q <> "p", "")) }
+  } } }  _ -> nov(s, "an array made in the kernel") } } else {
   if n == "array.length" { match vs { Cons(KnA(p, len, _), _) -> if kn_cl(x) { KnR(KnW(Cons(len, Nil)), s) } else { match number(s) { KnI(k, s1) -> word(one(x, put(s1, "  %l" <> is(k) <> " = getelementptr i64, ptr " <> p <> ", i64 1\n"), "load i64, ptr %l" <> is(k), "")) } }  _ -> nov(s, "an array made in the kernel") } } else {
   if n == "int.wrapping_add" { word(one(x, s, "add i64 " <> a <> ", " <> b, "(long)((ulong)" <> a <> " + (ulong)" <> b <> ")")) } else {
   if n == "int.wrapping_sub" { word(one(x, s, "sub i64 " <> a <> ", " <> b, "(long)((ulong)" <> a <> " - (ulong)" <> b <> ")")) } else {
@@ -384,7 +410,7 @@ fn built_in(x: KnX, s: KnS, n: String, vs: List(KnV), of_int: Bool) -> KnR {
   if n == "float32.sqrt" { match tmp(x, s) { KnO(v, s1) -> KnR(KnW(Cons(v, Nil)), if kn_cl(x) { put(s1, "  long " <> v <> " = (long)as_uint(FSQRT(as_float((uint)" <> a <> ")));\n") } else {
     put(s1, "  " <> v <> ".i = trunc i64 " <> a <> " to i32\n  " <> v <> ".f = bitcast i32 " <> v <> ".i to float\n  " <> v <> ".d = fpext float " <> v <> ".f to double\n  " <> v <> ".e = bitcast double " <> v <> ".d to i64\n  " <> v <> ".r = call i64 @elya_in_sqrt(i64 " <> v <> ".e)\n  " <> v <> ".s = bitcast i64 " <> v <> ".r to double\n  " <> v <> ".t = fptrunc double " <> v <> ".s to float\n  " <> v <> ".u = bitcast float " <> v <> ".t to i32\n  " <> v <> " = zext i32 " <> v <> ".u to i64\n") }) } } else {
   nov(s, "`" <> n <> "`")
-  } } } } } } } } } } } } } } } } } } } } } } } } } } } } }
+  } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } }
 }
 
 fn gl_built_in(x: KnX, s: KnS, n: String, a: String, b: String) -> KnR {
@@ -400,7 +426,7 @@ fn gl_built_in(x: KnX, s: KnS, n: String, a: String, b: String) -> KnR {
   if n == "float32.lt" { word(gl_two(x, s, "fcmp", "<", a, b)) } else {
   if n == "float32.le" { word(gl_two(x, s, "fcmp", "<=", a, b)) } else {
   if n == "float32.eq" { word(gl_two(x, s, "fcmp", "==", a, b)) } else {
-  if n == "array.get" || n == "array.length" { nov(s, "an array read in a shader") } else { nov(s, "`" <> n <> "`, which needs 64 bits") } } } } } } } } } } } }
+  if n == "array.get" || n == "array.length" || n == "$array.at" || n == "$array.raw" { nov(s, "an array read in a shader") } else { nov(s, "`" <> n <> "`, which needs 64 bits") } } } } } } } } } } } }
 }
 // What `elya/math` works out in 64 bits the card has of its own.
 fn gl_math(g: String, a: String, b: String) -> String {
@@ -447,43 +473,47 @@ fn dead(s: KnS) -> String { match s { KnS(ls, _, n, _, _, _, _, _) -> "u" <> is(
 fn turn(x: KnX, s: KnS, ps: List(KnP), vs: List(KnV)) -> KnS {
   match ps { Nil -> s  Cons(p, r) -> match vs { Nil -> s  Cons(v, more) -> match p {
     KnPs(names) -> match v { KnW(ws) -> turn(x, store(x, s, names, ws), r, more)  _ -> no(s, "a function as a value") }
+    KnPt(qs) -> match v { KnT(ws) -> turn(x, turn(x, s, qs, ws), r, more)  _ -> no(s, "a value with an array in it, made by a choice") }
     KnPa(a) -> match v { KnA(b, _, _) -> if a == b { turn(x, s, r, more) } else { no(s, "a loop that changes which array it reads") }  _ -> no(s, "a loop that changes which array it reads") }
   } } }
 }
-type KnT { KnT(String, List(KnB), KnS) }
+type KnTs { KnTs(String, List(KnB), KnS) }
 fn into_arms(x: KnX, f: KnF, env: List(KnB), d: KnD, v: KnV, t: Ty, arms: List(CArm), s: KnS) -> KnS {
   match arms {
     Nil -> s
-    Cons(CArm(p, b), rest) -> match tested(x, p, v, t, env, "", s) { KnT(c, env2, s1) -> if c == "" || (match rest { Nil -> True  _ -> False }) { into(x, f, env2, d, b, s1) } else {
+    Cons(CArm(p, b), rest) -> match tested(x, p, v, t, env, "", s) { KnTs(c, env2, s1) -> if c == "" || (match rest { Nil -> True  _ -> False }) { into(x, f, env2, d, b, s1) } else {
       match if_open(x, s1, c) { KnI(n, s2) -> if_close(x, into_arms(x, f, env, d, v, t, rest, if_else(x, into(x, f, env2, d, b, s2), n)), n) }
     } }
   }
 }
 // Whether a value is a pattern's ("" when it always is), and its names.
-fn tested(x: KnX, p: CPat, v: KnV, t: Ty, env: List(KnB), c: String, s: KnS) -> KnT {
+fn tested(x: KnX, p: CPat, v: KnV, t: Ty, env: List(KnB), c: String, s: KnS) -> KnTs {
   match p {
     QGadt(_, _, q) -> tested(x, q, v, t, env, c, s)
-    QWild -> KnT(c, env, s)
-    QVar(n) -> KnT(c, Cons(KnB(n, v), env), s)
+    QWild -> KnTs(c, env, s)
+    QVar(n) -> KnTs(c, Cons(KnB(n, v), env), s)
     QLit(l) -> match l {
       LInt(n) -> both(x, s, c, compared(x, s, "eq", "==", first_word(v), lit(x, n)), env)
       LBool(b) -> both(x, s, c, compared(x, s, "eq", "==", first_word(v), lit(x, if b { 1 } else { 0 })), env)
-      LUnit -> KnT(c, env, s)
-      _ -> KnT(c, env, no(s, "a pattern of text or a Float"))
+      LUnit -> KnTs(c, env, s)
+      _ -> KnTs(c, env, no(s, "a pattern of text or a Float"))
     }
-    QCtor(k, ps) -> if words(x, t, 0) < 0 { KnT(c, env, no(s, "a value on the heap: `" <> k <> "`")) } else { match ctor_in(x, t, k) { KnC(i, at, fs, many) -> match v {
-      KnW(ws) -> match if many { both(x, s, c, compared(x, s, "eq", "==", first_word(v), lit(x, i)), env) } else { KnT(c, env, s) } { KnT(c1, env1, s1) -> fields(x, ps, fs, kn_drop(ws, at), env1, c1, s1) }
-      _ -> KnT(c, env, no(s, "a value on the heap"))
-    } } }
+    QCtor(k, ps) -> match v { KnT(vs) -> part_fields(x, ps, parts_of(x, t), vs, env, c, s)  _ -> if words(x, t, 0) < 0 { KnTs(c, env, no(s, "a value on the heap: `" <> k <> "`")) } else { match ctor_in(x, t, k) { KnC(i, at, fs, many) -> match v {
+      KnW(ws) -> match if many { both(x, s, c, compared(x, s, "eq", "==", first_word(v), lit(x, i)), env) } else { KnTs(c, env, s) } { KnTs(c1, env1, s1) -> fields(x, ps, fs, kn_drop(ws, at), env1, c1, s1) }
+      _ -> KnTs(c, env, no(s, "a value on the heap"))
+    } } } }
   }
 }
-fn both(x: KnX, s: KnS, c: String, o: KnO, env: List(KnB)) -> KnT {
-  match o { KnO(v, s1) -> if c == "" { KnT(v, env, s1) } else { match one(x, s1, "and i64 " <> c <> ", " <> v, c <> " & " <> v) { KnO(w, s2) -> KnT(w, env, s2) } } }
+fn part_fields(x: KnX, ps: List(CPat), fs: List(Ty), vs: List(KnV), env: List(KnB), c: String, s: KnS) -> KnTs {
+  match ps { Cons(p, pr) -> match fs { Cons(t, fr) -> match vs { Cons(v, vr) -> match tested(x, p, v, t, env, c, s) { KnTs(c1, env1, s1) -> part_fields(x, pr, fr, vr, env1, c1, s1) }  _ -> KnTs(c, env, s) }  _ -> KnTs(c, env, s) }  _ -> KnTs(c, env, s) }
 }
-fn fields(x: KnX, ps: List(CPat), fs: List(Ty), ws: List(String), env: List(KnB), c: String, s: KnS) -> KnT {
-  match ps { Nil -> KnT(c, env, s)  Cons(p, r) -> match fs { Nil -> KnT(c, env, s)  Cons(t, more) -> {
+fn both(x: KnX, s: KnS, c: String, o: KnO, env: List(KnB)) -> KnTs {
+  match o { KnO(v, s1) -> if c == "" { KnTs(v, env, s1) } else { match one(x, s1, "and i64 " <> c <> ", " <> v, c <> " & " <> v) { KnO(w, s2) -> KnTs(w, env, s2) } } }
+}
+fn fields(x: KnX, ps: List(CPat), fs: List(Ty), ws: List(String), env: List(KnB), c: String, s: KnS) -> KnTs {
+  match ps { Nil -> KnTs(c, env, s)  Cons(p, r) -> match fs { Nil -> KnTs(c, env, s)  Cons(t, more) -> {
     let n = words(x, t, 1)
-    match tested(x, p, KnW(kn_take(ws, n)), t, env, c, s) { KnT(c1, env1, s1) -> fields(x, r, more, kn_drop(ws, n), env1, c1, s1) }
+    match tested(x, p, KnW(kn_take(ws, n)), t, env, c, s) { KnTs(c1, env1, s1) -> fields(x, r, more, kn_drop(ws, n), env1, c1, s1) }
   } } }
 }
 
@@ -516,6 +546,7 @@ fn arg_texts(x: KnX, vs: List(KnV)) -> List(String) {
     KnW(ws) -> kn_onto(if kn_cl(x) { ws } else { each_i64(ws) }, arg_texts(x, r))
     KnA(p, n, _) -> if kn_cl(x) { Cons(p, Cons(n, arg_texts(x, r))) } else { Cons("ptr " <> p, arg_texts(x, r)) }
     KnL(_, _, _) -> arg_texts(x, r)
+    KnT(ps) -> kn_onto(arg_texts(x, ps), arg_texts(x, r))
   } }
 }
 fn each_i64(ws: List(String)) -> List(String) { match ws { Nil -> Nil  Cons(w, r) -> Cons("i64 " <> w, each_i64(r)) } }
@@ -540,28 +571,53 @@ fn params(x: KnX, ps: List(CParam), i: Int, texts: List(String), env: List(KnB),
       if is_array(t) {
         let w = elem_size(t)
         let s1 = if w == 0 { no(s, "an array of values on the heap") } else { if kn_gl(x) { no(s, "an array read in a shader") } else { s } }
-        params(x, r, i + 1, if kn_cl(x) { Cons("long " <> p <> "n", Cons("__global const " <> (if w == 4 { "uint" } else { "long" }) <> " *" <> p, texts)) } else { Cons("ptr " <> p, texts) }, Cons(KnB(n, KnA(p, p <> "n", w)), env), Cons(KnPa(p), pv), s1)
+        params(x, r, i + 1, array_param(x, p, w, texts), Cons(KnB(n, KnA(p, p <> "n", w)), env), Cons(KnPa(p), pv), s1)
+      } else { if holds_array(x, t, 0) && words(x, t, 0) < 0 {
+        match param_parts(x, p, parts_of(x, t), 0, texts, Nil, Nil) { KnQ(texts1, vs, qs) -> params(x, r, i + 1, texts1, Cons(KnB(n, KnT(vs)), env), Cons(KnPt(qs), pv), s) }
       } else {
         let k = words(x, t, 0)
         if k < 0 { KnG(Nil, env, Nil, no(s, "a value on the heap: `" <> n <> "`")) } else {
           let ws = param_words(p, k, 0)
           params(x, r, i + 1, onto_texts(x, ws, texts), Cons(KnB(n, KnW(ws)), env), Cons(KnPs(ws), pv), s)
         }
-      }
+      } }
     }
   }
 }
+// The parts of a parameter with an array in it, each a parameter of its own.
+type KnQ { KnQ(List(String), List(KnV), List(KnP)) }
+fn param_parts(x: KnX, p: String, fs: List(Ty), i: Int, texts: List(String), vs: List(KnV), qs: List(KnP)) -> KnQ {
+  match fs { Nil -> KnQ(texts, kn_rev(vs, Nil), kn_rev(qs, Nil))  Cons(t, r) -> {
+    let q = p <> "_" <> is(i)
+    let w = elem_size(t)
+    if w > 0 { param_parts(x, p, r, i + 1, array_param(x, q, w, texts), Cons(KnA(q, q <> "n", w), vs), Cons(KnPa(q), qs)) } else {
+      let k = words(x, t, 0)
+      if k >= 0 { let ws = param_words(q, k, 0)  param_parts(x, p, r, i + 1, onto_texts(x, ws, texts), Cons(KnW(ws), vs), Cons(KnPs(ws), qs)) } else {
+        match param_parts(x, q, parts_of(x, t), 0, texts, Nil, Nil) { KnQ(texts1, us, ps) -> param_parts(x, p, r, i + 1, texts1, Cons(KnT(us), vs), Cons(KnPt(ps), qs)) }
+      }
+    }
+  } }
+}
+fn array_param(x: KnX, p: String, w: Int, texts: List(String)) -> List(String) { if kn_cl(x) { Cons("long " <> p <> "n", Cons("__global const " <> (if w == 4 { "uint" } else { "long" }) <> " *" <> p, texts)) } else { Cons("ptr " <> p, texts) } }
 fn param_words(p: String, k: Int, i: Int) -> List(String) { if i == k { Nil } else { Cons(p <> "_" <> is(i), param_words(p, k, i + 1)) } }
 fn onto_texts(x: KnX, ws: List(String), texts: List(String)) -> List(String) { match ws { Nil -> texts  Cons(w, r) -> onto_texts(x, r, Cons((if kn_cl(x) { kn_int(x) <> " " } else { "i64 " }) <> w, texts)) } }
 // In a loop, the parameters are variables, read at each turn's start.
 type KnH { KnH(List(KnB), List(KnP), KnS) }
 fn loop_vars(x: KnX, pv: List(KnP), s: KnS, acc: List(KnP)) -> KnH {
-  match pv { Nil -> KnH(Nil, kn_rev(acc, Nil), s)  Cons(KnPa(a), r) -> loop_vars(x, r, s, Cons(KnPa(a), acc))  Cons(KnPs(ws), r) -> match variables(x, s, kn_len(ws, 0), Nil) { KnVs(vs, s1) -> loop_vars(x, r, store(x, s1, vs, ws), Cons(KnPs(vs), acc)) } }
+  match pv { Nil -> KnH(Nil, kn_rev(acc, Nil), s)  Cons(KnPa(a), r) -> loop_vars(x, r, s, Cons(KnPa(a), acc))  Cons(KnPt(qs), r) -> match loop_vars(x, qs, s, Nil) { KnH(_, qs2, s1) -> loop_vars(x, r, s1, Cons(KnPt(qs2), acc)) }  Cons(KnPs(ws), r) -> match variables(x, s, kn_len(ws, 0), Nil) { KnVs(vs, s1) -> loop_vars(x, r, store(x, s1, vs, ws), Cons(KnPs(vs), acc)) } }
 }
 fn loop_env(x: KnX, ps: List(CParam), pv: List(KnP), env: List(KnB), s: KnS) -> KnH {
   match ps { Nil -> KnH(env, pv, s)  Cons(CParam(n, _), r) -> match pv { Nil -> KnH(env, pv, s)  Cons(p, more) -> match p {
     KnPa(_) -> match loop_env(x, r, more, env, s) { KnH(e, _, s1) -> KnH(e, pv, s1) }
     KnPs(vs) -> match load(x, s, vs, Nil) { KnVs(ws, s1) -> loop_env(x, r, more, Cons(KnB(n, KnW(ws)), env), s1) }
+    KnPt(qs) -> match var(env, n) { Yes(KnT(was)) -> match loop_parts(x, qs, was, s, Nil) { KnRs(vs, s1) -> loop_env(x, r, more, Cons(KnB(n, KnT(vs)), env), s1) }  _ -> loop_env(x, r, more, env, s) }
+  } } }
+}
+fn loop_parts(x: KnX, qs: List(KnP), was: List(KnV), s: KnS, acc: List(KnV)) -> KnRs {
+  match qs { Nil -> KnRs(kn_rev(acc, Nil), s)  Cons(q, qr) -> match was { Nil -> KnRs(kn_rev(acc, Nil), s)  Cons(v, vr) -> match q {
+    KnPa(_) -> loop_parts(x, qr, vr, s, Cons(v, acc))
+    KnPs(vs) -> match load(x, s, vs, Nil) { KnVs(ws, s1) -> loop_parts(x, qr, vr, s1, Cons(KnW(ws), acc)) }
+    KnPt(ps) -> match v { KnT(us) -> match loop_parts(x, ps, us, s, Nil) { KnRs(ws, s1) -> loop_parts(x, qr, vr, s1, Cons(KnT(ws), acc)) }  _ -> loop_parts(x, qr, vr, s, Cons(v, acc)) }
   } } }
 }
 fn function(x: KnX, g: String, ps: List(CParam), b: CExpr, s: KnS) -> KnS {
@@ -627,22 +683,31 @@ fn kn_params(ps: List(CParam), acc: List(String)) -> List(String) { match ps { N
 fn kn_pat(p: CPat, acc: List(String)) -> List(String) { match p { QVar(n) -> Cons(n, acc)  QCtor(_, ps) -> kn_pats(ps, acc)  QGadt(_, _, q) -> kn_pat(q, acc)  _ -> acc } }
 fn kn_pats(ps: List(CPat), acc: List(String)) -> List(String) { match ps { Nil -> acc  Cons(p, r) -> kn_pats(r, kn_pat(p, acc)) } }
 
+// The numbers an element is: 1, or a record's (spec 2026-12-24-elya-layouts), or 0.
+fn elem_words(x: KnX, t: Ty) -> Int { if kn_scalar(t) { 1 } else { match x { KnX(_, _, ts, gs, _) -> layout.record_size(ts, gs, t) } } }
 type KnW2 { KnMade(String, List(String), String), KnWhy(String) }
 fn written(x: KnX, ps: List(CParam), b: CExpr) -> KnW2 {
-  if words(x, te(b), 0) != 1 || !kn_scalar(te(b)) { KnWhy("its elements are not numbers") } else {
+  if elem_words(x, te(b)) == 0 { KnWhy("its elements are not numbers, or records of up to 8 of them") } else {
     match function(x, "$k", ps, b, kn_fresh()) { KnS(_, _, _, ds, fs, _, w, dbl) -> if w != "" { KnWhy(w) } else { KnMade(fn_name(x, kn_len(ds, 0) - 1), kn_rev(fs, Nil), if dbl { "D" } else { "S" }) } }
   }
 }
 // The chunk: elements `from` to `to`, by the runtime's threads.
-fn chunk(k: Int, name: String, caps: List(CParam), w: Int) -> String {
+fn chunk(k: Int, name: String, caps: List(CParam), w: Int, each: Int) -> String {
   "define internal void @elya_kernel_" <> is(k) <> "(i64 %from, i64 %to, ptr %env, ptr %out) {\nentry:\n" <> chunk_env(caps, 0) <>
   "  br label %head\nhead:\n  %i = phi i64 [ %from, %entry ], [ %j, %body ]\n  %m = icmp slt i64 %i, %to\n  br i1 %m, label %body, label %end\nbody:\n" <>
-  "  %v = call i64 " <> name <> "(i64 %i" <> chunk_args(caps, 0) <> ")\n" <>
-  (if w == 4 { "  %a = getelementptr i32, ptr %out, i64 %i\n  %n = trunc i64 %v to i32\n  store i32 %n, ptr %a\n" } else { "  %a = getelementptr i64, ptr %out, i64 %i\n  store i64 %v, ptr %a\n" }) <>
+  "  %v = call " <> (if each == 1 { "i64" } else { "[" <> is(each) <> " x i64]" }) <> " " <> name <> "(i64 %i" <> chunk_args(caps, 0) <> ")\n" <>
+  (if each == 1 { if w == 4 { "  %a = getelementptr i32, ptr %out, i64 %i\n  %n = trunc i64 %v to i32\n  store i32 %n, ptr %a\n" } else { "  %a = getelementptr i64, ptr %out, i64 %i\n  store i64 %v, ptr %a\n" } } else { "  %f = mul i64 %i, " <> is(each) <> "\n" <> chunk_words(w, each, 0) }) <>
   "  %j = add i64 %i, 1\n  br label %head\nend:\n  ret void\n}\n\n"
 }
 fn chunk_env(caps: List(CParam), i: Int) -> String {
   match caps { Nil -> ""  Cons(CParam(_, t), r) -> "  %e" <> is(i) <> ".p = getelementptr i64, ptr %env, i64 " <> is(i) <> "\n  %e" <> is(i) <> " = load " <> (if is_array(t) { "ptr" } else { "i64" }) <> ", ptr %e" <> is(i) <> ".p\n" <> chunk_env(r, i + 1) }
+}
+fn chunk_words(w: Int, each: Int, j: Int) -> String {
+  if j == each { "" } else {
+    let q = is(j)
+    "  %f" <> q <> " = add i64 %f, " <> q <> "\n  %v" <> q <> " = extractvalue [" <> is(each) <> " x i64] %v, " <> q <> "\n" <>
+    (if w == 4 { "  %a" <> q <> " = getelementptr i32, ptr %out, i64 %f" <> q <> "\n  %n" <> q <> " = trunc i64 %v" <> q <> " to i32\n  store i32 %n" <> q <> ", ptr %a" <> q <> "\n" } else { "  %a" <> q <> " = getelementptr i64, ptr %out, i64 %f" <> q <> "\n  store i64 %v" <> q <> ", ptr %a" <> q <> "\n" }) <> chunk_words(w, each, j + 1)
+  }
 }
 fn chunk_args(caps: List(CParam), i: Int) -> String { match caps { Nil -> ""  Cons(CParam(_, t), r) -> ", " <> (if is_array(t) { "ptr" } else { "i64" }) <> " %e" <> is(i) <> chunk_args(r, i + 1) } }
 // The same of a sum: its total, and the least and greatest it was on the way,
@@ -671,7 +736,8 @@ fn opened(x: KnX, caps: List(CParam)) -> KnOp {
   } }
 }
 fn a_part(x: KnX, n: String, t: Ty, deep: Int) -> KnPart {
-  if kn_scalar(t) { KnPart(QVar(n), CExpr(0, 0, t, KVar(n)), Cons(CParam(n, t), Nil)) } else {
+  // An array in it is read where it is, as one from around the kernel is.
+  if kn_scalar(t) || deep > 0 && elem_size(t) > 0 { KnPart(QVar(n), CExpr(0, 0, t, KVar(n)), Cons(CParam(n, t), Nil)) } else {
     if deep > 4 || is_array(t) { KnWhole } else { match ctors_of(x, t) {
       Cons(CCtor(c, fs), Nil) -> match all_parts(x, n, fs, 0, deep + 1) { KnParts(ps, es, mine) -> KnPart(QCtor(c, ps), CExpr(0, 0, t, KCtor(c, es)), mine)  KnNoParts -> KnWhole }
       _ -> KnWhole
@@ -698,8 +764,8 @@ fn cl_words(n: Int) -> String { if n > 16 { "" } else { "typedef struct { long a
 // The runtime sets the arguments in this order, told what each is by the
 // kernel's signature: `D` or `S` (doubles or not), the element, then `w` a
 // word, `8` or `4` an array.
-fn cl_kernel(name: String, caps: List(CParam), w: Int) -> String {
-  "__kernel void k(__global " <> (if w == 4 { "uint" } else { "long" }) <> " *out, long base, __global volatile int *e" <> cl_params(caps, 0) <> ") {\n  size_t g = get_global_id(0);\n  long v = " <> name <> "(e, base + (long)g" <> cl_args(caps, 0) <> ");\n  out[g] = " <> (if w == 4 { "(uint)" } else { "" }) <> "v;\n}\n"
+fn cl_kernel(name: String, caps: List(CParam), w: Int, each: Int) -> String {
+  "__kernel void k(__global " <> (if w == 4 { "uint" } else { "long" }) <> " *out, long base, __global volatile int *e" <> cl_params(caps, 0) <> ") {\n  size_t g = get_global_id(0);\n  " <> (if each == 1 { "long" } else { "w" <> is(each) }) <> " v = " <> name <> "(e, base + (long)g" <> cl_args(caps, 0) <> ");\n" <> (if each == 1 { "  out[g] = " <> (if w == 4 { "(uint)" } else { "" }) <> "v;\n" } else { "  for (int j = 0; j < " <> is(each) <> "; j++) out[g * " <> is(each) <> " + j] = " <> (if w == 4 { "(uint)" } else { "" }) <> "v.a[j];\n" }) <> "}\n"
 }
 fn cl_params(caps: List(CParam), i: Int) -> String { match caps { Nil -> ""  Cons(CParam(_, t), r) -> { let w = elem_size(t)  "" <> (if w > 0 { ", __global const " <> (if w == 4 { "uint" } else { "long" }) <> " *c" <> is(i) <> ", long c" <> is(i) <> "n" } else { ", long c" <> is(i) }) <> cl_params(r, i + 1) } } }
 fn cl_args(caps: List(CParam), i: Int) -> String { match caps { Nil -> ""  Cons(CParam(_, t), r) -> (if elem_size(t) > 0 { ", c" <> is(i) <> ", c" <> is(i) <> "n" } else { ", c" <> is(i) }) <> cl_args(r, i + 1) } }
@@ -812,12 +878,12 @@ fn auto(m: KnM, fn1: CFn, k: KnN) -> KnA2 {
           let left = at(0, 0, TB(0), KBuiltin("int.wrapping_sub", two(vn, vi)))
           let turns = at(0, 0, t, KApp(at(0, 0, gt, KVar(g)), args_with(ps, acc, va)))
           let target = if kind == "p" { at(0, 0, t, KVar("$bo")) } else { va }
-          let asked = taken_apart(ovs, at(0, 0, TB(2), KBuiltin("$kernel.run." <> kind <> is(num) <> "." <> is(w), Cons(target, Cons(vi, Cons(vn, cap_vars(caps)))))))
+          let asked = taken_apart(ovs, at(0, 0, TB(2), KBuiltin("$kernel.run." <> kind <> is(num) <> ".1" <> is(w), Cons(target, Cons(vi, Cons(vn, cap_vars(caps)))))))
           let many = if kind == "p" { at(0, 0, t, KLet("$bo", at(0, 0, t, KBuiltin("$kernel.grow", two(va, left))), at(0, 0, t, KIf(asked, target, at(0, 0, t, KApp(at(0, 0, gt, KVar(g)), args_with(ps, acc, target))))))) } else {
             at(0, 0, t, KIf(asked, if kind == "s" { at(0, 0, TB(0), KBuiltin("$kernel.total", Nil)) } else { va }, turns)) }
           let whole = at(0, 0, t, KLet("$bn", limit, at(0, 0, t, KIf(at(0, 0, TB(2), KPrim("Ge", two(left, at(0, 0, TB(0), KLit(LInt(512)))))), many, turns))))
           KnA2(Cons(CFn(f, ps, whole), Cons(CFn(g, ps, renamed(body, f, g)), Nil)),
-            KnN(made, Cons(kn_joined(kn_rev(ctexts, Nil)) <> (if kind == "s" { sum_chunk(num, cn, caps) } else { chunk(num, cn, caps, w) }), texts), num + 1, bad))
+            KnN(made, Cons(kn_joined(kn_rev(ctexts, Nil)) <> (if kind == "s" { sum_chunk(num, cn, caps) } else { chunk(num, cn, caps, w, 1) }), texts), num + 1, bad))
         }
       }
       } }
@@ -840,15 +906,16 @@ type KnAs { KnAs(List(CArm), KnN) }
 fn at(a: Int, b: Int, t: Ty, k: CKind) -> CExpr { CExpr(a, b, t, k) }
 fn two(x: CExpr, y: CExpr) -> List(CExpr) { Cons(x, Cons(y, Nil)) }
 // `loop(i, n, acc, f) = if i >= n { acc } else { loop(i + 1, n, array.push(acc, f(i)), f) }`.
-fn build_loop(name: String, el: Ty, ft: Ty) -> CFn {
-  let xs = TCon("Array", Cons(el, Nil))
+// `el`: what `f` gives; a record, not a number, is kept as its numbers.
+fn build_loop(ts: List(CType), gs: List(CGeneric), name: String, xs: Ty, el: Ty, packed: Bool, ft: Ty) -> CFn {
   let me = TFn(Cons(TB(0), Cons(TB(0), Cons(xs, Cons(ft, Nil)))), Row(Nil, RClosed), xs)
   let i = at(0, 0, TB(0), KVar("i"))
   let n = at(0, 0, TB(0), KVar("n"))
   let acc = at(0, 0, xs, KVar("acc"))
   let f = at(0, 0, ft, KVar("f"))
   let next = at(0, 0, TB(0), KPrim("Add", two(i, at(0, 0, TB(0), KLit(LInt(1))))))
-  let more = at(0, 0, xs, KBuiltin("array.push", two(acc, at(0, 0, el, KApp(f, Cons(i, Nil))))))
+  let made = at(0, 0, el, KApp(f, Cons(i, Nil)))
+  let more = if packed { layout.push_record(ts, gs, el, acc, made) } else { at(0, 0, xs, KBuiltin("array.push", two(acc, made))) }
   CFn(name, Cons(CParam("i", TB(0)), Cons(CParam("n", TB(0)), Cons(CParam("acc", xs), Cons(CParam("f", ft), Nil)))),
     at(0, 0, xs, KIf(at(0, 0, TB(2), KPrim("Ge", two(i, n))), acc, at(0, 0, xs, KApp(at(0, 0, me, KVar(name)), Cons(next, Cons(n, Cons(more, Cons(f, Nil)))))))))
 }
@@ -856,9 +923,11 @@ fn cap_vars(caps: List(CParam)) -> List(CExpr) { match caps { Nil -> Nil  Cons(C
 fn one_build(m: KnM, inside: List(String), gpu: Bool, a: Int, b: Int, t: Ty, n: CExpr, f: CExpr, k: KnN) -> KnE {
   match m { KnM(ts, gs, fs, how) -> match k { KnN(made, texts, i, bad) -> {
     let on = how == 1
-    let el = match t { TCon(_, Cons(e, _)) -> e  _ -> TB(0) }
+    let el = match te(f) { TFn(_, _, r) -> r  _ -> TB(0) }
+    let packed = !kn_scalar(el) && (match t { TCon(_, Cons(e, _)) -> kn_scalar(e)  _ -> False })
+    let each = if packed { layout.record_size(ts, gs, el) } else { 1 }
     let name = "$build." <> is(i)
-    let loop = build_loop(name, el, te(f))
+    let loop = build_loop(ts, gs, name, t, el, packed, te(f))
     let lt = match loop { CFn(_, ps, _) -> TFn(Cons(TB(0), Cons(TB(0), Cons(t, Cons(te(f), Nil)))), Row(Nil, RClosed), t) }
     let vn = at(a, b, TB(0), KVar("$bn"))
     let plain = at(a, b, t, KLet("$bf", f, at(a, b, t, KApp(at(a, b, lt, KVar(name)), Cons(at(a, b, TB(0), KLit(LInt(0))), Cons(vn, Cons(at(a, b, t, KBuiltin("array.new", Nil)), Cons(at(a, b, te(f), KVar("$bf")), Nil))))))))
@@ -869,13 +938,13 @@ fn one_build(m: KnM, inside: List(String), gpu: Bool, a: Int, b: Int, t: Ty, n: 
     match if on { cpu } else { KnWhy("") } {
       KnWhy(why) -> KnE(at(a, b, t, KLet("$bn", n, plain)), KnN(Cons(loop, made), texts, i + 1, if gpu && on && bad == "" { "`gpu.build`: " <> why } else { bad }))
       KnMade(cn, ctexts, _) -> {
-        let card = if !gpu { "" } else { match fun { Yes(CFn(_, ps, body)) -> match written(KnX(1, i, ts, gs, fs), kn_onto(ps, caps), put_together(ovs, body)) { KnMade(gn, gtexts, d) -> d <> is(w) <> signature(caps) <> "\n" <> cl_head(d == "D") <> kn_joined(kn_rev(gtexts, Nil)) <> cl_kernel(gn, caps, w)  _ -> "" }  _ -> "" } }
+        let card = if !gpu { "" } else { match fun { Yes(CFn(_, ps, body)) -> match written(KnX(1, i, ts, gs, fs), kn_onto(ps, caps), put_together(ovs, body)) { KnMade(gn, gtexts, d) -> d <> is(w) <> signature(caps) <> "\n" <> cl_head(d == "D") <> kn_joined(kn_rev(gtexts, Nil)) <> cl_kernel(gn, caps, w, each)  _ -> "" }  _ -> "" } }
         let source = if card == "" { "" } else { "@.kc." <> is(i) <> " = private unnamed_addr constant [" <> is(string.length(card) + 1) <> " x i8] c\"" <> quoted(card, 0, 0) <> "\\00\"\n" }
         let vo = at(a, b, t, KVar("$bo"))
-        let run = at(a, b, TB(2), KBuiltin("$kernel.run." <> (if card == "" { "p" } else { "g" }) <> is(i) <> (if w == 4 { ".4" } else { ".8" }), Cons(vo, Cons(at(a, b, TB(0), KLit(LInt(0))), Cons(vn, cap_vars(caps))))))
+        let run = at(a, b, TB(2), KBuiltin("$kernel.run." <> (if card == "" { "p" } else { "g" }) <> is(i) <> "." <> is(each) <> (if w == 4 { "4" } else { "8" }), Cons(vo, Cons(at(a, b, TB(0), KLit(LInt(0))), Cons(vn, cap_vars(caps))))))
         let asked = taken_apart(ovs, run)
-        KnE(at(a, b, t, KLet("$bn", n, at(a, b, t, KLet("$bo", at(a, b, t, KBuiltin("$kernel.room", Cons(vn, Nil))), at(a, b, t, KIf(asked, vo, plain)))))),
-          KnN(Cons(loop, made), Cons(source <> kn_joined(kn_rev(ctexts, Nil)) <> chunk(i, cn, caps, w), texts), i + 1, bad))
+        KnE(at(a, b, t, KLet("$bn", n, at(a, b, t, KLet("$bo", at(a, b, t, KBuiltin("$kernel.room", Cons(if each == 1 { vn } else { at(a, b, TB(0), KIf(at(a, b, TB(2), KPrim("Lt", two(vn, at(a, b, TB(0), KLit(LInt(1152921504606846975)))))), at(a, b, TB(0), KBuiltin("int.wrapping_mul", two(vn, at(a, b, TB(0), KLit(LInt(each)))))), vn)) }, Nil))), at(a, b, t, KIf(asked, vo, plain)))))),
+          KnN(Cons(loop, made), Cons(source <> kn_joined(kn_rev(ctexts, Nil)) <> chunk(i, cn, caps, w, each), texts), i + 1, bad))
       }
     }
     } }

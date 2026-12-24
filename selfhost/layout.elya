@@ -1,0 +1,195 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// How arrays of small records are laid out (spec 2026-12-24-elya-layouts). An
+// `Array(Vec3)` was an array of pointers to vectors, each an object of its own.
+// After monomorphization it becomes an array of numbers, three to a vector, one after
+// another; and a `Columns(Vec3)` one with all the first numbers, then all the second,
+// then all the third. For types of one constructor, of 1 to 8 numbers in all, or
+// such types. Nothing after this pass knows an array of records.
+import parse / {IO}
+import check / {IO}
+import core / {IO}
+import names / {IO}
+
+type LyC { LyC(List(CType), List(CGeneric)) }
+
+fn ly_len(xs: List(a), n: Int) -> Int { match xs { Nil -> n  Cons(_, r) -> ly_len(r, n + 1) } }
+fn ly_onto(xs: List(a), ys: List(a)) -> List(a) { match xs { Nil -> ys  Cons(x, r) -> Cons(x, ly_onto(r, ys)) } }
+fn ly_ty(e: CExpr) -> Ty { match e { CExpr(_, _, t, _) -> t } }
+fn ly_num(t: Ty) -> Bool { match t { TB(0) -> True  TB(1) -> True  TB(2) -> True  TB(6) -> True  _ -> False } }
+
+// ---- Which types ----
+
+fn ly_ground(ts: List(CType), n: String) -> List(CCtor) { match ts { Nil -> Nil  Cons(CType(m, cs), r) -> if m == n { cs } else { ly_ground(r, n) } } }
+fn ly_generic(gs: List(CGeneric), n: String, args: List(Ty)) -> List(CCtor) {
+  match gs { Nil -> Nil  Cons(CGeneric(m, _, cs), r) -> if m == n { match cs { Cons(CCtor(c, fs), Nil) -> match core.ctor_at(args, fs) { CFields(ts) -> Cons(CCtor(c, ts), Nil)  _ -> Nil }  _ -> Nil } } else { ly_generic(r, n, args) } }
+}
+type LyT { LyNone, LyT(String, List(Ty)) }
+// A type's only constructor and its fields.
+fn only(c: LyC, t: Ty) -> LyT {
+  match t { TCon(n, args) -> match c { LyC(ts, gs) -> match match ly_ground(ts, n) { Nil -> ly_generic(gs, n, args)  cs -> cs } { Cons(CCtor(k, fs), Nil) -> LyT(k, fs)  _ -> LyNone } }  _ -> LyNone }
+}
+// The numbers a value is, each with its type; none when it is not such a value.
+fn leaves(c: LyC, t: Ty, deep: Int, acc: List(Ty)) -> Maybe(List(Ty)) {
+  if ly_num(t) { Yes(ly_onto(acc, Cons(t, Nil))) } else { if deep > 4 { No } else { match only(c, t) { LyNone -> No  LyT(_, Nil) -> No  LyT(_, fs) -> leaves_all(c, fs, deep + 1, acc) } } }
+}
+fn leaves_all(c: LyC, fs: List(Ty), deep: Int, acc: List(Ty)) -> Maybe(List(Ty)) { match fs { Nil -> Yes(acc)  Cons(t, r) -> match leaves(c, t, deep, acc) { No -> No  Yes(a) -> leaves_all(c, r, deep, a) } } }
+fn record_of(c: LyC, t: Ty) -> List(Ty) { if ly_num(t) { Nil } else { match leaves(c, t, 0, Nil) { Yes(ls) -> if ly_len(ls, 0) <= 8 { ls } else { Nil }  No -> Nil } } }
+// What the array's own elements are: the numbers' type when it is one, else words.
+fn slot(ls: List(Ty)) -> Ty { match ls { Cons(TB(1), r) -> if all_are(r, 1) { TB(1) } else { TB(0) }  Cons(TB(6), r) -> if all_are(r, 6) { TB(6) } else { TB(0) }  _ -> TB(0) } }
+fn all_are(ls: List(Ty), n: Int) -> Bool { match ls { Nil -> True  Cons(TB(m), r) -> m == n && all_are(r, n)  _ -> False } }
+
+// ---- Types ----
+
+fn ly_t(c: LyC, t: Ty) -> Ty {
+  match t {
+    TCon("Array", Cons(e, _)) -> match record_of(c, e) { Nil -> TCon("Array", Cons(ly_t(c, e), Nil))  ls -> TCon("Array", Cons(slot(ls), Nil)) }
+    TCon("Columns", Cons(e, _)) -> match record_of(c, e) { Nil -> TCon("Array", Cons(ly_t(c, e), Nil))  ls -> TCon("Array", Cons(slot(ls), Nil)) }
+    TCon(n, xs) -> TCon(n, ly_ts(c, xs))
+    TFn(ps, Row(ls, tl), r) -> TFn(ly_ts(c, ps), Row(ly_labs(c, ls), tl), ly_t(c, r))
+    _ -> t
+  }
+}
+fn ly_ts(c: LyC, ts: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, r) -> Cons(ly_t(c, t), ly_ts(c, r)) } }
+fn ly_labs(c: LyC, ls: List(Lab)) -> List(Lab) { match ls { Nil -> Nil  Cons(Lab(n, xs, a, b), r) -> Cons(Lab(n, ly_ts(c, xs), a, b), ly_labs(c, r)) } }
+fn ly_ps(c: LyC, ps: List(CParam)) -> List(CParam) { match ps { Nil -> Nil  Cons(CParam(n, t), r) -> Cons(CParam(n, ly_t(c, t)), ly_ps(c, r)) } }
+
+// ---- Values and their numbers ----
+
+fn mk(t: Ty, k: CKind) -> CExpr { CExpr(0, 0, t, k) }
+fn name(t: Ty, n: String) -> CExpr { mk(t, KVar(n)) }
+fn number(n: Int) -> CExpr { mk(TB(0), KLit(LInt(n))) }
+fn call(t: Ty, n: String, xs: List(CExpr)) -> CExpr { mk(t, KBuiltin(n, xs)) }
+fn one(x: CExpr) -> List(CExpr) { Cons(x, Nil) }
+fn two(x: CExpr, y: CExpr) -> List(CExpr) { Cons(x, Cons(y, Nil)) }
+fn to_slot(s: Ty, t: Ty, x: CExpr) -> CExpr {
+  match t { TB(1) -> if s == TB(1) { x } else { call(TB(0), "float.to_bits", one(x)) }  TB(6) -> if s == TB(6) { x } else { call(TB(0), "float32.to_bits", one(x)) }  TB(2) -> mk(TB(0), KIf(x, number(1), number(0)))  _ -> x }
+}
+fn of_slot(s: Ty, t: Ty, x: CExpr) -> CExpr {
+  match t { TB(1) -> if s == TB(1) { x } else { call(TB(1), "float.of_bits", one(x)) }  TB(6) -> if s == TB(6) { x } else { call(TB(6), "float32.of_bits", one(x)) }  TB(2) -> mk(TB(2), KPrim("Ne", two(x, number(0))))  _ -> x }
+}
+// A pattern that names each number of a value, `$n0`, `$n1` ..; and the value made of
+// expressions for them.
+type LyP { LyP(CPat, Int) }
+type LyPs { LyPs(List(CPat), Int) }
+fn taking(c: LyC, t: Ty, i: Int) -> LyP { if ly_num(t) { LyP(QVar("$n" <> int.to_string(i)), i + 1) } else { match only(c, t) { LyNone -> LyP(QWild, i)  LyT(k, fs) -> match taking_all(c, fs, i) { LyPs(ps, j) -> LyP(QCtor(k, ps), j) } } } }
+fn taking_all(c: LyC, fs: List(Ty), i: Int) -> LyPs { match fs { Nil -> LyPs(Nil, i)  Cons(t, r) -> match taking(c, t, i) { LyP(p, j) -> match taking_all(c, r, j) { LyPs(ps, k) -> LyPs(Cons(p, ps), k) } } } }
+type LyM { LyM(CExpr, List(CExpr)) }
+type LyMs { LyMs(List(CExpr), List(CExpr)) }
+fn made(c: LyC, t: Ty, xs: List(CExpr)) -> LyM {
+  if ly_num(t) { match xs { Cons(x, r) -> LyM(x, r)  Nil -> LyM(number(0), Nil) } } else { match only(c, t) { LyNone -> LyM(number(0), xs)  LyT(k, fs) -> match made_all(c, fs, xs) { LyMs(ys, r) -> LyM(mk(t, KCtor(k, ys)), r) } } }
+}
+fn made_all(c: LyC, fs: List(Ty), xs: List(CExpr)) -> LyMs { match fs { Nil -> LyMs(Nil, xs)  Cons(t, r) -> match made(c, t, xs) { LyM(y, more) -> match made_all(c, r, more) { LyMs(ys, rest) -> LyMs(Cons(y, ys), rest) } } } }
+
+// ---- Operations ----
+
+// `v`'s numbers pushed onto `xs`, or put from `at` on.
+fn pushed(c: LyC, t: Ty, ls: List(Ty), xs: CExpr, v: CExpr) -> CExpr { match taking(c, t, 0) { LyP(p, _) -> mk(ly_ty(xs), KMatch(v, Cons(CArm(p, pushes(ls, 0, xs)), Nil))) } }
+fn pushes(ls: List(Ty), i: Int, xs: CExpr) -> CExpr {
+  match ls { Nil -> xs  Cons(l, r) -> pushes(r, i + 1, call(ly_ty(xs), "array.push", two(xs, to_slot(ly_elem(ly_ty(xs)), l, name(l, "$n" <> int.to_string(i)))))) }
+}
+fn ly_elem(t: Ty) -> Ty { match t { TCon("Array", Cons(e, _)) -> e  _ -> TB(0) } }
+fn puts(ls: List(Ty), i: Int, xs: CExpr) -> CExpr {
+  match ls { Nil -> xs  Cons(l, r) -> puts(r, i + 1, call(ly_ty(xs), "array.set", Cons(xs, two(plus(name(TB(0), "$at"), i), to_slot(ly_elem(ly_ty(xs)), l, name(l, "$n" <> int.to_string(i))))))) }
+}
+fn plus(x: CExpr, i: Int) -> CExpr { if i == 0 { x } else { call(TB(0), "int.wrapping_add", two(x, number(i))) } }
+// The numbers from `$at` on, `by` apart.
+fn reads(ls: List(Ty), i: Int, xs: CExpr, by: Maybe(CExpr)) -> List(CExpr) {
+  match ls { Nil -> Nil  Cons(l, r) -> {
+    let s = ly_elem(ly_ty(xs))
+    let place = match by { No -> plus(name(TB(0), "$at"), i)  Yes(n) -> if i == 0 { name(TB(0), "$at") } else { call(TB(0), "int.wrapping_add", two(name(TB(0), "$at"), call(TB(0), "int.wrapping_mul", two(n, number(i))))) } }
+    Cons(of_slot(s, l, call(s, "$array.raw", two(xs, place))), reads(r, i + 1, xs, by))
+  } }
+}
+fn bound(n: String, v: CExpr, e: CExpr) -> CExpr { mk(ly_ty(e), KLet(n, v, e)) }
+
+fn ly_x(c: LyC, e: CExpr) -> CExpr {
+  match e { CExpr(a, b, t, k) -> match k {
+    KBuiltin(n, xs) -> operation(c, a, b, t, n, xs, ly_xs(c, xs))
+    _ -> CExpr(a, b, ly_t(c, t), match k {
+      KApp(f, xs) -> KApp(ly_x(c, f), ly_xs(c, xs))
+      KCtor(n, xs) -> KCtor(n, ly_xs(c, xs))
+      KPrim(n, xs) -> KPrim(n, ly_xs(c, xs))
+      KLambda(ps, x) -> KLambda(ly_ps(c, ps), ly_x(c, x))
+      KLet(n, v, x) -> KLet(n, ly_x(c, v), ly_x(c, x))
+      KIf(x, y, w) -> KIf(ly_x(c, x), ly_x(c, y), ly_x(c, w))
+      KMatch(x, arms) -> KMatch(ly_x(c, x), ly_arms(c, arms))
+      KHandle(x, m, cs, ret) -> KHandle(ly_x(c, x), m, ly_clauses(c, cs), match ret { No -> No  Yes(CRet(n, r)) -> Yes(CRet(n, ly_x(c, r))) })
+      KResume(v) -> KResume(ly_x(c, v))
+      KPerform(eff, op, ot, xs) -> KPerform(eff, op, ly_t(c, ot), ly_xs(c, xs))
+      _ -> k
+    })
+  } }
+}
+fn ly_xs(c: LyC, xs: List(CExpr)) -> List(CExpr) { match xs { Nil -> Nil  Cons(x, r) -> Cons(ly_x(c, x), ly_xs(c, r)) } }
+fn ly_arms(c: LyC, arms: List(CArm)) -> List(CArm) { match arms { Nil -> Nil  Cons(CArm(p, x), r) -> Cons(CArm(p, ly_x(c, x)), ly_arms(c, r)) } }
+fn ly_clauses(c: LyC, cs: List(CClause)) -> List(CClause) { match cs { Nil -> Nil  Cons(CClause(e, o, ps, x), r) -> Cons(CClause(e, o, ly_ps(c, ps), ly_x(c, x)), ly_clauses(c, r)) } }
+
+// The records an operation is on: of the array it takes, or that it makes.
+fn element(xs: List(CExpr), t: Ty) -> Ty {
+  match xs { Cons(CExpr(_, _, TCon("Array", Cons(e, _)), _), _) -> e  Cons(CExpr(_, _, TCon("Columns", Cons(e, _)), _), _) -> e  _ -> match t { TCon("Array", Cons(e, _)) -> e  TCon("Columns", Cons(e, _)) -> e  _ -> TB(0) } }
+}
+// `was`: what it is given as it was typed; `xs`: the same, done.
+fn operation(c: LyC, a: Int, b: Int, t: Ty, n: String, was: List(CExpr), xs: List(CExpr)) -> CExpr {
+  let columns = string.length(n) > 8 && string.byte_at(n, 0) == 99 && string.slice(n, 0, 8) == "columns."
+  let el = element(was, t)
+  let ls = record_of(c, el)
+  let k = ly_len(ls, 0)
+  let plain = CExpr(a, b, ly_t(c, t), KBuiltin(if columns { "array." <> string.slice(n, 8, string.length(n)) } else { n }, xs))
+  if k == 0 { plain } else {
+    let ty = TCon("Array", Cons(slot(ls), Nil))
+    let arr = name(ty, "$la")
+    let per = fn(x: CExpr) { mk(TB(0), KPrim("Div", two(x, number(k)))) }
+    match xs {
+      Cons(x, Nil) -> if n == "array.length" || n == "columns.length" { per(CExpr(a, b, TB(0), KBuiltin("array.length", one(x)))) } else { plain }
+      Cons(x, Cons(y, Nil)) ->
+        if n == "array.push" { bound("$la", x, pushed(c, el, ls, arr, y)) } else {
+        if n == "array.get" { bound("$la", x, bound("$at", CExpr(a, b, TB(0), KBuiltin("$array.at", Cons(arr, two(y, number(k))))), match made(c, el, reads(ls, 0, arr, No)) { LyM(v, _) -> v })) } else {
+        if n == "columns.get" {
+          bound("$la", x, bound("$li", y, bound("$ln", per(call(TB(0), "array.length", one(arr))), bound("$at", bound("$ok", CExpr(a, b, TB(0), KBuiltin("$array.at", Cons(arr, two(name(TB(0), "$li"), number(k))))), name(TB(0), "$li")),
+            match made(c, el, reads(ls, 0, arr, Yes(name(TB(0), "$ln")))) { LyM(v, _) -> v }))))
+        } else {
+        // The kernels' pass makes `array.build`, knowing that `y` gives a record.
+        if n == "columns.build" { call(ty, "$columns.turn", two(CExpr(a, b, ty, KBuiltin("array.build", xs)), number(k))) } else { CExpr(a, b, if n == "array.build" || n == "gpu.build" { ty } else { ly_t(c, t) }, KBuiltin(n, xs)) } } } }
+      Cons(x, Cons(i, Cons(v, Nil))) -> if n == "array.set" {
+        bound("$la", x, bound("$li", i, match taking(c, el, 0) { LyP(p, _) -> mk(ty, KMatch(v, Cons(CArm(p, bound("$at", CExpr(a, b, TB(0), KBuiltin("$array.at", Cons(arr, two(name(TB(0), "$li"), number(k))))), puts(ls, 0, arr))), Nil))) }))
+      } else { plain }
+      _ -> plain
+    }
+  }
+}
+// For the kernels' pass: a record's numbers pushed onto `xs`.
+pub fn push_record(ts: List(CType), gs: List(CGeneric), t: Ty, xs: CExpr, v: CExpr) -> CExpr { let c = LyC(ts, gs)  pushed(c, t, record_of(c, t), xs, v) }
+pub fn record_size(ts: List(CType), gs: List(CGeneric), t: Ty) -> Int { ly_len(record_of(LyC(ts, gs), t), 0) }
+
+// ---- The program ----
+
+fn ly_ctors(c: LyC, cs: List(CCtor)) -> List(CCtor) { match cs { Nil -> Nil  Cons(CCtor(n, fs), r) -> Cons(CCtor(n, ly_ts(c, fs)), ly_ctors(c, r)) } }
+fn ly_types(c: LyC, ts: List(CType)) -> List(CType) { match ts { Nil -> Nil  Cons(CType(n, cs), r) -> Cons(CType(n, ly_ctors(c, cs)), ly_types(c, r)) } }
+fn ly_generics(c: LyC, gs: List(CGeneric)) -> List(CGeneric) { match gs { Nil -> Nil  Cons(CGeneric(n, k, cs), r) -> Cons(CGeneric(n, k, ly_ctors(c, cs)), ly_generics(c, r)) } }
+fn ly_fns(c: LyC, fs: List(CFn)) -> List(CFn) { match fs { Nil -> Nil  Cons(CFn(n, ps, b), r) -> Cons(CFn(n, ly_ps(c, ps), ly_x(c, b)), ly_fns(c, r)) } }
+
+// Whether there is such an array at all: one is made somewhere, or `columns` is used.
+fn has(c: LyC, e: CExpr) -> Bool {
+  match e { CExpr(_, _, t, k) -> match k {
+    KBuiltin(n, xs) -> (match t { TCon("Columns", _) -> True  TCon("Array", Cons(e1, _)) -> (n == "array.new" || n == "array.build" || n == "gpu.build") && (match record_of(c, e1) { Nil -> False  _ -> True })  _ -> False }) || any_has(c, xs)
+    KApp(f, xs) -> has(c, f) || any_has(c, xs)
+    KCtor(_, xs) -> any_has(c, xs)
+    KPrim(_, xs) -> any_has(c, xs)
+    KPerform(_, _, _, xs) -> any_has(c, xs)
+    KLambda(_, x) -> has(c, x)
+    KLet(_, v, x) -> has(c, v) || has(c, x)
+    KIf(x, y, z) -> has(c, x) || has(c, y) || has(c, z)
+    KMatch(x, arms) -> has(c, x) || arms_have(c, arms)
+    KResume(v) -> has(c, v)
+    KHandle(x, _, cs, r) -> has(c, x) || clauses_have(c, cs) || (match r { No -> False  Yes(CRet(_, z)) -> has(c, z) })
+    _ -> False
+  } }
+}
+fn any_has(c: LyC, xs: List(CExpr)) -> Bool { match xs { Nil -> False  Cons(x, r) -> has(c, x) || any_has(c, r) } }
+fn arms_have(c: LyC, xs: List(CArm)) -> Bool { match xs { Nil -> False  Cons(CArm(_, b), r) -> has(c, b) || arms_have(c, r) } }
+fn clauses_have(c: LyC, xs: List(CClause)) -> Bool { match xs { Nil -> False  Cons(CClause(_, _, _, b), r) -> has(c, b) || clauses_have(c, r) } }
+fn some_fn(c: LyC, fs: List(CFn)) -> Bool { match fs { Nil -> False  Cons(CFn(_, _, b), r) -> has(c, b) || some_fn(c, r) } }
+pub fn run(m: CModule) -> CModule {
+  match m { CModule(ts, gs, fs) -> { let c = LyC(ts, gs)  if some_fn(c, fs) { CModule(ly_types(c, ts), ly_generics(c, gs), ly_fns(c, fs)) } else { m } } }
+}

@@ -1,0 +1,119 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/shaped: elya/tensor and elya/learn with the sizes in the types, so that a mistake
+// with them is found by `elya check` (spec 2026-12-24-elya-shaped). A `Grid(r, c)` has r rows
+// and c columns, a `Stack(p, q, r, c)` is p times q of them. They are tensors and nothing
+// more: the sizes in the types leave nothing in the program.
+//
+// The sizes may be known only as the program runs: `grid(n, 2, t)`, `n` read from a file,
+// is a `Grid(n, 2)`.
+
+import elya/fail
+import elya/learn / {Learn}
+import elya/random
+import elya/tensor
+
+type Grid(r: Int, c: Int) { Grid(Tensor) }
+type Stack(p: Int, q: Int, r: Int, c: Int) { Stack(Tensor) }
+// The same of what is learnt.
+type GridVar(r: Int, c: Int) { GridVar(Var) }
+type StackVar(p: Int, q: Int, r: Int, c: Int) { StackVar(Var) }
+// One whose sizes are found out from it.
+type AnyGrid { AnyGrid(r: Int, c: Int, Grid(r, c)) }
+
+// ---- In and out ----
+
+fn must(t: Tensor, s: Size) -> Tensor { fail.unless(tensor.same_size(tensor.size(t), s), "shaped: a tensor of " <> tensor.size_text(tensor.size(t)) <> " where " <> tensor.size_text(s) <> " is said")  t }
+// A tensor that has this size; one that has not stops the program.
+pub fn grid(r: Int, c: Int, t: Tensor) -> Grid(r, c) { Grid(must(t, tensor.two(r, c))) }
+pub fn stack(p: Int, q: Int, r: Int, c: Int, t: Tensor) -> Stack(p, q, r, c) { Stack(must(t, tensor.four(p, q, r, c))) }
+pub fn any(t: Tensor) -> AnyGrid { match tensor.size(t) { Size(p, q, r, c) -> { fail.unless(p * q == 1, "shaped.any: rows and columns only")  AnyGrid(r, c, Grid(t)) } } }
+pub fn tensor_of(a: Grid(r, c)) -> Tensor { match a { Grid(t) -> t } }
+pub fn stack_tensor(a: Stack(p, q, r, c)) -> Tensor { match a { Stack(t) -> t } }
+
+pub fn matrix(r: Int, c: Int, f: fn(Int, Int) -> Float) -> Grid(r, c) { Grid(tensor.matrix(r, c, f)) }
+pub fn full(r: Int, c: Int, x: Float) -> Grid(r, c) { Grid(tensor.full(tensor.two(r, c), x)) }
+pub fn normal(r: Int, c: Int, s: Seed) -> Grid(r, c) { Grid(tensor.normal(tensor.two(r, c), s)) }
+pub fn rows_of(a: Grid(r, c)) -> Int { match tensor.size(tensor_of(a)) { Size(_, _, r, _) -> r } }
+pub fn cols_of(a: Grid(r, c)) -> Int { match tensor.size(tensor_of(a)) { Size(_, _, _, c) -> c } }
+pub fn get(a: Grid(r, c), row: Int, col: Int) -> Float { tensor.get(tensor_of(a), row, col) }
+pub fn value(a: Grid(1, 1)) -> Float { tensor.value(tensor_of(a)) }
+pub fn to_string(a: Grid(r, c)) -> String { tensor.to_string(tensor_of(a)) }
+
+// ---- Grids ----
+
+fn two(f: fn(Tensor, Tensor) -> Tensor, a: Grid(r, c), b: Grid(r, c)) -> Grid(r, c) { Grid(f(tensor_of(a), tensor_of(b))) }
+pub fn add(a: Grid(r, c), b: Grid(r, c)) -> Grid(r, c) { two(tensor.add, a, b) }
+pub fn sub(a: Grid(r, c), b: Grid(r, c)) -> Grid(r, c) { two(tensor.sub, a, b) }
+pub fn mul(a: Grid(r, c), b: Grid(r, c)) -> Grid(r, c) { two(tensor.mul, a, b) }
+pub fn div(a: Grid(r, c), b: Grid(r, c)) -> Grid(r, c) { two(tensor.div, a, b) }
+// Any of `tensor`'s that works number by number: `each(tensor.relu, a)`.
+pub fn each(f: fn(Tensor) -> Tensor, a: Grid(r, c)) -> Grid(r, c) { let t = tensor_of(a)  Grid(must(f(t), tensor.size(t))) }
+pub fn scale(k: Float, more: Float, a: Grid(r, c)) -> Grid(r, c) { Grid(tensor.scale(k, more, tensor_of(a))) }
+// One row to each row, one column to each column.
+pub fn add_row(a: Grid(r, c), b: Grid(1, c)) -> Grid(r, c) { Grid(tensor.add(tensor_of(a), tensor_of(b))) }
+pub fn add_col(a: Grid(r, c), b: Grid(r, 1)) -> Grid(r, c) { Grid(tensor.add(tensor_of(a), tensor_of(b))) }
+pub fn mul_row(a: Grid(r, c), b: Grid(1, c)) -> Grid(r, c) { Grid(tensor.mul(tensor_of(a), tensor_of(b))) }
+pub fn mul_col(a: Grid(r, c), b: Grid(r, 1)) -> Grid(r, c) { Grid(tensor.mul(tensor_of(a), tensor_of(b))) }
+pub fn dot(a: Grid(r, k), b: Grid(k, c)) -> Grid(r, c) { Grid(tensor.dot(tensor_of(a), tensor_of(b))) }
+pub fn transpose(a: Grid(r, c)) -> Grid(c, r) { Grid(tensor.transpose(tensor_of(a))) }
+pub fn under(a: Grid(r, c), b: Grid(s, c)) -> Grid(r + s, c) { Grid(tensor.under(tensor_of(a), tensor_of(b))) }
+pub fn beside(a: Grid(r, c), b: Grid(r, d)) -> Grid(r, c + d) { transpose(under(transpose(a), transpose(b))) }
+pub fn sum(a: Grid(r, c)) -> Grid(1, 1) { Grid(tensor.sum(tensor_of(a))) }
+pub fn mean(a: Grid(r, c)) -> Grid(1, 1) { Grid(tensor.mean(tensor_of(a))) }
+// Over the rows, one row; over the columns, one column.
+pub fn sum_rows(a: Grid(r, c)) -> Grid(1, c) { Grid(tensor.sum_along(2, tensor_of(a))) }
+pub fn sum_cols(a: Grid(r, c)) -> Grid(r, 1) { Grid(tensor.sum_along(3, tensor_of(a))) }
+pub fn softmax(a: Grid(r, c)) -> Grid(r, c) { Grid(tensor.softmax(tensor_of(a))) }
+pub fn best(a: Grid(r, c)) -> Frozen(Int) { tensor.best(tensor_of(a)) }
+
+// ---- Pictures: how many, colours, rows, columns ----
+
+// Filters of k + 1 by l + 1 leave k rows and l columns fewer.
+pub fn conv(a: Stack(n, q, r + k, c + l), w: Stack(m, q, k + 1, l + 1)) -> Stack(n, m, r, c) { Stack(tensor.conv(stack_tensor(a), stack_tensor(w), 0)) }
+// A row and a column of zeros more on every side.
+pub fn edged(a: Stack(p, q, r, c)) -> Stack(p, q, r + 2, c + 2) { Stack(bordered(stack_tensor(a))) }
+fn bordered(t: Tensor) -> Tensor {
+  match tensor.size(t) { Size(p, q, r, c) -> {
+    let xs = tensor.numbers(t)
+    let w = c + 2
+    let n = (r + 2) * w
+    tensor.build(tensor.four(p, q, r + 2, w), fn(i: Int) {
+      let y = i % n / w - 1
+      let x = i % w - 1
+      if y < 0 || y >= r || x < 0 || x >= c { 0.0 } else { frozen.get(xs, i / n * r * c + y * c + x) }
+    })
+  } }
+}
+pub fn stack_each(f: fn(Tensor) -> Tensor, a: Stack(p, q, r, c)) -> Stack(p, q, r, c) { let t = stack_tensor(a)  Stack(must(f(t), tensor.size(t))) }
+// Every two by two as its mean.
+pub fn halved(a: Stack(p, q, r + r, c + c)) -> Stack(p, q, r, c) { Stack(tensor.pool(2, stack_tensor(a))) }
+
+// ---- Learning ----
+
+pub fn given(a: Grid(r, c)) -> GridVar(r, c) { GridVar(learn.given(tensor_of(a))) }
+pub fn stack_given(a: Stack(p, q, r, c)) -> StackVar(p, q, r, c) { StackVar(learn.given(stack_tensor(a))) }
+// What `learn.slopes` gives, where its size is said.
+pub fn learnt(r: Int, c: Int, v: Var) -> GridVar(r, c) { let _ = must(learn.tensor(v), tensor.two(r, c))  GridVar(v) }
+pub fn stack_learnt(p: Int, q: Int, r: Int, c: Int, v: Var) -> StackVar(p, q, r, c) { let _ = must(learn.tensor(v), tensor.four(p, q, r, c))  StackVar(v) }
+pub fn var_of(a: GridVar(r, c)) -> Var { match a { GridVar(v) -> v } }
+fn stack_var(a: StackVar(p, q, r, c)) -> Var { match a { StackVar(v) -> v } }
+pub fn learn_add(a: GridVar(r, c), b: GridVar(r, c)) / {Learn} -> GridVar(r, c) { GridVar(learn.add(var_of(a), var_of(b))) }
+pub fn learn_sub(a: GridVar(r, c), b: GridVar(r, c)) / {Learn} -> GridVar(r, c) { GridVar(learn.sub(var_of(a), var_of(b))) }
+pub fn learn_mul(a: GridVar(r, c), b: GridVar(r, c)) / {Learn} -> GridVar(r, c) { GridVar(learn.mul(var_of(a), var_of(b))) }
+pub fn learn_dot(a: GridVar(r, k), b: GridVar(k, c)) / {Learn} -> GridVar(r, c) { GridVar(learn.dot(var_of(a), var_of(b))) }
+pub fn learn_transpose(a: GridVar(r, c)) / {Learn} -> GridVar(c, r) { GridVar(learn.transpose(var_of(a))) }
+pub fn layer(x: GridVar(n, k), w: GridVar(k, c), more: GridVar(1, c)) / {Learn} -> GridVar(n, c) { GridVar(learn.layer(var_of(x), var_of(w), var_of(more))) }
+pub fn relu(a: GridVar(r, c)) / {Learn} -> GridVar(r, c) { GridVar(learn.relu(var_of(a))) }
+pub fn tanh(a: GridVar(r, c)) / {Learn} -> GridVar(r, c) { GridVar(learn.tanh(var_of(a))) }
+pub fn sigmoid(a: GridVar(r, c)) / {Learn} -> GridVar(r, c) { GridVar(learn.sigmoid(var_of(a))) }
+pub fn surprise(a: GridVar(r, c), right: Frozen(Int)) / {Learn} -> Var { learn.surprise(var_of(a), right) }
+pub fn error(a: GridVar(r, c), right: Grid(r, c)) / {Learn} -> Var { learn.error(var_of(a), tensor_of(right)) }
+pub fn learn_conv(a: StackVar(n, q, r + k, c + l), w: StackVar(m, q, k + 1, l + 1)) / {Learn} -> StackVar(n, m, r, c) { StackVar(learn.conv(stack_var(a), stack_var(w), 0)) }
+pub fn learn_halved(a: StackVar(p, q, r + r, c + c)) / {Learn} -> StackVar(p, q, r, c) { StackVar(learn.pool(2, stack_var(a))) }
+pub fn stack_relu(a: StackVar(p, q, r, c)) / {Learn} -> StackVar(p, q, r, c) { StackVar(learn.relu(stack_var(a))) }
+// Each picture as a row, `c` numbers long: said, and looked at.
+pub fn flat(c: Int, a: StackVar(p, q, r, s)) / {Learn} -> GridVar(p, c) {
+  let v = stack_var(a)
+  match tensor.size(learn.tensor(v)) { Size(p, q, r, s) -> { fail.unless(q * r * s == c, "shaped.flat: a picture has " <> int.to_string(q * r * s) <> " numbers, not " <> int.to_string(c))  GridVar(learn.reshape(tensor.two(p, c), v)) } }
+}

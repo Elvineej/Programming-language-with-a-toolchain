@@ -116,6 +116,16 @@ test.
 - One copy of the function is compiled for every size, and types leave nothing
   in the program.
 
+## Sizes in a signature are kept apart
+
+```elya
+fn both(a: Vec(r, Int), b: Vec(s, Int)) -> Int { dot(a, b) }   // a type error, here
+```
+
+The signature says that any two sizes will do, and `dot` wants one. Write `r` for both.
+
+[`elya/shaped`](tensors.md) uses all of this for tensors.
+
 ## Not yet
 
 - Subtraction and products of sizes: write `Vec(n + 1, a) -> Vec(n, a)`.

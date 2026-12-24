@@ -54,6 +54,29 @@ match learn.slopes(TensorAnd(w, TensorAnd(b, TensorsEnd)), off_by) {
 A network with two layers of filters learnt handwritten digits (8 by 8 dots) from 1,500 of them and read 294 of 297 others
 rightly, in 40 seconds on two cores.
 
+## `elya/shaped`: sizes the compiler checks
+
+A `Tensor` finds out that its sizes do not fit when the program runs. A `Grid(r, c)` has them in its type:
+
+```elya
+import elya/shaped / {Learn}
+
+let a = shaped.matrix(2, 3, fn(i, j) { float.of_int(i + j) })
+let b = shaped.matrix(3, 4, fn(i, j) { 1.0 })
+shaped.dot(a, b)       // a Grid(2, 4)
+shaped.dot(b, a)       // a type error: expected `3`, found `4`
+
+fn layer(x: Grid(n, 2), w: Grid(2, 8)) -> Grid(n, 8) { shaped.dot(x, w) }
+```
+
+- `Stack(n, colours, r, c)` is for pictures: `shaped.conv` works out the size that is left, and `shaped.halved` wants even ones.
+- `GridVar` and `StackVar` are the same for `learn`: `shaped.learnt(2, 8, w)` says what size `w` is to have, and the
+  network is then checked before the program runs.
+- `shaped.any(t)` is for a tensor read from a file: `match` it with `AnyGrid(r, c, g)`, then `if c == 3 { .. }`.
+- `shaped.tensor_of(g)` gives the tensor back, for what is not in `elya/shaped`.
+
+How sizes in types work is in [Sizes in types](sizes.md).
+
 ## `elya/random`
 
 Chance that is the same each time. A `Seed` is a value, and number `i` of a seed is always the same number:

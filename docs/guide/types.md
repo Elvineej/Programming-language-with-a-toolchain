@@ -588,6 +588,37 @@ Nothing copies it. `array.build(frozen.length(f), fn(i) { frozen.get(f, i) })`
 makes an array of it again. What is in it must be free to copy: an array of
 arrays cannot be frozen as it is.
 
+### Pieces of a shared array
+
+`elya/piece` gives a part of a `Frozen(a)` without copying it:
+
+```elya
+import elya/piece
+
+let row = piece.row(table, 10, 3)              // row 3 of an array that is rows of 10
+let last = piece.after(piece.of(table), 90)    // its last ten
+let odd = piece.every(piece.after(piece.of(table), 1), 2)
+piece.fold(row, 0, fn(sum, x) { sum + x })
+```
+
+`piece.slice(p, from, n)`, `first`, `column` and `backwards` are there too, and a piece of a piece is a piece.
+`piece.get(p, i)` and `piece.length(p)` read it; `piece.copied(p)` makes an array of its own.
+
+### Arrays of records
+
+An array of a small type made only of numbers, such as `type Star { Star(Float, Float, Float) }`, keeps the
+numbers themselves, one star after another: going through it is fast, and changing one makes nothing on the heap. That is for
+types with one constructor and up to eight numbers in all, and needs nothing from you.
+
+When a loop reads one field of very many, keep each field together instead:
+
+```elya
+let stars = columns.build(1000000, fn(i: Int) { star(i) })
+match columns.get(stars, 7) { Star(x, _, _) -> x }
+```
+
+A `Columns(a)` is made once and only read, with `columns.get` and `columns.length`; it is an ordinary value, like a `Frozen(a)`.
+
 ## 8. Buffers and building strings
 
 Concatenating strings repeatedly can copy text that has

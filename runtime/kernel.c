@@ -419,15 +419,16 @@ static void kn_said(int64_t n, int on_card, int64_t used, int64_t began, int mad
 }
 
 /* Whether elements [from, to) were made: after `array`'s own (`how` 0; it has
- * room), or in the place of its own (1). What the kernel reads is in `env`,
+ * room), or in the place of its own (1, only for elements of one number). What the kernel reads is in `env`,
  * held by the program, which allocates nothing meanwhile. */
-int64_t elya_kernel_run(int64_t how, void *array, int64_t from, int64_t to, int64_t w, KnChunk f, int64_t *env,
-                        const char *card) {
+int64_t elya_kernel_run(int64_t how, void *array, int64_t from, int64_t to, int64_t size, int64_t each, KnChunk f,
+                        int64_t *env, const char *card) {
     int64_t *a = (int64_t *)array;
+    int64_t w = size * each; /* an element's bytes: `each` numbers of `size` */
     if (to <= from) {
         return how == 0 && from == 0 && !a[1]; /* `array.build` of none; else the loop's own word on it */
     }
-    if (kn_none() || from < 0 || (how == 0 ? to - from > a[2] - a[1] : to > a[1])) {
+    if (kn_none() || from < 0 || (how == 0 ? to - from > (a[2] - a[1]) / each : to > a[1])) {
         return 0;
     }
     int64_t began = elya_platform_now_us(), used = 0, n = to - from;
@@ -437,7 +438,7 @@ int64_t elya_kernel_run(int64_t how, void *array, int64_t from, int64_t to, int6
     if (how == 1 && !beside) {
         return 0;
     }
-    char *out = (how == 1 ? beside : (char *)&a[3] + a[1] * w) - from * w;
+    char *out = (how == 1 ? beside : (char *)&a[3] + a[1] * size) - from * w;
     int made = card ? kn_on_card(card, n, w, env, out) : -1;
     int on_card = made >= 0;
     if (made < 0) {
@@ -447,7 +448,7 @@ int64_t elya_kernel_run(int64_t how, void *array, int64_t from, int64_t to, int6
     if (made && how == 1) {
         memcpy((char *)&a[3] + from * w, beside, (size_t)(n * w));
     } else if (made) {
-        a[1] += n;
+        a[1] += n * each;
     }
     if (made) {
         free(beside); /* else a thread may still be writing there */

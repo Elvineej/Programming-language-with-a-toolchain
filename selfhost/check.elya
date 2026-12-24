@@ -3417,6 +3417,16 @@ fn frozen_call(s: St, m: String, n: String, args: List(Sp(Expr)), cs: Int, ce: I
     R(ret, record(require_dup(s3, a, Mark("array.freeze", start, end, KElement, 0 - 1, 0 - 1), Nil), cs, ce, want))
   } } }
 }
+// `Columns(a)` (spec 2026-12-24-elya-layouts): a table that is made once and read, each
+// field of its records kept together.
+fn columns_call(s: St, n: String, args: List(Sp(Expr)), cs: Int, ce: Int, start: Int, end: Int, env: List(Entry), amb: Int) -> R(Ty) {
+  match fresh(s) { R(a, s1) -> {
+    let c = TCon("Columns", Cons(a, Nil))
+    let ret = if n == "build" { c } else { if n == "get" { a } else { TB(0) } }
+    let want = TFn(if n == "build" { Cons(TB(0), Cons(TFn(Cons(TB(0), Nil), pure_row(), a), Nil)) } else { if n == "get" { Cons(c, Cons(TB(0), Nil)) } else { Cons(c, Nil) } }, pure_row(), ret)
+    match call_with(record(s1, cs, ce, want), want, args, start, end, env, amb) { R(t, s3) -> match t { TErr -> R(TErr, s3)  _ -> R(ret, require_dup(s3, a, Mark("columns." <> n, start, end, KElement, 0 - 1, 0 - 1), Nil)) } }
+  } }
+}
 // `vector.*` (spec 2026-12-23-elya-vectors), pure: on `Vector(a, n)`;
 // `vector.of` takes the elements, as many as the size.
 fn ty_copies(t: Ty, n: Int) -> List(Ty) { if n == 0 { Nil } else { Cons(t, ty_copies(t, n - 1)) } }
@@ -3563,6 +3573,7 @@ fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: In
       }
       _ -> R(TB(0), diag_l(s, "E0400", "`int.of_size` takes a size of the function's signature by its name, `int.of_size(n)`", start, end, "not a size's name"))
     }
+    Sp(EQualified("columns", n), cs, ce) -> columns_call(s, n, args, cs, ce, start, end, env, amb)
     Sp(EQualified("gpu", "shader"), cs, ce) -> gpu_shader(s, args, cs, ce, start, end, env, amb)
     Sp(EQualified("code", n), cs, ce) -> code_call(s, n, args, cs, ce, start, end, env, amb)
     Sp(EQualified(m, n), cs, ce) -> if (m == "array" || m == "gpu") && n == "build" { array_build(s, args, cs, ce, start, end, env, amb) } else { if m == "array" && n == "update" { array_update(s, args, cs, ce, start, end, env, amb) } else { if m == "array" && n == "freeze" || m == "frozen" { frozen_call(s, m, n, args, cs, ce, start, end, env, amb) } else { if m == "array" && (n == "new" || n == "push" || n == "set" || n == "get" || n == "length") { array_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "region" && (n == "begin" || n == "finish" || n == "pin" || n == "unpin") { arena_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "buffer" && (n == "new" || n == "push" || n == "finish" || n == "length") { buffer_call(s, n, args, cs, ce, start, end, env, amb) } else { match host_signature(m, n) {
@@ -3633,6 +3644,30 @@ fn ordinary(s: St, name: String, cs: Int, ce: Int, args: List(Sp(Expr)), start: 
 // inclusion when it is still a phantom nothing in scope relays, or deferred
 // when it is a group member's row inside a lambda or a handled body, or
 // else relayed.
+// A sum of sizes may be told by a later argument: `r + k` is 6 when another says that
+// `k` is 2. So the sizes are found first, as often as one tells another; what does not
+// fit is said by `unify`, as ever.
+fn any_sum(ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(TCon(n, xs), r) -> n == "$n" || any_sum(xs) || any_sum(r)  Cons(_, r) -> any_sum(r) } }
+fn sums_first(s: St, f: Ty, ts: List(Ty), start: Int, end: Int) -> St {
+  match f { TFn(ps, _, _) -> if any_sum(ps) { told_again(s, ps, ts, start, end, 0) } else { s }  _ -> s }
+}
+fn told_again(s: St, ps: List(Ty), ts: List(Ty), start: Int, end: Int, n: Int) -> St { match tell_all(s, ps, ts, start, end, False) { R(more, s2) -> if more && n < 20 { told_again(s2, ps, ts, start, end, n + 1) } else { s2 } } }
+fn tell_all(s: St, ps: List(Ty), ts: List(Ty), start: Int, end: Int, did: Bool) -> R(Bool) {
+  match ps { Nil -> R(did, s)  Cons(p, pr) -> match ts { Nil -> R(did, s)  Cons(t, tr) -> match tell(s, p, t, start, end) { R(d, s2) -> tell_all(s2, pr, tr, start, end, did || d) } } }
+}
+fn tell(s: St, p: Ty, t: Ty, start: Int, end: Int) -> R(Bool) {
+  match head(s, p) { R(x, s1) -> match head(s1, t) { R(y, s2) ->
+    if is_sum(x) || is_sum(y) {
+      if !is_size(x) || !is_size(y) { R(False, s2) } else {
+        match sz_diff(s2, x, y) { R(d, s3) -> match sz_flex(s3, match d { SzS(_, vs) -> vs }, Nil) { R(may, s4) -> match size_solve(d, may) { SzIs(v, u) -> R(True, bind(s4, v, u, start, end))  _ -> R(False, s4) } } }
+      }
+    } else { match x {
+      TVar(v) -> match y { TCon(n, Nil) -> if is_number(n) { match is_rigid(s2, v) { R(k, s3) -> if k { R(False, s3) } else { R(True, bind(s3, v, y, start, end)) } } } else { R(False, s2) }  _ -> R(False, s2) }
+      TCon(n, xs) -> match y { TCon(m, ys) -> if n == m { tell_all(s2, xs, ys, start, end, False) } else { R(False, s2) }  _ -> R(False, s2) }
+      _ -> R(False, s2)
+    } }
+  } }
+}
 fn call_with(s: St, f: Ty, args: List(Sp(Expr)), start: Int, end: Int, env: List(Entry), amb: Int) -> R(Ty) {
   match args_for(s, f, args, env, amb) {
     // Its error is said: no other of the same call.
@@ -3640,7 +3675,7 @@ fn call_with(s: St, f: Ty, args: List(Sp(Expr)), start: Int, end: Int, env: List
     R(ts, s2) -> match fresh(s2) {
       R(result, s3) -> match fresh_phantom(s3) {
         R(cr, s4) -> {
-          let s5 = unify(s4, f, TFn(ts, ropen(cr), result), start, end)
+          let s5 = unify(sums_first(s4, f, ts, start, end), f, TFn(ts, ropen(cr), result), start, end)
           match resolve_row(s5, ropen(cr)) {
             R(Row(ls, t), s6a) -> match hold_point(s6a, start, end, Row(ls, t)) { s6 -> match t {
               ROpen(v) -> match call_open(s6, v, amb, start, end) {
@@ -5679,7 +5714,7 @@ fn infer_module(m: Module, size: Int) -> Ran {
       let af0 = Af(affine.facts(m, size), Nil, Nil, Nil, Nil, Nil, Cons("Buffer", Cons("Array", linear_names(decls, Nil))))
       let fns = fn_infos(decls, Nil)
       let order = tarjan(all_edges(name_ix(fns, 0, NLeaf), fns, Nil), len(fns))
-      let known = Cons(Arity("Vector", 2), Cons(Arity("Array", 1), Cons(Arity("Frozen", 1), known_types(decls, Cons(Arity("Code", 1), Nil)))))
+      let known = Cons(Arity("Vector", 2), Cons(Arity("Array", 1), Cons(Arity("Frozen", 1), Cons(Arity("Columns", 1), known_types(decls, Cons(Arity("Code", 1), Nil))))))
       let st0 = St(array.new(), array.new(), 0, Nil, Nil, Ctx(Nil, known, Nil, Nil, Nil, decl_kinds(decls)), Rows(array.new(), array.new(), array.new(), Pend(Nil, Nil, 0, 0)), Gx(Nil, Nil, Nil, Nil, Nil, Nil, Nil), Eqs(Nil, Nil, Nil), Hx(Nil, Nil, 0, Nil, Nil, Nil, Nil, Gn(0, Nil, Nil), af0))
       let st1 = set_hx(st0, Hx(Nil, Nil, 0, Nil, effect_names(decls, Nil), Nil, multi_names(decls, Nil), Gn(0, Nil, Nil), af0))
       let declared = match type_decls(st1, decls, Nil) { R(env0, s0) -> R(env0, effect_decls(s0, decls)) }
@@ -6871,7 +6906,7 @@ fn gd_ctor(s: St, cname: String, res: Sp(TypeAnn), fields: List(Sp(TypeAnn)), re
     let s1 = add_ctor(s, cname, len(fields))
     let bad = match res { Sp(TypeAnn(n, args, _), ra, rb) ->
       if n != decl { GBad(ra, rb, "`" <> cname <> "` is a constructor of `" <> packed_name(decl) <> "`, and this is another type", "a `" <> packed_name(decl) <> "` here") } else {
-      if vars == Nil { GBad(ra, rb, "`" <> packed_name(decl) <> "` has no parameters, so there is nothing to say", "leave this out") } else {
+      if vars == Nil && sized == Nil { GBad(ra, rb, "`" <> packed_name(decl) <> "` has no parameters, so there is nothing to say", "leave this out") } else {
       if rvs != Nil { GBad(ra, rb, "`" <> packed_name(decl) <> "` has a row parameter, so its constructors cannot say their type", "leave this out") } else {
         match gd_stray(fields, own) { No -> match gd_untold(own, gd_names(sized, gd_told(Cons(res, Nil), Nil))) { "" -> GFine  n -> GBad(ra, rb, "`" <> n <> "` cannot be told from the type `" <> cname <> "` makes", "of a sum, one name can be told: the others must stand elsewhere in the type too") }  Yes(Sp(n, x, y)) -> GBad(x, y, "`" <> n <> "` is not in the type `" <> cname <> "` makes", "the type after `->` must name it, or what the constructor holds could not be known") }
       } } }
@@ -6977,9 +7012,12 @@ fn gd_stmts(xs: List(Sp(Stmt)), env: List(Entry)) -> Bool {
 // stay the group's, so no effect is lost). `-1` marks the scheme, whose uses
 // are looked at again once the group is done (`gd_again`).
 fn gd_scheme(s: St, params: List(Sp(Param)), ret: Maybe(Sp(TypeAnn)), body: Sp(Block), ft: Ty, env: List(Entry)) -> R(Scheme) {
-  if gd_on(env) && (match ret { No -> False  _ -> True }) && gd_written(params) && (match body { Sp(b, _, _) -> gd_block(b, env) }) {
+  let whole = (match ret { No -> False  _ -> True }) && gd_written(params)
+  // So has one whose signature has sizes: two that it does not say are the same may
+  // not be made so by its body (spec 2026-12-24-elya-shaped Z3).
+  match if whole { get_kinds(s) } else { R(Nil, s) } { R(kd, s) -> if whole && (gd_on(env) && (match body { Sp(b, _, _) -> gd_block(b, env) }) || (match dep_sizes(kd, params, ret, Nil) { Nil -> False  _ -> True })) {
     match ann_vars(s) { R(vs, s2) -> match gd_ids(s2, vs, Nil) { R(ids, s3) -> match ids { Nil -> R(Scheme(Nil, Nil, ft), s3)  _ -> match resolve(gd_make_rigid(s3, ids), ft) { R(rt, s4) -> R(Scheme(ids, Cons(0 - 1, Nil), rt), s4) } } } }
-  } else { R(Scheme(Nil, Nil, ft), s) }
+  } else { R(Scheme(Nil, Nil, ft), s) } }
 }
 fn gd_written(ps: List(Sp(Param))) -> Bool { match ps { Nil -> True  Cons(Sp(Param(_, No, _), _, _), _) -> False  Cons(_, rest) -> gd_written(rest) } }
 fn gd_ids(s: St, vs: List(Named), acc: List(Int)) -> R(List(Int)) {
