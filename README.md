@@ -13,7 +13,9 @@ previous release's compiler; nothing else is needed but clang.
 The language is grown in reviewed vertical slices: brainstorm → spec → plan →
 implement. Design specs and implementation plans live under
 `docs/superpowers/specs/` and `docs/superpowers/plans/`; the
-[guide](docs/guide/) explains the language. This picture is an Elya
+[guide](docs/guide/README.md) explains the language and its libraries: numbers of
+every kind, matrices and tensors, learning from data, drawing, windows, shaders and
+physics, notebooks, Python, and work on many computers. This picture is an Elya
 program's, drawn with its own library ([drawing](docs/guide/drawing.md)):
 
 ![Five shapes on a floor](docs/guide/drawing.png)

@@ -56,7 +56,7 @@ pub fn main() / {IO} -> Unit {
 `elya check hello.elya` looks for mistakes without running the program, and
 `elya build hello.elya` makes a program you can run on its own.
 
-## 3. Five things to try
+## 3. Six things to try
 
 **Your own types.** Save this as `shapes.elya`. It prints `12.56636` and
 `12.0`.
@@ -108,8 +108,15 @@ pub fn main() / {IO} -> Unit {
 }
 ```
 
+**Something larger.** Download the repository's
+[`examples/`](../examples/) and run one: `elya run 13_window.elya` opens a
+window you can turn with the mouse and keys, `15_blocks.elya` is a wall to knock
+over (space throws a ball), and `19_shader.elya` flies over hills. Or
+`elya notebook first.md` opens a page in your browser with code that runs as
+you write it.
+
 **Something of your own.** A guessing game, a to-do list, a puzzle: anything
-small. The [guide](guide/) has a page for each part of the language, and
+small. The [guide](guide/README.md) has a page for each part of the language, and
 [`examples/`](../examples/) has whole programs. This is the most useful test.
 
 ## 4. Tell us what happened
