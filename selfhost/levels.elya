@@ -1,0 +1,52 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Which names are known when (spec 2026-12-24-elya-stages S2). What is in
+// `code.of(..)` runs one stage later than what is around it, what is in
+// `code.splice(..)` one earlier; a name is of the stage it is bound in. One
+// of an earlier stage can be used later, not one of a later stage earlier.
+import parse / {IO}
+
+type LvB { LvB(String, Int) }
+fn lv_bind(ns: List(String), l: Int, env: List(LvB)) -> List(LvB) { match ns { Nil -> env  Cons(n, r) -> lv_bind(r, l, Cons(LvB(n, l), env)) } }
+fn lv_at(env: List(LvB), n: String) -> Maybe(Int) { match env { Nil -> No  Cons(LvB(m, l), r) -> if m == n { Yes(l) } else { lv_at(r, n) } } }
+fn lv_pat(p: Sp(Pattern), acc: List(String)) -> List(String) { match p { Sp(PVar(n), _, _) -> Cons(n, acc)  Sp(PCtor(_, ps), _, _) -> lv_pats(ps, acc)  _ -> acc } }
+fn lv_pats(ps: List(Sp(Pattern)), acc: List(String)) -> List(String) { match ps { Nil -> acc  Cons(p, r) -> lv_pats(r, lv_pat(p, acc)) } }
+fn lv_params(ps: List(Sp(Param)), acc: List(String)) -> List(String) { match ps { Nil -> acc  Cons(Sp(Param(n, _, _), _, _), r) -> lv_params(r, Cons(n, acc)) } }
+fn lv_diag(a: Int, b: Int, what: String, here: String, help: String) -> ParseDiag { ParseDiag("E0449", a, b, what, PLab(a, b, here, PHelp(help, PXEnd))) }
+
+// The body of a function, whose parameters are `ps`.
+pub fn of_fn(ps: List(Sp(Param)), body: Block, ds: List(ParseDiag)) -> List(ParseDiag) { lv_block(body, 0, lv_bind(lv_params(ps, Nil), 0, Nil), ds) }
+fn lv_block(b: Block, l: Int, env: List(LvB), ds: List(ParseDiag)) -> List(ParseDiag) { match b { Block(ss, tail) -> lv_stmts(ss, tail, l, env, ds) } }
+fn lv_stmts(ss: List(Sp(Stmt)), tail: Maybe(Sp(Expr)), l: Int, env: List(LvB), ds: List(ParseDiag)) -> List(ParseDiag) {
+  match ss {
+    Nil -> match tail { No -> ds  Yes(t) -> lv(t, l, env, ds) }
+    Cons(Sp(SLet(n, _, v), _, _), r) -> lv_stmts(r, tail, l, Cons(LvB(n, l), env), lv(v, l, env, ds))
+    Cons(Sp(SExpr(e), _, _), r) -> lv_stmts(r, tail, l, env, lv(e, l, env, ds))
+  }
+}
+fn lv_all(xs: List(Sp(Expr)), l: Int, env: List(LvB), ds: List(ParseDiag)) -> List(ParseDiag) { match xs { Nil -> ds  Cons(x, r) -> lv_all(r, l, env, lv(x, l, env, ds)) } }
+fn lv(e: Sp(Expr), l: Int, env: List(LvB), ds: List(ParseDiag)) -> List(ParseDiag) {
+  match e {
+    Sp(EVar(n), a, b) -> match lv_at(env, n) {
+      Yes(k) -> if k <= l { ds } else { Cons(lv_diag(a, b, "`" <> n <> "` is not known yet here", "used while the code that has it is being made", "what is in `code.splice(..)` runs while compiling: `" <> n <> "` is only there as code, `code.of(" <> n <> ")`"), ds) }
+      No -> ds
+    }
+    Sp(ECall(Sp(EQualified("code", "of"), a, b), args), _, _) -> if l >= 1 { Cons(lv_diag(a, b, "`code.of` in `code.of`", "code that makes code", "use a function that gives the inner code, and `code.splice` it"), ds) } else { lv_all(args, l + 1, env, ds) }
+    Sp(ECall(Sp(EQualified("code", "splice"), a, b), args), _, _) -> if l <= 0 - 1 { Cons(lv_diag(a, b, "`code.splice` in `code.splice`", "this already runs while compiling", "put the inner code in a `let`, or give it to a function"), ds) } else { lv_all(args, l - 1, env, ds) }
+    Sp(ECall(f, args), _, _) -> lv_all(args, l, env, lv(f, l, env, ds))
+    Sp(EUnary(_, x), _, _) -> lv(x, l, env, ds)
+    Sp(EBinary(_, x, y), _, _) -> lv(y, l, env, lv(x, l, env, ds))
+    Sp(EIf(c, Sp(t, _, _), Sp(f, _, _)), _, _) -> lv_block(f, l, env, lv_block(t, l, env, lv(c, l, env, ds)))
+    Sp(EBlock(b), _, _) -> lv_block(b, l, env, ds)
+    Sp(EHandle(x, Handler(_, _, cs, ret)), _, _) -> {
+      let ds2 = match ret { No -> ds  Yes(ReturnClause(n, rb)) -> lv(rb, l, Cons(LvB(n, l), env), ds) }
+      lv_clauses(cs, l, env, lv(x, l, env, ds2))
+    }
+    Sp(EResume(x), _, _) -> lv(x, l, env, ds)
+    Sp(EMatch(s, arms), _, _) -> lv_arms(arms, l, env, lv(s, l, env, ds))
+    Sp(ELambda(ps, Sp(b, _, _)), _, _) -> lv_block(b, l, lv_bind(lv_params(ps, Nil), l, env), ds)
+    _ -> ds
+  }
+}
+fn lv_arms(xs: List(Sp(MatchArm)), l: Int, env: List(LvB), ds: List(ParseDiag)) -> List(ParseDiag) { match xs { Nil -> ds  Cons(Sp(MatchArm(p, b), _, _), r) -> lv_arms(r, l, env, lv(b, l, lv_bind(lv_pat(p, Nil), l, env), ds)) } }
+fn lv_clauses(xs: List(Sp(OpClause)), l: Int, env: List(LvB), ds: List(ParseDiag)) -> List(ParseDiag) { match xs { Nil -> ds  Cons(Sp(OpClause(_, _, ps, b), _, _), r) -> lv_clauses(r, l, env, lv(b, l, lv_bind(lv_params(ps, Nil), l, env), ds)) } }

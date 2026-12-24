@@ -1,0 +1,2 @@
+type Code(a) { Mine(a) }
+pub fn main() { match Mine(3) { Mine(n) -> io.println(int.to_string(n)) } }

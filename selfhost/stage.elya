@@ -1,0 +1,266 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Stages (spec 2026-12-24-elya-stages): `code.of(e)` is `e` as code, not run;
+// `code.splice(c)` puts code where it is. Outside a `code.of`, the `c` of a
+// `code.splice` is run here, while compiling, on Core after monomorphization;
+// the code it gives takes its place. What is left has no `Code` in it, and is
+// compiled like any other program.
+import parse / {IO}
+import check / {IO}
+import core / {IO}
+import names / {IO}
+
+type Staged { NotStaged(String), Staged(CModule) }
+
+// A value while compiling. `SgName`: a name of the code being made, or of the
+// function it goes in; `SgCode`: code.
+type SgV { SgInt(Int), SgFloat(Int), SgBool(Bool), SgStr(String), SgUnit, SgCtor(String, List(SgV)), SgFun(List(CParam), CExpr, List(SgB)), SgGlobal(String), SgCode(CExpr), SgName(String) }
+type SgB { SgB(String, SgV) }
+// Steps left, a number for new names, what went wrong.
+type SgS { SgS(Int, Int, String) }
+type SgR { SgR(SgV, SgS) }
+type SgRs { SgRs(List(SgV), SgS) }
+type SgQ { SgQ(CExpr, SgS) }
+type SgQs { SgQs(List(CExpr), SgS) }
+type SgX { SgX(List(CType), List(CGeneric), Names2(CFn)) }
+
+fn sg_rev(xs: List(a), acc: List(a)) -> List(a) { match xs { Nil -> acc  Cons(x, r) -> sg_rev(r, Cons(x, acc)) } }
+fn sg_ty(e: CExpr) -> Ty { match e { CExpr(_, _, t, _) -> t } }
+fn sg_get(env: List(SgB), n: String) -> Maybe(SgV) { match env { Nil -> No  Cons(SgB(m, v), r) -> if m == n { Yes(v) } else { sg_get(r, n) } } }
+fn fail(s: SgS, w: String) -> SgS { match s { SgS(f, n, e) -> SgS(f, n, if e == "" { w } else { e }) } }
+fn failed(s: SgS) -> Bool { match s { SgS(_, _, e) -> e != "" } }
+fn bad(s: SgS, w: String) -> SgR { SgR(SgUnit, fail(s, w)) }
+fn spent(s: SgS) -> SgS { match s { SgS(f, n, e) -> if f <= 0 { SgS(0, n, if e == "" { "`code.splice`: making the code took more than 100 million steps" } else { e }) } else { SgS(f - 1, n, e) } } }
+
+// ---- Types with code in them -------------------------------------------------------
+
+fn has_code(t: Ty) -> Bool { match t { TCon(n, args) -> n == "Code" || any_code(args)  TFn(ps, _, r) -> any_code(ps) || has_code(r)  _ -> False } }
+fn any_code(ts: List(Ty)) -> Bool { match ts { Nil -> False  Cons(t, r) -> has_code(t) || any_code(r) } }
+fn params_code(ps: List(CParam)) -> Bool { match ps { Nil -> False  Cons(CParam(_, t), r) -> has_code(t) || params_code(r) } }
+fn field_types(x: SgX, t: Ty, k: String) -> List(Ty) {
+  match x { SgX(ts, gs, _) -> match t { TCon(n, args) -> match sg_ground(ts, n, k) { Yes(fs) -> fs  No -> sg_generic(gs, n, args, k) }  _ -> Nil } }
+}
+fn sg_ctor(cs: List(CCtor), k: String) -> Maybe(List(Ty)) { match cs { Nil -> No  Cons(CCtor(m, fs), r) -> if m == k { Yes(fs) } else { sg_ctor(r, k) } } }
+fn sg_ground(ts: List(CType), n: String, k: String) -> Maybe(List(Ty)) { match ts { Nil -> No  Cons(CType(m, cs), r) -> if m == n { sg_ctor(cs, k) } else { sg_ground(r, n, k) } } }
+fn sg_generic(gs: List(CGeneric), n: String, args: List(Ty), k: String) -> List(Ty) {
+  match gs { Nil -> Nil  Cons(CGeneric(m, _, cs), r) -> if m != n { sg_generic(r, n, args, k) } else { match sg_ctor(cs, k) { No -> Nil  Yes(fs) -> match core.ctor_at(args, fs) { CNever -> Nil  CFields(us) -> us } } } }
+}
+
+// ---- A value put in code ----------------------------------------------------------------
+
+fn lifted(x: SgX, a: Int, b: Int, t: Ty, v: SgV, s: SgS) -> SgQ {
+  match v {
+    SgInt(n) -> SgQ(CExpr(a, b, t, KLit(LInt(n))), s)
+    SgFloat(n) -> SgQ(CExpr(a, b, t, KLit(LFloat(n))), s)
+    SgBool(n) -> SgQ(CExpr(a, b, t, KLit(LBool(n))), s)
+    SgStr(n) -> SgQ(CExpr(a, b, t, KLit(LStr(n))), s)
+    SgUnit -> SgQ(CExpr(a, b, t, KLit(LUnit)), s)
+    SgCtor(k, vs) -> match lifted_all(x, a, b, field_types(x, t, k), vs, s) { SgQs(xs, s1) -> SgQ(CExpr(a, b, t, KCtor(k, xs)), s1) }
+    SgGlobal(f) -> SgQ(CExpr(a, b, t, KVar(f)), s)
+    SgName(n) -> SgQ(CExpr(a, b, t, KVar(n)), s)
+    SgFun(_, _, _) -> SgQ(CExpr(a, b, t, KLit(LUnit)), fail(s, "`code.of`: a function made while compiling cannot be put in code: write it there, or give the function's name"))
+    SgCode(_) -> SgQ(CExpr(a, b, t, KLit(LUnit)), fail(s, "`code.of`: code used in code without `code.splice`"))
+  }
+}
+fn lifted_all(x: SgX, a: Int, b: Int, ts: List(Ty), vs: List(SgV), s: SgS) -> SgQs {
+  match vs { Nil -> SgQs(Nil, s)  Cons(v, r) -> match lifted(x, a, b, match ts { Cons(t, _) -> t  Nil -> TB(4) }, v, s) { SgQ(e, s1) -> match lifted_all(x, a, b, match ts { Cons(_, m) -> m  Nil -> Nil }, r, s1) { SgQs(es, s2) -> SgQs(Cons(e, es), s2) } } }
+}
+
+// ---- Making code: `e` with its splices run, its own names new --------------------------------
+
+type SgN { SgN(String, SgS) }
+fn new_name(n: String, s: SgS) -> SgN { match s { SgS(f, k, e) -> SgN("sg$" <> int.to_string(k) <> "$" <> n, SgS(f, k + 1, e)) } }
+type SgPs { SgPs(List(CParam), List(SgB), SgS) }
+fn new_params(ps: List(CParam), env: List(SgB), s: SgS) -> SgPs {
+  match ps { Nil -> SgPs(Nil, env, s)  Cons(CParam(n, t), r) -> match new_name(n, s) { SgN(m, s1) -> match new_params(r, Cons(SgB(n, SgName(m)), env), s1) { SgPs(qs, env2, s2) -> SgPs(Cons(CParam(m, t), qs), env2, s2) } } }
+}
+type SgP { SgP(CPat, List(SgB), SgS) }
+type SgPl { SgPl(List(CPat), List(SgB), SgS) }
+fn new_pat(p: CPat, env: List(SgB), s: SgS) -> SgP {
+  match p {
+    QVar(n) -> match new_name(n, s) { SgN(m, s1) -> SgP(QVar(m), Cons(SgB(n, SgName(m)), env), s1) }
+    QCtor(k, ps) -> match new_pats(ps, env, s) { SgPl(qs, env2, s1) -> SgP(QCtor(k, qs), env2, s1) }
+    QGadt(t, u, q) -> match new_pat(q, env, s) { SgP(q2, env2, s1) -> SgP(QGadt(t, u, q2), env2, s1) }
+    _ -> SgP(p, env, s)
+  }
+}
+fn new_pats(ps: List(CPat), env: List(SgB), s: SgS) -> SgPl { match ps { Nil -> SgPl(Nil, env, s)  Cons(p, r) -> match new_pat(p, env, s) { SgP(q, env2, s1) -> match new_pats(r, env2, s1) { SgPl(qs, env3, s2) -> SgPl(Cons(q, qs), env3, s2) } } } }
+
+fn made(x: SgX, env: List(SgB), e: CExpr, s: SgS) -> SgQ {
+  if failed(s) { SgQ(e, s) } else {
+  match e { CExpr(a, b, t, k) -> match k {
+    KLit(_) -> SgQ(e, s)
+    KVar(n) -> match sg_get(env, n) { No -> SgQ(e, s)  Yes(v) -> lifted(x, a, b, t, v, s) }
+    KBuiltin("code.splice", Cons(c, _)) -> match ev(x, env, c, s) { SgR(v, s1) -> match v { SgCode(y) -> SgQ(y, s1)  _ -> SgQ(e, fail(s1, "`code.splice`: no code was made")) } }
+    KBuiltin("code.of", _) -> SgQ(e, fail(s, "`code.of` in `code.of`"))
+    KBuiltin(n, xs) -> match made_all(x, env, xs, s) { SgQs(ys, s1) -> SgQ(CExpr(a, b, t, KBuiltin(n, ys)), s1) }
+    KApp(f, xs) -> match made(x, env, f, s) { SgQ(g, s1) -> match made_all(x, env, xs, s1) { SgQs(ys, s2) -> SgQ(CExpr(a, b, t, KApp(g, ys)), s2) } }
+    KCtor(n, xs) -> match made_all(x, env, xs, s) { SgQs(ys, s1) -> SgQ(CExpr(a, b, t, KCtor(n, ys)), s1) }
+    KPrim(n, xs) -> match made_all(x, env, xs, s) { SgQs(ys, s1) -> SgQ(CExpr(a, b, t, KPrim(n, ys)), s1) }
+    KLambda(ps, y) -> match new_params(ps, env, s) { SgPs(qs, env2, s1) -> match made(x, env2, y, s1) { SgQ(z, s2) -> SgQ(CExpr(a, b, t, KLambda(qs, z)), s2) } }
+    KLet(n, v, y) -> match made(x, env, v, s) { SgQ(w, s1) -> match new_name(n, s1) { SgN(m, s2) -> match made(x, Cons(SgB(n, SgName(m)), env), y, s2) { SgQ(z, s3) -> SgQ(CExpr(a, b, t, KLet(m, w, z)), s3) } } }
+    KIf(c, y, z) -> match made_all(x, env, Cons(c, Cons(y, Cons(z, Nil))), s) { SgQs(Cons(c1, Cons(y1, Cons(z1, _))), s1) -> SgQ(CExpr(a, b, t, KIf(c1, y1, z1)), s1)  SgQs(_, s1) -> SgQ(e, s1) }
+    KMatch(sc, arms) -> match made(x, env, sc, s) { SgQ(sc1, s1) -> match made_arms(x, env, arms, s1) { SgAs(as2, s2) -> SgQ(CExpr(a, b, t, KMatch(sc1, as2)), s2) } }
+    _ -> SgQ(e, fail(s, "`code.of`: an effect performed or handled in code: put it in a function, and call that"))
+  } } }
+}
+fn made_all(x: SgX, env: List(SgB), es: List(CExpr), s: SgS) -> SgQs { match es { Nil -> SgQs(Nil, s)  Cons(e, r) -> match made(x, env, e, s) { SgQ(y, s1) -> match made_all(x, env, r, s1) { SgQs(ys, s2) -> SgQs(Cons(y, ys), s2) } } } }
+type SgAs { SgAs(List(CArm), SgS) }
+fn made_arms(x: SgX, env: List(SgB), arms: List(CArm), s: SgS) -> SgAs {
+  match arms { Nil -> SgAs(Nil, s)  Cons(CArm(p, b), r) -> match new_pat(p, env, s) { SgP(q, env2, s1) -> match made(x, env2, b, s1) { SgQ(c, s2) -> match made_arms(x, env, r, s2) { SgAs(as2, s3) -> SgAs(Cons(CArm(q, c), as2), s3) } } } }
+}
+
+// ---- Running while compiling ---------------------------------------------------------------------
+
+fn ev_all(x: SgX, env: List(SgB), es: List(CExpr), s: SgS) -> SgRs { match es { Nil -> SgRs(Nil, s)  Cons(e, r) -> match ev(x, env, e, s) { SgR(v, s1) -> match ev_all(x, env, r, s1) { SgRs(vs, s2) -> SgRs(Cons(v, vs), s2) } } } }
+fn ev(x: SgX, env: List(SgB), e: CExpr, s0: SgS) -> SgR {
+  let s = spent(s0)
+  if failed(s) { SgR(SgUnit, s) } else {
+  match e { CExpr(_, _, t, k) -> match k {
+    KLit(l) -> SgR(match l { LInt(n) -> SgInt(n)  LBool(b) -> SgBool(b)  LStr(v) -> SgStr(v)  LUnit -> SgUnit  LNegZero -> SgFloat(0 - 9223372036854775807 - 1)  LFloat(n) -> SgFloat(n) }, s)
+    KVar(n) -> match sg_get(env, n) { Yes(v) -> match v { SgName(_) -> bad(s, "`code.splice`: `" <> n <> "` is not known while compiling")  _ -> SgR(v, s) }  No -> match x { SgX(_, _, fs) -> if names.has(fs, n) { SgR(SgGlobal(n), s) } else { bad(s, "`code.splice`: `" <> n <> "` is not known while compiling") } } }
+    KBuiltin("code.of", Cons(CExpr(_, _, _, KLambda(_, y)), _)) -> match made(x, env, y, s) { SgQ(c, s1) -> SgR(SgCode(c), s1) }
+    KBuiltin("code.splice", _) -> bad(s, "`code.splice` in `code.splice`")
+    KBuiltin(n, xs) -> match ev_all(x, env, xs, s) { SgRs(vs, s1) -> if failed(s1) { SgR(SgUnit, s1) } else { built(n, vs, s1) } }
+    KPrim(o, xs) -> match ev_all(x, env, xs, s) { SgRs(Cons(a, Cons(b, _)), s1) -> if failed(s1) { SgR(SgUnit, s1) } else { prim(o, a, b, s1) }  SgRs(_, s1) -> bad(s1, "an operator") }
+    KCtor(n, xs) -> match t { TFn(_, _, _) -> bad(s, "`code.splice`: a constructor as a function")  _ -> match ev_all(x, env, xs, s) { SgRs(vs, s1) -> SgR(SgCtor(n, vs), s1) } }
+    KLambda(ps, b) -> SgR(SgFun(ps, b, env), s)
+    KLet(n, v, b) -> match ev(x, env, v, s) { SgR(w, s1) -> ev(x, Cons(SgB(n, w), env), b, s1) }
+    KIf(c, a, b) -> match ev(x, env, c, s) { SgR(w, s1) -> match w { SgBool(True) -> ev(x, env, a, s1)  SgBool(False) -> ev(x, env, b, s1)  _ -> bad(s1, "an `if`") } }
+    KMatch(sc, arms) -> match ev(x, env, sc, s) { SgR(v, s1) -> if failed(s1) { SgR(SgUnit, s1) } else { ev_arms(x, env, v, arms, s1) } }
+    KApp(f, xs) -> match ev(x, env, f, s) { SgR(g, s1) -> match ev_all(x, env, xs, s1) { SgRs(vs, s2) -> if failed(s2) { SgR(SgUnit, s2) } else { match g {
+      SgFun(ps, b, there) -> ev(x, sg_bind(ps, vs, there), b, s2)
+      SgGlobal(n) -> match x { SgX(_, _, fs) -> match names.get(fs, n) { Yes(CFn(_, ps, b)) -> ev(x, sg_bind(ps, vs, Nil), b, s2)  No -> bad(s2, "a function not known") } }
+      _ -> bad(s2, "a call of something that is no function")
+    } } } }
+    _ -> bad(s, "`code.splice`: an effect while compiling")
+  } } }
+}
+fn sg_bind(ps: List(CParam), vs: List(SgV), env: List(SgB)) -> List(SgB) { match ps { Nil -> env  Cons(CParam(n, _), r) -> match vs { Nil -> env  Cons(v, more) -> sg_bind(r, more, Cons(SgB(n, v), env)) } } }
+type SgM { SgNoM, SgM(List(SgB)) }
+fn fits(p: CPat, v: SgV, env: List(SgB)) -> SgM {
+  match p {
+    QGadt(_, _, q) -> fits(q, v, env)
+    QWild -> SgM(env)
+    QVar(n) -> SgM(Cons(SgB(n, v), env))
+    QLit(l) -> if (match l { LInt(n) -> v == SgInt(n)  LBool(b) -> v == SgBool(b)  LStr(t) -> v == SgStr(t)  LUnit -> True  _ -> False }) { SgM(env) } else { SgNoM }
+    QCtor(k, ps) -> match v { SgCtor(j, vs) -> if j == k { fits_all(ps, vs, env) } else { SgNoM }  _ -> SgNoM }
+  }
+}
+fn fits_all(ps: List(CPat), vs: List(SgV), env: List(SgB)) -> SgM { match ps { Nil -> SgM(env)  Cons(p, r) -> match vs { Nil -> SgNoM  Cons(v, more) -> match fits(p, v, env) { SgNoM -> SgNoM  SgM(env2) -> fits_all(r, more, env2) } } } }
+fn ev_arms(x: SgX, env: List(SgB), v: SgV, arms: List(CArm), s: SgS) -> SgR { match arms { Nil -> bad(s, "`code.splice`: no arm matched")  Cons(CArm(p, b), r) -> match fits(p, v, env) { SgM(env2) -> ev(x, env2, b, s)  SgNoM -> ev_arms(x, env, v, r, s) } } }
+
+// Int's operations stop the build where they would stop the program.
+fn over(s: SgS) -> SgR { bad(s, "`code.splice`: integer overflow while compiling") }
+fn sg_add(a: Int, b: Int, s: SgS) -> SgR { let r = int.wrapping_add(a, b)  if int.and(int.xor(a, r), int.xor(b, r)) < 0 { over(s) } else { SgR(SgInt(r), s) } }
+fn sg_sub(a: Int, b: Int, s: SgS) -> SgR { let r = int.wrapping_sub(a, b)  if int.and(int.xor(a, b), int.xor(a, r)) < 0 { over(s) } else { SgR(SgInt(r), s) } }
+fn least_int() -> Int { 0 - 9223372036854775807 - 1 }
+fn sg_mul(a: Int, b: Int, s: SgS) -> SgR { let r = int.wrapping_mul(a, b)  if a != 0 && (a == 0 - 1 && b == least_int() || b == 0 - 1 && a == least_int() || b != 0 - 1 && a != 0 - 1 && r / a != b) { over(s) } else { SgR(SgInt(r), s) } }
+fn data_only(v: SgV) -> Bool { match v { SgFun(_, _, _) -> False  SgGlobal(_) -> False  SgCode(_) -> False  SgCtor(_, vs) -> all_data(vs)  _ -> True } }
+fn all_data(vs: List(SgV)) -> Bool { match vs { Nil -> True  Cons(v, r) -> data_only(v) && all_data(r) } }
+fn alike(a: SgV, b: SgV) -> Bool {
+  match a {
+    SgFloat(x) -> match b { SgFloat(y) -> float.of_bits(x) == float.of_bits(y)  _ -> False }
+    SgCtor(k, vs) -> match b { SgCtor(j, ws) -> j == k && alike_all(vs, ws)  _ -> False }
+    _ -> a == b
+  }
+}
+fn alike_all(vs: List(SgV), ws: List(SgV)) -> Bool { match vs { Nil -> True  Cons(v, r) -> match ws { Nil -> False  Cons(w, more) -> alike(v, w) && alike_all(r, more) } } }
+fn prim(o: String, a: SgV, b: SgV, s: SgS) -> SgR {
+  if o == "Eq" || o == "Ne" { if data_only(a) && data_only(b) { SgR(SgBool(alike(a, b) == (o == "Eq")), s) } else { bad(s, "`code.splice`: comparing code, or functions") } } else {
+  match a {
+    SgInt(x) -> match b { SgInt(y) ->
+      if o == "Add" { sg_add(x, y, s) } else { if o == "Sub" { sg_sub(x, y, s) } else { if o == "Mul" { sg_mul(x, y, s) } else {
+      if o == "Div" || o == "Rem" { if y == 0 { bad(s, "`code.splice`: division by zero while compiling") } else { if y == 0 - 1 { if o == "Rem" { SgR(SgInt(0), s) } else { sg_sub(0, x, s) } } else { SgR(SgInt(if o == "Div" { x / y } else { x % y }), s) } } } else {
+      if o == "Lt" { SgR(SgBool(x < y), s) } else { if o == "Le" { SgR(SgBool(x <= y), s) } else { if o == "Gt" { SgR(SgBool(x > y), s) } else { if o == "Ge" { SgR(SgBool(x >= y), s) } else { bad(s, "an operator") } } } } } } } }
+      _ -> bad(s, "an operator") }
+    SgFloat(p) -> match b { SgFloat(q) -> { let x = float.of_bits(p)  let y = float.of_bits(q)
+      if o == "AddF" { SgR(SgFloat(float.to_bits(x +. y)), s) } else { if o == "SubF" { SgR(SgFloat(float.to_bits(x -. y)), s) } else { if o == "MulF" { SgR(SgFloat(float.to_bits(x *. y)), s) } else { if o == "DivF" { SgR(SgFloat(float.to_bits(x /. y)), s) } else {
+      if o == "LtF" { SgR(SgBool(x <. y), s) } else { if o == "LeF" { SgR(SgBool(x <=. y), s) } else { if o == "GtF" { SgR(SgBool(x >. y), s) } else { if o == "GeF" { SgR(SgBool(x >=. y), s) } else { bad(s, "an operator") } } } } } } } } }
+      _ -> bad(s, "an operator") }
+    SgStr(x) -> match b { SgStr(y) -> if o == "Concat" { SgR(SgStr(x <> y), s) } else { bad(s, "an operator") }  _ -> bad(s, "an operator") }
+    _ -> bad(s, "`code.splice`: the operator " <> o <> " while compiling")
+  } }
+}
+fn built(n: String, vs: List(SgV), s: SgS) -> SgR {
+  match vs {
+    Cons(SgInt(x), Cons(SgInt(y), Nil)) ->
+      if n == "int.wrapping_add" { SgR(SgInt(int.wrapping_add(x, y)), s) } else { if n == "int.wrapping_sub" { SgR(SgInt(int.wrapping_sub(x, y)), s) } else { if n == "int.wrapping_mul" { SgR(SgInt(int.wrapping_mul(x, y)), s) } else {
+      if n == "int.and" { SgR(SgInt(int.and(x, y)), s) } else { if n == "int.or" { SgR(SgInt(int.or(x, y)), s) } else { if n == "int.xor" { SgR(SgInt(int.xor(x, y)), s) } else {
+      if y < 0 || y > 63 { bad(s, "`code.splice`: a shift by " <> int.to_string(y) <> " while compiling") } else {
+      if n == "int.shl" { SgR(SgInt(int.shl(x, y)), s) } else { if n == "int.shr" { SgR(SgInt(int.shr(x, y)), s) } else { if n == "int.ushr" { SgR(SgInt(int.ushr(x, y)), s) } else { cannot(n, s) } } } } } } } } } }
+    Cons(SgInt(x), Nil) -> if n == "int.to_string" { SgR(SgStr(int.to_string(x)), s) } else { if n == "float.of_int" { SgR(SgFloat(float.to_bits(float.of_int(x))), s) } else { if n == "float.of_bits" { SgR(SgFloat(x), s) } else { cannot(n, s) } } }
+    Cons(SgFloat(x), Nil) -> { let f = float.of_bits(x)
+      if n == "float.to_string" { SgR(SgStr(float.to_string(f)), s) } else { if n == "float.to_bits" { SgR(SgInt(x), s) } else { if n == "float.sqrt" { SgR(SgFloat(float.to_bits(float.sqrt(f))), s) } else {
+      if (n == "float.truncate" || n == "float.round") && f >. -9.0e18 && f <. 9.0e18 { SgR(SgInt(if n == "float.round" { float.round(f) } else { float.truncate(f) }), s) } else { cannot(n, s) } } } } }
+    Cons(SgStr(x), Nil) -> if n == "string.length" { SgR(SgInt(string.length(x)), s) } else { cannot(n, s) }
+    Cons(SgStr(x), Cons(SgInt(i), Nil)) -> if n == "string.byte_at" && i >= 0 && i < string.length(x) { SgR(SgInt(string.byte_at(x, i)), s) } else { cannot(n, s) }
+    Cons(SgStr(x), Cons(SgInt(i), Cons(SgInt(j), Nil))) -> if n == "string.slice" && i >= 0 && i <= j && j <= string.length(x) { SgR(SgStr(string.slice(x, i, j)), s) } else { cannot(n, s) }
+    _ -> cannot(n, s)
+  }
+}
+fn cannot(n: String, s: SgS) -> SgR { bad(s, "`code.splice`: `" <> n <> "` of these while compiling") }
+
+// ---- The program: each `code.splice` outside a `code.of` ------------------------------------------------
+
+fn put(x: SgX, e: CExpr, s: SgS) -> SgQ {
+  if failed(s) { SgQ(e, s) } else {
+  match e { CExpr(a, b, t, k) -> match k {
+    KBuiltin("code.splice", Cons(c, _)) -> match ev(x, Nil, c, s) { SgR(v, s1) -> match v { SgCode(y) -> SgQ(y, s1)  _ -> SgQ(e, fail(s1, "`code.splice`: no code was made")) } }
+    KBuiltin("code.of", _) -> SgQ(e, fail(s, "`code.of` where the program runs: code is made while compiling, in a `code.splice`"))
+    KBuiltin(n, xs) -> match put_all(x, xs, s) { SgQs(ys, s1) -> SgQ(CExpr(a, b, t, KBuiltin(n, ys)), s1) }
+    KApp(f, xs) -> match put(x, f, s) { SgQ(g, s1) -> match put_all(x, xs, s1) { SgQs(ys, s2) -> SgQ(CExpr(a, b, t, KApp(g, ys)), s2) } }
+    KCtor(n, xs) -> match put_all(x, xs, s) { SgQs(ys, s1) -> SgQ(CExpr(a, b, t, KCtor(n, ys)), s1) }
+    KPrim(n, xs) -> match put_all(x, xs, s) { SgQs(ys, s1) -> SgQ(CExpr(a, b, t, KPrim(n, ys)), s1) }
+    KPerform(q, o, u, xs) -> match put_all(x, xs, s) { SgQs(ys, s1) -> SgQ(CExpr(a, b, t, KPerform(q, o, u, ys)), s1) }
+    KLambda(ps, y) -> match put(x, y, s) { SgQ(z, s1) -> SgQ(CExpr(a, b, t, KLambda(ps, z)), s1) }
+    KLet(n, v, y) -> match put(x, v, s) { SgQ(w, s1) -> match put(x, y, s1) { SgQ(z, s2) -> SgQ(CExpr(a, b, t, KLet(n, w, z)), s2) } }
+    KIf(c, y, z) -> match put_all(x, Cons(c, Cons(y, Cons(z, Nil))), s) { SgQs(Cons(c1, Cons(y1, Cons(z1, _))), s1) -> SgQ(CExpr(a, b, t, KIf(c1, y1, z1)), s1)  SgQs(_, s1) -> SgQ(e, s1) }
+    KMatch(sc, arms) -> match put(x, sc, s) { SgQ(sc1, s1) -> match put_arms(x, arms, s1) { SgAs(as2, s2) -> SgQ(CExpr(a, b, t, KMatch(sc1, as2)), s2) } }
+    KResume(v) -> match put(x, v, s) { SgQ(w, s1) -> SgQ(CExpr(a, b, t, KResume(w)), s1) }
+    KHandle(y, h, cs, r) -> match put(x, y, s) { SgQ(z, s1) -> match put_clauses(x, cs, s1) { SgCs(ds, s2) -> match r {
+      No -> SgQ(CExpr(a, b, t, KHandle(z, h, ds, No)), s2)
+      Yes(CRet(n, w)) -> match put(x, w, s2) { SgQ(w1, s3) -> SgQ(CExpr(a, b, t, KHandle(z, h, ds, Yes(CRet(n, w1)))), s3) }
+    } } }
+    _ -> SgQ(e, s)
+  } } }
+}
+fn put_all(x: SgX, es: List(CExpr), s: SgS) -> SgQs { match es { Nil -> SgQs(Nil, s)  Cons(e, r) -> match put(x, e, s) { SgQ(y, s1) -> match put_all(x, r, s1) { SgQs(ys, s2) -> SgQs(Cons(y, ys), s2) } } } }
+fn put_arms(x: SgX, arms: List(CArm), s: SgS) -> SgAs { match arms { Nil -> SgAs(Nil, s)  Cons(CArm(p, b), r) -> match put(x, b, s) { SgQ(c, s1) -> match put_arms(x, r, s1) { SgAs(as2, s2) -> SgAs(Cons(CArm(p, c), as2), s2) } } } }
+type SgCs { SgCs(List(CClause), SgS) }
+fn put_clauses(x: SgX, cs: List(CClause), s: SgS) -> SgCs { match cs { Nil -> SgCs(Nil, s)  Cons(CClause(q, o, ps, b), r) -> match put(x, b, s) { SgQ(c, s1) -> match put_clauses(x, r, s1) { SgCs(ds, s2) -> SgCs(Cons(CClause(q, o, ps, c), ds), s2) } } } }
+
+// Whether a term has code in it: a `code.of` or a `code.splice`, or, with
+// `types`, a value whose type has.
+fn uses_code(e: CExpr, types: Bool) -> Bool {
+  match e { CExpr(_, _, t, k) -> types && has_code(t) || (match k {
+    KBuiltin(n, xs) -> n == "code.splice" || n == "code.of" || any_uses(xs, types)
+    KApp(f, xs) -> uses_code(f, types) || any_uses(xs, types)
+    KCtor(_, xs) -> any_uses(xs, types)
+    KPrim(_, xs) -> any_uses(xs, types)
+    KPerform(_, _, _, xs) -> any_uses(xs, types)
+    KLambda(_, x) -> uses_code(x, types)
+    KLet(_, x, y) -> uses_code(x, types) || uses_code(y, types)
+    KIf(x, y, z) -> uses_code(x, types) || uses_code(y, types) || uses_code(z, types)
+    KMatch(sc, arms) -> uses_code(sc, types) || arms_use(arms, types)
+    KResume(x) -> uses_code(x, types)
+    KHandle(x, _, cs, r) -> uses_code(x, types) || clauses_use(cs, types) || (match r { No -> False  Yes(CRet(_, z)) -> uses_code(z, types) })
+    _ -> False
+  }) }
+}
+fn any_uses(xs: List(CExpr), types: Bool) -> Bool { match xs { Nil -> False  Cons(x, r) -> uses_code(x, types) || any_uses(r, types) } }
+fn arms_use(xs: List(CArm), types: Bool) -> Bool { match xs { Nil -> False  Cons(CArm(_, x), r) -> uses_code(x, types) || arms_use(r, types) } }
+fn clauses_use(xs: List(CClause), types: Bool) -> Bool { match xs { Nil -> False  Cons(CClause(_, _, _, x), r) -> uses_code(x, types) || clauses_use(r, types) } }
+fn fns_use(fs: List(CFn), types: Bool) -> Bool { match fs { Nil -> False  Cons(CFn(_, _, b), r) -> uses_code(b, types) || fns_use(r, types) } }
+fn sg_table(fs: List(CFn), acc: Names2(CFn)) -> Names2(CFn) { match fs { Nil -> acc  Cons(CFn(n, ps, b), r) -> sg_table(r, names.put(acc, n, CFn(n, ps, b))) } }
+type SgF { SgF(List(CFn), SgS) }
+fn put_fns(x: SgX, fs: List(CFn), s: SgS, acc: List(CFn)) -> SgF {
+  match fs { Nil -> SgF(sg_rev(acc, Nil), s)  Cons(CFn(n, ps, b), r) -> if params_code(ps) || has_code(sg_ty(b)) { put_fns(x, r, s, acc) } else { match put(x, b, s) { SgQ(c, s1) -> put_fns(x, r, s1, Cons(CFn(n, ps, c), acc)) } } }
+}
+// Those that give or take code are gone: only a `code.splice` called them.
+pub fn run(m: CModule) -> Staged {
+  match m { CModule(ts, gs, fs) -> if !fns_use(fs, False) { Staged(m) } else {
+    match put_fns(SgX(ts, gs, sg_table(fs, names.empty())), fs, SgS(100000000, 0, ""), Nil) { SgF(out, SgS(_, _, w)) -> if w != "" { NotStaged(w) } else {
+      if fns_use(out, True) { NotStaged("code kept where the program runs: it is made while compiling, in a `code.splice`") } else { Staged(CModule(ts, gs, out)) } } }
+  } }
+}

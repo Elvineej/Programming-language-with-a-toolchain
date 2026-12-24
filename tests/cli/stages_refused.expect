@@ -1,0 +1,11 @@
+status 0 stdout 523 stderr 0
+elya: build: unsupported `code.of` where the program runs: code is made while compiling, in a `code.splice`
+status 1
+elya: build: unsupported `code.splice`: integer overflow while compiling
+status 1
+elya: build: unsupported `code.splice`: division by zero while compiling
+status 1
+elya: build: unsupported `code.splice`: making the code took more than 100 million steps
+status 1
+elya: build: unsupported `code.of`: a function made while compiling cannot be put in code: write it there, or give the function's name
+status 1

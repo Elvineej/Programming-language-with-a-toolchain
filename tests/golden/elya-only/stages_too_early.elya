@@ -1,0 +1,4 @@
+// `n` is a value of the program, wanted while it is compiled.
+fn power(n: Int, x: Code(Int)) -> Code(Int) { if n == 0 { code.of(1) } else { code.of(code.splice(x) * code.splice(power(n - 1, x))) } }
+fn f(y: Int, n: Int) -> Int { code.splice(power(n, code.of(y))) }
+pub fn main() { io.println(int.to_string(f(2, 3))) }

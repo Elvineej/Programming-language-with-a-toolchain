@@ -3360,6 +3360,15 @@ fn array_build(s: St, args: List(Sp(Expr)), cs: Int, ce: Int, start: Int, end: I
     match call_with(record(s1, cs, ce, want), want, args, start, end, env, amb) { R(t, s3) -> R(match t { TErr -> TErr  _ -> xs }, s3) }
   } }
 }
+// `code.of(e)`, given as `fn() { e }`, pure: `Code(a)`; `code.splice(c)`: `a`
+// (spec 2026-12-24-elya-stages).
+fn code_call(s: St, n: String, args: List(Sp(Expr)), cs: Int, ce: Int, start: Int, end: Int, env: List(Entry), amb: Int) -> R(Ty) {
+  match fresh(s) { R(a, s1) -> {
+    let c = TCon("Code", Cons(a, Nil))
+    let want = if n == "of" { TFn(Cons(TFn(Nil, pure_row(), a), Nil), pure_row(), c) } else { TFn(Cons(c, Nil), pure_row(), a) }
+    match call_with(record(s1, cs, ce, want), want, args, start, end, env, amb) { R(t, s3) -> R(match t { TErr -> TErr  _ -> if n == "of" { c } else { a } }, s3) }
+  } }
+}
 // Whether the element this reads stays where it is.
 fn lent_get(s: St, a: Int, b: Int) -> R(Bool) { match get_af(s) { R(Af(Facts(_, _, _, _, given, _), _, _, _, _, _, _), s2) -> R(match kv_get(given, skey(a, b)) { Yes(0) -> True  _ -> False }, s2) } }
 fn array_call(s: St, n: String, args: List(Sp(Expr)), cs: Int, ce: Int, start: Int, end: Int, env: List(Entry), amb: Int) -> R(Ty) {
@@ -3524,6 +3533,7 @@ fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: In
       }
       _ -> R(TB(0), diag_l(s, "E0400", "`int.of_size` takes a size of the function's signature by its name, `int.of_size(n)`", start, end, "not a size's name"))
     }
+    Sp(EQualified("code", n), cs, ce) -> code_call(s, n, args, cs, ce, start, end, env, amb)
     Sp(EQualified(m, n), cs, ce) -> if (m == "array" || m == "gpu") && n == "build" { array_build(s, args, cs, ce, start, end, env, amb) } else { if m == "array" && n == "update" { array_update(s, args, cs, ce, start, end, env, amb) } else { if m == "array" && (n == "new" || n == "push" || n == "set" || n == "get" || n == "length") { array_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "region" && (n == "begin" || n == "finish" || n == "pin" || n == "unpin") { arena_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "buffer" && (n == "new" || n == "push" || n == "finish" || n == "length") { buffer_call(s, n, args, cs, ce, start, end, env, amb) } else { match host_signature(m, n) {
       // The host's builtins perform `IO` (`type_builtin_call`).
       Sig(params, ret) -> match infer_args(s, args, env, Nil, amb) {
@@ -5638,7 +5648,7 @@ fn infer_module(m: Module, size: Int) -> Ran {
       let af0 = Af(affine.facts(m, size), Nil, Nil, Nil, Nil, Nil, Cons("Buffer", Cons("Array", linear_names(decls, Nil))))
       let fns = fn_infos(decls, Nil)
       let order = tarjan(all_edges(name_ix(fns, 0, NLeaf), fns, Nil), len(fns))
-      let known = Cons(Arity("Vector", 2), Cons(Arity("Array", 1), known_types(decls, Nil)))
+      let known = Cons(Arity("Vector", 2), Cons(Arity("Array", 1), known_types(decls, Cons(Arity("Code", 1), Nil))))
       let st0 = St(array.new(), array.new(), 0, Nil, Nil, Ctx(Nil, known, Nil, Nil, Nil, decl_kinds(decls)), Rows(array.new(), array.new(), array.new(), Pend(Nil, Nil, 0, 0)), Gx(Nil, Nil, Nil, Nil, Nil, Nil, Nil), Eqs(Nil, Nil, Nil), Hx(Nil, Nil, 0, Nil, Nil, Nil, Nil, Gn(0, Nil, Nil), af0))
       let st1 = set_hx(st0, Hx(Nil, Nil, 0, Nil, effect_names(decls, Nil), Nil, multi_names(decls, Nil), Gn(0, Nil, Nil), af0))
       let declared = match type_decls(st1, decls, Nil) { R(env0, s0) -> R(env0, effect_decls(s0, decls)) }

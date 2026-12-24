@@ -1,0 +1,3 @@
+effect Ask { fn ask(n: Int) -> Int }
+fn g(c: Code(Int)) -> Code(Int) { code.of(ask(code.splice(c))) }
+pub fn main() { io.println("x") }

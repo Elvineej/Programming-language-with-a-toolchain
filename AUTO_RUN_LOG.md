@@ -1272,3 +1272,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-24: Ownership inference: objects nothing else holds are used again in place.
 - 2026-12-24: Regions found by the compiler: what a call for a number makes is freed at once.
 - 2026-12-24: `elya/disk`: arrays in files, larger than memory.
+- 2026-12-24: Stages: `code.of` and `code.splice`, code made while compiling.

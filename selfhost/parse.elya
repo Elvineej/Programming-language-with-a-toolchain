@@ -623,12 +623,15 @@ fn parse_expr_begin(borrow ts: Array(Token), src: String, s: State, min_bp: Int,
 // `int.of_size(n)` (spec 2026-12-23-elya-const-generics G3): `n` is the
 // signature's, not a value, so the call carries it in a type, as
 // `int.of_size(fn(_: $Size(n)) { () })`.
-fn size_args(f: Sp(Expr), args: List(Sp(Expr))) -> List(Sp(Expr)) {
+fn size_args(f: Sp(Expr), args: List(Sp(Expr)), end: Int) -> List(Sp(Expr)) {
   match f {
     Sp(EQualified("int", "of_size"), _, _) -> match args {
       Cons(Sp(EVar(n), a, b), Nil) -> Cons(Sp(ELambda(Cons(Sp(Param("_", Yes(Sp(TypeAnn("$Size", Cons(Sp(TypeAnn(n, Nil, No), a, b), Nil), No), a, b)), False), a, b), Nil), Sp(Block(Nil, Yes(Sp(EUnit, a, b))), a, b)), a, b), Nil)
       _ -> args
     }
+    // `code.of(e)` (spec 2026-12-24-elya-stages): `e` is not run there, so it
+    // is given as `fn() { e }`, whose place is the call's parentheses.
+    Sp(EQualified("code", "of"), _, _) -> match args { Cons(e, Nil) -> Cons(Sp(ELambda(Nil, Sp(Block(Nil, Yes(e)), sp_start(e), sp_end(e))), sp_end(f), end + 1), Nil)  _ -> args }
     _ -> args
   }
 }
@@ -641,7 +644,7 @@ fn parse_expr_chain(borrow ts: Array(Token), src: String, s: State, min_bp: Int,
         Read(args, s) -> {
           let end = end_at(ts, src, s)
           if peek(ts, src, s) != 60 { err(ts, src, s, "expected `)` to close call") } else {
-            let call = Sp(ECall(lhs, size_args(lhs, args)), sp_start(lhs), end)
+            let call = Sp(ECall(lhs, size_args(lhs, args, end)), sp_start(lhs), end)
             let s = bump(ts, src, s)
             let h = max_int(h, state_height(s)) + 1
             if h > 1024 { Failed(too_deep(ts, src, s, sp_start(call), sp_end(call))) } else {

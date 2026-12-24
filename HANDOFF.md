@@ -5,10 +5,9 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
 
 ## State at handoff (updated 2026-12-23, an interactive session on `main`)
 
-- **The order now (the maintainer, 2026-12-23):** finish every open item of the
-  roadmap page's phases 4 and 5 (escape analysis, pinned memory, SIMD, incremental
-  compilation), then phase 6 (the research items) from the one that takes longest,
-  then release v0.2.0. **v0.2.0 is not tagged before that.**
+- **The order now (the maintainer, 2026-12-23):** phases 1 to 6 of the roadmap page
+  are done (2026-12-24). Now release **v0.2.0**: once `main` is green, the maintainer
+  tags it and publishes the draft. Then phase 7, the libraries.
 - **Testers**: `docs/try-elya.md`; the install scripts build a C program with clang
   and say `NOT READY` and why; a release carries `elya-vscode.vsix`.
 - **Rust is retired (2026-12-19, spec 2026-12-19-elya-no-rust; the maintainer:
@@ -57,6 +56,9 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   the program's IR as text and compiles through LLVM's C interface, loaded when it runs. It reads
   the shapes `emit.elya` writes (`define tailcc`, helpers `define internal` without `tailcc`, private
   constants): a new kind of line there needs `jx_read`. `ELYA_JIT_OFTEN=2`, `ELYA_JIT_STATS=1`.
+- **Stages** (spec 2026-12-24-elya-stages): `code.of`, `code.splice`; `selfhost/levels.elya` (names),
+  `selfhost/stage.elya` (an evaluator of Core, after monomorphization). A new pure builtin may be added
+  to `built` there.
 - **Arrays in files** (spec 2026-12-24-elya-out-of-core): `std/disk.elya`, `runtime/disk.c`; a library only.
 - **Regions** (spec 2026-12-24-elya-regions): `selfhost/region.elya`, last of the Core passes before CPS;
   `elya_region_open`/`shut` in `runtime/gc.c`. A builtin that leaves a heap value anywhere but in its
@@ -107,7 +109,7 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   `class Functor(f) { fn map(x: f(a), ...) -> f(b) }`, `instance
   Functor(List)`; an applied variable is `TCon("$app", ...)` in the checker,
   normalised once its head is known; also in `type` declarations.
-- **v0.2.0**: `main` passed CI at 5822ca7 and c7d4a30; the maintainer tags
+- **v0.2.0**: not tagged yet; the maintainer tags
   and publishes.
 - **Long blocks build in proportion** (spec 2026-12-22-elya-live-names):
   each tail `let`'s live names come from one walk of the block. Left: the
