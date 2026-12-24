@@ -1266,3 +1266,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-23: Dependent types: sizes that are values, told by tests, erased.
 - 2026-12-23: Formal verification: proofs by induction over data, `gives`, `ends`.
 - 2026-12-24: Borrow checking: parts of borrowed values, arrays of arrays, `array.update`.
+- 2026-12-24: Concurrent marking: a large heap is marked beside the program; pauses 78 to about 13 ms.

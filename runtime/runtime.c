@@ -252,6 +252,13 @@ void elya_gc_init(const int64_t *descriptors, int64_t n_ctors) {
     {
         const char *stress = elya_platform_getenv("ELYA_GC_STRESS");
         elya_gc_setup(descriptors, n_ctors, stress ? rt_atoll(stress) : 0);
+#ifndef ELYA_FREESTANDING
+        /* 0: never mark on a second thread; 1: whatever lives. */
+        const char *second = elya_platform_getenv("ELYA_GC_CONCURRENT");
+        if (second) {
+            gc_concurrent_words = rt_atoll(second) ? 0 : -1;
+        }
+#endif
     }
     elya_platform_init();
 }
@@ -381,8 +388,10 @@ void *elya_array_push(void *array, int64_t x) {
         if (elya_arena_open() && gc_descriptors[2 * a[0]] < 0) {
             x = elya_arena_store(a, x);
         }
+        /* The element, then the length that counts it: a second thread may be
+         * marking (spec 2026-12-24-elya-concurrent-marking). */
         a[3 + len] = x;
-        a[1] = len + 1;
+        __atomic_store_n(&a[1], len + 1, __ATOMIC_RELEASE);
         if (gc_descriptors[2 * a[0]] < 0) {
             elya_gc_wrote(a);
         }
@@ -2802,6 +2811,10 @@ void elya_gc_report(void) {
                 "mid_copy=%lld\n",
                 (long long)gc_collections, (long long)gc_freed, (long long)gc_live,
                 (long long)gc_allocated, (long long)gc_copy_collections);
+#ifndef ELYA_FREESTANDING
+        rt_printf(2, "elya-gc: concurrent=%lld longest_pause_us=%lld\n", (long long)gc_concurrents,
+                  (long long)gc_longest_pause);
+#endif
     }
 }
 

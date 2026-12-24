@@ -119,6 +119,83 @@ void *elya_platform_scratch(void *p, size_t bytes) {
     return realloc(p, bytes);
 }
 
+/* A thread of the runtime's own (none runs Elya code). */
+typedef struct {
+    void (*f)(void *);
+    void *arg;
+#ifdef _WIN32
+    HANDLE t;
+#else
+    pthread_t t;
+#endif
+} ElyaThread;
+
+#ifdef _WIN32
+static DWORD WINAPI elya_thread_main(LPVOID p) {
+    ElyaThread *t = (ElyaThread *)p;
+    t->f(t->arg);
+    return 0;
+}
+#else
+static void *elya_thread_main(void *p) {
+    ElyaThread *t = (ElyaThread *)p;
+    t->f(t->arg);
+    return NULL;
+}
+#endif
+
+void *elya_platform_spawn(void (*f)(void *), void *arg) {
+    ElyaThread *t = (ElyaThread *)malloc(sizeof *t);
+    if (!t) {
+        return NULL;
+    }
+    t->f = f;
+    t->arg = arg;
+#ifdef _WIN32
+    t->t = CreateThread(NULL, 0, elya_thread_main, t, 0, NULL);
+    if (!t->t) {
+        free(t);
+        return NULL;
+    }
+#else
+    /* The program's signals are its own thread's. */
+    sigset_t all, was;
+    sigfillset(&all);
+    pthread_sigmask(SIG_SETMASK, &all, &was);
+    int bad = pthread_create(&t->t, NULL, elya_thread_main, t);
+    pthread_sigmask(SIG_SETMASK, &was, NULL);
+    if (bad) {
+        free(t);
+        return NULL;
+    }
+#endif
+    return t;
+}
+
+void elya_platform_join(void *thread) {
+    ElyaThread *t = (ElyaThread *)thread;
+#ifdef _WIN32
+    WaitForSingleObject(t->t, INFINITE);
+    CloseHandle(t->t);
+#else
+    pthread_join(t->t, NULL);
+#endif
+    free(t);
+}
+
+int64_t elya_platform_now_us(void) {
+#ifdef _WIN32
+    LARGE_INTEGER n, f;
+    QueryPerformanceCounter(&n);
+    QueryPerformanceFrequency(&f);
+    return (int64_t)((double)n.QuadPart * 1e6 / (double)f.QuadPart);
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+#endif
+}
+
 int64_t elya_platform_now_ms(void) {
 #ifdef _WIN32
     return (int64_t)GetTickCount64();

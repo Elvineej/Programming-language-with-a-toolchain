@@ -1,0 +1,20 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// A tree of a million nodes that changes while a second thread marks it, and an
+// array of lists written into (spec 2026-12-24-elya-concurrent-marking).
+type Tree { Leaf, Node(Tree, Int, Tree) }
+type List(a) { Nil, Cons(a, List(a)) }
+fn make(d: Int, k: Int) -> Tree { if d == 0 { Leaf } else { Node(make(d - 1, 2 * k), k, make(d - 1, 2 * k + 1)) } }
+fn sum(t: Tree) -> Int { match t { Leaf -> 0  Node(l, k, r) -> sum(l) + k + sum(r) } }
+// Replaces a path to one leaf's parent: a long-lived tree that changes.
+fn set(t: Tree, d: Int, k: Int) -> Tree { match t { Leaf -> Leaf  Node(l, v, r) -> if d == 0 { Node(l, v + 1, r) } else { if k % 2 == 0 { Node(set(l, d - 1, k / 2), v, r) } else { Node(l, v, set(r, d - 1, k / 2)) } } } }
+fn build(n: Int, acc: List(Int)) -> List(Int) { if n == 0 { acc } else { build(n - 1, Cons(n, acc)) } }
+fn len(xs: List(Int), n: Int) -> Int { match xs { Nil -> n  Cons(_, r) -> len(r, n + 1) } }
+fn go(i: Int, t: Tree, xs: Array(List(Int)), s: Int) -> Int {
+  if i == 0 { s + sum(t) + tot(xs, 0, 0) } else {
+    let k = len(array.get(xs, (i * 31) % 64), 0)
+    go(i - 1, set(t, 18, i * 7919), array.set(xs, i % 64, build(200, Nil)), s + k) }
+}
+fn tot(xs: Array(List(Int)), i: Int, s: Int) -> Int { if i == 64 { s } else { let n = len(array.get(xs, i), 0)  tot(xs, i + 1, s + n) } }
+fn fill(n: Int, xs: Array(List(Int))) -> Array(List(Int)) { if n == 0 { xs } else { fill(n - 1, array.push(xs, Nil)) } }
+pub fn main() { io.println(int.to_string(go(60000, make(20, 1), fill(64, array.new()), 0))) }

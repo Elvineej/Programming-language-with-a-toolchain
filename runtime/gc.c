@@ -17,7 +17,9 @@
  * bitmap (D2). A pointer the heap does not hold (the static `elya_handle_end`
  * block) is never marked or freed (D3).
  *
- * Single-threaded throughout, as before: one thread runs Elya code. */
+ * One thread runs Elya code. Hosted, a second marks a large heap while the
+ * first goes on (spec 2026-12-24-elya-concurrent-marking): see below, "a
+ * second thread". */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -33,6 +35,14 @@ void *elya_platform_pages(size_t bytes, size_t align);
 void elya_platform_release(void *p, size_t bytes);
 /* Stop the program: out of memory, or a collector invariant broken. */
 void elya_platform_fail(const char *message);
+#ifndef ELYA_FREESTANDING
+/* Run `f(arg)` on a thread of its own; NULL when there is none to be had. */
+void *elya_platform_spawn(void (*f)(void *), void *arg);
+/* Wait until it has returned. */
+void elya_platform_join(void *thread);
+/* Microseconds since some fixed moment. */
+int64_t elya_platform_now_us(void);
+#endif
 
 /* A pointer as the word a heap field holds, as LLVM's `ptrtoint` to i64 makes
  * it: zero-extended (spec 2026-11-14-elya-riscv-board D3). `(int64_t)(intptr_t)`
@@ -144,6 +154,16 @@ enum {
 #define GC_MAX_SLOTS (ELYA_PAGE_BYTES / 8)
 #define GC_BITMAP_WORDS ((GC_MAX_SLOTS + 63) / 64)
 
+#ifdef ELYA_FREESTANDING
+enum { GC_SETS = 1 };
+#else
+enum { GC_SETS = 2 };
+#endif
+static int gc_cur = 0;  /* the set of marks that says what is old */
+static int gc_into = 0; /* the set being marked: `gc_cur`, or the second one */
+static uint32_t gc_set[GC_SETS] = {1};
+static uint32_t gc_majors = 0;
+
 typedef struct Page {
     struct Page *next;   /* its class's list, the large list, or the rescan list */
     uint32_t large;      /* the head of a large run */
@@ -151,13 +171,19 @@ typedef struct Page {
     uint32_t slot_words; /* small: words per slot; large: the object's words */
     uint32_t nslots;     /* small: slots; large: 1 */
     uint32_t npages;     /* large: pages in the run */
-    uint16_t unswept;    /* marked by the last collection, not swept since */
+    uint16_t unswept;    /* marked by the last collection, not swept since:
+                          * and if `major` is not now's (gc_waits) */
     uint16_t rescan;     /* on the rescan list (D5) */
     uint32_t inverse;    /* small: 2^32 / slot_words, rounded up, 0 for
                           * one word (spec 2026-12-23-elya-faster-collector F1) */
     void *free;          /* small: its free slots, linked through word 0 */
     struct Page *rescan_next;
-    uint64_t marks[GC_BITMAP_WORDS];
+    uint32_t major;      /* the major collection it was last swept after */
+    /* The marks: a set of them, and a second for the thread that marks beside
+     * the program; each is empty unless `set_of` names the set now used, so
+     * that clearing every page's is one addition. */
+    uint32_t set_of[GC_SETS];
+    uint64_t bits[GC_SETS][GC_BITMAP_WORDS];
     uint64_t dead[GC_BITMAP_WORDS]; /* stress mode: freed, kept, never reused */
 } Page;
 
@@ -168,6 +194,15 @@ typedef struct Page {
  * span arithmetic below would wrap (ChatGPT's review). */
 typedef char gc_page_holds_its_header[ELYA_PAGE_BYTES >= GC_PAGE_HEADER + 32 ? 1 : -1];
 typedef char gc_page_is_a_power_of_two[(ELYA_PAGE_BYTES & (ELYA_PAGE_BYTES - 1)) == 0 ? 1 : -1];
+
+static inline uint64_t *gc_bits(Page *pg, int set) {
+    if (pg->set_of[set] != gc_set[set]) {
+        memset(pg->bits[set], 0, sizeof pg->bits[set]);
+        pg->set_of[set] = gc_set[set];
+    }
+    return pg->bits[set];
+}
+static inline uint64_t *gc_marks(Page *pg) { return gc_bits(pg, gc_cur); }
 
 static inline int64_t *page_slots(Page *p) { return (int64_t *)((char *)p + GC_PAGE_HEADER); }
 
@@ -260,6 +295,14 @@ static uint8_t gc_kind_of(const void *ptr) {
     return c->kinds[i];
 }
 
+#ifndef ELYA_FREESTANDING
+/* The chunks added since a second thread began (at most this many are looked
+ * through: with more, its marking is given up). */
+enum { GC_LATE = 256 };
+static Chunk gc_late[GC_LATE];
+static int gc_n_late = 0;
+#endif
+
 /* Take a region as a chunk: its side table first, then its whole pages. */
 static int gc_add_chunk(void *mem, size_t bytes) {
     if (!mem || gc_n_chunks == ELYA_MAX_CHUNKS) {
@@ -292,6 +335,11 @@ static int gc_add_chunk(void *mem, size_t bytes) {
     gc_chunks[i].cursor = 0;
     gc_chunks[i].no_run = 0;
     memset((void *)lo, 0, 2 * n);
+#ifndef ELYA_FREESTANDING
+    /* The second thread's table is a copy: it hears of this one here. */
+    gc_late[gc_n_late % GC_LATE] = gc_chunks[i];
+    __atomic_store_n(&gc_n_late, gc_n_late + 1, __ATOMIC_RELEASE);
+#endif
     gc_n_chunks++;
     gc_total_pages += n;
     return 1;
@@ -392,10 +440,20 @@ typedef struct {
     Page *cur;     /* allocating from its free list */
     Page *unswept; /* its pages marked by the last collection, to sweep */
     Page *swept;   /* swept, or exhausted */
+    Page *swept_last;
     Page *used;    /* allocated from since the last collection (G4) */
 } Class;
 
 static Class gc_classes[GC_N_CLASSES];
+static inline void gc_put_swept(Class *c, Page *pg) {
+    if (!c->swept) {
+        c->swept_last = pg;
+    }
+    pg->next = c->swept;
+    c->swept = pg;
+}
+/* Whether a page waits to be swept. */
+static inline int gc_waits(const Page *pg) { return pg->unswept || pg->major != gc_majors; }
 static Page *gc_large = NULL; /* every large run's head */
 /* Pages in each class's span. */
 static uint32_t gc_class_pages[GC_N_CLASSES];
@@ -470,6 +528,8 @@ static void *gc_all_free(Page *pg) {
  * stay: they say which objects are old (G1). Returns the slots in use. */
 static uint32_t gc_sweep_page(Page *pg, int keep) {
     pg->unswept = 0;
+    pg->major = gc_majors;
+    const uint64_t *marks = gc_marks(pg);
     int64_t *slots = page_slots(pg);
     if (gc_stress == 0) {
         /* Every unmarked slot is free, whether it was or not (F2): nothing
@@ -477,7 +537,7 @@ static uint32_t gc_sweep_page(Page *pg, int keep) {
          * either, the caller giving it back. */
         uint32_t live = 0, words = (pg->nslots + 63) / 64;
         for (uint32_t w = 0; w < words; w++) {
-            live += (uint32_t)__builtin_popcountll(pg->marks[w]);
+            live += (uint32_t)__builtin_popcountll(marks[w]);
         }
         if (live == 0) {
             pg->free = keep ? gc_all_free(pg) : NULL;
@@ -487,7 +547,7 @@ static uint32_t gc_sweep_page(Page *pg, int keep) {
         size_t step = pg->slot_words;
         for (uint32_t w = words; w-- > 0;) {
             uint32_t from = w * 64, n = pg->nslots - from < 64 ? pg->nslots - from : 64;
-            uint64_t unmarked = ~pg->marks[w];
+            uint64_t unmarked = ~marks[w];
             if (n < 64) {
                 unmarked &= ((uint64_t)1 << n) - 1;
             }
@@ -512,7 +572,7 @@ static uint32_t gc_sweep_page(Page *pg, int keep) {
     uint32_t live = 0;
     for (uint32_t i = pg->nslots; i-- > 0;) {
         int64_t *s = slots + (size_t)i * pg->slot_words;
-        if (bit_get(pg->marks, i)) {
+        if (bit_get(marks, i)) {
             live++;
             continue;
         }
@@ -566,8 +626,7 @@ static Page *gc_next_page_of(Class *c) {
             c->used = pg;
             return pg;
         }
-        pg->next = c->swept;
-        c->swept = pg;
+        gc_put_swept(c, pg);
     }
     return NULL;
 }
@@ -591,10 +650,9 @@ static Page *gc_new_small_page(int cls) {
         pg->nslots = GC_MAX_SLOTS;
     }
     pg->unswept = 0;
-    for (uint32_t w = 0; w < GC_BITMAP_WORDS; w++) {
-        pg->marks[w] = 0;
-        pg->dead[w] = 0;
-    }
+    pg->major = gc_majors;
+    memset(pg->set_of, 0, sizeof pg->set_of);
+    memset(pg->dead, 0, sizeof pg->dead);
     pg->free = gc_all_free(pg);
     pg->next = gc_classes[cls].used;
     gc_classes[cls].used = pg;
@@ -741,6 +799,40 @@ static int64_t gc_minors = 0;
 /* The words the last collection looked at: roots, what was written into, and
  * what it marked (G3). */
 static int64_t gc_work = 0;
+/* Of those, the roots and what was written into. */
+static int64_t gc_again = 0;
+/* The words after which the next collection is due. */
+static int64_t gc_due = 0;
+#ifndef ELYA_FREESTANDING
+enum { GC_MOST_WORDS = 1 << 20 };
+#endif
+/* ---- a second thread (spec 2026-12-24-elya-concurrent-marking) ----
+ *
+ * A major collection of a large heap marks on a thread of its own, from the
+ * end of a minor one (when everything alive is old) until a later collection
+ * finishes it: C1. It reads old objects only, and writes only `reached` and
+ * its own worklist. An old object is never freed meanwhile, nor its page
+ * given away (C2), and it changes only where `elya_gc_wrote` is told, so the
+ * finishing pause marks from the roots, from what was written since, and
+ * through what is new (C3). */
+#ifndef ELYA_FREESTANDING
+/* The words alive that are worth it: marking fewer is a short pause. */
+#ifndef ELYA_CONCURRENT_WORDS
+#define ELYA_CONCURRENT_WORDS ((int64_t)1 << 20)
+#endif
+static int64_t gc_concurrent_words = ELYA_CONCURRENT_WORDS; /* below 0: never */
+static int gc_active = 0;    /* a second thread marks, or has marked */
+static int64_t gc_concurrents = 0, gc_since = 0;
+static int64_t gc_longest_pause = 0;
+/* Old objects written into since it began, past the current list. */
+static int64_t **gc_written = NULL;
+static int64_t gc_n_written = 0, gc_written_cap = 0;
+static void gc_keep_writes(void);
+static void gc_concurrent_stop(void);
+#else
+enum { gc_active = 0 };
+static inline void gc_concurrent_stop(void) {}
+#endif
 
 /* An object written into after it was made. */
 void elya_gc_wrote(void *obj) {
@@ -754,7 +846,7 @@ void elya_gc_wrote(void *obj) {
         return;
     }
     uint32_t i = pg->large ? 0 : gc_slot_index(pg, obj);
-    if (!bit_get(pg->marks, i)) {
+    if (!bit_get(gc_marks(pg), i)) {
         return; /* young: scanned if it is reached */
     }
     /* Once: under stress mode, whose `dead` bits are its own, perhaps more. */
@@ -776,6 +868,11 @@ void elya_gc_wrote(void *obj) {
 
 /* The list is done with: each object's children are as old as it is. */
 static void gc_forget_writes(void) {
+#ifndef ELYA_FREESTANDING
+    if (gc_active) {
+        gc_keep_writes();
+    }
+#endif
     if (gc_stress == 0) {
         for (int64_t i = 0; i < gc_n_wrote; i++) {
             Page *pg = gc_page_of(gc_wrote[i]);
@@ -837,10 +934,11 @@ static void gc_gray_push(void *p) {
          * reachable is an object a collection freed. */
         elya_platform_fail("elya: gc stress: a reachable value names a freed block\n");
     }
-    if (bit_get(pg->marks, i)) {
+    uint64_t *marks = gc_bits(pg, gc_into);
+    if (bit_get(marks, i)) {
         return; /* shared structure and cycles terminate */
     }
-    bit_set(pg->marks, i);
+    bit_set(marks, i);
     gc_live += arena ? ((int64_t *)p)[-1] : (int64_t)pg->slot_words;
     if (gc_gray_top == ELYA_MARK_STACK) {
         /* Left gray: its page is scanned again (D5), only its page. */
@@ -918,7 +1016,7 @@ static void gc_rescan(void) {
              * `slot_words` words used. */
             int64_t *h = page_slots(pg), *end = page_slots(pg) + pg->slot_words;
             while (h < end) {
-                if (bit_get(pg->marks, (uint32_t)(h + 1 - page_slots(pg)))) {
+                if (bit_get(gc_bits(pg, gc_into), (uint32_t)(h + 1 - page_slots(pg)))) {
                     gc_scan(h + 1);
                     gc_drain();
                 }
@@ -932,7 +1030,7 @@ static void gc_rescan(void) {
             continue;
         }
         for (uint32_t s = 0; s < pg->nslots; s++) {
-            if (bit_get(pg->marks, s)) {
+            if (bit_get(gc_bits(pg, gc_into), s)) {
                 gc_scan(page_slots(pg) + (size_t)s * pg->slot_words);
                 gc_drain();
             }
@@ -946,7 +1044,7 @@ static void gc_mark(int minor) {
         for (int64_t i = 0; i < gc_n_wrote; i++) {
             gc_scan(gc_wrote[i]);
             gc_drain();
-            gc_work += elya_gc_words(gc_wrote[i]);
+            gc_again += elya_gc_words(gc_wrote[i]);
         }
     }
     for (int64_t i = 0; i < gc_shadow_top; i++) {
@@ -969,12 +1067,12 @@ static void gc_finish_sweeping(void) {
         while (c->unswept) {
             Page *pg = c->unswept;
             c->unswept = pg->next;
-            uint32_t live = gc_sweep_page(pg, 0);
-            if (live == 0 && !gc_page_has_dead(pg) && pg != c->cur) {
+            uint32_t live = gc_sweep_page(pg, gc_active);
+            /* (C2: a page is not given away while a second thread marks.) */
+            if (live == 0 && !gc_active && !gc_page_has_dead(pg) && pg != c->cur) {
                 gc_release_pages(pg, pg->npages);
             } else {
-                pg->next = c->swept;
-                c->swept = pg;
+                gc_put_swept(c, pg);
             }
         }
     }
@@ -985,7 +1083,7 @@ static void gc_sweep_large(void) {
     Page **link = &gc_large;
     while (*link) {
         Page *pg = *link;
-        if (bit_get(pg->marks, 0)) {
+        if (bit_get(gc_marks(pg), 0)) {
             link = &pg->next;
             continue;
         }
@@ -1008,19 +1106,7 @@ static void gc_sweep_large(void) {
 }
 
 /* Every object young again, for a major collection. */
-static void gc_clear_marks(void) {
-    for (int k = 0; k < gc_n_classes; k++) {
-        for (Page *pg = gc_classes[k].swept; pg; pg = pg->next) {
-            memset(pg->marks, 0, sizeof pg->marks);
-        }
-        for (Page *pg = gc_classes[k].used; pg; pg = pg->next) {
-            memset(pg->marks, 0, sizeof pg->marks);
-        }
-    }
-    for (Page *pg = gc_large; pg; pg = pg->next) {
-        pg->marks[0] = 0;
-    }
-}
+static void gc_clear_marks(void) { gc_set[gc_cur]++; }
 
 static void gc_wait_for_sweep(Class *c, Page *all) {
     while (all) {
@@ -1032,9 +1118,14 @@ static void gc_wait_for_sweep(Class *c, Page *all) {
     }
 }
 
+static void gc_after_mark(int minor);
+
 static void gc_collect_as(int minor) {
     if (gc_no_collect) {
         return;
+    }
+    if (!minor) {
+        gc_concurrent_stop();
     }
     gc_collections++;
     gc_last_minor = minor;
@@ -1057,19 +1148,31 @@ static void gc_collect_as(int minor) {
     if (gc_in_cont_copy) {
         gc_copy_collections++;
     }
-    gc_work = gc_shadow_top - gc_live;
+    gc_again = gc_shadow_top;
+    gc_work = -gc_live;
     gc_mark(minor);
-    gc_work += gc_live;
+    gc_work += gc_live + gc_again;
     gc_forget_writes();
     gc_wrote_full = 0;
     if (!minor) {
         gc_major_at = 2 * gc_live > GC_MAJOR_WORDS ? 2 * gc_live : GC_MAJOR_WORDS;
     }
-    gc_sweep_large();
+    gc_after_mark(minor);
+}
+
+/* What is marked is known: the rest is let go. */
+static inline int64_t gc_budget(void);
+static void gc_after_mark(int minor) {
+    if (!minor) {
+        gc_majors++;
+    }
+    if (!gc_active) {
+        gc_sweep_large(); /* (C2: else it waits, young and dead) */
+    }
     /* An open arena frees nothing: its marks only kept the marking finite. */
     for (int64_t d = 0; d < gc_arena_depth; d++) {
         for (Page *pg = gc_arenas[d].pages; pg; pg = pg->next) {
-            memset(pg->marks, 0, sizeof pg->marks);
+            memset(pg->bits, 0, sizeof pg->bits);
         }
     }
     /* Every class's pages wait to be swept, lazily (D6); its current page's
@@ -1080,7 +1183,14 @@ static void gc_collect_as(int minor) {
         /* A minor one frees nothing in a page not allocated from since the
          * last: it stays swept. The ones that were go first, their memory
          * the latest used (G4). */
-        if (!minor || gc_stress > 0) {
+        if (!minor) {
+            /* All of them at once, whatever their number. */
+            if (c->swept) {
+                c->swept_last->next = c->unswept;
+                c->unswept = c->swept;
+                c->swept = NULL;
+            }
+        } else if (gc_stress > 0) {
             gc_wait_for_sweep(c, c->swept);
             c->swept = NULL;
         }
@@ -1088,10 +1198,336 @@ static void gc_collect_as(int minor) {
         c->used = NULL;
     }
     gc_allocated = 0;
+    gc_due = gc_budget();
 }
 
 /* A full one, for whoever needs memory now. */
 static void gc_collect(void) { gc_collect_as(0); }
+
+#ifndef ELYA_FREESTANDING
+/* ---- the second thread's own (nothing here is the program's thread's) ---- */
+
+static Chunk mk_chunks[ELYA_MAX_CHUNKS]; /* the chunks as it began */
+static size_t mk_n_chunks = 0, mk_last = 0;
+static void **mk_stack = NULL; /* its worklist, with the roots to begin with */
+static int64_t mk_top = 0, mk_cap = 0;
+static int64_t mk_live = 0;
+/* Of what it begins with, the values to mark; after them are objects written
+ * into since the pass before, to scan again (C4). */
+static int64_t mk_values = 0;
+static int64_t **mk_again = NULL; /* objects to scan again */
+static int64_t mk_n_again = 0, mk_again_cap = 0;
+static int mk_failed = 0; /* no memory for the worklist */
+static int mk_stop = 0, mk_done = 0; /* read and written across threads */
+static void *mk_thread = NULL;
+
+static int mk_grow(int64_t need) {
+    int64_t cap = mk_cap ? mk_cap : 1 << 14;
+    while (cap < need) {
+        cap *= 2;
+    }
+    if (cap == mk_cap) {
+        return 1;
+    }
+    void **more = (void **)elya_platform_pages((size_t)cap * sizeof(void *), 8);
+    if (!more) {
+        return 0;
+    }
+    if (mk_stack) {
+        memcpy(more, mk_stack, (size_t)mk_top * sizeof(void *));
+        elya_platform_release(mk_stack, (size_t)mk_cap * sizeof(void *));
+    }
+    mk_stack = more;
+    mk_cap = cap;
+    return 1;
+}
+
+/* The chunk holding `p`, or NULL. */
+static inline Chunk *mk_chunk_of(const char *at) {
+    Chunk *c = mk_last < mk_n_chunks ? &mk_chunks[mk_last] : NULL;
+    if (c && at >= c->base && at < c->base + c->npages * ELYA_PAGE_BYTES) {
+        return c;
+    }
+    size_t lo = 0, hi = mk_n_chunks;
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+        Chunk *m = &mk_chunks[mid];
+        if (at < m->base) {
+            hi = mid;
+        } else if (at >= m->base + m->npages * ELYA_PAGE_BYTES) {
+            lo = mid + 1;
+        } else {
+            mk_last = mid;
+            return m;
+        }
+    }
+    int late = __atomic_load_n(&gc_n_late, __ATOMIC_ACQUIRE);
+    if (late > GC_LATE) {
+        mk_failed = 1;
+        return NULL;
+    }
+    for (int i = 0; i < late; i++) {
+        if (at >= gc_late[i].base && at < gc_late[i].base + gc_late[i].npages * ELYA_PAGE_BYTES) {
+            return &gc_late[i];
+        }
+    }
+    return NULL;
+}
+
+/* A value found: reached, if it names an old object. Else 1 if the heap
+ * holds it: new since this began, or not known old yet, a minor collection
+ * being under way. */
+static inline int mk_push(void *p) {
+    Chunk *c = mk_chunk_of((const char *)p);
+    if (!c) {
+        return 0;
+    }
+    size_t k = chunk_index(c, p);
+    uint8_t kind = __atomic_load_n(&c->kinds[k], __ATOMIC_ACQUIRE);
+    if (kind == PAGE_TAIL) {
+        k -= c->back[k];
+        kind = __atomic_load_n(&c->kinds[k], __ATOMIC_ACQUIRE);
+    }
+    if (kind != PAGE_SMALL && kind != PAGE_LARGE) {
+        return 1;
+    }
+    Page *pg = chunk_page(c, k);
+    uint32_t i = pg->large ? 0 : gc_slot_index(pg, p);
+    if (i >= pg->nslots || (int64_t *)p != page_slots(pg) + (size_t)i * (pg->large ? 0 : pg->slot_words)) {
+        return 1;
+    }
+    int cur = gc_cur;
+    if (__atomic_load_n(&pg->set_of[cur], __ATOMIC_ACQUIRE) != gc_set[cur] ||
+        !((__atomic_load_n(&pg->bits[cur][i >> 6], __ATOMIC_ACQUIRE) >> (i & 63)) & 1)) {
+        return 1;
+    }
+    uint64_t *reached = gc_bits(pg, 1 - cur);
+    if (bit_get(reached, i)) {
+        return 0;
+    }
+    if (mk_top == mk_cap && !mk_grow(mk_cap + 1)) {
+        mk_failed = 1;
+        return 0;
+    }
+    bit_set(reached, i);
+    mk_live += (int64_t)pg->slot_words;
+    __builtin_prefetch(p);
+    mk_stack[mk_top++] = p;
+    return 0;
+}
+
+/* An old object with something new in it: to be scanned again (its new values
+ * may have grown old by then, and be named by nothing else). */
+static void mk_put_again(int64_t *obj) {
+    if (mk_n_again == mk_again_cap) {
+        int64_t cap = mk_again_cap ? 2 * mk_again_cap : 1024;
+        int64_t **more = (int64_t **)elya_platform_pages((size_t)cap * sizeof(int64_t *), 8);
+        if (!more) {
+            mk_failed = 1;
+            return;
+        }
+        if (mk_again) {
+            memcpy(more, mk_again, (size_t)mk_n_again * sizeof(int64_t *));
+            elya_platform_release(mk_again, (size_t)mk_again_cap * sizeof(int64_t *));
+        }
+        mk_again = more;
+        mk_again_cap = cap;
+    }
+    mk_again[mk_n_again++] = obj;
+}
+
+static void mk_scan(int64_t *obj) {
+    int64_t tag = obj[0];
+    if (tag < 0 || tag >= gc_n_ctors) {
+        return;
+    }
+    int64_t arity = gc_descriptors[2 * tag];
+    int some_new = 0;
+    if (arity < 0) {
+        /* The length first: what it counts was written before it was. */
+        for (int64_t i = __atomic_load_n(&obj[1], __ATOMIC_ACQUIRE); i-- > 0;) {
+            some_new |= mk_push((void *)(intptr_t)__atomic_load_n(&obj[3 + i], __ATOMIC_ACQUIRE));
+        }
+    } else {
+        for (int64_t f = arity; f-- > 0;) {
+            if (gc_field_is_heap(tag, f)) {
+                some_new |= mk_push((void *)(intptr_t)__atomic_load_n(&obj[1 + f], __ATOMIC_ACQUIRE));
+            }
+        }
+    }
+    if (some_new) {
+        mk_put_again(obj);
+    }
+}
+
+static void mk_main(void *arg) {
+    /* The roots, copied at the bottom of the worklist: each looked at as any
+     * value found is. */
+    int64_t roots = (int64_t)(intptr_t)arg, n = 0, steps = 0;
+    void **from = mk_stack;
+    mk_stack = NULL;
+    mk_cap = mk_top = 0;
+    while (n < roots && !mk_failed && !__atomic_load_n(&mk_stop, __ATOMIC_RELAXED)) {
+        if (n >= mk_values) {
+            mk_scan((int64_t *)from[n++]);
+        } else {
+            mk_push(from[n++]);
+        }
+        while (mk_top > 0) {
+            if (mk_failed || (++steps % 256 == 0 && __atomic_load_n(&mk_stop, __ATOMIC_RELAXED))) {
+                break;
+            }
+            mk_scan((int64_t *)mk_stack[--mk_top]);
+        }
+    }
+    elya_platform_release(from, (size_t)(roots ? roots : 1) * sizeof(void *));
+    __atomic_store_n(&mk_done, 1, __ATOMIC_RELEASE);
+}
+
+/* ---- the program's side ---- */
+
+/* C1: just after a minor collection, no arena open. `pass` 1 begins; pass 2
+ * goes on from where the first ended (C4), with what has grown old since and
+ * what was written into, so that the finishing pause has little left. */
+static void gc_concurrent_start(int pass) {
+    int64_t values = gc_shadow_top + 1, roots = values + (pass > 1 ? gc_n_written + mk_n_again : 0);
+    void **copy = (void **)elya_platform_pages((size_t)roots * sizeof(void *), 8);
+    if (!copy) {
+        /* No first pass; or, with one done, a finish that fails: a full one. */
+        mk_failed = 1;
+        gc_active = pass > 1 ? 2 : 0;
+        return;
+    }
+    copy[0] = elya_current_handler;
+    if (gc_shadow_top > 0) {
+        memcpy(copy + 1, gc_shadow, (size_t)gc_shadow_top * sizeof(void *));
+    }
+    if (pass > 1) {
+        for (int64_t i = 0; i < gc_n_written; i++) {
+            copy[values + i] = gc_written[i];
+        }
+        for (int64_t i = 0; i < mk_n_again; i++) {
+            copy[values + gc_n_written + i] = mk_again[i];
+        }
+    } else {
+        mk_live = 0;
+        gc_set[1 - gc_cur]++;
+        gc_since = 0;
+        mk_failed = 0;
+    }
+    gc_n_written = 0;
+    mk_n_again = 0;
+    gc_n_late = 0;
+    memcpy(mk_chunks, gc_chunks, gc_n_chunks * sizeof(Chunk));
+    mk_n_chunks = gc_n_chunks;
+    mk_last = 0;
+    if (mk_stack) {
+        elya_platform_release(mk_stack, (size_t)mk_cap * sizeof(void *));
+    }
+    mk_stack = copy;
+    mk_values = values;
+    mk_stop = mk_done = 0;
+    gc_active = pass;
+    mk_thread = elya_platform_spawn(mk_main, (void *)(intptr_t)roots);
+    if (!mk_thread) {
+        gc_active = 0;
+        elya_platform_release(copy, (size_t)roots * sizeof(void *));
+        mk_stack = NULL;
+        mk_cap = 0;
+        gc_concurrent_words = -1; /* there are none to be had */
+    }
+}
+
+/* Never mind it: a full collection is wanted now. */
+static void gc_concurrent_stop(void) {
+    if (gc_active) {
+        __atomic_store_n(&mk_stop, 1, __ATOMIC_RELAXED);
+        if (mk_thread) {
+            elya_platform_join(mk_thread);
+            mk_thread = NULL;
+        }
+        gc_active = 0;
+        gc_n_written = 0;
+    }
+}
+
+/* The current list's objects, which are about to leave it, are still to be
+ * looked at when this marking is finished. */
+static void gc_keep_writes(void) {
+    if (gc_n_written + gc_n_wrote > gc_written_cap) {
+        int64_t cap = gc_written_cap ? gc_written_cap * 2 : 4 * ELYA_WROTE_MAX;
+        int64_t **more = (int64_t **)elya_platform_pages((size_t)cap * sizeof(int64_t *), 8);
+        if (!more) {
+            mk_failed = 1; /* read once its thread is joined */
+            return;
+        }
+        if (gc_written) {
+            memcpy(more, gc_written, (size_t)gc_n_written * sizeof(int64_t *));
+            elya_platform_release(gc_written, (size_t)gc_written_cap * sizeof(int64_t *));
+        }
+        gc_written = more;
+        gc_written_cap = cap;
+    }
+    for (int64_t i = 0; i < gc_n_wrote; i++) {
+        gc_written[gc_n_written++] = gc_wrote[i];
+    }
+}
+
+/* An object written into since: what it names now, if it was reached (if it
+ * is only reached now, it is looked at as it is). */
+static void gc_scan_written(int64_t *obj) {
+    Page *pg = gc_page_of(obj);
+    if (bit_get(gc_bits(pg, gc_into), pg->large ? 0 : gc_slot_index(pg, obj))) {
+        gc_scan(obj);
+        gc_drain();
+    }
+}
+
+/* C3: 0 when it could not be, for want of memory. */
+static int gc_concurrent_finish(void) {
+    if (mk_thread) {
+        elya_platform_join(mk_thread);
+        mk_thread = NULL;
+    }
+    if (mk_failed || gc_wrote_full) {
+        gc_active = 0;
+        gc_n_written = 0;
+        return 0;
+    }
+    gc_keep_writes();
+    gc_active = 0;
+    if (mk_failed) {
+        gc_n_written = 0;
+        return 0;
+    }
+    gc_collections++;
+    gc_concurrents++;
+    gc_last_minor = 0;
+    if (gc_stress > 0) {
+        gc_finish_sweeping();
+    }
+    gc_into = 1 - gc_cur;
+    gc_live = mk_live;
+    gc_again = gc_shadow_top;
+    gc_work = -gc_live;
+    for (int64_t i = 0; i < gc_n_written; i++) {
+        gc_scan_written(gc_written[i]);
+    }
+    for (int64_t i = 0; i < mk_n_again; i++) {
+        gc_scan_written(mk_again[i]);
+    }
+    mk_n_again = 0;
+    gc_n_written = 0;
+    gc_gray_push(elya_current_handler);
+    gc_mark(0);
+    gc_work += gc_live + gc_again;
+    gc_forget_writes();
+    gc_cur = gc_into;
+    gc_major_at = 2 * gc_live > GC_MAJOR_WORDS ? 2 * gc_live : GC_MAJOR_WORDS;
+    gc_after_mark(0);
+    return 1;
+}
+#endif
 
 /* The one the budget asks for: minor while what is live has not doubled since
  * the last major one. An open arena's objects have no age, and name the
@@ -1101,8 +1537,35 @@ static void gc_collect_due(void) {
     gc_collect_as(0);
 #else
     /* Under stress mode every fourth is major, so both are tried. */
+    int64_t began = elya_platform_now_us();
     int major = gc_stress > 0 ? gc_collections % 4 == 0 : gc_live >= gc_major_at;
-    gc_collect_as(!(major || gc_wrote_full || gc_arena_depth > 0));
+    int full = gc_wrote_full || gc_arena_depth > 0;
+    if (gc_active) {
+        /* Finished once it has marked; or waited for, when the program has
+         * allocated four times what lived, or a full one is due anyway. */
+        gc_since += gc_allocated;
+        int64_t most = 4 * gc_live > ((int64_t)1 << 23) ? 4 * gc_live : (int64_t)1 << 23;
+        int done = __atomic_load_n(&mk_done, __ATOMIC_ACQUIRE);
+        if (done && gc_active == 1 && !full) {
+            elya_platform_join(mk_thread);
+            mk_thread = NULL;
+            gc_collect_as(1);
+            gc_concurrent_start(2);
+        } else if (done || full || gc_since > most) {
+            if (!gc_concurrent_finish()) {
+                gc_collect_as(0);
+            }
+        } else {
+            gc_collect_as(1);
+        }
+    } else if (major && !full && gc_concurrent_words >= 0 && gc_live >= gc_concurrent_words) {
+        gc_collect_as(1);
+        gc_concurrent_start(1);
+    } else {
+        gc_collect_as(!(major || full));
+    }
+    int64_t took = elya_platform_now_us() - began;
+    gc_longest_pause = took > gc_longest_pause ? took : gc_longest_pause;
 #endif
 }
 
@@ -1148,6 +1611,7 @@ void elya_gc_setup(const int64_t *descriptors, int64_t n_ctors, int64_t stress) 
     gc_descriptors = (int64_t *)descriptors;
     gc_n_ctors = n_ctors;
     gc_stress = stress;
+    gc_due = gc_budget();
     gc_make_classes();
     for (int64_t w = 0; w <= 128; w++) {
         int c = 0;
@@ -1190,10 +1654,9 @@ static void *gc_alloc_large(int64_t words) {
     pg->nslots = 1;
     pg->npages = (uint32_t)n;
     pg->unswept = 0;
-    for (uint32_t w = 0; w < GC_BITMAP_WORDS; w++) {
-        pg->marks[w] = 0;
-        pg->dead[w] = 0;
-    }
+    pg->major = gc_majors;
+    memset(pg->set_of, 0, sizeof pg->set_of);
+    memset(pg->dead, 0, sizeof pg->dead);
     pg->next = gc_large;
     gc_large = pg;
     int64_t *p = page_slots(pg);
@@ -1224,7 +1687,12 @@ static inline int64_t gc_budget(void) {
 #ifdef ELYA_FREESTANDING
     return gc_live > GC_THRESHOLD_WORDS ? gc_live : GC_THRESHOLD_WORDS;
 #else
-    return 2 * gc_work > 2 * GC_THRESHOLD_WORDS ? 2 * gc_work : 2 * GC_THRESHOLD_WORDS;
+    /* Of what it marked, no more than 8 MB: the next pause is for what lives
+     * of that much. The roots and what was written are looked at each time, so
+     * they count in full. */
+    int64_t work = gc_work - gc_again < GC_MOST_WORDS / 2 ? gc_work - gc_again : GC_MOST_WORDS / 2;
+    work = 2 * (work > gc_again ? work : gc_again);
+    return work > 2 * GC_THRESHOLD_WORDS ? work : 2 * GC_THRESHOLD_WORDS;
 #endif
 }
 
@@ -1239,7 +1707,7 @@ void *elya_alloc(int64_t words) {
      * the new object is not yet a mark target. */
     if (gc_no_collect) {
         /* a working block: no collection, and none counted toward the next */
-    } else if (gc_allocated >= gc_budget()) {
+    } else if (gc_allocated >= gc_due) {
         gc_collect_due();
     } else if (gc_stress > 0 && ++gc_stress_count >= gc_stress) {
         gc_stress_count = 0;
@@ -1364,11 +1832,11 @@ void *elya_gc_scratch(void *p, size_t bytes) {
                 }
             }
         } else if (pg && gc_stress == 0) {
-            bit_clear(pg->marks, gc_slot_index(pg, old));
+            bit_clear(gc_marks(pg), gc_slot_index(pg, old));
             *(void **)old = pg->free;
             pg->free = old;
             Class *c = &gc_classes[pg->cls];
-            if ((!c->cur || !c->cur->free) && !pg->unswept) {
+            if ((!c->cur || !c->cur->free) && !gc_waits(pg)) {
                 c->cur = pg;
             }
         }

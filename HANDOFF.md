@@ -50,6 +50,9 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
 - **Results off the heap** (spec 2026-12-23-elya-returned-values): `selfhost/returns.elya`, after
   inlining and before the CPS passes: a function called where its result is taken apart gets a
   copy that leaves the fields in `@elya_ret`.
+- **Concurrent marking** (spec 2026-12-24-elya-concurrent-marking): `runtime/gc.c`, a second
+  thread marks a large heap into a second set of bits; `gc_concurrent_finish` ends it. Any new
+  in-place write of a heap value must call `elya_gc_wrote`, or a live object is lost.
 - **Borrows** (spec 2026-12-23-elya-borrows): `match borrow m`, `let borrow r = array.get(g, i)`,
   parts of a `borrow` parameter borrowed; arrays of linear values, `array.update`. In
   `affine.elya` a part's owner is in `outer` (plus 2), and a read of it is the owner's.
