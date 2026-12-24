@@ -1,0 +1,12 @@
+// elya/fail (spec 2026-12-24-elya-fail): a check that holds changes nothing,
+// tells the prover what holds after it, and one that does not says why.
+import elya/fail
+type Chain { End, Link(Int, Chain) }
+fn head(c: Chain) -> Int { match c { End -> fail.stop("head: the chain has no links")  Link(x, _) -> x } }
+fn share(n: Int, k: Int) -> Int where k > 0 { n / k }
+fn each(n: Int, k: Int) -> Int { fail.unless(k > 0, "each: " <> int.to_string(k) <> " ways to share")  share(n, k) }
+pub fn main() {
+  io.println(int.to_string(head(Link(4, End))) <> " " <> int.to_string(each(100, 7)))
+  io.println(int.to_string(each(100, 0)))
+  io.println("not reached")
+}

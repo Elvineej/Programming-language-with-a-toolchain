@@ -1,0 +1,21 @@
+status 0 stdout 546 stderr 0
+elya: bigint: division by zero
+status 1
+elya: bigint.parse: `12x` is not a whole number
+status 1
+elya: bigint.to_int: the number does not fit in an Int
+status 1
+elya: rational: division by zero
+status 1
+elya: bigfloat.log: the number is not above 0
+status 1
+elya: bigfloat.parse: `1.2.3` is not a number
+status 1
+elya: matrix.mul: a matrix of 2 by 3 does not fit one of 4 by 5
+status 1
+elya: matrix.factor: a matrix of 2 by 3 is not square
+status 1
+elya: matrix: the equations have no single answer
+status 1
+elya: matrix: no such column
+status 1

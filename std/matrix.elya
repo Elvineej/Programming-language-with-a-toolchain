@@ -8,6 +8,7 @@
 // Sizes that do not fit, a row or column that is not there, and an equation
 // with no single answer stop the program.
 
+import elya/fail
 import elya/math
 
 type Matrix { Matrix(Int, Int, Array(Float)) }
@@ -17,36 +18,43 @@ type Factors { Factors(Int, Array(Float), Array(Int), Bool) }
 // The values, the greatest first, and the matching vectors, a column each.
 type Eigen { Eigen(Array(Float), Matrix) }
 
-// Stops the program when a condition does not hold.
-fn need(ok: Bool) -> Int { 0 / (if ok { 1 } else { 0 }) }
+// 0, or the program stops.
+fn need(ok: Bool, message: String) -> Int { if ok { 0 } else { fail.stop(message) } }
+fn by(r: Int, c: Int) -> String { int.to_string(r) <> " by " <> int.to_string(c) }
+fn fit(ok: Bool, name: String, r: Int, c: Int, s: Int, d: Int) -> Int {
+  if ok { 0 } else { fail.stop("matrix." <> name <> ": a matrix of " <> by(r, c) <> " does not fit one of " <> by(s, d)) }
+}
+fn square(name: String, r: Int, c: Int) -> Int {
+  if r == c { 0 } else { fail.stop("matrix." <> name <> ": a matrix of " <> by(r, c) <> " is not square") }
+}
 
 // ---- Making and reading ----
 
 // Element (i, j) is f(i, j).
 pub fn build(rows: Int, cols: Int, f: fn(Int, Int) -> Float) -> Matrix {
-  Matrix(rows, cols, array.build(rows * cols + need(rows >= 0 && cols >= 0), fn(k: Int) { f(k / cols, k % cols) }))
+  Matrix(rows, cols, array.build(rows * cols + need(rows >= 0 && cols >= 0, "matrix: a size below 0"), fn(k: Int) { f(k / cols, k % cols) }))
 }
-pub fn zeros(rows: Int, cols: Int) -> Matrix { Matrix(rows, cols, array.build(rows * cols + need(rows >= 0 && cols >= 0), fn(k: Int) { 0.0 })) }
+pub fn zeros(rows: Int, cols: Int) -> Matrix { Matrix(rows, cols, array.build(rows * cols + need(rows >= 0 && cols >= 0, "matrix: a size below 0"), fn(k: Int) { 0.0 })) }
 pub fn identity(n: Int) -> Matrix { Matrix(n, n, array.build(n * n, fn(k: Int) { if k / n == k % n { 1.0 } else { 0.0 } })) }
 // The elements row after row.
 pub fn of_array(rows: Int, cols: Int, xs: Array(Float)) -> Matrix {
   let n = array.length(xs)
-  Matrix(rows + need(rows >= 0 && cols >= 0 && rows * cols == n), cols, xs)
+  Matrix(rows + need(rows >= 0 && cols >= 0 && rows * cols == n, "matrix.of_array: the array is not rows * cols long"), cols, xs)
 }
 pub fn to_array(a: Matrix) -> Array(Float) { match a { Matrix(_, _, xs) -> xs } }
 pub fn rows(borrow a: Matrix) -> Int { match a { Matrix(r, _, _) -> r } }
 pub fn cols(borrow a: Matrix) -> Int { match a { Matrix(_, c, _) -> c } }
-pub fn get(borrow a: Matrix, i: Int, j: Int) -> Float { match a { Matrix(_, c, xs) -> array.get(xs, i * c + j + need(j >= 0 && j < c)) } }
-pub fn set(a: Matrix, i: Int, j: Int, x: Float) -> Matrix { match a { Matrix(r, c, xs) -> Matrix(r, c, array.set(xs, i * c + j + need(j >= 0 && j < c), x)) } }
+pub fn get(borrow a: Matrix, i: Int, j: Int) -> Float { match a { Matrix(_, c, xs) -> array.get(xs, i * c + j + need(j >= 0 && j < c, "matrix: no such column")) } }
+pub fn set(a: Matrix, i: Int, j: Int, x: Float) -> Matrix { match a { Matrix(r, c, xs) -> Matrix(r, c, array.set(xs, i * c + j + need(j >= 0 && j < c, "matrix: no such column"), x)) } }
 pub fn copy(borrow a: Matrix) -> Matrix { match a { Matrix(r, c, xs) -> Matrix(r, c, array.build(r * c, fn(k: Int) { array.get(xs, k) })) } }
 
 // ---- Element by element ----
 
 pub fn add(borrow a: Matrix, borrow b: Matrix) -> Matrix {
-  match a { Matrix(r, c, xs) -> match b { Matrix(s, d, ys) -> Matrix(r, c, array.build(r * c + need(r == s && c == d), fn(k: Int) { array.get(xs, k) +. array.get(ys, k) })) } }
+  match a { Matrix(r, c, xs) -> match b { Matrix(s, d, ys) -> Matrix(r, c, array.build(r * c + fit(r == s && c == d, "add", r, c, s, d), fn(k: Int) { array.get(xs, k) +. array.get(ys, k) })) } }
 }
 pub fn sub(borrow a: Matrix, borrow b: Matrix) -> Matrix {
-  match a { Matrix(r, c, xs) -> match b { Matrix(s, d, ys) -> Matrix(r, c, array.build(r * c + need(r == s && c == d), fn(k: Int) { array.get(xs, k) -. array.get(ys, k) })) } }
+  match a { Matrix(r, c, xs) -> match b { Matrix(s, d, ys) -> Matrix(r, c, array.build(r * c + fit(r == s && c == d, "sub", r, c, s, d), fn(k: Int) { array.get(xs, k) -. array.get(ys, k) })) } }
 }
 // Each element x as f(x).
 pub fn map(f: fn(Float) -> Float, borrow a: Matrix) -> Matrix { match a { Matrix(r, c, xs) -> Matrix(r, c, array.build(r * c, fn(k: Int) { f(array.get(xs, k)) })) } }
@@ -67,16 +75,16 @@ fn dot(borrow xs: Array(Float), i: Int, borrow ys: Array(Float), j: Int, n: Int,
 // On every core when large, against b's columns laid out as rows.
 pub fn mul(borrow a: Matrix, borrow b: Matrix) -> Matrix {
   match a { Matrix(r, n, xs) -> match b { Matrix(m, c, ys) -> {
-    let ts = array.build(m * c + need(n == m), fn(k: Int) { array.get(ys, k % m * c + k / m) })
+    let ts = array.build(m * c + fit(n == m, "mul", r, n, m, c), fn(k: Int) { array.get(ys, k % m * c + k / m) })
     Matrix(r, c, array.build(r * c, fn(k: Int) { dot(xs, k / c * n, ts, k % c * n, n, 0.0, 0.0, 0.0, 0.0) }))
   } } }
 }
 // A matrix times a column.
 pub fn apply(borrow a: Matrix, borrow v: Array(Float)) -> Array(Float) {
-  match a { Matrix(r, c, xs) -> { let n = array.length(v)  array.build(r + need(n == c), fn(i: Int) { dot(xs, i * c, v, 0, c, 0.0, 0.0, 0.0, 0.0) }) } }
+  match a { Matrix(r, c, xs) -> { let n = array.length(v)  array.build(r + fit(n == c, "apply", r, c, n, 1), fn(i: Int) { dot(xs, i * c, v, 0, c, 0.0, 0.0, 0.0, 0.0) }) } }
 }
 fn sum_every(borrow xs: Array(Float), i: Int, by: Int, n: Int, t: Float) -> Float { if n == 0 { t } else { sum_every(xs, i + by, by, n - 1, t +. array.get(xs, i)) } }
-pub fn trace(borrow a: Matrix) -> Float { match a { Matrix(r, c, xs) -> sum_every(xs, need(r == c), c + 1, r, 0.0) } }
+pub fn trace(borrow a: Matrix) -> Float { match a { Matrix(r, c, xs) -> sum_every(xs, square("trace", r, c), c + 1, r, 0.0) } }
 // The square root of the sum of the squares.
 pub fn norm(borrow a: Matrix) -> Float { match a { Matrix(r, c, xs) -> float.sqrt(dot(xs, 0, xs, 0, r * c, 0.0, 0.0, 0.0, 0.0)) } }
 
@@ -120,7 +128,7 @@ fn eliminated(xs: Array(Float), order: Array(Int), n: Int, k: Int, odd: Bool) ->
 }
 // The work `solve`, `inverse` and `det` begin with, to be done once for many.
 pub fn factor(borrow a: Matrix) -> Factors {
-  match a { Matrix(r, c, xs) -> eliminated(array.build(r * c + need(r == c), fn(k: Int) { array.get(xs, k) }), array.build(r, fn(i: Int) { i }), r, 0, False) }
+  match a { Matrix(r, c, xs) -> eliminated(array.build(r * c + square("factor", r, c), fn(k: Int) { array.get(xs, k) }), array.build(r, fn(i: Int) { i }), r, 0, False) }
 }
 fn diagonal_product(borrow xs: Array(Float), n: Int, i: Int, t: Float) -> Float { if i == n { t } else { diagonal_product(xs, n, i + 1, t *. array.get(xs, i * n + i)) } }
 pub fn det_of(borrow f: Factors) -> Float { match f { Factors(n, xs, _, odd) -> diagonal_product(xs, n, 0, if odd { 0.0 -. 1.0 } else { 1.0 }) } }
@@ -138,14 +146,14 @@ fn backward(ys: Array(Float), borrow xs: Array(Float), w: Int, n: Int, c: Int, i
   if i < 0 { ys } else {
     if j == n {
       let p = array.get(xs, i * w + i)
-      backward(row_over(ys, i * c + need(p != 0.0), p, c), xs, w, n, c, i - 1, i)
+      backward(row_over(ys, i * c + need(p != 0.0, "matrix: the equations have no single answer"), p, c), xs, w, n, c, i - 1, i)
     } else { backward(less_row(ys, i * c, j * c, array.get(xs, i * w + j), c), xs, w, n, c, i, j + 1) }
   }
 }
 // X with A X = B, from A's factors.
 pub fn solve_with(borrow f: Factors, borrow b: Matrix) -> Matrix {
   match f { Factors(n, xs, order, _) -> match b { Matrix(r, c, bs) -> {
-    let ys = array.build(r * c + need(r == n), fn(k: Int) { array.get(bs, array.get(order, k / c) * c + k % c) })
+    let ys = array.build(r * c + fit(r == n, "solve", n, n, r, c), fn(k: Int) { array.get(bs, array.get(order, k / c) * c + k % c) })
     Matrix(r, c, backward(forward(ys, xs, n, c, 0, 0), xs, n, n, c, n - 1, n))
   } } }
 }
@@ -161,12 +169,12 @@ pub fn inverse(borrow a: Matrix) -> Matrix {
 // The lower triangle L with L * its transpose = A, for an A that is the same
 // across its diagonal and positive definite; for others the program stops.
 pub fn cholesky(borrow a: Matrix) -> Matrix {
-  match a { Matrix(r, c, xs) -> Matrix(r, r, triangle(array.build(r * c + need(r == c), fn(k: Int) { if k % c > k / c { 0.0 } else { array.get(xs, k) } }), r, 0, 0)) }
+  match a { Matrix(r, c, xs) -> Matrix(r, r, triangle(array.build(r * c + square("cholesky", r, c), fn(k: Int) { if k % c > k / c { 0.0 } else { array.get(xs, k) } }), r, 0, 0)) }
 }
 fn triangle(xs: Array(Float), n: Int, i: Int, j: Int) -> Array(Float) {
   if i == n { xs } else {
     let t = array.get(xs, i * n + j) -. dot(xs, i * n, xs, j * n, j, 0.0, 0.0, 0.0, 0.0)
-    if i == j { triangle(array.set(xs, i * n + i + need(t >. 0.0), float.sqrt(t)), n, i + 1, 0) } else {
+    if i == j { triangle(array.set(xs, i * n + i + need(t >. 0.0, "matrix.cholesky: the matrix is not positive definite"), float.sqrt(t)), n, i + 1, 0) } else {
       let v = t /. array.get(xs, j * n + j)
       triangle(array.set(xs, i * n + j, v), n, i, j + 1)
     }
@@ -205,7 +213,7 @@ fn householder(xs: Array(Float), w: Int, r: Int, n: Int, k: Int) -> Array(Float)
 pub fn least_squares(borrow a: Matrix, borrow b: Matrix) -> Matrix {
   match a { Matrix(r, n, xs) -> match b { Matrix(s, c, ys) -> {
     let w = n + c
-    let q = householder(array.build(r * w + need(r == s && r >= n), fn(k: Int) { let j = k % w  if j < n { array.get(xs, k / w * n + j) } else { array.get(ys, k / w * c + j - n) } }), w, r, n, 0)
+    let q = householder(array.build(r * w + fit(r == s && r >= n, "least_squares", r, n, s, c), fn(k: Int) { let j = k % w  if j < n { array.get(xs, k / w * n + j) } else { array.get(ys, k / w * c + j - n) } }), w, r, n, 0)
     Matrix(n, c, backward(array.build(n * c, fn(k: Int) { array.get(q, k / c * w + n + k % c) }), q, w, n, c, n - 1, n))
   } } }
 }
@@ -256,7 +264,7 @@ fn ranked(borrow xs: Array(Float), taken: Array(Int), n: Int, order: Array(Int))
 pub fn eigen(borrow a: Matrix) -> Eigen {
   match a { Matrix(r, c, xs) -> {
     let size = dot(xs, 0, xs, 0, r * c, 0.0, 0.0, 0.0, 0.0)
-    let one = array.build(r * r + need(r == c), fn(k: Int) { if k / r == k % r { 1.0 } else { 0.0 } })
+    let one = array.build(r * r + square("eigen", r, c), fn(k: Int) { if k / r == k % r { 1.0 } else { 0.0 } })
     match sweeps(Turned(array.build(r * r, fn(k: Int) { array.get(xs, k) }), one), r, 60, size *. 1.0e-32) { Turned(ys, vs) -> {
       let order = ranked(ys, array.build(r, fn(i: Int) { 0 }), r, array.new())
       Eigen(array.build(r, fn(i: Int) { let g = array.get(order, i)  array.get(ys, g * r + g) }), Matrix(r, r, array.build(r * r, fn(k: Int) { array.get(vs, k / r * r + array.get(order, k % r)) })))

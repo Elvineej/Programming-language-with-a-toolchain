@@ -21,14 +21,14 @@ fn builtin_names() -> List(String) {
   Cons("buffer.new", Cons("buffer.push", Cons("buffer.finish", Cons("buffer.length",
   Cons("array.new", Cons("array.push", Cons("array.set", Cons("array.update", Cons("array.build", Cons("gpu.build", Cons("code.of", Cons("code.splice", Cons("array.get", Cons("array.length",
   Cons("int.to_string", Cons("float.to_string", Cons("float.of_int", Cons("float.truncate", Cons("float.round", Cons("float.parse", Cons("float.to_bits", Cons("float.of_bits", Cons("float.sqrt",
-  Cons("string.length", Cons("string.byte_at", Cons("string.slice",
+  Cons("string.length", Cons("string.byte_at", Cons("string.fail", Cons("string.slice",
   Cons("int.wrapping_add", Cons("int.wrapping_sub", Cons("int.wrapping_mul",
   Cons("int.and", Cons("int.or", Cons("int.xor", Cons("int.shl", Cons("int.shr", Cons("int.ushr",
   Cons("float.derivative", Cons("float.value", Cons("float.with_unit", Cons("int.of_size", Cons("vector.of", Cons("vector.splat", Cons("vector.get", Cons("vector.set", Cons("vector.add", Cons("vector.sub", Cons("vector.mul", Cons("vector.div", Cons("vector.min", Cons("vector.max", Cons("vector.neg", Cons("vector.sum", Cons("vector.load", Cons("vector.store", Cons("vector.sqrt", Cons("vector.abs", Cons("vector.where_less", Cons("vector.where_equal", Cons("time.now_ms", Cons("time.sleep_ms", Cons("region.pin", Cons("region.unpin", Cons("region.begin", Cons("region.finish",
   Cons("mmio.read8", Cons("mmio.read16", Cons("mmio.read32", Cons("mmio.write8", Cons("mmio.write16", Cons("mmio.write32", Cons("irq.enable", Cons("irq.disable", Cons("irq.pending",
   Cons("op.name", Cons("op.show", Cons("op.perform", Cons("op.encode", Cons("op.decode",
   Cons("float16.to_string", Cons("float16.of_float", Cons("float16.to_float", Cons("float16.of_bits", Cons("float16.to_bits", Cons("float16.add", Cons("float16.sub", Cons("float16.mul", Cons("float16.div", Cons("float16.sqrt", Cons("float16.neg", Cons("float16.lt", Cons("float16.le", Cons("float16.eq", Cons("bfloat16.to_string", Cons("bfloat16.of_float", Cons("bfloat16.to_float", Cons("bfloat16.of_bits", Cons("bfloat16.to_bits", Cons("bfloat16.add", Cons("bfloat16.sub", Cons("bfloat16.mul", Cons("bfloat16.div", Cons("bfloat16.sqrt", Cons("bfloat16.neg", Cons("bfloat16.lt", Cons("bfloat16.le", Cons("bfloat16.eq", Cons("float128.to_string", Cons("float128.of_float", Cons("float128.to_float", Cons("float128.of_int", Cons("float128.add", Cons("float128.sub", Cons("float128.mul", Cons("float128.div", Cons("float128.sqrt", Cons("float128.neg", Cons("float128.lt", Cons("float128.le", Cons("float128.eq", Cons("float128.high", Cons("float128.low", Cons("float128.of_halves", Cons("float32.to_string", Cons("float32.of_float", Cons("float32.to_float", Cons("float32.of_bits", Cons("float32.to_bits", Cons("float32.add", Cons("float32.sub", Cons("float32.mul", Cons("float32.div", Cons("float32.sqrt", Cons("float32.neg", Cons("float32.lt", Cons("float32.le", Cons("float32.eq", 
-  Nil))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+  Nil)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
 }
 // `resolve::INT_BINARY_BUILTINS`.
 fn int_binary_builtins() -> List(String) {
@@ -63,7 +63,7 @@ fn prefixed(p: String, xs: List(String)) -> List(String) {
 fn std_modules() -> List(String) {
   Cons("elya/replay", Cons("elya/console", Cons("elya/clock", Cons("elya/host", Cons("elya/files",
   Cons("elya/async", Cons("elya/async_host", Cons("elya/map", Cons("elya/math", Cons("elya/arena", Cons("elya/pinned", Cons("elya/disk",
-  Cons("elya/bigint", Cons("elya/rational", Cons("elya/complex", Cons("elya/interval", Cons("elya/dual", Cons("elya/bigfloat", Cons("elya/geometry", Cons("elya/matrix", Nil))))))))))))))))))))
+  Cons("elya/bigint", Cons("elya/rational", Cons("elya/complex", Cons("elya/interval", Cons("elya/dual", Cons("elya/bigfloat", Cons("elya/geometry", Cons("elya/matrix", Cons("elya/fail", Nil)))))))))))))))))))))
 }
 
 // ---- Lists and strings --------------------------------------------------

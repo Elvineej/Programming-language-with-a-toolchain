@@ -37,7 +37,7 @@ go on using it; `set` and `to_array` take it.
 Large products use every core. Two 600 by 600 matrices take about 75 ms on two cores here, five times
 as long as numpy's hand-written machine code.
 
-- Sizes that do not fit, and an equation with no single answer, stop the program (`division by zero`).
+- Sizes that do not fit, and an equation with no single answer, stop the program and say why.
 - The function given to `build` cannot read another matrix or array. Where it has to, use
   `of_array(r, c, array.build(r * c, fn(k) { .. }))`.
 

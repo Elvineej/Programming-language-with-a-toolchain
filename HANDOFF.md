@@ -60,6 +60,8 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   `elya/complex`, `elya/interval`, `elya/dual`, and `elya/bigfloat` (spec 2026-12-24-elya-bigfloat),
   in Elya alone; `elya/matrix` and `elya/geometry` (spec 2026-12-24-elya-matrices). Next in
   phase 7: ODE solvers, symbolic maths, then graphics G2 (the drawing effect).
+- **`elya/fail`** (spec 2026-12-24-elya-fail): `fail.stop`, `fail.unless`, for libraries too: say what was
+  wrong instead of dividing by zero.
 - **Stages** (spec 2026-12-24-elya-stages): `code.of`, `code.splice`; `selfhost/levels.elya` (names),
   `selfhost/stage.elya` (an evaluator of Core, after monomorphization). A new pure builtin may be added
   to `built` there.

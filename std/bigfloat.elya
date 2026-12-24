@@ -10,6 +10,7 @@
 // could change the last one kept.
 
 import elya/bigint
+import elya/fail
 
 type BigFloat { BigFloat(BigInt, Int) }
 
@@ -43,7 +44,7 @@ pub fn add(a: BigFloat, b: BigFloat) -> BigFloat {
 pub fn sub(a: BigFloat, b: BigFloat) -> BigFloat { add(a, neg(b)) }
 pub fn mul(a: BigFloat, b: BigFloat) -> BigFloat { match a { BigFloat(m, d) -> match b { BigFloat(n, e) -> trimmed(bigint.mul(m, n), d + e) } } }
 // To a whole power of 0 or more; one below stops the program.
-pub fn powi(a: BigFloat, n: Int) -> BigFloat { match a { BigFloat(m, e) -> trimmed(bigint.pow(m, n), e * n) } }
+pub fn powi(a: BigFloat, n: Int) -> BigFloat { if n < 0 { fail.stop("bigfloat.powi: the power is below 0") } else { match a { BigFloat(m, e) -> trimmed(bigint.pow(m, n), e * n) } } }
 
 // -1 when a < b, 0 when they are the same, 1 when a > b.
 pub fn compare(a: BigFloat, b: BigFloat) -> Int {
@@ -60,7 +61,7 @@ pub fn equal(a: BigFloat, b: BigFloat) -> Bool { compare(a, b) == 0 }
 // ---- To so many digits ----
 
 // How many digits were asked for: one or more, or the program stops.
-fn asked(n: Int) -> Int { if n < 1 { n / 0 } else { n } }
+fn asked(n: Int) -> Int { if n < 1 { fail.stop("bigfloat: at least 1 digit must be asked for") } else { n } }
 
 // The nearest with `digits` digits; halfway, the one with an even last digit.
 pub fn round(a: BigFloat, digits: Int) -> BigFloat {
@@ -84,7 +85,7 @@ fn and_more(q: BigInt, exact: Bool, minus: Bool, e: Int, digits: Int) -> BigFloa
 // By zero, the program stops.
 pub fn div(a: BigFloat, b: BigFloat, digits: Int) -> BigFloat {
   match a { BigFloat(m, d) -> match b { BigFloat(n, e) -> {
-    let k = asked(digits) + 2 + bigint.digit_count(n) - bigint.digit_count(m)
+    let k = if bigint.is_zero(n) { fail.stop("bigfloat.div: division by zero") } else { asked(digits) + 2 + bigint.digit_count(n) - bigint.digit_count(m) }
     let up = if k > 0 { k } else { 0 }
     match bigint.div_rem(bigint.shift10(bigint.abs(m), up), bigint.abs(n)) { BigDivision(q, r) ->
       and_more(q, bigint.is_zero(r), bigint.sign(m) * bigint.sign(n) < 0, d - e - up, digits)
@@ -94,7 +95,7 @@ pub fn div(a: BigFloat, b: BigFloat, digits: Int) -> BigFloat {
 // Below zero, the program stops.
 pub fn sqrt(a: BigFloat, digits: Int) -> BigFloat {
   match a { BigFloat(m, e) -> {
-    let k = 2 * asked(digits) + 4 - bigint.digit_count(m)
+    let k = if bigint.sign(m) < 0 { fail.stop("bigfloat.sqrt: the number is below 0") } else { 2 * asked(digits) + 4 - bigint.digit_count(m) }
     let some = if k > 0 { k } else { 0 }
     let up = if (e - some) % 2 == 0 { some } else { some + 1 }
     let x = bigint.shift10(m, up)
@@ -191,8 +192,7 @@ fn log_part(a: BigFloat, p: Int) -> BigFloat {
 }
 // The natural logarithm; of zero or less, the program stops.
 pub fn log(a: BigFloat, digits: Int) -> BigFloat {
-  let good = 1 / (if sign(a) > 0 { 1 } else { 0 })
-  if equal(a, of_int(good)) { zero() } else { settled(fn(p: Int) { log_part(a, p) }, asked(digits) + 10, digits) }
+  if sign(a) <= 0 { fail.stop("bigfloat.log: the number is not above 0") } else { if equal(a, one()) { zero() } else { settled(fn(p: Int) { log_part(a, p) }, asked(digits) + 10, digits) } }
 }
 
 // 1 - x^2/2 + .. from t = 1 and n = 1, x - x^3/6 + .. from t = x and n = 2.
@@ -278,9 +278,8 @@ pub fn is_number(s: String) -> Bool { match reading(s) { BigRead(_, _, end) -> e
 // Exactly the number a text says; text that says none stops the program.
 pub fn parse(s: String) -> BigFloat {
   match reading(s) { BigRead(whole, part, end) -> {
-    let good = 1 / (if end > 0 { 1 } else { 0 })
-    let from = after_sign(s, 0)
-    let m = bigint.parse(string.slice(s, from, whole) <> (if part > whole { string.slice(s, whole + good, part) } else { "" }))
+    let from = if end > 0 { after_sign(s, 0) } else { fail.stop("bigfloat.parse: `" <> s <> "` is not a number") }
+    let m = bigint.parse(string.slice(s, from, whole) <> (if part > whole { string.slice(s, whole + 1, part) } else { "" }))
     let after = if part > whole { part - whole - 1 } else { 0 }
     let power = if end > part { bigint.to_int(bigint.parse(string.slice(s, if has(s, part + 1, 43) { part + 2 } else { part + 1 }, end))) } else { 0 }
     trimmed(if has(s, 0, 45) { bigint.neg(m) } else { m }, power - after)
@@ -294,7 +293,7 @@ pub fn to_float(a: BigFloat) -> Float { float.parse(to_string(a)) }
 pub fn of_float(x: Float) -> BigFloat {
   let b = float.to_bits(x)
   let e = int.and(int.ushr(b, 52), 2047)
-  let f = int.and(b, 4503599627370495) / (if e == 2047 { 0 } else { 1 })
+  let f = if e == 2047 { fail.stop("bigfloat.of_float: not a number that ends") } else { int.and(b, 4503599627370495) }
   let m = bigint.of_int(if e == 0 { f } else { f + 4503599627370496 })
   let k = if e == 0 { 0 - 1074 } else { e - 1075 }
   let v = if k >= 0 { trimmed(bigint.mul(m, bigint.pow(bigint.of_int(2), k)), 0) } else { trimmed(bigint.mul(m, bigint.pow(bigint.of_int(5), 0 - k)), k) }

@@ -1,0 +1,5 @@
+// What a check says is known after it, and no more.
+import elya/fail
+fn share(n: Int, k: Int) -> Int where k > 0 { n / k }
+fn each(n: Int, k: Int) -> Int { fail.unless(k > 0, "no ways to share")  share(n, k - 1) }
+pub fn main() { io.println(int.to_string(each(100, 7))) }

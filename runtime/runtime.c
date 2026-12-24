@@ -2870,6 +2870,14 @@ void elya_eprintln(void *s) {
     elya_platform_write(2, "\n", 1);
 }
 
+/* `string.fail` (std/fail.elya): a stop the program asks for, by name. */
+int64_t elya_fail(void *s) {
+    rt_puts(2, "elya: ");
+    elya_eprintln(s);
+    elya_platform_exit(1);
+    return 0;
+}
+
 /* Native multi-shot (spec 2026-10-10, D1/D4; copy rule revised by spec
  * 2026-10-22-elya-multi-shot-sharing D2). A resume of a `with multi` handle
  * re-enters the captured chain as a fresh run. Site frames are never written

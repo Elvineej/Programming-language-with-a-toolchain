@@ -6,6 +6,8 @@
 // with no zero at the high end; zero has no digits and no minus. Every
 // function here gives numbers of that shape and is pure.
 
+import elya/fail
+
 type BigDigits { BigEnd, BigDigit(Int, BigDigits) }
 type BigInt { BigInt(Bool, BigDigits) }
 type BigShare { BigShare(BigDigits, BigDigits) }
@@ -133,7 +135,7 @@ fn settled(t: BigDigits, b: BigDigits, p: BigDigits, g: Int, q: BigDigits) -> Bi
 }
 fn division(a: BigDigits, b: BigDigits) -> BigShare {
   match b {
-    BigEnd -> { let stop = 1 / count(b, 0)  BigShare(BigDigit(stop, BigEnd), BigEnd) }
+    BigEnd -> fail.stop("bigint: division by zero")
     BigDigit(d, r) -> if none(r) { match short_division(a, d) { BigShort(q, m) -> BigShare(q, over(m, BigEnd)) } } else {
       if order(a, b, 0) < 0 { BigShare(BigEnd, a) } else {
         let n = count(b, 0)
@@ -163,8 +165,8 @@ pub fn fits_int(a: BigInt) -> Bool {
   compare(a, of_int(9223372036854775807)) <= 0 && compare(a, of_int(0 - 9223372036854775807 - 1)) >= 0
 }
 fn value_below(a: BigDigits) -> Int { match a { BigEnd -> 0  BigDigit(d, r) -> value_below(r) * base() - d } }
-// The same number as an Int; one Int cannot hold stops the program (overflow).
-pub fn to_int(a: BigInt) -> Int { match a { BigInt(minus, m) -> { let v = value_below(m)  if minus { v } else { 0 - v } } } }
+// The same number as an Int; one Int cannot hold stops the program.
+pub fn to_int(a: BigInt) -> Int { if !fits_int(a) { fail.stop("bigint.to_int: the number does not fit in an Int") } else { match a { BigInt(minus, m) -> { let v = value_below(m)  if minus { v } else { 0 - v } } } } }
 
 pub fn is_zero(a: BigInt) -> Bool { match a { BigInt(_, m) -> none(m) } }
 // -1, 0 or 1, as a's sign.
@@ -214,7 +216,7 @@ fn raised(a: BigInt, n: Int, t: BigInt) -> BigInt {
   }
 }
 // a to a power of 0 or more; one below stops the program, as `math.pow` does.
-pub fn pow(a: BigInt, n: Int) -> BigInt { raised(a, if n < 0 { n / 0 } else { n }, one()) }
+pub fn pow(a: BigInt, n: Int) -> BigInt { if n < 0 { fail.stop("bigint.pow: the power is below 0") } else { raised(a, n, one()) } }
 
 fn raised_within(a: BigInt, n: BigInt, m: BigInt, t: BigInt) -> BigInt {
   if is_zero(n) { t } else {
@@ -226,16 +228,17 @@ fn raised_within(a: BigInt, n: BigInt, m: BigInt, t: BigInt) -> BigInt {
 // The remainder of a^n by m, from 0 up to m, without the power itself; for an
 // n of 0 or more and an m above 0. Others stop the program.
 pub fn pow_mod(a: BigInt, n: BigInt, m: BigInt) -> BigInt {
-  let good = if sign(n) >= 0 && sign(m) > 0 { 1 } else { 0 }
-  let r = rem(a, m)
-  raised_within(if sign(r) < 0 { add(r, m) } else { r }, n, m, rem(of_int(1 / good), m))
+  if sign(n) < 0 || sign(m) <= 0 { fail.stop("bigint.pow_mod: the power must be 0 or more, and the modulus above 0") } else {
+    let r = rem(a, m)
+    raised_within(if sign(r) < 0 { add(r, m) } else { r }, n, m, rem(one(), m))
+  }
 }
 
 // The largest whole number whose square is not above a, by Newton's steps
 // down from just above: from the root of the first half of the digits, which
 // is found the same way. Below zero the program stops, as `math.isqrt` does.
 pub fn isqrt(a: BigInt) -> BigInt {
-  if sign(a) <= 0 { of_int(if sign(a) < 0 { 1 / 0 } else { 0 }) } else {
+  if sign(a) <= 0 { if sign(a) < 0 { fail.stop("bigint.isqrt: the number is below 0") } else { a } } else {
     let n = digit_count(a)
     if n <= 18 { root_from(a, of_int(float.truncate(float.sqrt(float.of_int(to_int(a)))) + 1)) } else {
       root_from(a, shift10(add(isqrt(shift10(a, 0 - n / 4 * 2)), one()), n / 4))
@@ -305,8 +308,10 @@ fn read(s: String, from: Int, to: Int) -> BigDigits {
 }
 // The number a text says; text that says none (`is_number`) stops the program.
 pub fn parse(s: String) -> BigInt {
-  let at = first_digit(s) / (if is_number(s) { 1 } else { 0 })
-  signed(at == 1, read(s, at, string.length(s)))
+  if !is_number(s) { fail.stop("bigint.parse: `" <> s <> "` is not a whole number") } else {
+    let at = first_digit(s)
+    signed(at == 1, read(s, at, string.length(s)))
+  }
 }
 
 // The nearest Float, infinite where none is near.
@@ -318,6 +323,6 @@ fn halves(x: Int, n: Int) -> BigInt { if n >= 0 { mul(of_int(x), pow(of_int(2), 
 pub fn of_float(x: Float) -> BigInt {
   let bits = float.to_bits(x)
   let e = int.and(int.ushr(bits, 52), 2047)
-  let m = int.or(int.and(bits, 4503599627370495), 4503599627370496) / (if e == 2047 { 0 } else { 1 })
-  if e < 1023 { zero() } else { let v = halves(m, e - 1075)  if bits < 0 { neg(v) } else { v } }
+  let m = int.or(int.and(bits, 4503599627370495), 4503599627370496)
+  if e == 2047 { fail.stop("bigint.of_float: not a number that ends") } else { if e < 1023 { zero() } else { let v = halves(m, e - 1075)  if bits < 0 { neg(v) } else { v } } }
 }

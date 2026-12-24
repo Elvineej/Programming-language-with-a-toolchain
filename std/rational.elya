@@ -6,17 +6,18 @@
 // two that are the same are written the same.
 
 import elya/bigint
+import elya/fail
 import elya/math
 
 type Rational { Ratio(BigInt, BigInt) }
 
 // n / d in lowest terms; a d of zero stops the program as a division does.
 pub fn of(n: BigInt, d: BigInt) -> Rational {
-  let g = bigint.gcd(n, d)
+  let g = if bigint.is_zero(d) { fail.stop("rational: division by zero") } else { bigint.gcd(n, d) }
   let h = if bigint.sign(d) < 0 { bigint.neg(g) } else { g }
   Ratio(bigint.div(n, h), bigint.div(d, h))
 }
-pub fn of_ints(n: Int, d: Int) -> Rational { of(bigint.of_int(n), bigint.of_int(if d == 0 { n / d } else { d })) }
+pub fn of_ints(n: Int, d: Int) -> Rational { of(bigint.of_int(n), bigint.of_int(d)) }
 pub fn of_int(n: Int) -> Rational { Ratio(bigint.of_int(n), bigint.one()) }
 pub fn of_bigint(n: BigInt) -> Rational { Ratio(n, bigint.one()) }
 pub fn numerator(a: Rational) -> BigInt { match a { Ratio(n, _) -> n } }
@@ -103,7 +104,7 @@ fn rounded(q: Int, exact: Bool, low: Int) -> Float {
 pub fn of_float(x: Float) -> Rational {
   let b = float.to_bits(x)
   let e = int.and(int.ushr(b, 52), 2047)
-  let f = int.and(b, 4503599627370495) / (if e == 2047 { 0 } else { 1 })
+  let f = if e == 2047 { fail.stop("rational.of_float: not a number that ends") } else { int.and(b, 4503599627370495) }
   let m = bigint.of_int(if e == 0 { f } else { f + 4503599627370496 })
   let k = if e == 0 { 0 - 1074 } else { e - 1075 }
   let p = bigint.pow(bigint.of_int(2), math.abs(k))

@@ -193,7 +193,7 @@ fn built(n: String, vs: List(SgV), s: SgS) -> SgR {
     Cons(SgFloat(x), Nil) -> { let f = float.of_bits(x)
       if n == "float.to_string" { SgR(SgStr(float.to_string(f)), s) } else { if n == "float.to_bits" { SgR(SgInt(x), s) } else { if n == "float.sqrt" { SgR(SgFloat(float.to_bits(float.sqrt(f))), s) } else {
       if (n == "float.truncate" || n == "float.round") && f >. -9.0e18 && f <. 9.0e18 { SgR(SgInt(if n == "float.round" { float.round(f) } else { float.truncate(f) }), s) } else { cannot(n, s) } } } } }
-    Cons(SgStr(x), Nil) -> if n == "string.length" { SgR(SgInt(string.length(x)), s) } else { cannot(n, s) }
+    Cons(SgStr(x), Nil) -> if n == "string.length" { SgR(SgInt(string.length(x)), s) } else { if n == "string.fail" { bad(s, "`code.splice`: " <> x) } else { cannot(n, s) } }
     Cons(SgStr(x), Cons(SgInt(i), Nil)) -> if n == "string.byte_at" && i >= 0 && i < string.length(x) { SgR(SgInt(string.byte_at(x, i)), s) } else { cannot(n, s) }
     Cons(SgStr(x), Cons(SgInt(i), Cons(SgInt(j), Nil))) -> if n == "string.slice" && i >= 0 && i <= j && j <= string.length(x) { SgR(SgStr(string.slice(x, i, j)), s) } else { cannot(n, s) }
     _ -> cannot(n, s)

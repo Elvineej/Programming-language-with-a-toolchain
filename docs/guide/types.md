@@ -110,6 +110,23 @@ in range, and a slice must not split a UTF-8 character.
 `Int`'s range. `float.parse` fails on invalid numeric text.
 These failures are not effects.
 
+`elya/fail` does the same for rules of your own:
+
+```elya
+import elya/fail
+
+fn half(n: Int) -> Int {
+  fail.unless(n % 2 == 0, "half: " <> int.to_string(n) <> " is odd")
+  n / 2
+}
+```
+
+`half(7)` ends the program with `elya: half: 7 is odd`. `fail.stop("…")` always
+stops, and can stand where a value of any type is wanted, such as in a `match`
+arm that should never be reached. After `fail.unless(k > 0, …)`, `k > 0` is known, so a function
+that needs it can be called ([conditions](conditions.md)). Nothing catches these stops: for
+what may well go wrong, use a type or an [effect](effects.md).
+
 There is no `bool` builtin module: use `True`, `False`, the boolean
 operators and `if` or `match`.
 

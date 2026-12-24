@@ -1,0 +1,12 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/fail: stopping the program with a message of your own (spec
+// 2026-12-24-elya-fail). As with a division by zero it is no effect, so pure
+// functions may do it, and nothing catches it: it is for what should never
+// happen. For what may, use an effect or a type that says so.
+
+// Prints `elya: ` and the message on standard error and ends the program with
+// status 1. It never comes back, so it can stand where any type is wanted.
+pub fn stop(message: String) -> a where gives 0 == 1 { if string.fail(message) == 0 { stop(message) } else { stop(message) } }
+// The same, unless the condition holds.
+pub fn unless(ok: Bool, message: String) -> Unit where gives ok { if ok { Unit } else { stop(message) } }
