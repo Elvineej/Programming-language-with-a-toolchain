@@ -3316,7 +3316,8 @@ pub fn compile_debug(m: Module, recs: List(Rec), static: Bool, files: RvFiles, s
       ZSpec(pm) -> match kernel.shaders(flat.lent(pm)) {
         NoKernels(w) -> NotBuilt(w)
         Kernels(sm, _) -> {
-          let dm = layout.run(match m { Module(_, ds) -> debug.run(sm, ds, files, std) })
+          // (`inl_fns` also gives the operators of Float32 and its like their own names: that is still wanted.)
+          let dm = match layout.run(match m { Module(_, ds) -> debug.run(sm, ds, files, std) }) { CModule(ts, gs, fs) -> CModule(ts, gs, inl_fns(Nil, fs)) }
           match check_module(dm) { Outside(w) -> NotBuilt(w)  InStage -> match kernel.run(dm, False) { NoKernels(w) -> NotBuilt(w)  Kernels(km, text) -> BuiltIr(emit_module(km, text, static, False, True)) } }
         }
       }

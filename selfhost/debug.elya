@@ -59,7 +59,14 @@ fn as_given(t: Ty, args: List(Ty)) -> Ty {
 }
 fn all_given(ts: List(Ty), args: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, r) -> Cons(as_given(t, args), all_given(r, args)) } }
 fn nth_ty(ts: List(Ty), i: Int, dflt: Ty) -> Ty { match ts { Nil -> dflt  Cons(t, r) -> if i == 0 { t } else { nth_ty(r, i - 1, dflt) } } }
-fn fields_given(cs: List(CCtor), args: List(Ty)) -> List(CCtor) { match cs { Nil -> Nil  Cons(CCtor(n, ts), r) -> Cons(CCtor(n, all_given(ts, args)), fields_given(r, args)) } }
+// (One that says its type, as `VNil -> Vec(0, a)`, has fields only where that is the type; elsewhere it cannot be.)
+fn fields_given(cs: List(CCtor), args: List(Ty)) -> List(CCtor) {
+  match cs {
+    Nil -> Nil
+    Cons(CCtor(n, Cons(TCon("$Is", is), ts)), r) -> match core.ctor_at(args, Cons(TCon("$Is", is), ts)) { CNever -> fields_given(r, args)  CFields(us) -> Cons(CCtor(n, us), fields_given(r, args)) }
+    Cons(CCtor(n, ts), r) -> Cons(CCtor(n, all_given(ts, args)), fields_given(r, args))
+  }
+}
 // The constructors of a declared type, their fields as they are here; none for another.
 fn made_of(cx: DbCx, t: Ty) -> List(CCtor) {
   match cx { DbCx(ts, gs, _, _) -> match t { TCon(n, args) -> match plain(ts, n) { Nil -> general(gs, n, args)  cs -> cs }  _ -> Nil } }
@@ -130,7 +137,8 @@ fn shower(s: DbS, t: Ty) -> DbName {
 fn find_ty(ts: DbTys, key: String) -> String { match ts { DbTEnd -> ""  DbT(k, f, _, r) -> if k == key { f } else { find_ty(r, key) } } }
 // A value's text goes to the runtime piece by piece, which says when it has enough.
 fn shows(s: DbS, t: Ty, v: CExpr) -> DbE {
-  match t {
+  // (A type that holds itself at an ever larger type has no end: a value is not shown deeper than this.)
+  if deeper(t, 12) { DbE(puts("..."), s) } else { match t {
     TB(0) -> DbE(asks("int", TB(4), one(v)), s)
     TB(1) -> DbE(asks("float", TB(4), one(v)), s)
     TB(2) -> DbE(mk(TB(4), KIf(v, puts("True"), puts("False"))), s)
@@ -145,8 +153,10 @@ fn shows(s: DbS, t: Ty, v: CExpr) -> DbE {
     TCon("Vector", _) -> DbE(puts("a vector"), s)
     TCon(_, _) -> match shower(s, t) { DbName(f, s1) -> DbE(mk(TB(4), KApp(mk(TFn(Cons(t, Nil), Row(Nil, RClosed), TB(4)), KVar(f)), one(v))), s1) }
     _ -> DbE(puts("?"), s)
-  }
+  } }
 }
+fn deeper(t: Ty, n: Int) -> Bool { n == 0 || (match t { TCon(_, ts) -> any_deeper(ts, n - 1)  _ -> False }) }
+fn any_deeper(ts: List(Ty), n: Int) -> Bool { match ts { Nil -> False  Cons(t, r) -> deeper(t, n) || any_deeper(r, n) } }
 fn room(e: CExpr) -> CExpr { when(same(asks("room", TB(0), Nil), 1), e) }
 fn write_shows(cx: DbCx, s: DbS, acc: List(CFn)) -> DbFs {
   match s { DbS(n, rows, ts, k, todo) -> match todo {
@@ -191,12 +201,18 @@ fn ctor_items(s: DbS, ts: List(Ty), i: Int) -> DbE {
     Cons(t, r) -> match shows(s, t, mk(t, KVar("x" <> int.to_string(i)))) { DbE(x, s1) -> match ctor_items(s1, r, i + 1) { DbE(more, s2) -> DbE(if i == 0 { then(x, more) } else { then(puts(", "), then(x, more)) }, s2) } }
   }
 }
-// The name as it was written: without the module's, and without what later passes put after it.
-fn shown_name(n: String) -> String { cut_name(n, 0, 0) }
-fn cut_name(n: String, i: Int, from: Int) -> String {
+// The name as it was written: without the module's, and without what the passes put after it (`len.mono.3`,
+// `f.spec.2`); an instance's function, `inst$Show$Int$show`, by the last part.
+fn shown_name(n: String) -> String { last_part(cut_name(n, 1), 0, 0) }
+fn cut_name(n: String, i: Int) -> String {
+  if i >= string.length(n) { n } else {
+    if starts_at(n, i, ".mono.") || starts_at(n, i, ".spec.") || starts_at(n, i, "$with.") { string.slice(n, 0, i) } else { cut_name(n, i + 1) }
+  }
+}
+fn last_part(n: String, i: Int, from: Int) -> String {
   if i == string.length(n) { string.slice(n, from, i) } else {
     let c = string.byte_at(n, i)
-    if (c == 36 || c == 46 && starts_at(n, i, ".spec.")) && i > from { string.slice(n, from, i) } else { cut_name(n, i + 1, if c == 46 || c == 47 { i + 1 } else { from }) }
+    last_part(n, i + 1, if (c == 46 || c == 47 || c == 36) && i + 1 < string.length(n) { i + 1 } else { from })
   }
 }
 fn starts_at(s: String, i: Int, w: String) -> Bool { i + string.length(w) <= string.length(s) && string.slice(s, i, i + string.length(w)) == w }
@@ -217,7 +233,7 @@ fn locals(cx: DbCx, s: DbS, vs: DbVars, left: Int, rest: CExpr, done: List(Strin
     }
   } }
 }
-fn shown_local(n: String) -> String { cut_name(n, 0, 0) }
+fn shown_local(n: String) -> String { cut_name(n, 1) }
 // A place where the program can stop, before `e` is done.
 fn stop(borrow ls: Array(Int), cx: DbCx, s: DbS, w: DbAt, a: Int, e: CExpr, rest: CExpr) -> DbE {
   match w { DbAt(f, vs, first, _) -> match cx { DbCx(_, _, _, files) -> match file_at(files, a) {
