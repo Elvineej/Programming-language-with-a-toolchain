@@ -29,7 +29,7 @@ new terminal, and `elya --version` should answer.
 
 Download [elya-vscode.vsix](https://github.com/Elvineej/Programming-language-with-a-toolchain/releases/latest/download/elya-vscode.vsix).
 In VS Code open Extensions, then `…`, then *Install from VSIX…*. Open a file that ends in `.elya`: it offers to install
-Elya. Then errors are underlined as you type, `io.` shows what there is, and ▷ or F5 runs the program.
+Elya. Then errors are underlined as you type, `io.` shows what there is, ▷ runs the program, and F5 runs it in the [debugger](guide/debugging.md).
 
 ## 2. Your first program
 
@@ -45,7 +45,9 @@ pub fn main() {
 ```
 
 `elya check hello.elya` looks for mistakes without running the program, and
-`elya build hello.elya` makes a program you can run on its own.
+`elya build hello.elya` makes a program you can run on its own. `elya debug
+hello.elya` goes through it a line at a time, and `elya fmt hello.elya` puts
+its spaces and indents right.
 
 ## 3. Seven things to try
 

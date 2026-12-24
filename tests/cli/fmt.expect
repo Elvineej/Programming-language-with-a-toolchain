@@ -1,0 +1,48 @@
+status 0 stdout 1024 stderr 183
+a.elya
+1 file is not in the regular form, 0 are
+status 1
+a.elya
+1 file changed, 0 were in the regular form already
+status 0
+import elya/fail / {IO}
+
+// what a shape is
+type Shape { Circle(Float), Rect(Float, Float), Nothing }
+
+fn area(s: Shape) -> Float {
+  match s {
+    Circle(r) -> 3.0 *. r *. r // round
+    Rect(w, h) -> w *. h
+    Nothing -> -1.0 +. 1.0
+  }
+}
+fn pick(n: Int) -> Int { if n < 0 { -n } else { n - -1 } }
+fn long(a: Int,
+    b: Int) -> Int {
+  a +
+    b
+}
+pub fn main() { let x = 1  let y = !True && x == 1
+  io.println("a  b" <> int.to_string(long(x,
+      2)))/* a remark */
+  handle { Unit } with { return(x) -> x }
+}
+0 files changed, 1 was in the regular form already
+status 0
+check 0
+d/win.elya
+1 file changed, 1 was in the regular form already
+status 1
+0000000   c   o   n   s   t       a       =       1  \r  \n   c   o   n
+0000020   s   t       b       =       "   x  \r  \n   y   "  \r  \n
+0000037
+fn (
+fn f() { 1 }
+status 0
+0 files changed, 0 were in the regular form already
+status 1
+status 2
+d/bad.elya: a bracket is missing or one too many: `elya check` says where
+error: there is no file or folder `none.elya`
+usage: elya fmt [--check] [<file or folder>...], or elya fmt -

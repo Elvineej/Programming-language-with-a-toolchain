@@ -1,0 +1,29 @@
+status 0 stdout 1056 stderr 0
+The program stops before its first line. h says what can be typed.
+main at t.elya:23
+->   23    let a = VCons(1, VCons(2, VNil))
+(elya) breakpoint at t.elya:11
+(elya) breakpoint: show at t.elya:11
+->   11      t
+(elya)   x = 3
+  t = "3"
+(elya)   show at t.elya:11
+  show at t.elya:7
+  main at t.elya:31
+(elya) no breakpoints
+(elya) breakpoint at t.elya:32
+(elya) 3
+breakpoint: main at t.elya:32
+->   32    io.println(float32.to_string(s) <> array.get(words, 0) <> float.to_string(vector.sum(v)))
+(elya)   a = VCons(1, VCons(2, VNil))
+  e = If(Is(Num(1)), Num(2), Num(3))
+  n = NCons(1, NCons(Cons(2, Nil), NNil))
+  p = P(0.1, 1.5, 3.0, True, Unit, "x")
+  v = a vector
+  long = Cons(1, Cons(2, Cons(3, Cons(4, Cons(5, Cons(6, Cons(7, Cons(8, Cons(9, Cons(10, Cons(11, Cons(12, Cons(13, Cons(14, Cons(15, Cons(16, Cons(17, Cons(18, Cons(19, Cons(20, Cons(21, Cons(22, Cons(23, Cons(24, Cons(25, Cons(26, Cons(27, Cons(28, Cons(29, Cons(30, Cons(31, Cons(32, Cons(33, Con
+  s = 1.75
+  words = ["one", "two"]
+(elya) the program is done
+1.75one4.0
+3
+1.75one4.0

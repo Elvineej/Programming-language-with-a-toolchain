@@ -1,0 +1,119 @@
+status 0 stdout 3509 stderr 0
+== steps, a call in tail position, out
+The program stops before its first line. h says what can be typed.
+main at a.elya:28
+->   28    let xs = Cons(1, Cons(2, Nil))
+(elya) ->   29    let s = sum(xs, 0)
+(elya) ->   30    let word = "a\tb\"c\" é"
+(elya) ->   31    let half = 0.5
+(elya)   xs = Cons(1, Cons(2, Nil))
+  s = 3
+  word = "a\tb\"c\" é"
+(elya)   xs = Cons(1, Cons(2, Nil))
+  s = 3
+  word = "a\tb\"c\" é"
+(elya)   xs = Cons(1, Cons(2, Nil))
+  s = 3
+  word = "a\tb\"c\" é"
+(elya) ->   32    let small = float32.of_float(0.1)
+(elya) ->   33    let box = Box(array.push(array.push(array.new(), 7), 8))
+(elya)   main at a.elya:33
+(elya) one
+three
+14
+6
+elya: array index 2 out of range (the array has 2)
+the program failed here:
+main at a.elya:46
+->   46    match box { Box(a) -> io.println(int.to_string(array.get(a, 2))) }
+(elya) the program is done, and failed
+status 1
+== breakpoints, deep calls, an effect
+The program stops before its first line. h says what can be typed.
+main at a.elya:28
+->   28    let xs = Cons(1, Cons(2, Nil))
+(elya) breakpoint at a.elya:19
+(elya) breakpoint at part.elya:2
+(elya) breakpoint at a.elya:36
+(elya)   part.elya:2
+  a.elya:19
+  a.elya:36
+(elya) breakpoint: Ask.ask in main at a.elya:36
+->   36        io.println(q)
+(elya)   Ask.ask in main at a.elya:36
+  total at a.elya:23
+  main at a.elya:34
+(elya)   q = "one"
+(elya) one
+breakpoint: Ask.ask in main at a.elya:36
+->   36        io.println(q)
+(elya)   Ask.ask in main at a.elya:36
+  total at a.elya:24
+  main at a.elya:34
+(elya) (elya) three
+breakpoint: twice at part.elya:2
+->    2    let d = n + n
+(elya)   twice at part.elya:2
+  main at a.elya:44
+(elya)   n = 3
+(elya) 14
+breakpoint: fact at a.elya:19
+->   19      n * r
+(elya)   fact at a.elya:19
+  fact at a.elya:18
+  fact at a.elya:18
+  main at a.elya:45
+(elya)   n = 1
+  r = 1
+(elya) breakpoint: fact at a.elya:19
+->   19      n * r
+(elya)   n = 2
+  r = 1
+(elya) no breakpoints
+(elya)       1  import part
+      2  linear type Box { Box(Array(Int)) }
+      3  effect Ask { fn ask(q: String) -> Int }
+      4  type List(a) { Nil, Cons(a, List(a)) }
+      5  fn sum(xs: List(Int), acc: Int) -> Int {
+      6    match xs {
+      7      Nil -> acc
+      8      Cons(x, rest) -> {
+      9        let next = acc + x
+     10        sum(rest, next)
+     11      }
+(elya) 6
+elya: array index 2 out of range (the array has 2)
+the program failed here:
+main at a.elya:46
+->   46    match box { Box(a) -> io.println(int.to_string(array.get(a, 2))) }
+(elya)   main at a.elya:46
+(elya) a failure does not say its values: stop here first, with b 46
+(elya) the program is done, and failed
+status 1
+== the values, next over calls
+The program stops before its first line. h says what can be typed.
+main at a.elya:28
+->   28    let xs = Cons(1, Cons(2, Nil))
+(elya) breakpoint at a.elya:34
+(elya) breakpoint: main at a.elya:34
+->   34    let got = handle { total() } with {
+(elya)   xs = Cons(1, Cons(2, Nil))
+  s = 3
+  word = "a\tb\"c\" é"
+  half = 0.5
+  small = 0.1
+  box = Box([7, 8])
+(elya) one
+three
+->   40    let add = fn(k: Int) {
+(elya) ->   44    io.println(int.to_string(add(part.twice(s))))
+(elya) 14
+->   45    io.println(int.to_string(fact(3)))
+(elya) 6
+->   46    match box { Box(a) -> io.println(int.to_string(array.get(a, 2))) }
+(elya) elya: array index 2 out of range (the array has 2)
+the program failed here:
+main at a.elya:46
+->   46    match box { Box(a) -> io.println(int.to_string(array.get(a, 2))) }
+(elya) the program is done, and failed
+status 1

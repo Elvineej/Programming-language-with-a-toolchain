@@ -1,0 +1,178 @@
+status 0 stdout 7245 stderr 0
+$ elya new app
+made app
+  cd app
+  elya run main.elya
+[package]
+name = "app"
+version = "0.1.0"
+pub fn main() {
+  io.println("Hello from app!")
+}
+.elya/
+$ elya new app
+error: there is a `app` already
+status 1
+$ elya new My-app
+error: `My-app` is no name for a package: small letters, digits and `_`, a letter first
+status 1
+$ elya run main.elya
+Hello from app!
+$ elya add ann/numbers@v1.0.0
+fetching ann/numbers v1.0.0
+added numbers v1.0.0
+  import numbers
+It can only calculate: no files, no network, nothing printed.
+$ elya add bob/talk
+fetching bob/talk v0.3.1
+fetching ann/numbers v1.2.0
+added talk v0.3.1
+  import talk / {IO}
+That lets it perform IO: with IO it can read and write files, use the network and print.
+[package]
+name = "app"
+version = "0.1.0"
+
+[dependencies]
+numbers = "github:ann/numbers@v1.0.0"
+talk = "github:bob/talk@v0.3.1"
+# Made by elya: what `elya.toml` got, and a sum of its files. Keep it with the project.
+numbers github:ann/numbers@v1.2.0 eedd18114cdfefc1ede078fe93c2451013c0a2c08d9b041f2d4c2fec020a01d9
+talk github:bob/talk@v0.3.1 d189fff32b99071e9f751419e9284cb0d998bb5268885a4faa28b7913f719c6f
+.elya/packages/numbers/elya.toml
+.elya/packages/numbers/more/deep.elya
+.elya/packages/numbers/numbers.elya
+.elya/packages/talk/elya.toml
+.elya/packages/talk/talk.elya
+$ elya run main.elya
+[31m[E0606] Error:[0m module `talk` can perform `IO`, which this import does not grant
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mmain.elya:2:1[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m2 │[0m [31mi[0m[31mm[0m[31mp[0m[31mo[0m[31mr[0m[31mt[0m[31m [0m[31mt[0m[31ma[0m[31ml[0m[31mk[0m
+ [38;5;240m  │[0m [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m      [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m grants no `IO`
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: `talk.say` performs it, or hands it out; grant it with `/ {IO}` after the path if this module may
+[38;5;246m───╯[0m
+status 1
+$ elya run main.elya
+twice is 20
+$ elya add bob/plain
+fetching bob/plain v1.0.0
+error: bob/plain is no package of Elya's: it has no file `plain.elya`
+status 1
+$ elya add bob/far
+fetching bob/far v1.0.0
+fetching ann/numbers v1.0.0
+error: two want different `numbers`: `far` wants github:ann/numbers@v2.0.0, and there is github:ann/numbers@v1.2.0
+status 1
+$ elya add bob/nothing
+error: cannot ask GitHub for the versions of bob/nothing: is that its name, and is it public?
+status 1
+.elya/packages/numbers/elya.toml
+.elya/packages/numbers/more/deep.elya
+.elya/packages/numbers/numbers.elya
+.elya/packages/talk/elya.toml
+.elya/packages/talk/talk.elya
+$ elya add ann/numbers@v3.0.0
+fetching ann/numbers v3.0.0
+error: cannot fetch ann/numbers v3.0.0
+status 1
+$ elya add ann/numbers@v1; rm
+error: `v1; rm` is no version: one is v1.2.0, or a commit's 40 digits
+status 1
+$ elya add ../../x
+error: `../../x` is no place of a package: write user/name, as on GitHub, user/name@v1.2.0, or path:../folder
+status 1
+$ elya update
+numbers github:ann/numbers@v1.2.0
+talk github:bob/talk@v0.3.1
+$ elya update numbers
+numbers github:ann/numbers@v1.2.0
+talk github:bob/talk@v0.3.1
+[package]
+name = "app"
+version = "0.1.0"
+
+[dependencies]
+talk = "github:bob/talk@v0.3.1"
+numbers = "github:ann/numbers@v1.2.0"
+$ elya run main.elya
+[31m[E0600] Error:[0m no module `numbers`
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mmain.elya:1:1[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m [31mi[0m[31mm[0m[31mp[0m[31mo[0m[31mr[0m[31mt[0m[31m [0m[31mn[0m[31mu[0m[31mm[0m[31mb[0m[31me[0m[31mr[0m[31ms[0m
+ [38;5;240m  │[0m [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m        [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m no such file
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: a module `numbers` is the file `numbers.elya` next to the program, or a package: `elya add` fetches one, and `elya install` those that `elya.toml` names
+[38;5;246m───╯[0m
+[31m[E0600] Error:[0m no module `talk`
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mmain.elya:2:1[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m2 │[0m [31mi[0m[31mm[0m[31mp[0m[31mo[0m[31mr[0m[31mt[0m[31m [0m[31mt[0m[31ma[0m[31ml[0m[31mk[0m[31m [0m[31m/[0m[31m [0m[31m{[0m[31mI[0m[31mO[0m[38;5;249m}[0m
+ [38;5;240m  │[0m [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m         [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m no such file
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: a module `talk` is the file `talk.elya` next to the program, or a package: `elya add` fetches one, and `elya install` those that `elya.toml` names
+[38;5;246m───╯[0m
+status 1
+$ elya install
+fetching bob/talk v0.3.1
+fetching ann/numbers v1.2.0
+numbers github:ann/numbers@v1.2.0
+talk github:bob/talk@v0.3.1
+$ elya run main.elya
+twice is 20
+$ elya install
+fetching ann/numbers v1.2.0
+numbers github:ann/numbers@v1.2.0
+talk github:bob/talk@v0.3.1
+$ elya run main.elya
+twice is 20
+== a version that was changed by its author
+$ elya install
+fetching bob/talk v0.3.1
+fetching ann/numbers v1.2.0
+error: ann/numbers v1.2.0 is not what it was when `elya.lock` was made. Someone changed it; ask its author. (`elya update numbers` takes a newer one.)
+status 1
+$ elya remove talk
+removed talk
+[package]
+name = "app"
+version = "0.1.0"
+
+[dependencies]
+numbers = "github:ann/numbers@v1.2.0"
+# Made by elya: what `elya.toml` got, and a sum of its files. Keep it with the project.
+numbers github:ann/numbers@v1.2.0 eedd18114cdfefc1ede078fe93c2451013c0a2c08d9b041f2d4c2fec020a01d9
+.elya/packages/numbers/elya.toml
+.elya/packages/numbers/more/deep.elya
+.elya/packages/numbers/numbers.elya
+$ elya remove talk
+error: `elya.toml` has no package `talk`
+status 1
+== a folder
+$ elya new shapes --lib
+made shapes: its functions are in shapes/shapes.elya
+  cd shapes
+  elya run try.elya
+$ elya run try.elya
+42
+$ elya add path:../shapes
+added shapes path:../shapes
+  import shapes
+It can only calculate: no files, no network, nothing printed.
+$ elya run main.elya
+8
+$ elya run main.elya
+9
+# Made by elya: what `elya.toml` got, and a sum of its files. Keep it with the project.
+numbers github:ann/numbers@v1.2.0 eedd18114cdfefc1ede078fe93c2451013c0a2c08d9b041f2d4c2fec020a01d9
+shapes path:../shapes -
+$ elya add
+usage: elya new <name> [--lib], elya add <user/name[@v1.2.0]>, elya remove <name>, elya install, elya update [<name>]
+status 2
+$ elya install now
+usage: elya new <name> [--lib], elya add <user/name[@v1.2.0]>, elya remove <name>, elya install, elya update [<name>]
+status 2
