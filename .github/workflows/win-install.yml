@@ -1,0 +1,50 @@
+name: win-install
+on:
+  push:
+    branches: ['claude/win-install']
+jobs:
+  try:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The new compiler, by the released one
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Elvineej/Programming-language-with-a-toolchain/releases/download/v0.2.0/elya-v0.2.0-windows-x86_64.zip -OutFile seed.zip
+          Expand-Archive seed.zip seed
+          seed\elya\bin\elya.exe build selfhost/elya.elya --quick -o new.exe
+          New-Item -ItemType Directory pack | Out-Null
+          Copy-Item seed\elya pack\elya -Recurse
+          Copy-Item new.exe pack\elya\bin\elya.exe -Force
+          Compress-Archive pack\elya elya-test.zip
+          (Get-FileHash elya-test.zip -Algorithm SHA256).Hash.ToLower() + "  elya-test.zip" | Set-Content elya-test.zip.sha256
+      - name: Installed where clang does not work, in Windows PowerShell
+        shell: cmd
+        run: |
+          mkdir no-clang
+          echo @exit /b 1> no-clang\clang.cmd
+          set "PATH=%CD%\no-clang;C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+          set "ELYA_ARCHIVE=%CD%\elya-test.zip"
+          set "ELYA_HOME=%RUNNER_TEMP%\with space\elya"
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install.ps1
+      - name: Programs with it
+        shell: pwsh
+        run: |
+          $env:PATH = "$PWD\no-clang;C:\Windows\System32;C:\Windows;C:\Windows\System32\WindowsPowerShell\v1.0"
+          $e = "$env:RUNNER_TEMP\with space\elya\bin\elya.exe"
+          Get-ChildItem "$env:RUNNER_TEMP\with space\elya" | Out-String
+          $bad = 0
+          foreach ($t in 'physics_joints','tensor_singles','picture_looks','own_names','float32_text','algebra','stiff','bending','record_arrays') {
+            $f = "tests/golden/elya-only/$t"
+            if (-not (Test-Path "$f.elya")) { "$t is not there"; continue }
+            $t0 = Get-Date
+            cmd /c "`"`"$e`" run $f.elya > out.txt 2> err.txt`""
+            $s = $LASTEXITCODE; $ms = [int]((Get-Date) - $t0).TotalMilliseconds
+            $x = [IO.File]::ReadAllBytes("$PWD\$f.expect"); $o = [IO.File]::ReadAllBytes("$PWD\out.txt")
+            $nl = [Array]::IndexOf($x, [byte]10); $n = [int](([Text.Encoding]::ASCII.GetString($x, 0, $nl) -split ' ')[3])
+            $want = [Text.Encoding]::UTF8.GetString($x, $nl + 1, $n); $got = [Text.Encoding]::UTF8.GetString($o) -replace "`r`n", "`n"
+            if ($want -ceq $got) { "$t same, $ms ms" } else { "$t DIFFERS, status $s"; Get-Content err.txt | Select-Object -First 12; $bad++ }
+          }
+          foreach ($i in 1..2) { $t0 = Get-Date; & $e run examples/01_hello.elya; "hello: $([int]((Get-Date) - $t0).TotalMilliseconds) ms" }
+          & $e build examples/13_window.elya -o w.exe; & $e build examples/12_scene.elya --incremental -o s.exe; & $e build examples/01_hello.elya --target wasm32 -o h.wasm
+          exit $bad
