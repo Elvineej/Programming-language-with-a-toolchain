@@ -20,5 +20,7 @@ Tried: 108,000 random operations against Python's integers, fractions, 60-digit
 decimals and `cmath`: one fault found (`complex.log` near distance 1), mended. Broken
 on purpose in three places, the comparison finds each.
 
-Not here: BigFloat; operators for these types; division faster than the square of
+BigFloat: spec 2026-12-24-elya-bigfloat.
+
+Not here: operators for these types; division faster than the square of
 the length. Digits in an array would be several times as fast.

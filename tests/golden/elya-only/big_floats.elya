@@ -1,0 +1,27 @@
+// elya/bigfloat (spec 2026-12-24-elya-bigfloat).
+import elya/bigfloat
+fn show(a: BigFloat) / {IO} -> Unit { io.println(bigfloat.to_string(a)) }
+fn num(s: String) -> BigFloat { bigfloat.parse(s) }
+pub fn main() {
+  show(bigfloat.pi(100))
+  show(bigfloat.add(num("0.1"), num("0.2")))
+  show(bigfloat.add(num("1e20"), num("1e-20")))
+  show(bigfloat.div(num("1"), num("7"), 40))
+  show(bigfloat.sqrt(num("2"), 40))
+  show(bigfloat.exp(num("1"), 40))
+  show(bigfloat.log(num("10"), 40))
+  // Near a multiple of pi, near 1: digits are lost on the way, and asked for again.
+  show(bigfloat.sin(num("3.14159265358979323846"), 30))
+  show(bigfloat.log(num("1.00000000000000000000000001"), 30))
+  show(bigfloat.cos(num("1e22"), 20))
+  show(bigfloat.atan(num("-1e30"), 25))
+  // Halfway goes to the even digit, and a little over halfway goes up.
+  show(bigfloat.round(num("2.5"), 1))
+  show(bigfloat.round(num("3.5"), 1))
+  show(bigfloat.round(num("2.5000000000000000000001"), 1))
+  show(bigfloat.of_float(0.1))
+  io.println(float.to_string(bigfloat.to_float(num("0.1000000000000000055511151231257827021181583404541015625"))))
+  show(num("-6.02214076E+23"))
+  show(num("0.000001234"))
+  io.println(int.to_string(bigfloat.compare(num("1e1000000000000"), num("9e999999999999"))) <> (if bigfloat.is_number("1.") || bigfloat.is_number("e5") || bigfloat.is_number("") { " yes" } else { " no" }))
+}

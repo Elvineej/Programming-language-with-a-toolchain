@@ -232,16 +232,45 @@ pub fn pow_mod(a: BigInt, n: BigInt, m: BigInt) -> BigInt {
 }
 
 // The largest whole number whose square is not above a, by Newton's steps
-// down from above. Below zero the program stops, as `math.isqrt` does.
+// down from just above: from the root of the first half of the digits, which
+// is found the same way. Below zero the program stops, as `math.isqrt` does.
 pub fn isqrt(a: BigInt) -> BigInt {
   if sign(a) <= 0 { of_int(if sign(a) < 0 { 1 / 0 } else { 0 }) } else {
-    match a { BigInt(_, x) -> root_from(a, pow(of_int(base()), (count(x, 0) + 1) / 2)) }
+    let n = digit_count(a)
+    if n <= 18 { root_from(a, of_int(float.truncate(float.sqrt(float.of_int(to_int(a)))) + 1)) } else {
+      root_from(a, shift10(add(isqrt(shift10(a, 0 - n / 4 * 2)), one()), n / 4))
+    }
   }
 }
 fn root_from(a: BigInt, r: BigInt) -> BigInt {
   let s = div(add(r, div(a, r)), of_int(2))
   if compare(s, r) >= 0 { r } else { root_from(a, s) }
 }
+
+// ---- By powers of ten ----
+
+fn ten_to(k: Int) -> Int { if k == 0 { 1 } else { 10 * ten_to(k - 1) } }
+fn zeros_below(n: Int, a: BigDigits) -> BigDigits { if n == 0 { a } else { over(0, zeros_below(n - 1, a)) } }
+fn dropped(a: BigDigits, n: Int) -> BigDigits { if n == 0 { a } else { match a { BigEnd -> BigEnd  BigDigit(_, r) -> dropped(r, n - 1) } } }
+// a * 10^k; for a k below 0 the digits after the point are left out.
+pub fn shift10(a: BigInt, k: Int) -> BigInt {
+  match a { BigInt(s, m) ->
+    if k >= 0 { signed(s, zeros_below(k / 9, scaled(m, ten_to(k % 9), BigEnd, 0))) } else {
+      match short_division(dropped(m, (0 - k) / 9), ten_to((0 - k) % 9)) { BigShort(q, _) -> signed(s, q) }
+    }
+  }
+}
+// How many decimal digits a has; none for zero.
+pub fn digit_count(a: BigInt) -> Int { match a { BigInt(_, m) -> digits_in(m, 0) } }
+fn digits_in(a: BigDigits, n: Int) -> Int {
+  match a { BigEnd -> n  BigDigit(d, r) -> if none(r) { n + string.length(int.to_string(d)) } else { digits_in(r, n + 9) } }
+}
+// How many zeros it ends with; none for zero.
+pub fn zeros_at_end(a: BigInt) -> Int { match a { BigInt(_, m) -> zeros_in(m, 0) } }
+fn zeros_in(a: BigDigits, n: Int) -> Int {
+  match a { BigEnd -> 0  BigDigit(d, r) -> if d == 0 { zeros_in(r, n + 9) } else { zeros_of(d, n) } }
+}
+fn zeros_of(d: Int, n: Int) -> Int { if d % 10 == 0 { zeros_of(d / 10, n + 1) } else { n } }
 
 // ---- Text and floats ----
 

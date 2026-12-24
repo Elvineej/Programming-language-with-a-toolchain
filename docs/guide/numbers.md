@@ -1,12 +1,13 @@
 # More kinds of numbers
 
-`Int` holds whole numbers up to about 9 quintillion, and `Float` about 16 digits. Five modules, written
+`Int` holds whole numbers up to about 9 quintillion, and `Float` about 16 digits. Six modules, written
 in Elya, are for when that is not what you need. Import the ones you use:
 
 | Module | For |
 |---|---|
 | `elya/bigint` | whole numbers of any size |
 | `elya/rational` | fractions, exactly |
+| `elya/bigfloat` | decimals with as many digits as you ask for |
 | `elya/complex` | complex numbers |
 | `elya/interval` | a range the exact answer is surely in |
 | `elya/dual` | a value together with its rate of change |
@@ -29,6 +30,7 @@ pub fn main() { io.println(bigint.to_string(fact(40))) }
 - Counting: `add`, `sub`, `mul`, `div`, `rem`, `div_rem`, `pow`, `pow_mod`, `gcd`, `isqrt`, `neg`, `abs`.
   `div` and `rem` round as `/` and `%` do.
 - Comparing: `compare` gives -1, 0 or 1; `equal`, `min`, `max`, `sign`, `is_zero`.
+- By powers of ten: `shift10(a, k)`, `digit_count`, `zeros_at_end`.
 - Going back: `to_string`, `to_float`, and `to_int`, which stops the program if the number does not fit
   (`fits_int` asks first).
 
@@ -44,6 +46,23 @@ io.println(float.to_string(rational.to_float(a)))    // 0.3
 
 They are kept in lowest terms. `of_float(0.1)` shows what a `Float` really is:
 `3602879701896397/36028797018963968`.
+
+## Decimals with many digits
+
+```elya
+import elya/bigfloat
+
+io.println(bigfloat.to_string(bigfloat.pi(50)))
+// 3.1415926535897932384626433832795028841971693993751
+let a = bigfloat.add(bigfloat.parse("0.1"), bigfloat.parse("0.2"))    // 0.3, exactly
+let b = bigfloat.sqrt(bigfloat.of_int(2), 40)                          // 40 digits
+```
+
+- Exact: `add`, `sub`, `mul`, `powi`, `parse`, `of_float`.
+- To as many digits as you say, the last one rounded right: `div`, `sqrt`, `exp`, `log`, `sin`, `cos`,
+  `atan`, `pi`, `round`.
+- As sums and products are exact, they grow. In a long calculation, `round` now and then. Adding a very
+  large number to a very small one keeps every digit between them.
 
 ## Complex numbers
 
@@ -82,5 +101,5 @@ rate in your own data.
 - A big number is a list of digits, nine at a time. 20,000 factorial, 77,338 digits, takes about a
   quarter of a second; a million digits takes seconds.
 - The operators `+` and `*` are for `Int`; these types use the functions.
-- Each module's type (`BigInt`, `Rational`, `Complex`, `Interval`, `Dual`) takes that name in a program
+- Each module's type (`BigInt`, `BigFloat`, `Rational`, `Complex`, `Interval`, `Dual`) takes that name in a program
   that imports it.

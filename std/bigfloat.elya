@@ -1,0 +1,302 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/bigfloat: decimal numbers with as many digits as asked for (spec
+// 2026-12-24-elya-bigfloat).
+//
+// A number is m * 10^e, with no zero at the end of m. `add`, `sub`, `mul` and
+// `powi` are exact. What has no last digit (`div`, `sqrt`, `exp`, ..) takes
+// how many digits to give, and gives the nearest number with that many: the
+// work is done with more, and again with more still while the ones left out
+// could change the last one kept.
+
+import elya/bigint
+
+type BigFloat { BigFloat(BigInt, Int) }
+
+fn trimmed(m: BigInt, e: Int) -> BigFloat {
+  if bigint.is_zero(m) { BigFloat(m, 0) } else { let z = bigint.zeros_at_end(m)  BigFloat(if z == 0 { m } else { bigint.shift10(m, 0 - z) }, e + z) }
+}
+pub fn of_int(n: Int) -> BigFloat { trimmed(bigint.of_int(n), 0) }
+pub fn of_bigint(n: BigInt) -> BigFloat { trimmed(n, 0) }
+// m * 10^e.
+pub fn of(m: BigInt, e: Int) -> BigFloat { trimmed(m, e) }
+pub fn mantissa(a: BigFloat) -> BigInt { match a { BigFloat(m, _) -> m } }
+pub fn exponent(a: BigFloat) -> Int { match a { BigFloat(_, e) -> e } }
+pub fn zero() -> BigFloat { of_int(0) }
+pub fn one() -> BigFloat { of_int(1) }
+pub fn is_zero(a: BigFloat) -> Bool { bigint.is_zero(mantissa(a)) }
+pub fn sign(a: BigFloat) -> Int { bigint.sign(mantissa(a)) }
+pub fn neg(a: BigFloat) -> BigFloat { match a { BigFloat(m, e) -> BigFloat(bigint.neg(m), e) } }
+pub fn abs(a: BigFloat) -> BigFloat { match a { BigFloat(m, e) -> BigFloat(bigint.abs(m), e) } }
+// Where its first digit is: a is below 10 to this power, and not a tenth of it.
+fn size(a: BigFloat) -> Int { match a { BigFloat(m, e) -> bigint.digit_count(m) + e } }
+
+// ---- Exactly ----
+
+pub fn add(a: BigFloat, b: BigFloat) -> BigFloat {
+  match a { BigFloat(m, d) -> match b { BigFloat(n, e) ->
+    if bigint.is_zero(m) { b } else { if bigint.is_zero(n) { a } else {
+      if d >= e { trimmed(bigint.add(bigint.shift10(m, d - e), n), e) } else { trimmed(bigint.add(m, bigint.shift10(n, e - d)), d) }
+    } }
+  } }
+}
+pub fn sub(a: BigFloat, b: BigFloat) -> BigFloat { add(a, neg(b)) }
+pub fn mul(a: BigFloat, b: BigFloat) -> BigFloat { match a { BigFloat(m, d) -> match b { BigFloat(n, e) -> trimmed(bigint.mul(m, n), d + e) } } }
+// To a whole power of 0 or more; one below stops the program.
+pub fn powi(a: BigFloat, n: Int) -> BigFloat { match a { BigFloat(m, e) -> trimmed(bigint.pow(m, n), e * n) } }
+
+// -1 when a < b, 0 when they are the same, 1 when a > b.
+pub fn compare(a: BigFloat, b: BigFloat) -> Int {
+  let s = sign(a)
+  let t = sign(b)
+  if s != t { if s < t { 0 - 1 } else { 1 } } else { if s == 0 { 0 } else {
+    let x = size(a)
+    let y = size(b)
+    if x != y { if x < y { 0 - s } else { s } } else { sign(sub(a, b)) }
+  } }
+}
+pub fn equal(a: BigFloat, b: BigFloat) -> Bool { compare(a, b) == 0 }
+
+// ---- To so many digits ----
+
+// How many digits were asked for: one or more, or the program stops.
+fn asked(n: Int) -> Int { if n < 1 { n / 0 } else { n } }
+
+// The nearest with `digits` digits; halfway, the one with an even last digit.
+pub fn round(a: BigFloat, digits: Int) -> BigFloat {
+  match a { BigFloat(m, e) -> {
+    let extra = bigint.digit_count(m) - asked(digits)
+    if extra <= 0 { a } else {
+      let q = bigint.shift10(m, 0 - extra)
+      let left = bigint.abs(bigint.sub(m, bigint.shift10(q, extra)))
+      let c = bigint.compare(left, bigint.shift10(bigint.of_int(5), extra - 1))
+      let up = c > 0 || c == 0 && !bigint.is_zero(bigint.rem(q, bigint.of_int(2)))
+      trimmed(if up { bigint.add(q, bigint.of_int(bigint.sign(m))) } else { q }, e + extra)
+    }
+  } }
+}
+// q * 10^e and, if not `exact`, a little more: a digit after q says so, which
+// is all that rounding asks.
+fn and_more(q: BigInt, exact: Bool, minus: Bool, e: Int, digits: Int) -> BigFloat {
+  let m = bigint.add(bigint.shift10(q, 1), bigint.of_int(if exact { 0 } else { 1 }))
+  round(trimmed(if minus { bigint.neg(m) } else { m }, e - 1), digits)
+}
+// By zero, the program stops.
+pub fn div(a: BigFloat, b: BigFloat, digits: Int) -> BigFloat {
+  match a { BigFloat(m, d) -> match b { BigFloat(n, e) -> {
+    let k = asked(digits) + 2 + bigint.digit_count(n) - bigint.digit_count(m)
+    let up = if k > 0 { k } else { 0 }
+    match bigint.div_rem(bigint.shift10(bigint.abs(m), up), bigint.abs(n)) { BigDivision(q, r) ->
+      and_more(q, bigint.is_zero(r), bigint.sign(m) * bigint.sign(n) < 0, d - e - up, digits)
+    }
+  } } }
+}
+// Below zero, the program stops.
+pub fn sqrt(a: BigFloat, digits: Int) -> BigFloat {
+  match a { BigFloat(m, e) -> {
+    let k = 2 * asked(digits) + 4 - bigint.digit_count(m)
+    let some = if k > 0 { k } else { 0 }
+    let up = if (e - some) % 2 == 0 { some } else { some + 1 }
+    let x = bigint.shift10(m, up)
+    let q = bigint.isqrt(x)
+    and_more(q, bigint.equal(bigint.mul(q, q), x), False, (e - up) / 2, digits)
+  } }
+}
+
+// ---- Fixed point: x is a whole number of 10^-p ----
+
+fn fixed(a: BigFloat, p: Int) -> BigInt { match a { BigFloat(m, e) -> bigint.shift10(m, e + p) } }
+fn unit(p: Int) -> BigInt { bigint.shift10(bigint.one(), p) }
+fn times(a: BigInt, b: BigInt, p: Int) -> BigInt { bigint.shift10(bigint.mul(a, b), 0 - p) }
+fn over_int(a: BigInt, n: Int) -> BigInt { bigint.div(a, bigint.of_int(n)) }
+fn by_int(a: BigInt, n: Int) -> BigInt { bigint.mul(a, bigint.of_int(n)) }
+fn halved(a: BigInt, n: Int) -> BigInt { if n == 0 { a } else { halved(over_int(a, 2), n - 1) } }
+fn doubled(a: BigInt, n: Int) -> BigInt { if n == 0 { a } else { doubled(bigint.add(a, a), n - 1) } }
+
+// t/1 + t/k^2/3 + t/k^4/5 .., the signs changing or not, for t = 10^p / k:
+// atan(1/k) and atanh(1/k).
+fn inverse_series(t: BigInt, k2: Int, n: Int, turn: Int, s: Int, sum: BigInt) -> BigInt {
+  if bigint.is_zero(t) { sum } else { inverse_series(over_int(t, k2), k2, n + 2, turn, s * turn, bigint.add(sum, over_int(t, s * n))) }
+}
+fn atan_inverse(k: Int, p: Int) -> BigInt { inverse_series(over_int(unit(p), k), k * k, 1, 0 - 1, 1, bigint.zero()) }
+fn atanh_inverse(k: Int, p: Int) -> BigInt { inverse_series(over_int(unit(p), k), k * k, 1, 1, 1, bigint.zero()) }
+// Machin's formula, and one like it for the logarithm of 10; with ten digits
+// more, as each term may be one too low.
+fn pi_fixed(p: Int) -> BigInt {
+  let q = p + 10
+  bigint.shift10(bigint.sub(by_int(atan_inverse(5, q), 16), by_int(atan_inverse(239, q), 4)), 0 - 10)
+}
+fn ln10_fixed(p: Int) -> BigInt {
+  let q = p + 10
+  bigint.shift10(bigint.add(bigint.add(by_int(atanh_inverse(31, q), 46), by_int(atanh_inverse(49, q), 34)), by_int(atanh_inverse(161, q), 20)), 0 - 10)
+}
+
+// `f(p)` with p digits after the point is right but for the last six. Rounded
+// up and down by that much it gives the same, or more digits are worked with.
+fn settled(f: fn(Int) -> BigFloat, p: Int, digits: Int) -> BigFloat {
+  let x = f(p)
+  let off = BigFloat(bigint.one(), 6 - p)
+  let low = round(sub(x, off), digits)
+  if !is_zero(x) && equal(low, round(add(x, off), digits)) { low } else { settled(f, p + p / 2 + 10, digits) }
+}
+
+pub fn pi(digits: Int) -> BigFloat { settled(fn(p: Int) { trimmed(pi_fixed(p), 0 - p) }, asked(digits) + 10, digits) }
+
+fn root_of(n: Int, r: Int) -> Int { if r * r > n { r } else { root_of(n, r + 1) } }
+fn floor_div(a: BigInt, b: BigInt) -> BigInt {
+  let q = bigint.div(a, b)
+  if bigint.sign(a) < 0 && !bigint.equal(bigint.mul(q, b), a) { bigint.sub(q, bigint.one()) } else { q }
+}
+// How many digits there are before the point.
+fn before(a: BigFloat) -> Int { let s = size(a)  if s > 0 { s } else { 0 } }
+fn times_ten_to(a: BigFloat, k: Int) -> BigFloat { match a { BigFloat(m, e) -> BigFloat(m, e + k) } }
+
+// 1 + x + x^2/2 + ..
+fn exp_series(t: BigInt, x: BigInt, n: Int, p: Int, sum: BigInt) -> BigInt {
+  if bigint.is_zero(t) { sum } else { exp_series(over_int(times(t, x, p), n), x, n + 1, p, bigint.add(sum, t)) }
+}
+fn squared(a: BigInt, n: Int, p: Int) -> BigInt { if n == 0 { a } else { squared(times(a, a, p), n - 1, p) } }
+// e to (a - k ln 10): halved until the series is short, and squared back.
+fn exp_part(a: BigFloat, k: BigInt, w: Int, p: Int) -> BigFloat {
+  let h = root_of(p, 1)
+  let q = p + h / 3 + 10
+  let r = bigint.sub(fixed(a, q), bigint.shift10(bigint.mul(k, ln10_fixed(q + w)), 0 - w))
+  trimmed(squared(exp_series(unit(q), halved(r, h), 1, q, bigint.zero()), h, q), 0 - q)
+}
+// e to a. A power of ten too large for an Int stops the program.
+pub fn exp(a: BigFloat, digits: Int) -> BigFloat {
+  if is_zero(a) { round(one(), digits) } else {
+    let w = before(a) + 10
+    let k = floor_div(fixed(a, w), ln10_fixed(w))
+    let by = bigint.to_int(k)
+    times_ten_to(settled(fn(p: Int) { exp_part(a, k, w, p) }, asked(digits) + 10, digits), by)
+  }
+}
+
+// y + y^3/3 + y^5/5 .., or with every second one taken away.
+fn odd_series(t: BigInt, y2: BigInt, n: Int, p: Int, turn: Int, s: Int, sum: BigInt) -> BigInt {
+  if bigint.is_zero(t) { sum } else { odd_series(times(t, y2, p), y2, n + 2, p, turn, s * turn, bigint.add(sum, over_int(t, s * n))) }
+}
+fn rooted(x: BigInt, n: Int, p: Int) -> BigInt { if n == 0 { x } else { rooted(bigint.isqrt(bigint.shift10(x, p)), n - 1, p) } }
+// Square roots bring it near 1, where log x = 2 atanh((x - 1) / (x + 1)) is
+// soon found.
+fn log_part(a: BigFloat, p: Int) -> BigFloat {
+  let s = size(a)
+  let h = root_of(p, 1) / 2 + 2
+  let q = p + h / 3 + 10 + string.length(int.to_string(s))
+  let x = rooted(fixed(times_ten_to(a, 0 - s), q), h, q)
+  let y = bigint.div(bigint.shift10(bigint.sub(x, unit(q)), q), bigint.add(x, unit(q)))
+  let part = doubled(odd_series(y, times(y, y, q), 1, q, 1, 1, bigint.zero()), h + 1)
+  trimmed(bigint.add(part, by_int(ln10_fixed(q), s)), 0 - q)
+}
+// The natural logarithm; of zero or less, the program stops.
+pub fn log(a: BigFloat, digits: Int) -> BigFloat {
+  let good = 1 / (if sign(a) > 0 { 1 } else { 0 })
+  if equal(a, of_int(good)) { zero() } else { settled(fn(p: Int) { log_part(a, p) }, asked(digits) + 10, digits) }
+}
+
+// 1 - x^2/2 + .. from t = 1 and n = 1, x - x^3/6 + .. from t = x and n = 2.
+fn turning_series(t: BigInt, x2: BigInt, n: Int, p: Int, sum: BigInt) -> BigInt {
+  if bigint.is_zero(t) { sum } else { turning_series(bigint.neg(over_int(times(t, x2, p), n * (n + 1))), x2, n + 2, p, bigint.add(sum, t)) }
+}
+// The sine of a and `ahead` quarter turns.
+fn sin_part(a: BigFloat, ahead: Int, p: Int) -> BigFloat {
+  let q = p + 10
+  let w = before(a) + 10
+  let quarter = over_int(pi_fixed(q + w), 2)
+  let x = fixed(a, q + w)
+  let k = floor_div(x, quarter)
+  let r = bigint.shift10(bigint.sub(x, bigint.mul(k, quarter)), 0 - w)
+  let at = (bigint.to_int(bigint.rem(k, bigint.of_int(4))) + 4 + ahead) % 4
+  let r2 = times(r, r, q)
+  let v = if at % 2 == 0 { turning_series(r, r2, 2, q, bigint.zero()) } else { turning_series(unit(q), r2, 1, q, bigint.zero()) }
+  trimmed(if at >= 2 { bigint.neg(v) } else { v }, 0 - q)
+}
+pub fn sin(a: BigFloat, digits: Int) -> BigFloat {
+  if is_zero(a) { a } else { settled(fn(p: Int) { sin_part(a, 0, p) }, asked(digits) + 10, digits) }
+}
+pub fn cos(a: BigFloat, digits: Int) -> BigFloat {
+  if is_zero(a) { round(one(), digits) } else { settled(fn(p: Int) { sin_part(a, 1, p) }, asked(digits) + 10, digits) }
+}
+
+// atan x = 2 atan(x / (1 + sqrt(1 + x^2))), until the series is short.
+fn narrowed(x: BigInt, n: Int, p: Int) -> BigInt {
+  if n == 0 { x } else {
+    let root = bigint.isqrt(bigint.shift10(bigint.add(unit(p), times(x, x, p)), p))
+    narrowed(bigint.div(bigint.shift10(x, p), bigint.add(unit(p), root)), n - 1, p)
+  }
+}
+fn atan_part(a: BigFloat, p: Int) -> BigFloat {
+  let h = root_of(p, 1) / 2 + 2
+  let q = p + h / 3 + 10
+  let far = size(a) > 0
+  let x = narrowed(fixed(if far { div(one(), a, q + 5) } else { a }, q), h, q)
+  let v = doubled(odd_series(x, times(x, x, q), 1, q, 0 - 1, 1, bigint.zero()), h)
+  trimmed(if far { let quarter = over_int(pi_fixed(q), 2)  bigint.sub(if sign(a) < 0 { bigint.neg(quarter) } else { quarter }, v) } else { v }, 0 - q)
+}
+pub fn atan(a: BigFloat, digits: Int) -> BigFloat {
+  if is_zero(a) { a } else { settled(fn(p: Int) { atan_part(a, p) }, asked(digits) + 10, digits) }
+}
+
+// ---- Text and floats ----
+
+fn zeros(n: Int) -> String { if n <= 0 { "" } else { string.slice(bigint.to_string(unit(n)), 1, n + 1) } }
+// Every digit: `1234.5`, `0.00012`, and `1.5e-30` where there would be many
+// zeros.
+pub fn to_string(a: BigFloat) -> String {
+  match a { BigFloat(m, e) -> {
+    let t = bigint.to_string(bigint.abs(m))
+    let n = string.length(t)
+    let at = n + e
+    (if bigint.sign(m) < 0 { "-" } else { "" }) <> (
+      if e >= 0 && at <= 21 { t <> zeros(e) } else {
+        if at > 0 && e < 0 { string.slice(t, 0, at) <> "." <> string.slice(t, at, n) } else {
+          if at > 0 - 6 && at <= 0 { "0." <> zeros(0 - at) <> t } else {
+            string.slice(t, 0, 1) <> (if n > 1 { "." <> string.slice(t, 1, n) } else { "" }) <> "e" <> int.to_string(at - 1)
+          }
+        }
+      })
+  } }
+}
+
+fn digits_to(s: String, i: Int) -> Int { if i < string.length(s) && string.byte_at(s, i) >= 48 && string.byte_at(s, i) <= 57 { digits_to(s, i + 1) } else { i } }
+fn has(s: String, i: Int, c: Int) -> Bool { if i < string.length(s) { string.byte_at(s, i) == c } else { False } }
+fn after_sign(s: String, i: Int) -> Int { if has(s, i, 45) || has(s, i, 43) { i + 1 } else { i } }
+// The end of the digits before the point, of those after it, and of it all; 0
+// for the last says the text is no number.
+type BigRead { BigRead(Int, Int, Int) }
+fn reading(s: String) -> BigRead {
+  let from = after_sign(s, 0)
+  let whole = digits_to(s, from)
+  let part = if has(s, whole, 46) { digits_to(s, whole + 1) } else { whole }
+  let power = if has(s, part, 101) || has(s, part, 69) { after_sign(s, part + 1) } else { 0 - 1 }
+  let end = if power < 0 { part } else { digits_to(s, power) }
+  BigRead(whole, part, if whole > from && part != whole + 1 && end > power && end == string.length(s) { end } else { 0 })
+}
+// Whether `parse` can read it: `12`, `-0.5`, `6.02e23`.
+pub fn is_number(s: String) -> Bool { match reading(s) { BigRead(_, _, end) -> end > 0 } }
+// Exactly the number a text says; text that says none stops the program.
+pub fn parse(s: String) -> BigFloat {
+  match reading(s) { BigRead(whole, part, end) -> {
+    let good = 1 / (if end > 0 { 1 } else { 0 })
+    let from = after_sign(s, 0)
+    let m = bigint.parse(string.slice(s, from, whole) <> (if part > whole { string.slice(s, whole + good, part) } else { "" }))
+    let after = if part > whole { part - whole - 1 } else { 0 }
+    let power = if end > part { bigint.to_int(bigint.parse(string.slice(s, if has(s, part + 1, 43) { part + 2 } else { part + 1 }, end))) } else { 0 }
+    trimmed(if has(s, 0, 45) { bigint.neg(m) } else { m }, power - after)
+  } }
+}
+
+// The nearest Float.
+pub fn to_float(a: BigFloat) -> Float { float.parse(to_string(a)) }
+// Exactly the number a Float is; infinities and NaN are none, and stop the
+// program.
+pub fn of_float(x: Float) -> BigFloat {
+  let b = float.to_bits(x)
+  let e = int.and(int.ushr(b, 52), 2047)
+  let f = int.and(b, 4503599627370495) / (if e == 2047 { 0 } else { 1 })
+  let m = bigint.of_int(if e == 0 { f } else { f + 4503599627370496 })
+  let k = if e == 0 { 0 - 1074 } else { e - 1075 }
+  let v = if k >= 0 { trimmed(bigint.mul(m, bigint.pow(bigint.of_int(2), k)), 0) } else { trimmed(bigint.mul(m, bigint.pow(bigint.of_int(5), 0 - k)), k) }
+  if b < 0 { neg(v) } else { v }
+}
