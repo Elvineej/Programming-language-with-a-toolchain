@@ -1,0 +1,36 @@
+// Calls whose answer is a number, what they make given back at once (spec
+// 2026-12-24-elya-regions): often, of every size, with things of every kind.
+import elya/arena
+type List(a) { Nil, Cons(a, List(a)) }
+type Tree { Leaf, Node(Tree, Int, Tree) }
+effect Tick { fn tick(n: Int) -> Int }
+fn upto(n: Int, acc: List(Int)) -> List(Int) { if n == 0 { acc } else { upto(n - 1, Cons(n, acc)) } }
+fn sum(xs: List(Int), t: Int) -> Int { match xs { Nil -> t  Cons(x, r) -> sum(r, (t * 31 + x) % 1000003) } }
+fn words(k: Int, acc: List(String)) -> List(String) { if k == 0 { acc } else { words(k - 1, Cons("w" <> int.to_string(k), acc)) } }
+fn letters(xs: List(String), t: Int) -> Int { match xs { Nil -> t  Cons(x, r) -> letters(r, t + string.length(x)) } }
+fn insert(t: Tree, k: Int) -> Tree { match t { Leaf -> Node(Leaf, k, Leaf)  Node(l, m, r) -> if k < m { Node(insert(l, k), m, r) } else { Node(l, m, insert(r, k)) } } }
+fn grow(n: Int, x: Int, t: Tree) -> Tree { if n == 0 { t } else { grow(n - 1, (x * 75 + 74) % 65537, insert(t, x)) } }
+fn depth(t: Tree) -> Int { match t { Leaf -> 0  Node(l, _, r) -> { let a = depth(l)  let b = depth(r)  1 + (if a > b { a } else { b }) } } }
+fn rows(n: Int, acc: Array(List(Int))) -> Array(List(Int)) { if n == 0 { acc } else { rows(n - 1, array.push(acc, upto(n % 40, Nil))) } }
+fn rowsum(borrow xs: Array(List(Int)), i: Int, t: Int) -> Int { if i == array.length(xs) { t } else { rowsum(xs, i + 1, t + sum(array.get(xs, i), 1)) } }
+fn table(n: Int) -> Int { let xs = array.set(rows(n, array.new()), 0, upto(3, Nil))  rowsum(xs, 0, 0) }
+fn made(n: Int, acc: List(fn(Int) -> Int)) -> List(fn(Int) -> Int) { if n == 0 { acc } else { made(n - 1, Cons(fn(x) { x * n % 1009 }, acc)) } }
+fn through(fs: List(fn(Int) -> Int), x: Int) -> Int { match fs { Nil -> x  Cons(f, r) -> through(r, f(x) + 1) } }
+fn ticked(n: Int, t: Int) / {Tick} -> Int { if n == 0 { t } else { ticked(n - 1, t + tick(n)) } }
+fn handled(n: Int) -> Int { handle { ticked(n, 0) } with { Tick.tick(k) -> resume(sum(upto(k % 7, Nil), 0)) } }
+fn inner(n: Int) -> Int { sum(arena.run(fn() { upto(n, Nil) }), 0) }
+fn times(k: Int, n: Int, keep: List(Int), t: Int) -> Int {
+  if k == 0 { t + sum(keep, 0) } else {
+    let a = sum(upto(n, keep), 0)
+    let b = letters(words(n / 4, Nil), 0) + depth(grow(n / 8, k, Leaf))
+    let c = table(n / 8 + 1) + through(made(n / 8, Nil), k)
+    let d = handled(n / 10) + inner(n / 2)
+    times(k - 1, n, keep, (t + a + b + c + d) % 1000003)
+  }
+}
+pub fn main() {
+  io.println(int.to_string(times(300, 20, upto(5, Nil), 0)))
+  io.println(int.to_string(times(20, 30000, upto(1000, Nil), 0)))
+  io.println(int.to_string(times(2, 700000, Nil, 0)))
+  io.println(int.to_string(times(30, 30000, upto(9, Nil), 0)))
+}

@@ -85,6 +85,8 @@ int64_t elya_platform_now_us(void);
  * 2026-12-23-elya-faster-collector F2); live is a LEVEL: the slot words the last mark
  * reached. */
 static int64_t gc_allocated = 0, gc_collections = 0, gc_freed = 0, gc_live = 0;
+/* Every word before those: what a call allocated is a difference (regions). */
+static int64_t gc_total = 0;
 /* Collections that ran inside a multi-shot copy (spec
  * 2026-10-22-elya-multi-shot-sharing, the review's note 1). */
 static int64_t gc_copy_collections = 0;
@@ -689,6 +691,14 @@ typedef struct {
 } Arena;
 static Arena gc_arenas[ELYA_MAX_ARENAS];
 static int64_t gc_arena_depth = 0;
+/* A region the compiler found (spec 2026-12-24-elya-regions): an arena at
+ * depth 1 with a bound to its pages, past which the program allocates in the
+ * heap (`full`). */
+enum { GC_REGION_NONE = 0, GC_REGION_OPEN = 1, GC_REGION_FULL = 2 };
+static int gc_region = GC_REGION_NONE;
+/* Whether a full one has been through a major collection since: then what its
+ * objects name is old, but for what was written into them (R4). */
+static int gc_region_aged = 0;
 /* Copying out: allocate in the heap even with an arena open. */
 static int gc_heap_only = 0;
 /* What an allocation that finds no memory names (the shadow stack's growth
@@ -842,7 +852,17 @@ void elya_gc_wrote(void *obj) {
     }
     uint8_t kind;
     Page *pg = gc_page_kind(obj, &kind);
-    if (!pg || kind == PAGE_ARENA) {
+    if (!pg) {
+        return;
+    }
+    if (kind == PAGE_ARENA) {
+        if (gc_region_aged && pg->cls == 1) {
+            if (gc_n_wrote == ELYA_WROTE_MAX) {
+                gc_wrote_full = 1;
+            } else {
+                gc_wrote[gc_n_wrote++] = (int64_t *)obj;
+            }
+        }
         return;
     }
     uint32_t i = pg->large ? 0 : gc_slot_index(pg, obj);
@@ -875,7 +895,11 @@ static void gc_forget_writes(void) {
 #endif
     if (gc_stress == 0) {
         for (int64_t i = 0; i < gc_n_wrote; i++) {
-            Page *pg = gc_page_of(gc_wrote[i]);
+            uint8_t kind;
+            Page *pg = gc_page_kind(gc_wrote[i], &kind);
+            if (kind == PAGE_ARENA) {
+                continue;
+            }
             uint32_t s = pg->large ? 0 : gc_slot_index(pg, gc_wrote[i]);
             pg->dead[s >> 6] &= ~((uint64_t)1 << (s & 63));
         }
@@ -928,6 +952,9 @@ static void gc_gray_push(void *p) {
         return; /* not the heap's: a static block (D3) */
     }
     int arena = kind == PAGE_ARENA;
+    if (arena && gc_region_aged && gc_last_minor && pg->cls == 1) {
+        return; /* as old as any (R4) */
+    }
     uint32_t i = arena ? (uint32_t)((int64_t *)p - page_slots(pg)) : pg->large ? 0 : gc_slot_index(pg, p);
     if (!arena && gc_stress > 0 && bit_get(pg->dead, i)) {
         /* Stress mode (spec 2026-10-31-elya-scalability D13): nothing
@@ -1169,6 +1196,9 @@ static void gc_after_mark(int minor) {
     if (!gc_active) {
         gc_sweep_large(); /* (C2: else it waits, young and dead) */
     }
+    if (!minor && gc_region == GC_REGION_FULL && gc_arena_depth == 1) {
+        gc_region_aged = 1;
+    }
     /* An open arena frees nothing: its marks only kept the marking finite. */
     for (int64_t d = 0; d < gc_arena_depth; d++) {
         for (Page *pg = gc_arenas[d].pages; pg; pg = pg->next) {
@@ -1197,6 +1227,7 @@ static void gc_after_mark(int minor) {
         gc_wait_for_sweep(c, c->used);
         c->used = NULL;
     }
+    gc_total += gc_allocated;
     gc_allocated = 0;
     gc_due = gc_budget();
 }
@@ -1539,7 +1570,7 @@ static void gc_collect_due(void) {
     /* Under stress mode every fourth is major, so both are tried. */
     int64_t began = elya_platform_now_us();
     int major = gc_stress > 0 ? gc_collections % 4 == 0 : gc_live >= gc_major_at;
-    int full = gc_wrote_full || gc_arena_depth > 0;
+    int full = gc_wrote_full || gc_arena_depth > gc_region_aged;
     if (gc_active) {
         /* Finished once it has marked; or waited for, when the program has
          * allocated four times what lived, or a full one is due anyway. */
@@ -1558,7 +1589,7 @@ static void gc_collect_due(void) {
         } else {
             gc_collect_as(1);
         }
-    } else if (major && !full && gc_concurrent_words >= 0 && gc_live >= gc_concurrent_words) {
+    } else if (major && !full && gc_arena_depth == 0 && gc_concurrent_words >= 0 && gc_live >= gc_concurrent_words) {
         gc_collect_as(1);
         gc_concurrent_start(1);
     } else {
@@ -1700,7 +1731,8 @@ static inline int64_t gc_budget(void) {
 static void *gc_arena_alloc(int64_t depth, int64_t words);
 
 void *elya_alloc(int64_t words) {
-    if (gc_arena_depth > 0 && !gc_no_collect && !gc_heap_only) {
+    if (gc_arena_depth > 0 && !gc_no_collect && !gc_heap_only &&
+        (gc_region != GC_REGION_FULL || gc_arena_depth > 1)) {
         return gc_arena_alloc(gc_arena_depth, words < 1 ? 1 : words);
     }
     /* Roots for a collection triggered here are already on the shadow stack;
@@ -1864,6 +1896,27 @@ static Page *gc_arena_pages(size_t n) {
     return pg;
 }
 
+/* R3: whether a region has all its pages and wants `n` more: from here on the
+ * program allocates in the heap. What the second thread marks may come to name
+ * the region's objects, so it is stopped. */
+static int64_t gc_region_pages = 0;
+#ifndef ELYA_REGION_PAGES
+#define ELYA_REGION_PAGES ((int64_t)(((size_t)8 << 20) / ELYA_PAGE_BYTES))
+#endif
+static int gc_region_ends(int64_t depth, int64_t n) {
+    if (depth != 1 || gc_region != GC_REGION_OPEN) {
+        return 0;
+    }
+    gc_region_pages += n;
+    if (gc_region_pages <= ELYA_REGION_PAGES) {
+        return 0;
+    }
+    gc_concurrent_stop();
+    gc_region = GC_REGION_FULL;
+    gc_region_aged = 0;
+    return 1;
+}
+
 /* `words` zeroed words in the arena at `depth`, after their size word (A2). */
 static void *gc_arena_alloc(int64_t depth, int64_t words) {
     Arena *a = &gc_arenas[depth - 1];
@@ -1872,6 +1925,9 @@ static void *gc_arena_alloc(int64_t depth, int64_t words) {
     Page *pg = a->cur;
     if (need > room) {
         /* A run of its own, the one object in it. */
+        if (gc_region_ends(depth, (int64_t)(((size_t)need * 8 + GC_PAGE_HEADER) / ELYA_PAGE_BYTES) + 1)) {
+            return elya_alloc(words);
+        }
         size_t n = ((size_t)need * 8 + GC_PAGE_HEADER + ELYA_PAGE_BYTES - 1) / ELYA_PAGE_BYTES;
         pg = gc_arena_pages(n);
         memset(pg, 0, sizeof(Page));
@@ -1881,6 +1937,9 @@ static void *gc_arena_alloc(int64_t depth, int64_t words) {
         pg->next = a->pages;
         a->pages = pg;
     } else if (!pg || room - (int64_t)pg->slot_words < need) {
+        if (gc_region_ends(depth, 1)) {
+            return elya_alloc(words);
+        }
         pg = gc_arena_pages(1);
         memset(pg, 0, sizeof(Page));
         pg->npages = 1;
@@ -2053,7 +2112,123 @@ void *elya_own(void *cell, int64_t words) {
 #endif
         return cell;
     }
+    if (gc_arena_depth == 1 && gc_region == GC_REGION_OPEN) {
+        return c->kinds[chunk_index(c, cell)] == PAGE_ARENA ? cell : elya_alloc(words);
+    }
     uint8_t kind;
     Page *pg = gc_page_kind(cell, &kind);
-    return pg && kind == PAGE_ARENA && gc_arena_depth == pg->cls ? cell : elya_alloc(words);
+    /* Not in a full region: its objects are old. */
+    return pg && kind == PAGE_ARENA && gc_arena_depth == pg->cls && (gc_region != GC_REGION_FULL || pg->cls > 1)
+               ? cell
+               : elya_alloc(words);
 }
+
+/* ---- regions the compiler found (spec 2026-12-24-elya-regions) ----
+ *
+ * Around a call of pure functions that gives a number. One at a time, never in
+ * an arena. A call that filled its region once is not given one again. */
+#ifdef ELYA_FREESTANDING
+int64_t elya_region_open(int64_t site) {
+    (void)site;
+    return 0;
+}
+int64_t elya_region_shut(int64_t token) {
+    (void)token;
+    return 0;
+}
+#else
+/* By site (R5): how often in a row the call allocated enough that a collection
+ * would keep some of it, and not more than a region might hold; from
+ * GC_REGION_MISSED on, how often it did not, and at GC_REGION_NEVER only asked
+ * now and then; one that filled its region never is (GC_REGION_BAD). A call is given a region after two that were so. */
+enum { GC_REGION_USED = 2, GC_REGION_MISSED = 100, GC_REGION_NEVER = 116, GC_REGION_BAD = 255, GC_REGION_WATCHED = 2 };
+static uint8_t gc_region_at[1024];
+#define GC_REGION_LEAST ((int64_t)1 << 15) /* words */
+/* Twice a region: in one, more objects are used again (`elya_own`). */
+#define GC_REGION_MOST (ELYA_REGION_PAGES * (int64_t)(ELYA_PAGE_BYTES / 8) * 2)
+static void gc_region_took(int64_t site, int64_t words) {
+    uint8_t *at = &gc_region_at[site];
+    if (words >= GC_REGION_LEAST && words <= GC_REGION_MOST) {
+        *at = *at >= GC_REGION_MISSED ? 1 : *at < GC_REGION_USED ? *at + 1 : *at;
+    } else {
+        *at = *at == GC_REGION_NEVER ? *at : *at >= GC_REGION_MISSED ? *at + 1 : GC_REGION_MISSED;
+    }
+}
+static int64_t gc_region_site = 0, gc_region_wrote = 0;
+/* The last region's first page, for the next: most need no more. */
+static Page *gc_region_page = NULL;
+static int64_t gc_regions = 0, gc_region_from = 0;
+static uint32_t gc_region_asked = 0;
+/* ELYA_REGIONS=1: every one, for tests. */
+static int gc_region_always = 0;
+
+int64_t elya_region_open(int64_t site) {
+    site &= 1023;
+    if (gc_arena_depth > 0 || (gc_region_at[site] >= GC_REGION_NEVER && (gc_region_at[site] == GC_REGION_BAD || ++gc_region_asked % 64)) ||
+        gc_no_collect) {
+        return 0;
+    }
+    if (gc_region_at[site] != GC_REGION_USED && gc_region_always == 0) {
+        gc_region_site = site;
+        gc_region_from = gc_total + gc_allocated;
+        return GC_REGION_WATCHED;
+    }
+    Arena *a = &gc_arenas[0];
+    a->pages = a->cur = gc_region_page;
+    a->handler = elya_current_handler;
+    if (gc_region_page) {
+        gc_region_page->next = NULL;
+        gc_region_page->slot_words = 0;
+    }
+    gc_region_pages = gc_region_page ? 1 : 0;
+    gc_region_page = NULL;
+    gc_region = GC_REGION_OPEN;
+    gc_region_site = site;
+    gc_region_wrote = gc_n_wrote;
+    gc_regions++;
+    gc_arena_depth = 1;
+    return 1;
+}
+
+int64_t elya_region_shut(int64_t token) {
+    if (token != 1) {
+        if (token) {
+            gc_region_took(gc_region_site, gc_total + gc_allocated - gc_region_from);
+        }
+        return 0;
+    }
+    Arena *a = &gc_arenas[0];
+    if (gc_region == GC_REGION_FULL) {
+        gc_region_at[gc_region_site] = GC_REGION_BAD;
+    } else {
+        gc_region_took(gc_region_site, gc_region_pages * (int64_t)(ELYA_PAGE_BYTES / 8));
+    }
+    /* An old object written into, dead now, may name what goes: forgotten by
+     * a collection that begins at the roots. */
+    int64_t kept = 0;
+    for (int64_t i = 0; gc_region_aged && i < gc_n_wrote; i++) {
+        if (gc_kind_of(gc_wrote[i]) != PAGE_ARENA) {
+            gc_wrote[kept++] = gc_wrote[i];
+        }
+    }
+    gc_n_wrote = gc_region_aged ? kept : gc_n_wrote;
+    if (gc_n_wrote > 0 && (gc_region == GC_REGION_FULL || gc_n_wrote != gc_region_wrote)) {
+        gc_wrote_full = 1;
+    }
+    for (Page *pg = a->pages; pg;) {
+        Page *next = pg->next;
+        if (!next && pg->npages == 1) {
+            gc_region_page = pg;
+        } else {
+            gc_release_pages(pg, pg->npages);
+        }
+        pg = next;
+    }
+    a->pages = NULL;
+    a->cur = NULL;
+    gc_region = GC_REGION_NONE;
+    gc_region_aged = 0;
+    gc_arena_depth = 0;
+    return 0;
+}
+#endif

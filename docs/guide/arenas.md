@@ -2,7 +2,8 @@
 
 Elya's collector frees what a program no longer uses, and the compiler uses an object again at once
 where it can see that nothing else holds it (`add(3, upto(1000, Nil))` makes one list, not two).
-An arena is for the rest: a step that makes much and keeps little.
+A call that only gives a number back, such as `sum(add(3, upto(100000, Nil)), 0)`, has what it made
+freed all at once where that pays. An arena is for the rest: a step that makes much and keeps little.
 
 `elya/arena` runs a pure function with everything it allocates in an arena
 of its own (spec `2026-12-19-elya-arenas`). When the function returns, its

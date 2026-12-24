@@ -254,6 +254,8 @@ void elya_gc_init(const int64_t *descriptors, int64_t n_ctors) {
         elya_gc_setup(descriptors, n_ctors, stress ? rt_atoll(stress) : 0);
 #ifndef ELYA_FREESTANDING
         /* 0: never mark on a second thread; 1: whatever lives. */
+        const char *regions = elya_platform_getenv("ELYA_REGIONS");
+        gc_region_always = regions && regions[0] == '1';
         const char *second = elya_platform_getenv("ELYA_GC_CONCURRENT");
         if (second) {
             gc_concurrent_words = rt_atoll(second) ? 0 : -1;
@@ -2841,6 +2843,7 @@ void elya_gc_report(void) {
                 (long long)gc_collections, (long long)gc_freed, (long long)gc_live,
                 (long long)gc_allocated, (long long)gc_copy_collections);
 #ifndef ELYA_FREESTANDING
+        rt_printf(2, "elya-gc: regions=%lld\n", (long long)gc_regions);
         rt_printf(2, "elya-gc: concurrent=%lld longest_pause_us=%lld\n", (long long)gc_concurrents,
                   (long long)gc_longest_pause);
 #endif

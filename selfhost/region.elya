@@ -1,0 +1,127 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Regions, found (spec 2026-12-24-elya-regions): a call of pure functions
+// whose answer is a number leaves nothing it made, so what it makes goes in a
+// region given back at once (`$region.open`, `$region.shut`). Only around the
+// innermost such calls, and only where a loop that makes things is run.
+import parse / {IO}
+import check / {IO}
+import core / {IO}
+import names / {IO}
+
+// The functions; those that make something on the heap; those that run a loop
+// that does; those with such a call in them, or in what they call.
+type RgC { RgC(Names2(CFn), Names2(Bool), Names2(Bool), Names2(Bool)) }
+type RgN { RgN(CExpr, Int) }
+type RgNs { RgNs(List(CExpr), Int) }
+type RgAs { RgAs(List(CArm), Int) }
+
+fn rg_rev(xs: List(a), acc: List(a)) -> List(a) { match xs { Nil -> acc  Cons(x, r) -> rg_rev(r, Cons(x, acc)) } }
+fn rg_ty(e: CExpr) -> Ty { match e { CExpr(_, _, t, _) -> t } }
+fn number(t: Ty) -> Bool { match t { TB(0) -> True  TB(1) -> True  TB(2) -> True  TB(6) -> True  TB(7) -> True  TB(8) -> True  _ -> False } }
+fn is_pure(t: Ty) -> Bool { match t { TFn(_, Row(Nil, RClosed), _) -> True  _ -> False } }
+fn starts_with(s: String, p: String) -> Bool { string.length(s) >= string.length(p) && string.slice(s, 0, string.length(p)) == p }
+
+// Whether some part of a term, a function's body included, is as asked.
+type RgQ { RgMakes, RgNamed(Names2(Bool)), RgImpure }
+fn asks(q: RgQ, e: CExpr) -> Bool {
+  match e { CExpr(_, _, t, k) -> match k {
+    KVar(n) -> match q { RgNamed(ns) -> names.has(ns, n)  RgImpure -> (match t { TFn(_, _, _) -> !is_pure(t)  _ -> False })  _ -> False }
+    KLit(_) -> False
+    KApp(f, xs) -> asks(q, f) || asks_any(q, xs)
+    KBuiltin(n, xs) -> (match q {
+      RgMakes -> n == "array.push" || n == "array.new" || n == "string.slice" || starts_with(n, "buffer.") || starts_with(n, "$own.") || ends_text(n)
+      RgImpure -> starts_with(n, "region.") || starts_with(n, "io.") || starts_with(n, "time.") || starts_with(n, "op.") || starts_with(n, "any.") || starts_with(n, "$extern.") || starts_with(n, "mmio.") || starts_with(n, "irq.")
+      _ -> False }) || asks_any(q, xs)
+    KCtor(_, xs) -> (match q { RgMakes -> (match xs { Nil -> False  _ -> True })  _ -> False }) || asks_any(q, xs)
+    KPrim(o, xs) -> (match q { RgMakes -> o == "Concat"  _ -> False }) || asks_any(q, xs)
+    KLambda(_, x) -> (match q { RgMakes -> True  _ -> False }) || asks(q, x)
+    KLet(_, x, y) -> asks(q, x) || asks(q, y)
+    KIf(x, y, z) -> asks(q, x) || asks(q, y) || asks(q, z)
+    KMatch(sc, arms) -> asks(q, sc) || asks_arms(q, arms)
+    _ -> match q { RgNamed(_) -> False  _ -> True }
+  } }
+}
+fn ends_text(n: String) -> Bool { let k = string.length(n) - 10  k >= 0 && string.slice(n, k, string.length(n)) == ".to_string" }
+fn asks_any(q: RgQ, xs: List(CExpr)) -> Bool { match xs { Nil -> False  Cons(x, r) -> asks(q, x) || asks_any(q, r) } }
+fn asks_arms(q: RgQ, xs: List(CArm)) -> Bool { match xs { Nil -> False  Cons(CArm(_, x), r) -> asks(q, x) || asks_arms(q, r) } }
+
+// From the functions that are so, those that call one, and so on.
+type RgG { RgG(Names2(Bool), Bool) }
+fn round(fs: List(CFn), g: RgG) -> RgG {
+  match fs { Nil -> g  Cons(CFn(n, _, b), r) -> match g { RgG(ns, new) -> round(r, if !names.has(ns, n) && asks(RgNamed(ns), b) { RgG(names.put(ns, n, True), True) } else { g }) } }
+}
+fn callers(fs: List(CFn), ns: Names2(Bool)) -> Names2(Bool) { match round(fs, RgG(ns, False)) { RgG(more, new) -> if new { callers(fs, more) } else { more } } }
+fn makers(fs: List(CFn), acc: Names2(Bool)) -> Names2(Bool) { match fs { Nil -> acc  Cons(CFn(n, _, b), r) -> makers(r, if asks(RgMakes, b) { names.put(acc, n, True) } else { acc }) } }
+fn loops(fs: List(CFn), make: Names2(Bool), acc: Names2(Bool)) -> Names2(Bool) { match fs { Nil -> acc  Cons(CFn(n, _, b), r) -> loops(r, make, if names.has(make, n) && asks(RgNamed(names.put(names.empty(), n, True)), b) { names.put(acc, n, True) } else { acc }) } }
+
+// `f$r` (returns.elya): its number is a constructor's, whose fields it leaves
+// where the caller reads them.
+fn leaves(f: String, i: Int) -> Bool {
+  i + 2 <= string.length(f) && (string.byte_at(f, i) == 36 && string.byte_at(f, i + 1) == 114 && (i + 2 == string.length(f) || string.byte_at(f, i + 2) == 36) || leaves(f, i + 1))
+}
+// Whether a term is such a call.
+fn worth(c: RgC, e: CExpr) -> Bool {
+  match c { RgC(fs, _, loop, _) -> match e {
+    CExpr(_, _, t, KApp(CExpr(_, _, ft, KVar(f)), _)) -> number(t) && is_pure(ft) && names.has(fs, f) && !leaves(f, 0) && asks(RgNamed(loop), e) && !asks(RgImpure, e)
+    _ -> False
+  } }
+}
+fn found(c: RgC, e: CExpr, last: Bool) -> Bool {
+  !last && worth(c, e) || (match e { CExpr(_, _, _, k) -> match k {
+    KApp(f, xs) -> found(c, f, False) || found_any(c, xs)
+    KBuiltin(_, xs) -> found_any(c, xs)
+    KCtor(_, xs) -> found_any(c, xs)
+    KPrim(_, xs) -> found_any(c, xs)
+    KLambda(_, x) -> found(c, x, True)
+    KLet(_, x, y) -> found(c, x, False) || found(c, y, last)
+    KIf(x, y, z) -> found(c, x, False) || found(c, y, last) || found(c, z, last)
+    KMatch(sc, arms) -> found(c, sc, False) || found_arms(c, arms, last)
+    _ -> False
+  } })
+}
+fn found_any(c: RgC, xs: List(CExpr)) -> Bool { match xs { Nil -> False  Cons(x, r) -> found(c, x, False) || found_any(c, r) } }
+fn found_arms(c: RgC, xs: List(CArm), last: Bool) -> Bool { match xs { Nil -> False  Cons(CArm(_, x), r) -> found(c, x, last) || found_arms(c, r, last) } }
+fn finders(c: RgC, fs: List(CFn), skip: Names2(Bool), acc: Names2(Bool)) -> Names2(Bool) {
+  match fs { Nil -> acc  Cons(CFn(n, _, b), r) -> finders(c, r, skip, if asks(RgImpure, b) || names.has(skip, n) || found(c, b, True) { names.put(acc, n, True) } else { acc }) }
+}
+
+fn rg(c: RgC, e: CExpr, last: Bool, i: Int) -> RgN {
+  match e { CExpr(a, b, t, k) ->
+    if !last && worth(c, e) && (match c { RgC(_, _, _, inner) -> !asks(RgNamed(inner), e) }) {
+      let int = TB(0)
+      let open = CExpr(a, b, int, KBuiltin("$region.open", Cons(CExpr(a, b, int, KLit(LInt(i))), Nil)))
+      let shut = CExpr(a, b, int, KBuiltin("$region.shut", Cons(CExpr(a, b, int, KVar("$rg")), Nil)))
+      RgN(CExpr(a, b, t, KLet("$rg", open, CExpr(a, b, t, KLet("$rr", e, CExpr(a, b, t, KLet("$rs", shut, CExpr(a, b, t, KVar("$rr")))))))), i + 1)
+    } else { match k {
+      KApp(f, xs) -> match rg(c, f, False, i) { RgN(g, j) -> match rg_all(c, xs, j) { RgNs(ys, m) -> RgN(CExpr(a, b, t, KApp(g, ys)), m) } }
+      KBuiltin(n, xs) -> match rg_all(c, xs, i) { RgNs(ys, m) -> RgN(CExpr(a, b, t, KBuiltin(n, ys)), m) }
+      KCtor(n, xs) -> match rg_all(c, xs, i) { RgNs(ys, m) -> RgN(CExpr(a, b, t, KCtor(n, ys)), m) }
+      KPrim(n, xs) -> match rg_all(c, xs, i) { RgNs(ys, m) -> RgN(CExpr(a, b, t, KPrim(n, ys)), m) }
+      KLambda(ps, x) -> match rg(c, x, True, i) { RgN(y, m) -> RgN(CExpr(a, b, t, KLambda(ps, y)), m) }
+      KLet(n, x, y) -> match rg(c, x, False, i) { RgN(x1, j) -> match rg(c, y, last, j) { RgN(y1, m) -> RgN(CExpr(a, b, t, KLet(n, x1, y1)), m) } }
+      KIf(x, y, z) -> match rg(c, x, False, i) { RgN(x1, j) -> match rg(c, y, last, j) { RgN(y1, m) -> match rg(c, z, last, m) { RgN(z1, o) -> RgN(CExpr(a, b, t, KIf(x1, y1, z1)), o) } } }
+      KMatch(sc, arms) -> match rg(c, sc, False, i) { RgN(s1, j) -> match rg_arms(c, arms, last, j) { RgAs(as2, m) -> RgN(CExpr(a, b, t, KMatch(s1, as2)), m) } }
+      _ -> RgN(e, i)
+    } }
+  }
+}
+fn rg_all(c: RgC, xs: List(CExpr), i: Int) -> RgNs { match xs { Nil -> RgNs(Nil, i)  Cons(x, r) -> match rg(c, x, False, i) { RgN(y, j) -> match rg_all(c, r, j) { RgNs(ys, m) -> RgNs(Cons(y, ys), m) } } } }
+fn rg_arms(c: RgC, xs: List(CArm), last: Bool, i: Int) -> RgAs { match xs { Nil -> RgAs(Nil, i)  Cons(CArm(p, x), r) -> match rg(c, x, last, i) { RgN(y, j) -> match rg_arms(c, r, last, j) { RgAs(ys, m) -> RgAs(Cons(CArm(p, y), ys), m) } } } }
+fn rg_fns(c: RgC, fs: List(CFn), skip: Names2(Bool), i: Int, acc: List(CFn)) -> List(CFn) {
+  match fs { Nil -> rg_rev(acc, Nil)  Cons(CFn(n, ps, b), r) -> if names.has(skip, n) { rg_fns(c, r, skip, i, Cons(CFn(n, ps, b), acc)) } else { match rg(c, b, True, i) { RgN(b1, j) -> rg_fns(c, r, skip, j, Cons(CFn(n, ps, b1), acc)) } } }
+}
+fn rg_table(fs: List(CFn), acc: Names2(CFn)) -> Names2(CFn) { match fs { Nil -> acc  Cons(CFn(n, ps, b), r) -> rg_table(r, names.put(acc, n, CFn(n, ps, b))) } }
+
+// `cps`: the functions that may be resumed, left as they are.
+pub fn run(m: CModule, cps: List(String)) -> CModule {
+  match m { CModule(ts, gs, fs) -> {
+    let skip = names.of_list(cps, names.empty())
+    let make = callers(fs, makers(fs, names.empty()))
+    let loop = callers(fs, loops(fs, make, names.empty()))
+    let table = rg_table(fs, names.empty())
+    let c = RgC(table, make, loop, names.empty())
+    let inner = callers(fs, finders(c, fs, skip, names.empty()))
+    CModule(ts, gs, rg_fns(RgC(table, make, loop, inner), fs, skip, 0, Nil))
+  } }
+}
