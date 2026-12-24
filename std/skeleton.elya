@@ -1,0 +1,190 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/skeleton: joints inside a shape, so that it can bend (spec
+// 2026-12-24-elya-skeleton). A body is made once, standing; for each picture it is given
+// how each joint is turned, and its surface goes along.
+
+import elya/draw / {Draw}
+import elya/fail
+import elya/geometry
+import elya/math
+import elya/mesh / {Draw}
+
+// Joints by name: what each hangs on ("" for the first), and where it is when the body
+// stands. One comes after what it hangs on.
+type Joints { JointsEnd, Joint(String, String, Vec3, Joints) }
+// The same by number: what each hangs on (-1: nothing), where it is.
+type Bones { Bones(Joints, Frozen(Int), Frozen(Vec3)) }
+
+pub fn bones(js: Joints) -> Bones { all(js, js, 0, array.new(), array.new()) }
+fn all(js: Joints, left: Joints, i: Int, up: Array(Int), at: Array(Vec3)) -> Bones {
+  match left { JointsEnd -> Bones(js, array.freeze(up), array.freeze(at))  Joint(name, on, p, r) -> {
+    let k = if on == "" { -1 } else { numbered(js, on, 0) }
+    fail.unless(k < i, "skeleton: `" <> name <> "` hangs on `" <> on <> "`, which comes after it")
+    fail.unless(numbered(js, name, 0) == i, "skeleton: two joints are called `" <> name <> "`")
+    all(js, r, i + 1, array.push(up, k), array.push(at, p))
+  } }
+}
+fn numbered(js: Joints, name: String, i: Int) -> Int { match js { JointsEnd -> fail.stop("skeleton: no joint is called `" <> name <> "`")  Joint(n, _, _, r) -> if n == name { i } else { numbered(r, name, i + 1) } } }
+pub fn count(b: Bones) -> Int { match b { Bones(_, up, _) -> frozen.length(up) } }
+
+// ---- How it stands ----
+
+// Joints that are turned, by name; those not named are not.
+type Turns { TurnsEnd, Bent(String, Quat, Turns) }
+// How far the whole is moved, and each joint's turn.
+type Pose { Pose(Vec3, Frozen(Quat)) }
+
+fn still() -> Quat { geometry.turn(Vec3(0.0, 1.0, 0.0), 0.0) }
+pub fn pose(b: Bones, moved: Vec3, ts: Turns) -> Pose { match b { Bones(js, up, _) -> Pose(moved, array.freeze(turned(js, ts, array.build(frozen.length(up), fn(i: Int) { still() })))) } }
+fn turned(js: Joints, ts: Turns, qs: Array(Quat)) -> Array(Quat) { match ts { TurnsEnd -> qs  Bent(name, q, r) -> turned(js, r, array.set(qs, numbered(js, name, 0), q)) } }
+// From a at t = 0 to b at t = 1, each joint the short way round: for `motion.along`.
+pub fn mix(a: Pose, b: Pose, t: Float) -> Pose {
+  match a { Pose(p, xs) -> match b { Pose(q, ys) -> {
+    fail.unless(frozen.length(xs) == frozen.length(ys), "skeleton.mix: poses of two bodies")
+    Pose(geometry.lerp(p, q, t), array.freeze(array.build(frozen.length(xs), fn(i: Int) { geometry.slerp(frozen.get(xs, i), frozen.get(ys, i), t) })))
+  } } }
+}
+
+// For each joint, what takes a place of the standing body to where it is now.
+pub fn moves(b: Bones, p: Pose) -> Frozen(Mat4) {
+  match b { Bones(_, up, at) -> match p { Pose(moved, qs) -> {
+    fail.unless(frozen.length(qs) == frozen.length(up), "skeleton: the pose is another body's")
+    array.freeze(each_move(up, at, moved, qs, 0, array.new()))
+  } } }
+}
+fn each_move(up: Frozen(Int), at: Frozen(Vec3), moved: Vec3, qs: Frozen(Quat), i: Int, ms: Array(Mat4)) -> Array(Mat4) {
+  if i == frozen.length(up) { ms } else {
+    let p = frozen.get(at, i)
+    let k = frozen.get(up, i)
+    let here = geometry.mul(geometry.translation(p), geometry.mul(geometry.rotation(frozen.get(qs, i)), geometry.translation(geometry.neg(p))))
+    let m = geometry.mul(if k < 0 { geometry.translation(moved) } else { array.get(ms, k) }, here)
+    each_move(up, at, moved, qs, i + 1, array.push(ms, m))
+  }
+}
+// Where a joint is now, turned as it is: for something in a hand, `scene.placed(this, thing)`.
+pub fn place(b: Bones, p: Pose, name: String) -> Mat4 {
+  match b { Bones(js, _, at) -> { let i = numbered(js, name, 0)  geometry.mul(frozen.get(moves(b, p), i), geometry.translation(frozen.get(at, i))) } }
+}
+
+// ---- The surface ----
+
+// A mesh that is shared, and for each of its points four joints and how much each has it.
+type Skin { Skin(Bones, Frozen(Float), Frozen(Float), Frozen(Int), Frozen(Int), Frozen(Float)) }
+
+// `m` as the skin of `b`: each point goes with the bones that are nearest to it, the more the nearer.
+pub fn skin(b: Bones, m: Mesh) -> Skin {
+  match m { Mesh(ps, ds, ts) -> match b { Bones(_, up, at) -> {
+    let ps = array.freeze(ps)
+    let n = frozen.length(ps) / 3
+    let four = array.freeze(array.build(4 * n, fn(k: Int) { nearest(up, at, three(ps, k / 4), k % 4) }))
+    let much = array.freeze(array.build(4 * n, fn(k: Int) {
+      let p = three(ps, k / 4)
+      let from = k / 4 * 4
+      // The first is the nearest; a thousandth of what it has is nothing.
+      let most = holds(up, at, frozen.get(four, from), p)
+      let w = fn(j: Int) { let i = frozen.get(four, from + j)  if i < 0 { 0.0 } else { let h = holds(up, at, i, p)  if h <. 0.001 *. most { 0.0 } else { h } } }
+      let sum = w(0) +. w(1) +. w(2) +. w(3)
+      w(k % 4) /. sum
+    }))
+    Skin(b, ps, array.freeze(ds), array.freeze(ts), four, much)
+  } } }
+}
+fn three(xs: Frozen(Float), i: Int) -> Vec3 { Vec3(frozen.get(xs, 3 * i), frozen.get(xs, 3 * i + 1), frozen.get(xs, 3 * i + 2)) }
+// How far p is from the bones that go from joint i to those hanging on it, or from the joint
+// itself when none does.
+fn distance(up: Frozen(Int), at: Frozen(Vec3), i: Int, p: Vec3) -> Float { let a = frozen.get(at, i)  to_bones(up, at, i, p, a, i + 1, -1.0) }
+fn to_bones(up: Frozen(Int), at: Frozen(Vec3), i: Int, p: Vec3, a: Vec3, k: Int, best: Float) -> Float {
+  if k == frozen.length(up) { if best <. 0.0 { geometry.distance(p, a) } else { best } } else {
+    if frozen.get(up, k) != i { to_bones(up, at, i, p, a, k + 1, best) } else {
+      let ab = geometry.sub(frozen.get(at, k), a)
+      let t = math.fmax(0.0, math.fmin(1.0, geometry.dot(geometry.sub(p, a), ab) /. (geometry.dot(ab, ab) +. 0.000000001)))
+      let d = geometry.distance(p, geometry.add(a, geometry.scale(t, ab)))
+      to_bones(up, at, i, p, a, k + 1, if best <. 0.0 || d <. best { d } else { best })
+    }
+  }
+}
+fn holds(up: Frozen(Int), at: Frozen(Vec3), i: Int, p: Vec3) -> Float { let d = distance(up, at, i, p) +. 0.001  let e = 1.0 /. (d *. d)  let g = e *. e  g *. g }
+// The joint that is n-th nearest, or -1.
+fn nearest(up: Frozen(Int), at: Frozen(Vec3), p: Vec3, n: Int) -> Int { rank(up, at, p, n, -1.0, -1) }
+fn rank(up: Frozen(Int), at: Frozen(Vec3), p: Vec3, n: Int, beyond: Float, but: Int) -> Int {
+  let k = after(up, at, p, beyond, but, 0, -1, 0.0)
+  if n == 0 || k < 0 { k } else { rank(up, at, p, n - 1, distance(up, at, k, p), k) }
+}
+// The nearest of those farther than `beyond`, or as far and after `but`.
+fn after(up: Frozen(Int), at: Frozen(Vec3), p: Vec3, beyond: Float, but: Int, i: Int, best: Int, far: Float) -> Int {
+  if i == frozen.length(up) { best } else {
+    let d = distance(up, at, i, p)
+    if (d >. beyond || d == beyond && i > but) && (best < 0 || d <. far) { after(up, at, p, beyond, but, i + 1, i, d) } else { after(up, at, p, beyond, but, i + 1, best, far) }
+  }
+}
+
+// The surface as the body now stands: for `scene.shape(fn() { skeleton.posed(s, p) }, look)`.
+pub fn posed(s: Skin, p: Pose) -> Mesh {
+  match s { Skin(b, ps, ds, ts, four, much) -> {
+    let ms = moves(b, p)
+    let n = frozen.length(ps) / 3
+    let at = array.build(n, fn(i: Int) { let q = three(ps, i)  blended(ms, four, much, 4 * i, 0, q, True, Vec3(0.0, 0.0, 0.0)) })
+    let ways = array.build(n, fn(i: Int) { let d = three(ds, i)  geometry.normalize(blended(ms, four, much, 4 * i, 0, d, False, Vec3(0.0, 0.0, 0.0))) })
+    Mesh(array.build(3 * n, fn(k: Int) { part(array.get(at, k / 3), k % 3) }), array.build(3 * n, fn(k: Int) { part(array.get(ways, k / 3), k % 3) }), array.build(frozen.length(ts), fn(k: Int) { frozen.get(ts, k) }))
+  } }
+}
+fn part(v: Vec3, k: Int) -> Float { match v { Vec3(x, y, z) -> if k == 0 { x } else { if k == 1 { y } else { z } } } }
+fn blended(ms: Frozen(Mat4), four: Frozen(Int), much: Frozen(Float), i: Int, k: Int, p: Vec3, point: Bool, sum: Vec3) -> Vec3 {
+  if k == 4 { sum } else {
+    let w = frozen.get(much, i + k)
+    let j = frozen.get(four, i + k)
+    blended(ms, four, much, i, k + 1, p, point, if w == 0.0 { sum } else { let m = frozen.get(ms, j)  geometry.add(sum, geometry.scale(w, if point { geometry.move_point(m, p) } else { geometry.move_direction(m, p) })) })
+  }
+}
+
+// ---- Bodies of round limbs ----
+
+// From a to b, `r` thick at a and `q` at b, its ends round.
+pub fn limb(a: Vec3, b: Vec3, r: Float, q: Float) -> Mesh {
+  let d = geometry.sub(b, a)
+  let long = geometry.length(d) +. 0.000001
+  let y = geometry.scale(1.0 /. long, d)
+  let x = geometry.normalize(geometry.cross(match y { Vec3(_, k, _) -> if math.fabs(k) >. 0.9 { Vec3(0.0, 0.0, 1.0) } else { Vec3(0.0, 1.0, 0.0) } }, y))
+  let z = geometry.cross(x, y)
+  let turn = 6.283185307179586
+  mesh.surface(20, 18, fn(u: Float, v: Float) {
+    let c = u *. turn
+    // The two ends' halves of a ball, and what is between.
+    let up = v >. 0.5
+    let s = (if up { v -. 5.0 /. 9.0 } else { v -. 4.0 /. 9.0 }) *. 9.0 /. 4.0
+    let w = math.fmax(-1.0, math.fmin(1.0, if up { math.fmax(0.0, s) } else { math.fmin(0.0, s) })) *. turn /. 4.0
+    let out = geometry.add(geometry.scale(math.cos(w), geometry.add(geometry.scale(math.sin(c), x), geometry.scale(math.cos(c), z))), geometry.scale(math.sin(w), y))
+    mesh.at(geometry.add(if up { b } else { a }, geometry.scale(if up { q } else { r }, out)), out)
+  })
+}
+// A limb along every bone, as thick as `thick` says of its two joints, each from the names.
+pub fn body(b: Bones, thick: fn(String) -> Float) -> Mesh {
+  match b { Bones(js, up, at) -> limbs(js, js, up, at, thick, 0, Mesh(array.new(), array.new(), array.new())) }
+}
+fn name_of(js: Joints, i: Int) -> String { match js { JointsEnd -> ""  Joint(n, _, _, r) -> if i == 0 { n } else { name_of(r, i - 1) } } }
+fn limbs(js: Joints, left: Joints, up: Frozen(Int), at: Frozen(Vec3), thick: fn(String) -> Float, i: Int, m: Mesh) -> Mesh {
+  match left { JointsEnd -> m  Joint(n, _, p, r) -> {
+    let k = frozen.get(up, i)
+    limbs(js, r, up, at, thick, i + 1, if k < 0 { m } else { mesh.join(m, limb(frozen.get(at, k), p, thick(name_of(js, k)), thick(n))) })
+  } }
+}
+
+// Somebody 1.8 units high, feet on the ground, looking along z: hips, waist, chest, neck, head,
+// top; and with `left ` or `right ` before them shoulder, elbow, wrist, hand, hip, knee, ankle, toe.
+pub fn person() -> Bones {
+  let side = fn(s: String, k: Float, rest: Joints) {
+    Joint(s <> " shoulder", "chest", Vec3(0.17 *. k, 1.42, 0.0), Joint(s <> " elbow", s <> " shoulder", Vec3(0.22 *. k, 1.13, 0.0), Joint(s <> " wrist", s <> " elbow", Vec3(0.24 *. k, 0.88, 0.02),
+    Joint(s <> " hand", s <> " wrist", Vec3(0.24 *. k, 0.79, 0.04), Joint(s <> " hip", "hips", Vec3(0.075 *. k, 0.94, 0.0), Joint(s <> " knee", s <> " hip", Vec3(0.1 *. k, 0.5, 0.01),
+    Joint(s <> " ankle", s <> " knee", Vec3(0.1 *. k, 0.09, -0.02), Joint(s <> " toe", s <> " ankle", Vec3(0.11 *. k, 0.04, 0.15), rest))))))))
+  }
+  bones(Joint("hips", "", Vec3(0.0, 0.98, 0.0), Joint("waist", "hips", Vec3(0.0, 1.12, 0.0), Joint("chest", "waist", Vec3(0.0, 1.36, 0.0), Joint("neck", "chest", Vec3(0.0, 1.5, 0.0),
+    Joint("head", "neck", Vec3(0.0, 1.62, 0.01), Joint("top", "head", Vec3(0.0, 1.69, 0.01), side("left", 1.0, side("right", -1.0, JointsEnd)))))))))
+}
+pub fn person_body(b: Bones) -> Mesh {
+  body(b, fn(n: String) {
+    if n == "hips" { 0.14 } else { if n == "waist" { 0.12 } else { if n == "chest" { 0.14 } else { if n == "neck" { 0.055 } else { if n == "head" || n == "top" { 0.1 } else {
+    let part = string.slice(n, if string.byte_at(n, 0) == 108 { 5 } else { 6 }, string.length(n))
+    if part == "shoulder" { 0.06 } else { if part == "elbow" { 0.043 } else { if part == "wrist" { 0.032 } else { if part == "hand" { 0.036 } else { if part == "hip" { 0.078 } else { if part == "knee" { 0.058 } else { if part == "ankle" { 0.042 } else { 0.036 } } } } } } } } } } } }
+  })
+}

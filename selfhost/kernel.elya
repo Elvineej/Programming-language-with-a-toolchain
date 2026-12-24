@@ -421,6 +421,15 @@ fn prim2(x: KnX, s: KnS, op: String, t: Ty, a: String, b: String) -> KnR {
 fn built_in(x: KnX, s: KnS, n: String, vs: List(KnV), of_int: Bool) -> KnR {
   let a = match vs { Cons(v, _) -> first_word(v)  _ -> "0" }
   let b = match vs { Cons(_, Cons(v, _)) -> first_word(v)  _ -> "0" }
+  // A shader reads an array as a picture of whole numbers, 2,048 in a row.
+  if kn_gl(x) && (n == "array.get" || n == "array.length" || n == "$array.at" || n == "$array.raw") { match vs { Cons(KnA(p, len, w), r) -> if w == 0 { nov(s, "an array of values on the heap") } else {
+    if n == "array.length" { KnR(KnW(Cons(len, Nil)), s) } else { if n == "$array.raw" { word(one(x, s, "", "e != 0 ? 0 : elya_at(" <> p <> ", " <> b <> ")")) } else {
+    match tmp(x, s) { KnO(v, s1) -> if n == "array.get" { KnR(KnW(Cons(v, Nil)), put(s1, "  int " <> v <> " = 0; if (" <> b <> " >= 0 && " <> b <> " < " <> len <> ") " <> v <> " = elya_at(" <> p <> ", " <> b <> "); else e = 1;\n")) } else {
+      let k = match r { Cons(_, Cons(kv, _)) -> first_word(kv)  _ -> "1" }
+      KnR(KnW(Cons(v, Nil)), put(s1, "  int " <> v <> " = " <> b <> " * " <> k <> "; if (" <> b <> " < 0 || " <> b <> " >= " <> len <> " / " <> k <> ") e = 1;\n")) } }
+  } } }  _ -> nov(s, "an array made in the shader") } } else {
+  // Past 32 bits these stop the point, as `+` does.
+  if kn_gl(x) && (n == "int.wrapping_add" || n == "int.wrapping_sub" || n == "int.wrapping_mul") { word(checked_op(x, s, if n == "int.wrapping_add" { "Add" } else { if n == "int.wrapping_sub" { "Sub" } else { "Mul" } }, a, b)) } else {
   if kn_gl(x) && n != "int.and" && n != "int.or" && n != "int.xor" && n != "int.shl" && n != "int.shr" && n != "int.ushr" && n != "float.truncate" && n != "float.round" { gl_built_in(x, s, n, a, b) } else {
   if n == "array.get" { match vs { Cons(KnA(p, len, w), _) -> if w == 0 { nov(s, "an array of values on the heap") } else { match number(s) { KnI(k, s1) -> if kn_cl(x) { word(element(x, s1, p, len, w, b)) } else { let q = "%l" <> is(k)  word(element(x, put(s1, "  " <> q <> " = getelementptr i64, ptr " <> p <> ", i64 1\n"), p, q, w, b)) } } }  _ -> nov(s, "an array made in the kernel") } } else {
   // Of an array of records' numbers (`selfhost/layout.elya`).
@@ -464,7 +473,7 @@ fn built_in(x: KnX, s: KnS, n: String, vs: List(KnV), of_int: Bool) -> KnR {
   if n == "float32.sqrt" { match tmp(x, s) { KnO(v, s1) -> KnR(KnW(Cons(v, Nil)), if kn_cl(x) { put(s1, "  long " <> v <> " = (long)as_uint(FSQRT(as_float((uint)" <> a <> ")));\n") } else {
     put(s1, "  " <> v <> ".i = trunc i64 " <> a <> " to i32\n  " <> v <> ".f = bitcast i32 " <> v <> ".i to float\n  " <> v <> ".d = fpext float " <> v <> ".f to double\n  " <> v <> ".e = bitcast double " <> v <> ".d to i64\n  " <> v <> ".r = call i64 @elya_in_sqrt(i64 " <> v <> ".e)\n  " <> v <> ".s = bitcast i64 " <> v <> ".r to double\n  " <> v <> ".t = fptrunc double " <> v <> ".s to float\n  " <> v <> ".u = bitcast float " <> v <> ".t to i32\n  " <> v <> " = zext i32 " <> v <> ".u to i64\n") }) } } else {
   nov(s, "`" <> n <> "`")
-  } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } }
+  } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } }
 }
 
 fn gl_built_in(x: KnX, s: KnS, n: String, a: String, b: String) -> KnR {
@@ -480,7 +489,7 @@ fn gl_built_in(x: KnX, s: KnS, n: String, a: String, b: String) -> KnR {
   if n == "float32.lt" { word(gl_two(x, s, "fcmp", "<", a, b)) } else {
   if n == "float32.le" { word(gl_two(x, s, "fcmp", "<=", a, b)) } else {
   if n == "float32.eq" { word(gl_two(x, s, "fcmp", "==", a, b)) } else {
-  if n == "array.get" || n == "array.length" || n == "$array.at" || n == "$array.raw" { nov(s, "an array read in a shader") } else { nov(s, "`" <> n <> "`, which needs 64 bits") } } } } } } } } } } } }
+  nov(s, "`" <> n <> "`, which needs 64 bits") } } } } } } } } } } }
 }
 // What `elya/math` works out in 64 bits the card has of its own.
 fn gl_math(g: String, a: String, b: String) -> String {
@@ -624,7 +633,7 @@ fn params(x: KnX, ps: List(CParam), i: Int, texts: List(String), env: List(KnB),
       let p = (if kn_cl(x) { "p" } else { "%p" }) <> is(i)
       if is_array(t) {
         let w = elem_size(t)
-        let s1 = if w == 0 { no(s, "an array of values on the heap") } else { if kn_gl(x) { no(s, "an array read in a shader") } else { s } }
+        let s1 = if w == 0 { no(s, "an array of values on the heap") } else { s }
         params(x, r, i + 1, array_param(x, p, w, texts), Cons(KnB(n, KnA(p, p <> "n", w)), env), Cons(KnPa(p), pv), s1)
       } else { if holds_array(x, t, 0) && words(x, t, 0) < 0 {
         match param_parts(x, p, parts_of(x, t), 0, texts, Nil, Nil) { KnQ(texts1, vs, qs) -> params(x, r, i + 1, texts1, Cons(KnB(n, KnT(vs)), env), Cons(KnPt(qs), pv), s) }
@@ -652,7 +661,7 @@ fn param_parts(x: KnX, p: String, fs: List(Ty), i: Int, texts: List(String), vs:
     }
   } }
 }
-fn array_param(x: KnX, p: String, w: Int, texts: List(String)) -> List(String) { if kn_cl(x) { Cons("long " <> p <> "n", Cons("__global const " <> (if w == 4 { "uint" } else { "long" }) <> " *" <> p, texts)) } else { Cons("ptr " <> p, texts) } }
+fn array_param(x: KnX, p: String, w: Int, texts: List(String)) -> List(String) { if kn_gl(x) { Cons("int " <> p <> "n", Cons("isampler2D " <> p, texts)) } else { if kn_cl(x) { Cons("long " <> p <> "n", Cons("__global const " <> (if w == 4 { "uint" } else { "long" }) <> " *" <> p, texts)) } else { Cons("ptr " <> p, texts) } } }
 fn param_words(p: String, k: Int, i: Int) -> List(String) { if i == k { Nil } else { Cons(p <> "_" <> is(i), param_words(p, k, i + 1)) } }
 fn onto_texts(x: KnX, ws: List(String), texts: List(String)) -> List(String) { match ws { Nil -> texts  Cons(w, r) -> onto_texts(x, r, Cons((if kn_cl(x) { kn_int(x) <> " " } else { "i64 " }) <> w, texts)) } }
 // In a loop, the parameters are variables, read at each turn's start.
@@ -1063,6 +1072,14 @@ pub fn run(m: CModule, on: Bool) -> Kernels {
 // `f` a Float, `i` an Int or a Bool.
 
 type KnG2 { KnG2(String, List(CExpr)) }
+// The arrays it reads: `D` of Floats, `I` of whole numbers or Bools, `S` of Float32s.
+fn shader_arrays(caps: List(CParam), sig: String, acc: List(CExpr)) -> KnG2 {
+  match caps { Nil -> KnG2(sig, kn_rev(acc, Nil))  Cons(CParam(n, t), r) -> match t {
+    TCon("Array", Cons(e, _)) -> shader_arrays(r, sig <> (match e { TB(1) -> "D"  TB(6) -> "S"  _ -> "I" }), Cons(at(0, 0, t, KVar(n)), acc))
+    _ -> shader_arrays(r, sig, acc)
+  } }
+}
+fn only_scalars(caps: List(CParam)) -> List(CParam) { match caps { Nil -> Nil  Cons(CParam(n, t), r) -> if is_array(t) { only_scalars(r) } else { Cons(CParam(n, t), only_scalars(r)) } } }
 fn shader_words(caps: List(CParam), sig: String, acc: List(CExpr)) -> KnG2 {
   match caps { Nil -> KnG2(sig, kn_rev(acc, Nil))  Cons(CParam(n, t), r) -> {
     let v = at(0, 0, t, KVar(n))
@@ -1078,17 +1095,23 @@ fn shader_words(caps: List(CParam), sig: String, acc: List(CExpr)) -> KnG2 {
   } }
 }
 fn pushed(xs: List(CExpr), acc: CExpr) -> CExpr { match xs { Nil -> acc  Cons(x, r) -> pushed(r, at(0, 0, te(acc), KBuiltin("array.push", two(acc, x)))) } }
-fn shader_args(i: Int, n: Int) -> String { if i == n { "" } else { ", u[" <> is(i) <> "]" <> shader_args(i + 1, n) } }
+// In the order of what is read: a word of `u`, or an array and its length.
+fn shader_args(caps: List(CParam), i: Int, j: Int) -> String {
+  match caps { Nil -> ""  Cons(CParam(_, t), r) -> if is_array(t) { ", a" <> is(j) <> ", a" <> is(j) <> "n" <> shader_args(r, i, j + 1) } else { ", u[" <> is(i) <> "]" <> shader_args(r, i + 1, j) } }
+}
+fn shader_given(j: Int, n: Int) -> String { if j == n { "" } else { "uniform isampler2D a" <> is(j) <> ";\nuniform int a" <> is(j) <> "n;\n" <> shader_given(j + 1, n) } }
 fn all_floats(ts: List(Ty)) -> Bool { match ts { Nil -> True  Cons(t, r) -> (match t { TB(1) -> True  TB(6) -> True  _ -> False }) && all_floats(r) } }
 fn three_floats(x: KnX, t: Ty) -> Bool { words(x, t, 0) == 3 && (match ctors_of(x, t) { Cons(CCtor(_, fs), Nil) -> all_floats(fs) && kn_len(fs, 0) == 3  _ -> False }) }
 fn gl_structs(n: Int) -> String { if n > 16 { "" } else { "struct w" <> is(n) <> " { int a[" <> is(n) <> "]; };\n" <> gl_structs(n + 1) } }
-fn gl_text(sig: String, fs: String, name: String) -> String {
+fn gl_text(sig: String, arrays: String, caps: List(CParam), fs: String, name: String) -> String {
   let n = string.length(sig)
-  sig <> "\n" <> (if n > 0 { "uniform int u[" <> is(n) <> "];\n" } else { "" }) <>
+  let m = string.length(arrays)
+  sig <> arrays <> "\n" <> (if n > 0 { "uniform int u[" <> is(n) <> "];\n" } else { "" }) <>
+  (if m > 0 { shader_given(0, m) <> "int elya_at(isampler2D s, int i) { return texelFetch(s, ivec2(i & 2047, i >> 11), 0).r; }\n" } else { "" }) <>
   "uniform vec2 size;\nout vec4 colour;\nint e = 0, turns = 0;\n" <> gl_structs(2) <>
   // GLSL has no power of a number below zero; Elya has when it is whole.
   "float elya_pow(float x, float y) { if (y == 0.0) return 1.0; if (x >= 0.0) return pow(x, y); if (floor(y) != y) { e = 1; return 0.0; } return mod(y, 2.0) == 0.0 ? pow(-x, y) : -pow(-x, y); }\n" <> fs <>
-  "void main() {\n  vec2 at = (2.0 * gl_FragCoord.xy - size) / size.y;\n  w3 r = " <> name <> "(floatBitsToInt(at.x), floatBitsToInt(at.y)" <> shader_args(0, n) <> ");\n" <>
+  "void main() {\n  vec2 at = (2.0 * gl_FragCoord.xy - size) / size.y;\n  w3 r = " <> name <> "(floatBitsToInt(at.x), floatBitsToInt(at.y)" <> shader_args(caps, 0, 0) <> ");\n" <>
   // A point that stops the program elsewhere is seen here.
   "  colour = e != 0 ? vec4(1.0, 0.0, 1.0, 1.0) : vec4(clamp(vec3(intBitsToFloat(r.a[0]), intBitsToFloat(r.a[1]), intBitsToFloat(r.a[2])), 0.0, 1.0), 1.0);\n}\n"
 }
@@ -1100,20 +1123,22 @@ fn one_shader(m: KnM, inside: List(String), a: Int, b: Int, t: Ty, f: CExpr, g: 
       No -> cannot("its function is not known where it is called")
       Yes(CFn(_, ps, body)) -> match opened(x, kn_rev(takes(body, kn_params(ps, Nil), inside, Nil), Nil)) { KnOp(caps, ovs) ->
         if !three_floats(x, te(body)) { cannot("it gives a colour, three Floats") } else {
-        if !scalars(caps) { cannot("what it reads from around it is not numbers") } else { if kn_len(caps, 0) > 200 { cannot("it reads more than 200 numbers from around it") } else {
+        if !all_plain(caps) { cannot("what it reads from around it is not numbers and arrays of them") } else { if kn_len(only_scalars(caps), 0) > 200 { cannot("it reads more than 200 numbers from around it") } else { if kn_len(caps, 0) - kn_len(only_scalars(caps), 0) > 8 { cannot("it reads more than 8 arrays from around it") } else {
           match function(x, "$k", kn_onto(ps, caps), put_together(ovs, body), kn_fresh()) { KnS(_, _, _, ds, out, _, why, _) -> if why != "" { cannot(why) } else {
-            match shader_words(caps, "", Nil) { KnG2(sig, ws) -> {
-              let text = at(a, b, TB(3), KLit(LStr(gl_text(sig, kn_joined(out), fn_name(x, kn_len(ds, 0) - 1)))))
+            match shader_words(only_scalars(caps), "", Nil) { KnG2(sig, ws) -> match shader_arrays(caps, "", Nil) { KnG2(arrays, xs) -> {
+              let text = at(a, b, TB(3), KLit(LStr(gl_text(sig, arrays, caps, kn_joined(out), fn_name(x, kn_len(ds, 0) - 1)))))
               let ty = TCon("Array", Cons(TB(0), Nil))
               let given = pushed(ws, at(a, b, ty, KBuiltin("array.new", Nil)))
+              let many = TCon("Array", Cons(ty, Nil))
+              let lists = pushed(xs, at(a, b, many, KBuiltin("array.new", Nil)))
               let called = match g {
-                CExpr(_, _, _, KLambda(Cons(CParam(tn, _), Cons(CParam(wn, _), Nil)), gb)) -> at(a, b, t, KLet(wn, given, at(a, b, t, KLet(tn, text, gb))))
-                _ -> at(a, b, t, KApp(g, two(text, given)))
+                CExpr(_, _, _, KLambda(Cons(CParam(tn, _), Cons(CParam(wn, _), Cons(CParam(an, _), Nil))), gb)) -> at(a, b, t, KLet(wn, given, at(a, b, t, KLet(an, lists, at(a, b, t, KLet(tn, text, gb))))))
+                _ -> at(a, b, t, KApp(g, Cons(text, two(given, lists))))
               }
               KnE(taken_apart(ovs, called), KnN(made, texts, i, bad))
-            } }
+            } } }
           } }
-        } } }
+        } } } }
       }
     }
   } } }
@@ -1138,7 +1163,6 @@ fn any_asks(xs: List(CExpr)) -> Bool { match xs { Nil -> False  Cons(x, r) -> as
 fn arms_ask(xs: List(CArm)) -> Bool { match xs { Nil -> False  Cons(CArm(_, b), r) -> asks(b) || arms_ask(r) } }
 fn clauses_ask(xs: List(CClause)) -> Bool { match xs { Nil -> False  Cons(CClause(_, _, _, b), r) -> asks(b) || clauses_ask(r) } }
 fn any_shader(fs: List(CFn)) -> Bool { match fs { Nil -> False  Cons(CFn(_, _, b), r) -> asks(b) || any_shader(r) } }
-fn scalars(caps: List(CParam)) -> Bool { match caps { Nil -> True  Cons(CParam(_, t), r) -> kn_scalar(t) && scalars(r) } }
 // The module with each `gpu.shader` made. Before small functions are written out, so that
 // `elya/math`'s are still called by their names.
 pub fn shaders(m: CModule) -> Kernels {

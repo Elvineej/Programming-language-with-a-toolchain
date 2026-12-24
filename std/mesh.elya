@@ -7,6 +7,7 @@
 import elya/draw / {Draw}
 import elya/fail
 import elya/geometry
+import elya/hull
 import elya/math
 
 // Points and the directions their surface faces, three numbers for each, and
@@ -92,6 +93,18 @@ pub fn cone(top: Float, parts: Int) -> Mesh {
   join(side, join(lid(1.0, 0.0 -. 1.0, parts), lid(top, 1.0, parts)))
 }
 pub fn cylinder(parts: Int) -> Mesh { cone(1.0, parts) }
+// A line along y with round ends, `long` from end to end.
+pub fn pill(radius: Float, long: Float) -> Mesh {
+  let k = 8
+  surface(28, 2 * k + 1, fn(u: Float, v: Float) {
+    let j = float.round(v *. float.of_int(2 * k + 1))
+    let up = 1.5707963267948966 *. float.of_int(if j <= k { j - k } else { j - k - 1 }) /. float.of_int(k)
+    let a = u *. full()
+    let out = Vec3(math.sin(a) *. math.cos(up), math.sin(up), math.cos(a) *. math.cos(up))
+    let h = (long /. 2.0 -. radius) *. (if j <= k { -1.0 } else { 1.0 })
+    MeshPoint(geometry.add(geometry.scale(radius, out), Vec3(0.0, h, 0.0)), out)
+  })
+}
 fn lid(r: Float, y: Float, parts: Int) -> Mesh {
   surface(parts, 1, fn(u: Float, v: Float) {
     let a = u *. full()
@@ -100,6 +113,20 @@ fn lid(r: Float, y: Float, parts: Int) -> Mesh {
   })
 }
 
+// A solid of `elya/hull`, each side flat.
+pub fn of_hull(h: Hull) -> Mesh { hull_sides(hull.corners(h), hull.sides(h), hull.facing(h), 0, 0, Mesh(array.new(), array.new(), array.new())) }
+fn three_more(xs: Array(Float), v: Vec3) -> Array(Float) { match v { Vec3(x, y, z) -> array.push(array.push(array.push(xs, x), y), z) } }
+fn hull_sides(ps: Frozen(Vec3), fs: Frozen(Frozen(Int)), ns: Frozen(Vec3), k: Int, j: Int, m: Mesh) -> Mesh {
+  if k == frozen.length(fs) { m } else {
+    let f = frozen.get(fs, k)
+    if j == frozen.length(f) { hull_sides(ps, fs, ns, k + 1, 0, m) } else {
+      match m { Mesh(at, ways, ts) -> {
+        let i = array.length(at) / 3
+        hull_sides(ps, fs, ns, k, j + 1, Mesh(three_more(at, frozen.get(ps, frozen.get(f, j))), three_more(ways, frozen.get(ns, k)), if j < 2 { ts } else { array.push(array.push(array.push(ts, i - j), i - 1), i) }))
+      } }
+    }
+  }
+}
 // Both, as one.
 pub fn join(a: Mesh, b: Mesh) -> Mesh {
   match a { Mesh(ps, ds, ts) -> match b { Mesh(qs, es, us) -> {

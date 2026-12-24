@@ -1,0 +1,103 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// A bridge of planks on hinges, things that fall on it, and a heavy ball on a
+// rope (docs/guide/physics.md). `elya run examples/21_bridge.elya` opens a window:
+// space drops another thing, r begins again, the arrows go round. With
+// `-- picture.png` after it, it keeps a moment as a file.
+import elya/bytes / {IO}
+import elya/draw / {Draw}
+import elya/geometry
+import elya/math
+import elya/mesh / {Draw}
+import elya/physics
+import elya/picture / {IO}
+import elya/scene
+import elya/window / {Draw, IO}
+
+// 0 is the ground, 1 and 2 the posts, 3 to 12 the planks, 13 the beam, 14 the
+// ball on the rope; the rest fell.
+fn plank() -> Float { 0.5 }
+fn planks() -> Int { 10 }
+fn start() -> World {
+  let post = fn(x: Float) { physics.fixed(physics.at(x, 0.9, 0.0, physics.block(0.5, 1.8, 1.6, 1.0))) }
+  let w = physics.with_body(physics.with_body(physics.with_body(physics.world(), physics.ground()), post(-2.75)), post(2.75))
+  let w = laid(w, 0)
+  let w = physics.with_body(w, physics.fixed(physics.at(0.0, 4.6, 0.0, physics.block(0.2, 0.2, 3.0, 1.0))))
+  let w = physics.with_body(w, physics.at(-1.9, 3.4, 0.0, physics.ball(0.32, 12.0)))
+  dropped(dropped(dropped(dropped(physics.rope(13, 14, Vec3(0.0, 4.5, 0.0), Vec3(-1.9, 3.4, 0.0), w), 0), 1), 2), 3)
+}
+fn laid(w: World, i: Int) -> World {
+  let along = Vec3(0.0, 0.0, 1.0)
+  let x = float.of_int(i) *. plank() -. 2.5
+  if i == planks() { physics.hinge(2 + planks(), 2, Vec3(2.5, 1.7, 0.0), along, w) } else {
+    let w = physics.with_body(w, physics.at(x +. plank() /. 2.0, 1.7, 0.0, physics.grip(0.9, physics.block(plank() -. 0.04, 0.08, 1.3, 1.5))))
+    laid(physics.hinge(if i == 0 { 1 } else { 2 + i }, 3 + i, Vec3(x, 1.7, 0.0), along, w), i + 1)
+  }
+}
+fn first() -> Int { 15 }
+fn dropped(w: World, i: Int) -> World {
+  let b = match i % 4 { 0 -> physics.can(0.22, 0.5, 0.6)  1 -> physics.pill(0.16, 0.8, 0.5)  2 -> physics.cone(0.3, 0.6, 0.5)  _ -> physics.solid(gem(), 0.8) }
+  let x = float.of_int((i * 7) % 5) *. 0.55 -. 0.6
+  physics.with_body(w, physics.turned(geometry.turn(Vec3(0.3, 0.2, 1.0), 0.9 *. float.of_int(i + 1)), physics.at(x, 2.5 +. 0.35 *. float.of_int(i % 4), 0.25 *. float.of_int(i % 3 - 1), b)))
+}
+fn gem() -> Frozen(Vec3) {
+  array.freeze(array.build(12, fn(i: Int) {
+    let a = 1.0471975511965976 *. float.of_int(i % 6)
+    let r = if i < 6 { 0.3 } else { 0.18 }
+    Vec3(r *. math.cos(a), if i < 6 { -0.08 } else { 0.22 }, r *. math.sin(a))
+  }))
+}
+
+// Light and dark stripes along a plank, and a floor of squares.
+fn wood() -> Picture {
+  picture.build(64, 64, fn(x: Int, y: Int) {
+    let s = 0.5 +. 0.5 *. math.sin(float.of_int(x) *. 0.55 +. 1.5 *. math.sin(float.of_int(y) *. 0.1))
+    Rgb(0.52 +. 0.16 *. s, 0.33 +. 0.12 *. s, 0.18 +. 0.07 *. s)
+  })
+}
+fn squares() -> Picture { picture.build(2, 2, fn(x: Int, y: Int) { if (x + y) % 2 == 0 { Rgb(0.62, 0.66, 0.62) } else { Rgb(0.54, 0.58, 0.55) } }) }
+type Looks { Looks(Look, Look) }
+fn looks() -> Looks { Looks(scene.covered(wood(), scene.matte(Rgb(1.0, 1.0, 1.0))), scene.tiled(squares(), 24.0, 24.0, scene.matte(Rgb(1.0, 1.0, 1.0)))) }
+
+fn thing(i: Int, wood: Look) -> Scene {
+  if i < 3 { scene.box(scene.matte(Rgb(0.60, 0.58, 0.55))) } else {
+    if i < 13 { scene.box(wood) } else { if i == 13 { scene.box(scene.matte(Rgb(0.35, 0.37, 0.42))) } else { if i == 14 { scene.ball(scene.shiny(Rgb(0.18, 0.20, 0.26))) } else {
+      match (i - first()) % 4 {
+        0 -> scene.cylinder(scene.shiny(Rgb(0.90, 0.40, 0.28)))
+        1 -> scene.pill(0.16, 0.8, scene.shiny(Rgb(0.95, 0.74, 0.30)))
+        2 -> scene.cone(scene.matte(Rgb(0.36, 0.60, 0.72)))
+        _ -> scene.solid(gem(), scene.faint(0.45, scene.shiny(Rgb(0.45, 0.85, 0.70))))
+      }
+    } } }
+  }
+}
+fn things(w: World, wood: Look, i: Int) -> Scene { if i >= physics.count(w) { scene.nothing() } else { scene.both(scene.placed(physics.matrix(physics.body(w, i)), thing(i, wood)), things(w, wood, i + 1)) } }
+fn all(w: World, l: Looks) -> Scene {
+  match l { Looks(wood, floor) -> {
+    let light = scene.both(scene.sky(Rgb(0.76, 0.85, 0.92)), scene.sun(Vec3(-1.0, 1.7, 1.3), Rgb(0.95, 0.90, 0.80)))
+    let ball = physics.place(physics.body(w, 14))
+    let rope = scene.bar(Vec3(0.0, 4.5, 0.0), ball, 0.05, scene.matte(Rgb(0.30, 0.26, 0.22)))
+    scene.both(scene.both(light, scene.sized(24.0, 1.0, 24.0, scene.floor(floor))), scene.both(rope, things(w, wood, 1)))
+  } }
+}
+fn view(a: Float) -> Camera { mesh.lens(mesh.orbit(mesh.camera(Vec3(0.0, 3.2, 8.6), Vec3(0.0, 1.9, 0.0)), a), 0.75) }
+
+// The world, the view's angle, the time not stepped yet, and whether space was down.
+type Now { Now(World, Float, Float, Bool) }
+fn onward(w: World, left: Float) -> Now { if left <. 1.0 /. 60.0 { Now(w, 0.0, left, False) } else { onward(physics.step(w, 1.0 /. 60.0), left -. 1.0 /. 60.0) } }
+pub fn main() {
+  let l = looks()
+  if io.arg_count() > 0 {
+    bytes.write_file(io.arg(0), draw.png(scene.render(all(physics.steps(start(), 1.0 /. 60.0, 75), l), view(0.45), 640, 360)))
+  } else {
+    window.images("Elya: a bridge", 640, 360, Now(start(), 0.45, 0.0, False), fn(n: Now, f: Frame) {
+      match n { Now(w, a, left, was) -> {
+        let s = window.seconds(f)
+        let turn = (if window.held(f, "right") { s } else { 0.0 }) -. (if window.held(f, "left") { s } else { 0.0 })
+        let space = window.held(f, "space")
+        let w = if window.held(f, "r") { start() } else { if space && !was { dropped(w, physics.count(w) - first()) } else { w } }
+        match onward(w, math.fmin(left +. s, 0.1)) { Now(next, _, rest, _) -> Drawn(scene.render(all(next, l), view(a), 640, 360), Now(next, a +. turn, rest, space)) }
+      } }
+    })
+  }
+}

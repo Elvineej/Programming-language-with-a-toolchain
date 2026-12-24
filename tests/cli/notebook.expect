@@ -1,5 +1,5 @@
-status 0 stdout 1185 stderr 213
-status 1
+status 0 stdout 1139 stderr 438
+status 0
 # A *notebook*
 
 ```elya
@@ -34,15 +34,7 @@ let grey = Rgb(0.5, 0.5, 0.5)
 draw.image(4, 3, fn() { clear(grey) })
 ```
 
-```output
-[E0440] Error: no instance Shown(Pair): `elya.shown.show` needs Shown(a)
-    ╭─[cell 3, line 3:1]
-    │
-  3 │ shown.show(4,
-    │ ─────┬────  
-    │      ╰────── used at `Pair` here
-────╯
-```
+![output](n-3-1.png)
 
 ```sh
 not Elya's
@@ -55,6 +47,11 @@ Pair(1, x)
 
 ```elya
 tensor.matrix(2, 2, fn(i: Int, j: Int) { float.of_int(i + j) })
+```
+
+```output
+0.0 1.0
+1.0 2.0
 ```
 same
 status 1
@@ -94,11 +91,26 @@ let n = 0
 elya: division by zero
 ```
 status 2
+made j.ipynb
+status 0
+"nbformat": 4
+made back.md
+status 0
+the same page
+the same picture
+status 2
+status 1
+back-3-1.png
+back.md
+j.ipynb
+n-3-1.png
 n.md
 once.md
 stops.md
+wrong-3-1.png
 wrong.md
-n.md: a cell is wrong: what it said is in the file
 wrong.md: a cell is wrong: what it said is in the file
 stops.md: a cell is wrong: what it said is in the file
-usage: elya notebook <file.md> [--run] [--port <n>]
+usage: elya notebook <file.md> [--run] [--port <n>] [--to <file.ipynb>], or elya notebook --jupyter
+elya: `elya notebook` keeps its pages as Markdown: make one with `elya notebook j.ipynb --to j.md`, or open this one in Jupyter (`elya notebook --jupyter`)
+elya notebook: `--to` makes an .ipynb of an .md, or an .md of an .ipynb

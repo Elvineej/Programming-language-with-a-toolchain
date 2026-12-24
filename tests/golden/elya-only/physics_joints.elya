@@ -1,0 +1,105 @@
+// What holds bodies together, pills and solids (spec 2026-12-24-elya-joints), against
+// what is worked out by hand.
+import elya/geometry
+import elya/math
+import elya/physics
+
+fn n(x: Float) -> String { float.to_string(float.of_int(float.round(x *. 1000.0)) /. 1000.0) }
+fn v(p: Vec3) -> String { match p { Vec3(x, y, z) -> n(x) <> " " <> n(y) <> " " <> n(z) } }
+fn y_of(p: Vec3) -> Float { match p { Vec3(_, y, _) -> y } }
+fn x_of(p: Vec3) -> Float { match p { Vec3(x, _, _) -> x } }
+fn dt() -> Float { 1.0 /. 60.0 }
+fn on_ground(b: Body) -> World { physics.with_body(physics.with_body(physics.world(), physics.ground()), b) }
+fn two(a: Body, b: Body) -> World { physics.with_body(physics.with_body(physics.world(), a), b) }
+fn peg() -> Body { physics.fixed(physics.ball(0.05, 1.0)) }
+// How long until x goes from below 0 to above it again.
+fn swings(w: World, was: Float, t: Float, from: Float) -> Float {
+  let next = physics.step(w, 1.0 /. 240.0)
+  let x = x_of(physics.place(physics.body(next, 1)))
+  let now = t +. 1.0 /. 240.0
+  if was <. 0.0 && x >=. 0.0 { let hit = now -. x /. (x -. was) /. 240.0  if from >=. 0.0 { hit -. from } else { swings(next, x, now, hit) } } else { if now >. 20.0 { -1.0 } else { swings(next, x, now, from) } }
+}
+fn up_and_down(w: World, i: Int, k: Int, low: Float, high: Float) -> Float { if k == 0 { high -. low } else { let next = physics.step(w, dt())  let y = y_of(physics.place(physics.body(next, i)))  up_and_down(next, i, k - 1, math.fmin(low, y), math.fmax(high, y)) } }
+// Four corners of a slope of 0.2 radians.
+fn slope() -> Body { physics.turned(geometry.turn(Vec3(0.0, 0.0, 1.0), -0.2), physics.ground()) }
+fn box_points(x: Float, y: Float, z: Float) -> Frozen(Vec3) { array.freeze(array.build(8, fn(i: Int) { let s = fn(k: Int, h: Float) { if int.and(i, k) == 0 { h } else { 0.0 -. h } }  Vec3(s(1, x /. 2.0), s(2, y /. 2.0), s(4, z /. 2.0)) })) }
+
+pub fn main() / {IO} {
+  // A ball on a rod of 2 metres, let go a little to the side.
+  let a = 0.1
+  let bob = physics.at(2.0 *. math.sin(a), 0.0 -. 2.0 *. math.cos(a), 0.0, physics.ball(0.1, 3.0))
+  let p = physics.rod(0, 1, Vec3(0.0, 0.0, 0.0), Vec3(2.0 *. math.sin(a), 0.0 -. 2.0 *. math.cos(a), 0.0), two(peg(), bob))
+  io.println("a pendulum's swing: " <> n(swings(p, 1.0, 0.0, -1.0)) <> "  by hand " <> n(6.283185307 *. float.sqrt(2.0 /. 9.81) *. (1.0 +. a *. a /. 16.0)))
+  // The same as one body with its peg, by a pin: it turns too.
+  let q = physics.pin(0, 1, Vec3(0.0, 0.0, 0.0), two(peg(), physics.turned(geometry.turn(Vec3(0.0, 0.0, 1.0), a), physics.at(math.sin(a), 0.0 -. math.cos(a), 0.0, physics.block(0.1, 2.0, 0.1, 3.0)))))
+  io.println("a stick on a pin: " <> n(swings(q, 1.0, 0.0, -1.0)) <> "  by hand " <> n(6.283185307 *. float.sqrt((4.0 +. 0.01 +. 12.0) /. 12.0 /. 9.81) *. (1.0 +. a *. a /. 16.0)))
+  // A spring of 100 newtons a metre and 4 kilograms.
+  let s = physics.gravity(Vec3(0.0, 0.0, 0.0), physics.spring(0, 1, Vec3(0.0, 0.0, 0.0), Vec3(3.0, 0.0, 0.0), 100.0, 0.0, two(peg(), physics.at(3.0, 0.0, 0.0, physics.ball(0.2, 4.0)))))
+  let s = physics.change(s, 1, fn(b: Body) { physics.moving(Vec3(1.0, 0.0, 0.0), b) })
+  io.println("on a spring, after a quarter: " <> n(x_of(physics.place(physics.body(physics.steps(s, 0.314159265 /. 60.0, 60), 1)))) <> "  by hand 3.2")
+  // On a rope of 1 metre it falls freely, then hangs.
+  let r = physics.rope(0, 1, Vec3(0.0, 0.0, 0.0), Vec3(0.0, -1.0, 0.0), two(peg(), physics.at(0.0, -1.0, 0.0, physics.ball(0.1, 2.0))))
+  let r = physics.change(r, 1, fn(b: Body) { physics.at(0.0, -0.2, 0.0, b) })
+  io.println("on a slack rope: " <> n(y_of(physics.place(physics.body(physics.steps(r, dt(), 12), 1)))) <> "  by hand " <> n(-0.2 -. 4.905 *. 0.04) <> ", hanging: " <> n(y_of(physics.place(physics.body(physics.steps(r, dt(), 300), 1)))))
+  // A chain of ten links between two pegs keeps together.
+  let chain = links(physics.with_body(physics.world(), peg()), 1, 10)
+  let held = physics.steps(chain, dt(), 600)
+  io.println("a chain of ten, its last at " <> v(physics.place(physics.body(held, 10))) <> ", energy " <> n(energies(held, 10, 0.0)))
+  // A door: it turns around its hinge only.
+  let door = physics.hinge(0, 1, Vec3(0.0, 1.0, 0.0), Vec3(0.0, 1.0, 0.0), two(peg(), physics.spinning(Vec3(0.3, 2.0, 0.0), physics.at(0.5, 1.0, 0.0, physics.block(1.0, 2.0, 0.05, 20.0)))))
+  let door = physics.body(physics.steps(door, dt(), 240), 1)
+  io.println("a door stays upright: " <> v(geometry.turned(physics.turn(door), Vec3(0.0, 1.0, 0.0))) <> ", its middle " <> n(geometry.length(match physics.place(door) { Vec3(x, _, z) -> Vec3(x, 0.0, z) })) <> " from the hinge, at height " <> n(y_of(physics.place(door))))
+  // Two blocks welded are one.
+  let one = physics.weld(0, 1, Vec3(0.5, 0.0, 0.0), physics.gravity(Vec3(0.0, 0.0, 0.0), two(physics.spinning(Vec3(0.0, 0.0, 1.0), physics.moving(Vec3(0.0, -0.5, 0.0), physics.block(1.0, 1.0, 1.0, 1.0))), physics.spinning(Vec3(0.0, 0.0, 1.0), physics.moving(Vec3(0.0, 0.5, 0.0), physics.at(1.0, 0.0, 0.0, physics.block(1.0, 1.0, 1.0, 1.0)))))))
+  let one = physics.steps(one, dt(), 120)
+  let far = geometry.sub(physics.place(physics.body(one, 1)), physics.place(physics.body(one, 0)))
+  io.println("welded, after 2 radians: " <> v(far) <> "  by hand " <> v(Vec3(math.cos(2.0), math.sin(2.0), 0.0)))
+  // Pills and solids.
+  let k = 0.5
+  let lying = geometry.turn(Vec3(1.0, 0.0, 0.0), 1.5707963267948966)
+  let c = 2.0 /. 3.0 /. (2.0 /. 3.0 +. 1.0)
+  let roller = physics.at(0.0 +. 0.2 *. math.sin(0.2), 0.2 *. math.cos(0.2), 0.0, physics.turned(lying, physics.pill(0.2, 1.4, 5.0)))
+  let rolled = physics.steps(physics.with_body(physics.with_body(physics.world(), slope()), roller), dt(), 60)
+  // What it takes to turn one of a line of 1 and balls of 0.2: (1/2 + 0.4 * 4/15) / (1 + 4/15) of m r^2.
+  let turn = (0.5 +. 0.4 *. 4.0 *. 0.2 /. 3.0) /. (1.0 +. 4.0 *. 0.2 /. 3.0)
+  io.println("a pill rolls down: " <> n(geometry.distance(physics.place(physics.body(rolled, 1)), physics.place(roller))) <> "  by hand " <> n(0.5 *. 9.81 *. math.sin(0.2) /. (1.0 +. turn)))
+  let stands = fn(b: Body, h: Float) { y_of(physics.place(physics.body(physics.steps(on_ground(physics.at(0.0, h, 0.0, b)), dt(), 240), 1))) }
+  io.println("standing: a can " <> n(stands(physics.can(0.3, 1.0, 2.0), 0.7)) <> ", a cone " <> n(stands(physics.cone(0.4, 1.0, 2.0), 0.4)) <> ", a pill on its side " <> n(stands(physics.turned(lying, physics.pill(0.2, 1.0, 2.0)), 0.5)) <> ", a solid box " <> n(stands(physics.solid(box_points(1.0, 0.6, 0.8), 3.0), 0.5)))
+  // A solid with the corners of a block is that block.
+  let turned = geometry.turn(Vec3(0.3, 0.5, 0.8), 0.7)
+  let drop = fn(b: Body) { physics.body(physics.steps(on_ground(physics.turned(turned, physics.at(0.0, 1.5, 0.0, b))), dt(), 40), 1) }
+  let b1 = drop(physics.block(1.0, 0.6, 0.8, 3.0))
+  let b2 = drop(physics.solid(box_points(1.0, 0.6, 0.8), 3.0))
+  io.println("the same as a block: " <> n(geometry.distance(physics.place(b1), physics.place(b2))))
+  // A stack of a can, a block, a solid and a ball in a cup of three blocks.
+  let w = on_ground(physics.at(0.0, 0.5, 0.0, physics.can(0.5, 1.0, 5.0)))
+  let w = physics.with_body(w, physics.at(0.0, 1.2, 0.0, physics.block(0.8, 0.4, 0.8, 2.0)))
+  let w = physics.with_body(w, physics.at(0.1, 1.7, 0.0, physics.solid(box_points(0.5, 0.6, 0.5), 1.0)))
+  let w = physics.with_body(w, physics.at(0.1, 2.1, 0.0, physics.can(0.2, 0.2, 0.5)))
+  let w = physics.steps(w, dt(), 300)
+  io.println("a stack: " <> n(y_of(physics.place(physics.body(w, 1)))) <> " " <> n(y_of(physics.place(physics.body(w, 2)))) <> " " <> n(y_of(physics.place(physics.body(w, 3)))) <> " " <> n(y_of(physics.place(physics.body(w, 4)))) <> ", energy " <> n(energies(w, 4, 0.0)))
+  // Every pair of shapes: the second falls on the first, which is held, and lies on it.
+  let tall = fn(b: Body) { physics.fixed(physics.at(0.0, 0.5, 0.0, b)) }
+  let falls = fn(on: Body, b: Body) { let w = physics.steps(physics.with_body(physics.with_body(physics.world(), tall(on)), physics.at(0.0, 1.6, 0.0, b)), dt(), 240)  n(y_of(physics.place(physics.body(w, 1)))) }
+  let row = fn(name: String, b: Body) {
+    io.println(name <> " on a block " <> falls(physics.block(1.0, 1.0, 1.0, 1.0), b) <> ", a can " <> falls(physics.can(0.5, 1.0, 1.0), b) <> ", a solid box " <> falls(physics.solid(box_points(1.0, 1.0, 1.0), 1.0), b))
+  }
+  row("a ball of 0.2", physics.ball(0.2, 1.0))
+  row("a block 0.4 high", physics.block(0.4, 0.4, 0.4, 1.0))
+  row("a pill on its side", physics.turned(lying, physics.pill(0.2, 0.8, 1.0)))
+  row("a can 0.4 high", physics.can(0.2, 0.4, 1.0))
+  row("a solid box 0.4 high", physics.solid(box_points(0.4, 0.4, 0.4), 1.0))
+  // A pill lies across the edge of a block, and two pills cross.
+  let w = on_ground(physics.fixed(physics.at(0.0, 0.5, 0.0, physics.block(0.4, 1.0, 3.0, 1.0))))
+  let w = physics.with_body(w, physics.at(0.0, 1.3, 0.0, physics.turned(geometry.turn(Vec3(0.0, 0.0, 1.0), 1.5707963267948966), physics.pill(0.1, 2.0, 1.0))))
+  let w = physics.with_body(w, physics.at(0.0, 1.6, 0.0, physics.turned(lying, physics.pill(0.1, 2.0, 1.0))))
+  let w = physics.steps(w, dt(), 240)
+  io.println("a pill on a wall: " <> n(y_of(physics.place(physics.body(w, 2)))) <> ", one across it: " <> n(y_of(physics.place(physics.body(w, 3)))))
+}
+fn links(w: World, i: Int, n: Int) -> World {
+  if i > n { w } else {
+    let x = float.of_int(i) *. 0.3 -. 0.15
+    links(physics.pin(i - 1, i, Vec3(x -. 0.15, 0.0, 0.0), physics.with_body(w, physics.at(x, 0.0, 0.0, physics.turned(geometry.turn(Vec3(0.0, 0.0, 1.0), 1.5707963267948966), physics.pill(0.05, 0.3, 0.2))))), i + 1, n)
+  }
+}
+fn energies(w: World, i: Int, t: Float) -> Float { if i == 0 { t } else { energies(w, i - 1, t +. physics.energy(physics.body(w, i))) } }

@@ -25,6 +25,7 @@ if (isMainThread) {
     input() { return 0; },
     card() { return 0; },
     shade() { return 0; },
+    array() { return 0; },
     list() {},
   } };
   const { instance } = await WebAssembly.instantiate(bytes, imports);

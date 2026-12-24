@@ -1,0 +1,10 @@
+status 0 stdout 331 diagnostics 0
+read back: 37 by 21, 100 100 0, 20 40 60
+a cut file is refused
+between two points: 50 0 50, in one: 0 0 100
+plain: 96 100 96 | 96 100 96 | 0 50 0
+covered: 96 0 0 | 0 0 96 | 0 50 0
+half seen through: 68 36 0 | 0 36 68 | 0 50 0
+not there: 0 50 0 | 0 50 0 | 0 50 0
+a shader: 0 0 100 | 100 0 0 | 0 0 0 | 75 75 75
+and its text is there

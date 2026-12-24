@@ -17,22 +17,26 @@
     X(void, EnableClientState, (unsigned)) X(void, PixelZoom, (float, float)) X(void, RasterPos2f, (float, float)) \
     X(void, DrawPixels, (int, int, unsigned, unsigned, const void *)) X(void, PointSize, (float)) X(void, LineWidth, (float)) \
     X(unsigned, GetError, (void)) X(void, ReadPixels, (int, int, int, int, unsigned, unsigned, void *)) X(void, PixelStorei, (unsigned, int)) \
-    X(void, LoadMatrixf, (const float *))
+    X(void, LoadMatrixf, (const float *)) X(void, GenTextures, (int, unsigned *)) X(void, BindTexture, (unsigned, unsigned)) \
+    X(void, TexParameteri, (unsigned, unsigned, int)) X(void, TexImage2D, (unsigned, int, int, int, int, int, unsigned, unsigned, const void *))
 #define GX_LATER(X) \
     X(unsigned, CreateShader, (unsigned)) X(void, ShaderSource, (unsigned, int, const char *const *, const int *)) X(void, CompileShader, (unsigned)) \
     X(void, GetShaderiv, (unsigned, unsigned, int *)) X(void, GetShaderInfoLog, (unsigned, int, int *, char *)) X(unsigned, CreateProgram, (void)) \
     X(void, AttachShader, (unsigned, unsigned)) X(void, LinkProgram, (unsigned)) X(void, GetProgramiv, (unsigned, unsigned, int *)) \
     X(void, DeleteShader, (unsigned)) X(void, UseProgram, (unsigned)) X(int, GetUniformLocation, (unsigned, const char *)) \
-    X(void, Uniform1iv, (int, int, const int *)) X(void, Uniform2f, (int, float, float))
+    X(void, Uniform1i, (int, int)) X(void, ActiveTexture, (unsigned)) X(void, Uniform1iv, (int, int, const int *)) X(void, Uniform2f, (int, float, float))
 #define GX_DECLARE(r, n, a) static r (GX_CALL *gx_##n) a;
 GX_FIRST(GX_DECLARE)
 GX_LATER(GX_DECLARE)
 
 #define GX_WORDS 256
+#define GX_ARRAYS 8
 static struct {
     int tried, on, n;
     struct { char *text; unsigned program; int words, size; } made[64];
     int64_t words[GX_WORDS];
+    struct { const void *xs; int64_t n; } arrays[GX_ARRAYS];
+    struct { unsigned texture; int64_t n; uint64_t mark; } kept[GX_ARRAYS]; /* what the card has of each */
     int64_t w, h; /* what its window's inside was last made for */
 } gx;
 static void *gx_lib;
@@ -197,18 +201,70 @@ static int gx_ready(void) {
 void elya_window_word(int64_t i, int64_t x) {
     if (i >= 0 && i < GX_WORDS) gx.words[i] = x;
 }
+/* The arrays it reads, the same way: `n` elements at `xs`, there until the frame is drawn. */
+void elya_window_array(int64_t i, int64_t n, const void *xs) {
+    if (i >= 0 && i < GX_ARRAYS) {
+        gx.arrays[i].xs = xs;
+        gx.arrays[i].n = n;
+    }
+}
+/* Array `i` as a picture of whole numbers on the card, 2,048 in a row: `D` doubles made floats,
+ * `S` floats, `I` whole numbers that must fit in 32 bits. 0 when it cannot be. The card
+ * keeps it while its bytes are the same. */
+static int gx_array(int i, char kind) {
+    const void *xs = gx.arrays[i].xs;
+    int64_t n = gx.arrays[i].n, rows = (n + 2047) / 2048;
+    if (rows > 2048) return 0;
+    const uint32_t *raw = (const uint32_t *)xs;
+    uint64_t mark = (uint64_t)kind;
+    for (int64_t k = 0; k < (kind == 'S' ? n : 2 * n); k++) mark = (mark ^ raw[k]) * 0x100000001B3ULL ^ mark >> 29;
+    gx_ActiveTexture(0x84C0 + (unsigned)i);
+    if (!gx.kept[i].texture) gx_GenTextures(1, &gx.kept[i].texture);
+    else if (gx.kept[i].n == n && gx.kept[i].mark == mark) {
+        gx_BindTexture(0x0DE1, gx.kept[i].texture);
+        return 1;
+    }
+    if (rows < 1) rows = 1;
+    int32_t *px = calloc((size_t)rows * 2048, 4);
+    if (!px) return 0;
+    for (int64_t k = 0; k < n; k++) {
+        if (kind == 'D') {
+            float f = (float)((const double *)xs)[k];
+            memcpy(&px[k], &f, 4);
+        } else if (kind == 'S') {
+            px[k] = ((const int32_t *)xs)[k];
+        } else {
+            int64_t v = ((const int64_t *)xs)[k];
+            if (v > 2147483647 || v < -2147483648LL) {
+                free(px);
+                return 0;
+            }
+            px[k] = (int32_t)v;
+        }
+    }
+    gx_BindTexture(0x0DE1, gx.kept[i].texture);
+    gx_TexParameteri(0x0DE1, 0x2801, 0x2600);
+    gx_TexParameteri(0x0DE1, 0x2800, 0x2600);
+    gx_TexImage2D(0x0DE1, 0, 0x8235, 2048, (int)rows, 0, 0x8D94, 0x1404, px);
+    free(px);
+    gx.kept[i].n = n;
+    gx.kept[i].mark = mark;
+    return 1;
+}
 /* A frame of a shader, at the window's own size: 1 when it is shown, 0 when the
  * program is to make it. The text's first line says of each word whether it is a
- * Float's bits, `f`, or a whole number, `i`. */
+ * Float's bits, `f`, or a whole number, `i`; then of each array what is in it. */
 int64_t elya_window_shade(const char *text) {
     if (!gx_ready()) return 0;
     int32_t words[GX_WORDS];
-    int n = 0;
-    for (; text[n] && text[n] != '\n'; n++) {
+    int n = 0, m = 0;
+    for (; text[n] == 'f' || text[n] == 'i'; n++) {
         int64_t x = n < GX_WORDS ? gx.words[n] : 0;
         if (n >= GX_WORDS || (text[n] == 'i' && (x > 2147483647 || x < -2147483648LL))) return 0;
         words[n] = (int32_t)(uint32_t)(uint64_t)x;
     }
+    while (text[n + m] && text[n + m] != '\n') m++;
+    if (m > GX_ARRAYS) return 0;
     int k = 0;
     while (k < gx.n && strcmp(gx.made[k].text, text)) k++;
     if (k == gx.n) {
@@ -217,7 +273,7 @@ int64_t elya_window_shade(const char *text) {
         if (!mine) return 0;
         strcpy(mine, text);
         gx.made[k].text = mine;
-        gx.made[k].program = gx_program(text + n);
+        gx.made[k].program = gx_program(text + n + m);
         if (gx.made[k].program) {
             gx.made[k].words = gx_GetUniformLocation(gx.made[k].program, "u");
             gx.made[k].size = gx_GetUniformLocation(gx.made[k].program, "size");
@@ -226,14 +282,28 @@ int64_t elya_window_shade(const char *text) {
     }
     if (!gx.made[k].program) return 0;
     if (wn.shown_w < 1 || wn.shown_h < 1) return 1;
+    for (int i = 0; i < m; i++) {
+        if (!gx_array(i, text[n + i])) return 0;
+    }
     gx_fit();
     gx_Viewport(0, 0, (int)wn.shown_w, (int)wn.shown_h);
     gx_Disable(0x0B71);
     gx_UseProgram(gx.made[k].program);
     if (n) gx_Uniform1iv(gx.made[k].words, n, words);
+    for (int i = 0; i < m; i++) {
+        char name[8];
+        snprintf(name, sizeof name, "a%d", i);
+        gx_Uniform1i(gx_GetUniformLocation(gx.made[k].program, name), i);
+        snprintf(name, sizeof name, "a%dn", i);
+        gx_Uniform1i(gx_GetUniformLocation(gx.made[k].program, name), (int)gx.arrays[i].n);
+    }
     gx_Uniform2f(gx.made[k].size, (float)wn.shown_w, (float)wn.shown_h);
     gx_Rectf(-1, -1, 1, 1);
     gx_UseProgram(0);
+    if (m) {
+        gx_ActiveTexture(0x84C0);
+        gx_BindTexture(0x0DE1, 0);
+    }
     gx_swap();
     return 1;
 }

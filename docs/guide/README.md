@@ -17,7 +17,7 @@ Whole programs are in [`examples/`](../../examples/).
 
 **Learning from data**: [tensors and models](tensors.md) · [keeping track of tries](runs.md)
 
-**Pictures**: [drawing, windows, scenes and photos](drawing.md) · [shaders](shaders.md) · [physics](physics.md)
+**Pictures**: [drawing, windows, scenes, bodies and photos](drawing.md) · [shaders](shaders.md) · [physics](physics.md)
 
 **With other things**: [notebooks](notebooks.md) · [Python](python.md) · [C](c.md) · [web pages](webassembly.md) ·
 [the network and many computers](network.md) · [microcontrollers](../boards.md)

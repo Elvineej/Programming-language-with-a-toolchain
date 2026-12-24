@@ -1,0 +1,145 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/hull: the smallest solid without dents around some points (spec
+// 2026-12-24-elya-joints): what a cloth pulled tight over them would be. For
+// `elya/physics`, and to see as a mesh by `mesh.of_hull`.
+
+import elya/fail
+import elya/geometry
+import elya/math
+
+// Its corners; its sides, each the numbers of its corners in the order they are seen from
+// outside, counter-clockwise; which way each side faces; the ways its edges go, each once.
+type Hull { Hull(Frozen(Vec3), Frozen(Frozen(Int)), Frozen(Vec3), Frozen(Vec3)) }
+
+pub fn corners(h: Hull) -> Frozen(Vec3) { match h { Hull(ps, _, _, _) -> ps } }
+pub fn sides(h: Hull) -> Frozen(Frozen(Int)) { match h { Hull(_, fs, _, _) -> fs } }
+pub fn facing(h: Hull) -> Frozen(Vec3) { match h { Hull(_, _, ns, _) -> ns } }
+pub fn edges(h: Hull) -> Frozen(Vec3) { match h { Hull(_, _, _, es) -> es } }
+
+// Of 4 to 100 points, not all on one plane. Every three that have the others on one side of
+// their plane are on a side of it.
+pub fn of(ps: Frozen(Vec3)) -> Hull {
+  let n = frozen.length(ps)
+  fail.unless(n >= 4 && n <= 100, "hull.of: it needs 4 to 100 points, not " <> int.to_string(n))
+  let size = widest(ps, 0, 0.0)
+  match planes(ps, 0, 1, 2, 0.000001 *. size, Hulls(array.new(), array.new())) { Hulls(fs, ns) -> {
+    fail.unless(array.length(fs) >= 4, "hull.of: the points are all on one plane")
+    let fs = array.freeze(fs)
+    // Those that are no corner are left out.
+    let used = array.freeze(kept(fs, n, 0, array.new()))
+    let qs = array.freeze(array.build(frozen.length(used), fn(i: Int) { frozen.get(ps, frozen.get(used, i)) }))
+    let gs = array.freeze(renamed(fs, used, 0, array.new()))
+    Hull(qs, gs, array.freeze(ns), array.freeze(ways(qs, gs, 0, 0, array.new())))
+  } }
+}
+fn widest(ps: Frozen(Vec3), i: Int, m: Float) -> Float { if i == frozen.length(ps) { m } else { widest(ps, i + 1, math.fmax(m, geometry.distance(frozen.get(ps, 0), frozen.get(ps, i)))) } }
+linear type Hulls { Hulls(Array(Frozen(Int)), Array(Vec3)) }
+fn planes(ps: Frozen(Vec3), i: Int, j: Int, k: Int, near: Float, got: Hulls) -> Hulls {
+  let n = frozen.length(ps)
+  if i >= n - 2 { got } else { if j >= n - 1 { planes(ps, i + 1, i + 2, i + 3, near, got) } else { if k >= n { planes(ps, i, j + 1, j + 2, near, got) } else {
+    let a = frozen.get(ps, i)
+    let c = geometry.cross(geometry.sub(frozen.get(ps, j), a), geometry.sub(frozen.get(ps, k), a))
+    let size = geometry.length(c)
+    if size <=. near *. near { planes(ps, i, j, k + 1, near, got) } else {
+      let u = geometry.scale(1.0 /. size, c)
+      let above = side_of(ps, a, u, near, 0, 0)
+      let below = side_of(ps, a, geometry.neg(u), near, 0, 0)
+      if above > 0 && below > 0 { planes(ps, i, j, k + 1, near, got) } else {
+        let v = if above > 0 { geometry.neg(u) } else { u }
+        planes(ps, i, j, k + 1, near, match got { Hulls(fs, ns) -> if there(ns, v, 0) { Hulls(fs, ns) } else { Hulls(array.push(fs, array.freeze(round(ps, a, v, near))), array.push(ns, v)) } })
+      }
+    }
+  } } }
+}
+// How many are more than `near` above the plane.
+fn side_of(ps: Frozen(Vec3), a: Vec3, u: Vec3, near: Float, i: Int, n: Int) -> Int { if i == frozen.length(ps) { n } else { side_of(ps, a, u, near, i + 1, if geometry.dot(geometry.sub(frozen.get(ps, i), a), u) >. near { n + 1 } else { n }) } }
+fn there(borrow ns: Array(Vec3), v: Vec3, i: Int) -> Bool { i < array.length(ns) && (geometry.dot(array.get(ns, i), v) >. 0.9999999 || there(ns, v, i + 1)) }
+// The points on the plane that are corners of the side, around it.
+fn round(ps: Frozen(Vec3), a: Vec3, u: Vec3, near: Float) -> Array(Int) {
+  let on = array.freeze(on_it(ps, a, u, near, 0, array.new()))
+  let from = first(ps, on, u, 0, 0)
+  around(ps, on, u, near, from, from, array.push(array.new(), from))
+}
+fn on_it(ps: Frozen(Vec3), a: Vec3, u: Vec3, near: Float, i: Int, out: Array(Int)) -> Array(Int) { if i == frozen.length(ps) { out } else { on_it(ps, a, u, near, i + 1, if math.fabs(geometry.dot(geometry.sub(frozen.get(ps, i), a), u)) <=. near { array.push(out, i) } else { out }) } }
+// One that is surely a corner: the farthest from the first.
+fn first(ps: Frozen(Vec3), on: Frozen(Int), u: Vec3, k: Int, best: Int) -> Int {
+  let far = fn(i: Int) { geometry.distance(frozen.get(ps, frozen.get(on, 0)), frozen.get(ps, frozen.get(on, i))) }
+  if k == frozen.length(on) { frozen.get(on, best) } else { first(ps, on, u, k + 1, if far(k) >. far(best) { k } else { best }) }
+}
+// From corner to corner, each time to the one that has all others on its left.
+fn around(ps: Frozen(Vec3), on: Frozen(Int), u: Vec3, near: Float, from: Int, at: Int, out: Array(Int)) -> Array(Int) {
+  let next = rightmost(ps, on, u, near, at, 0, -1)
+  if next == from || next < 0 || array.length(out) > frozen.length(on) { out } else { around(ps, on, u, near, from, next, array.push(out, next)) }
+}
+fn rightmost(ps: Frozen(Vec3), on: Frozen(Int), u: Vec3, near: Float, at: Int, k: Int, best: Int) -> Int {
+  if k == frozen.length(on) { best } else {
+    let i = frozen.get(on, k)
+    if i == at { rightmost(ps, on, u, near, at, k + 1, best) } else {
+      if best < 0 { rightmost(ps, on, u, near, at, k + 1, i) } else {
+        let p = frozen.get(ps, at)
+        let a = geometry.sub(frozen.get(ps, best), p)
+        let b = geometry.sub(frozen.get(ps, i), p)
+        // Above 0 when b is to the left of a.
+        let turn = geometry.dot(geometry.cross(a, b), u) /. (geometry.length(a) +. 0.0000000001)
+        rightmost(ps, on, u, near, at, k + 1, if turn <. 0.0 -. near || turn <=. near && geometry.length(b) >. geometry.length(a) { i } else { best })
+      }
+    }
+  }
+}
+fn has(fs: Frozen(Frozen(Int)), i: Int, k: Int, j: Int) -> Bool { if k == frozen.length(fs) { False } else { let f = frozen.get(fs, k)  if j == frozen.length(f) { has(fs, i, k + 1, 0) } else { frozen.get(f, j) == i || has(fs, i, k, j + 1) } } }
+fn kept(fs: Frozen(Frozen(Int)), n: Int, i: Int, out: Array(Int)) -> Array(Int) { if i == n { out } else { kept(fs, n, i + 1, if has(fs, i, 0, 0) { array.push(out, i) } else { out }) } }
+fn place(used: Frozen(Int), i: Int, k: Int) -> Int { if frozen.get(used, k) == i { k } else { place(used, i, k + 1) } }
+fn renamed(fs: Frozen(Frozen(Int)), used: Frozen(Int), k: Int, out: Array(Frozen(Int))) -> Array(Frozen(Int)) {
+  if k == frozen.length(fs) { out } else { let f = frozen.get(fs, k)  renamed(fs, used, k + 1, array.push(out, array.freeze(array.build(frozen.length(f), fn(j: Int) { place(used, frozen.get(f, j), 0) })))) }
+}
+fn ways(ps: Frozen(Vec3), fs: Frozen(Frozen(Int)), k: Int, j: Int, out: Array(Vec3)) -> Array(Vec3) {
+  if k == frozen.length(fs) { out } else {
+    let f = frozen.get(fs, k)
+    if j == frozen.length(f) { ways(ps, fs, k + 1, 0, out) } else {
+      let v = geometry.normalize(geometry.sub(frozen.get(ps, frozen.get(f, (j + 1) % frozen.length(f))), frozen.get(ps, frozen.get(f, j))))
+      let known = there(out, v, 0) || there(out, geometry.neg(v), 0)
+      ways(ps, fs, k, j + 1, if known { out } else { array.push(out, v) })
+    }
+  }
+}
+
+// The same moved by `f`, which changes no shape: a turn and a shift. `t` turns a way.
+pub fn moved(f: fn(Vec3) -> Vec3, t: fn(Vec3) -> Vec3, h: Hull) -> Hull {
+  match h { Hull(ps, fs, ns, es) -> Hull(each(ps, f), fs, each(ns, t), each(es, t)) }
+}
+fn each(xs: Frozen(Vec3), f: fn(Vec3) -> Vec3) -> Frozen(Vec3) { array.freeze(array.build(frozen.length(xs), fn(i: Int) { f(frozen.get(xs, i)) })) }
+
+// ---- What it weighs ----
+
+// How large it is, its middle, and the sums over it of xx, yy, zz and of xy, yz, zx from there.
+type Weight { Weight(Float, Vec3, Vec3, Vec3) }
+pub fn weight(h: Hull) -> Weight {
+  match h { Hull(ps, fs, _, _) -> {
+    let o = frozen.get(ps, 0)
+    match summed(ps, fs, o, 0, 1, Weight(0.0, zero(), zero(), zero())) { Weight(v, m, a, b) -> {
+      let c = geometry.scale(1.0 /. v, m)
+      match c { Vec3(x, y, z) -> match a { Vec3(xx, yy, zz) -> match b { Vec3(xy, yz, zx) ->
+        Weight(v, geometry.add(o, c), Vec3(xx -. v *. x *. x, yy -. v *. y *. y, zz -. v *. z *. z), Vec3(xy -. v *. x *. y, yz -. v *. y *. z, zx -. v *. z *. x)) } } }
+    } }
+  } }
+}
+fn zero() -> Vec3 { Vec3(0.0, 0.0, 0.0) }
+// Each side is cut into triangles, and each of these makes a piece with the point `o`.
+fn summed(ps: Frozen(Vec3), fs: Frozen(Frozen(Int)), o: Vec3, k: Int, j: Int, w: Weight) -> Weight {
+  if k == frozen.length(fs) { w } else {
+    let f = frozen.get(fs, k)
+    if j + 1 >= frozen.length(f) { summed(ps, fs, o, k + 1, 1, w) } else {
+      let at = fn(i: Int) { geometry.sub(frozen.get(ps, frozen.get(f, i)), o) }
+      let a = at(0)
+      let b = at(j)
+      let c = at(j + 1)
+      let v = geometry.dot(a, geometry.cross(b, c)) /. 6.0
+      let s = geometry.add(a, geometry.add(b, c))
+      match w { Weight(v0, m, p, q) -> match a { Vec3(ax, ay, az) -> match b { Vec3(bx, by, bz) -> match c { Vec3(cx, cy, cz) -> match s { Vec3(sx, sy, sz) ->
+        summed(ps, fs, o, k, j + 1, Weight(v0 +. v, geometry.add(m, geometry.scale(v /. 4.0, s)),
+          geometry.add(p, geometry.scale(v /. 20.0, Vec3(ax *. ax +. bx *. bx +. cx *. cx +. sx *. sx, ay *. ay +. by *. by +. cy *. cy +. sy *. sy, az *. az +. bz *. bz +. cz *. cz +. sz *. sz))),
+          geometry.add(q, geometry.scale(v /. 20.0, Vec3(ax *. ay +. bx *. by +. cx *. cy +. sx *. sy, ay *. az +. by *. bz +. cy *. cz +. sy *. sz, az *. ax +. bz *. bx +. cz *. cx +. sz *. sx))))) } } } } }
+    }
+  }
+}

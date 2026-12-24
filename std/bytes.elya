@@ -19,3 +19,28 @@ pub fn read_file(path: String) / {IO} -> Array(Int) {
   let n = c_size(path)
   c_read(array.build(n, fn(i: Int) { 0 }), path, n)
 }
+
+// As a text of letters, digits, + and /, six bits each, and back; what is none of them is left out.
+pub fn to_base64(xs: Frozen(Int)) -> String { letters(xs, 0, buffer.new()) }
+fn letters(xs: Frozen(Int), i: Int, b: Buffer) -> String {
+  let n = frozen.length(xs)
+  if i >= n { buffer.finish(b) } else {
+    let one = fn(k: Int) { if k < n { int.and(frozen.get(xs, k), 255) } else { 0 } }
+    let v = one(i) * 65536 + one(i + 1) * 256 + one(i + 2)
+    let last = if i + 1 >= n { "==" } else { if i + 2 >= n { letter(int.and(v / 64, 63)) <> "=" } else { letter(int.and(v / 64, 63)) <> letter(int.and(v, 63)) } }
+    letters(xs, i + 3, buffer.push(b, letter(v / 262144) <> letter(int.and(v / 4096, 63)) <> last))
+  }
+}
+fn letter(k: Int) -> String { string.slice("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/", k, k + 1) }
+fn letter_value(c: Int) -> Int { if c >= 65 && c <= 90 { c - 65 } else { if c >= 97 && c <= 122 { c - 71 } else { if c >= 48 && c <= 57 { c + 4 } else { if c == 43 { 62 } else { if c == 47 { 63 } else { -1 } } } } } }
+pub fn of_base64(s: String) -> Array(Int) { sixes(s, 0, 0, 0, array.new()) }
+fn sixes(s: String, i: Int, have: Int, bits: Int, out: Array(Int)) -> Array(Int) {
+  if i >= string.length(s) { out } else {
+    let k = letter_value(string.byte_at(s, i))
+    if k < 0 { sixes(s, i + 1, have, bits, out) } else {
+      let v = have * 64 + k
+      let n = bits + 6
+      if n < 8 { sixes(s, i + 1, v, n, out) } else { let low = int.shl(1, n - 8)  sixes(s, i + 1, v % low, n - 8, array.push(out, v / low)) }
+    }
+  }
+}

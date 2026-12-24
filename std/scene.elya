@@ -10,12 +10,20 @@
 
 import elya/draw / {Draw}
 import elya/geometry
+import elya/hull
 import elya/math
 import elya/mesh / {Draw}
+import elya/picture / {IO, Draw}
 
 // A colour; what it is like: 0 dull, 1 shines, 2 gives its own light, 3 metal,
 // 4 glass; how rough, 0 a mirror.
-type Look { Look(Colour, Int, Float) }
+type Look {
+  Look(Colour, Int, Float),
+  // A picture on it: how it goes round (-1 as suits the thing), how often across and up.
+  Covered(Picture, Int, Float, Float, Look),
+  // How much of it is seen; the rest is what is behind.
+  Faint(Float, Look)
+}
 type Scene {
   SceneNothing,
   SceneShape(fn() -> Mesh, Look),
@@ -36,6 +44,22 @@ pub fn glowing(c: Colour) -> Look { Look(c, 2, 0.0) }
 pub fn metal(c: Colour, rough: Float) -> Look { Look(c, 3, rough) }
 pub fn glass(c: Colour) -> Look { Look(c, 4, 0.0) }
 
+// Covered with a picture, its colours those of the look too (white: the picture's own). On a ball
+// as a map on a globe; around a cylinder, a cone or a ring; else on each side by itself, one
+// unit of the thing's own to a picture.
+pub fn covered(p: Picture, l: Look) -> Look { tiled(p, 1.0, 1.0, l) }
+// The picture so many times across, and up.
+pub fn tiled(p: Picture, across: Float, up: Float, l: Look) -> Look { match l { Faint(k, m) -> Faint(k, tiled(p, across, up, m))  _ -> Covered(p, -1, across, up, l) } }
+// Seen through: 1 not at all, 0 not there. Where its picture is clear, it is too. It throws no shadow.
+pub fn faint(k: Float, l: Look) -> Look { Faint(k, l) }
+// The look without its picture, and how much of it is seen.
+pub fn plain(l: Look) -> Look { match l { Covered(_, _, _, _, m) -> plain(m)  Faint(_, m) -> plain(m)  _ -> l } }
+pub fn strength(l: Look) -> Float { match l { Faint(k, m) -> k *. strength(m)  Covered(_, _, _, _, m) -> strength(m)  _ -> 1.0 } }
+pub fn is_faint(l: Look) -> Bool { match l { Faint(_, _) -> True  Covered(_, _, _, _, m) -> is_faint(m)  _ -> False } }
+pub fn is_covered(l: Look) -> Bool { match l { Covered(_, _, _, _, _) -> True  Faint(_, m) -> is_covered(m)  _ -> False } }
+// The way round `how`, where none was asked for.
+pub fn going(how: Int, l: Look) -> Look { match l { Covered(p, h, u, v, m) -> Covered(p, if h < 0 { how } else { h }, u, v, m)  Faint(k, m) -> Faint(k, going(how, m))  _ -> l } }
+
 // ---- Things: around the origin, y up ----
 
 pub fn nothing() -> Scene { SceneNothing }
@@ -46,10 +70,10 @@ pub fn ball(l: Look) -> Scene { SceneBall(l) }
 // One unit along each side.
 pub fn box(l: Look) -> Scene { SceneShape(fn() { mesh.cube() }, l) }
 // Radius 1, from y = -1 to y = 1.
-pub fn cylinder(l: Look) -> Scene { SceneShape(fn() { mesh.cylinder(36) }, l) }
-pub fn cone(l: Look) -> Scene { SceneShape(fn() { mesh.cone(0.0, 36) }, l) }
+pub fn cylinder(l: Look) -> Scene { SceneShape(fn() { mesh.cylinder(36) }, going(2, l)) }
+pub fn cone(l: Look) -> Scene { SceneShape(fn() { mesh.cone(0.0, 36) }, going(2, l)) }
 // Radius 1 around y, of a tube this thick.
-pub fn ring(tube: Float, l: Look) -> Scene { SceneShape(fn() { mesh.torus(tube, 48, 20) }, l) }
+pub fn ring(tube: Float, l: Look) -> Scene { SceneShape(fn() { mesh.torus(tube, 48, 20) }, going(2, l)) }
 // One unit wide and deep, seen from above.
 pub fn floor(l: Look) -> Scene { SceneShape(fn() { mesh.plane(8) }, l) }
 
@@ -63,6 +87,20 @@ pub fn sun(toward: Vec3, c: Colour) -> Scene { SceneSun(toward, c) }
 pub fn sky(c: Colour) -> Scene { SceneSky(c) }
 
 // ---- Together ----
+// Standing with round ends, `long` from end to end; the solid around these points; and a
+// round line from one place to another: a rope, a pole.
+pub fn pill(radius: Float, long: Float, l: Look) -> Scene { SceneShape(fn() { mesh.pill(radius, long) }, going(2, l)) }
+pub fn solid(points: Frozen(Vec3), l: Look) -> Scene { SceneShape(fn() { mesh.of_hull(hull.of(points)) }, l) }
+pub fn bar(from: Vec3, to: Vec3, thick: Float, l: Look) -> Scene {
+  let v = geometry.sub(to, from)
+  let far = geometry.length(v)
+  if far <. 0.000001 { nothing() } else {
+    let across = geometry.cross(Vec3(0.0, 1.0, 0.0), v)
+    let k = geometry.dot(Vec3(0.0, 1.0 /. far, 0.0), v)
+    let q = if geometry.length(across) <. 0.000001 *. far { geometry.turn(Vec3(1.0, 0.0, 0.0), if k >. 0.0 { 0.0 } else { 3.141592653589793 }) } else { geometry.turn(across, math.acos(k)) }
+    placed(geometry.mul(geometry.translation(geometry.lerp(from, to, 0.5)), geometry.mul(geometry.rotation(q), geometry.scaling(Vec3(thick /. 2.0, far /. 2.0, thick /. 2.0)))), cylinder(l))
+  }
+}
 
 pub fn both(a: Scene, b: Scene) -> Scene { SceneBoth(a, b) }
 pub fn placed(m: Mat4, s: Scene) -> Scene { ScenePlaced(m, s) }
@@ -75,23 +113,116 @@ pub fn turned(axis: Vec3, angle: Float, s: Scene) -> Scene { ScenePlaced(geometr
 // The shapes with a colour that says what is there. Two of the parts have a bit
 // of their own at the top: whether it shines, and whether it glows.
 fn marked(l: Look) -> Colour {
-  match l { Look(Rgb(r, g, b), k, _) -> Rgb(part(r) +. (if k == 1 || k > 2 { 0.5 } else { 0.0 }), part(g) +. (if k == 2 { 0.5 } else { 0.0 }), part(b)) }
+  match plain(l) { Look(Rgb(r, g, b), k, _) -> Rgb(part(r) +. (if k == 1 || k > 2 { 0.5 } else { 0.0 }), part(g) +. (if k == 2 { 0.5 } else { 0.0 }), part(b))  _ -> Rgb(0.0, 0.0, 0.0) }
 }
 fn part(x: Float) -> Float { math.fmin(1.0, math.fmax(0.0, x)) *. 0.49 }
 fn direction(n: Vec3) -> Colour { match n { Vec3(x, y, z) -> Rgb(x *. 0.5 +. 0.5, y *. 0.5 +. 0.5, z *. 0.5 +. 0.5) } }
-// kind 0: what is there; 1: which way it faces; 2: only how far it is.
+// kind 0: what is there; 1: which way it faces; 2: only how far it is. Not what is faint.
 fn shapes(s: Scene, m: Mat4, sight: Mat4, kind: Int) / {Draw} -> Unit {
   match s {
     SceneBall(l) -> shapes(SceneShape(fn() { mesh.sphere(40) }, l), m, sight, kind)
-    SceneShape(f, l) -> match l { Look(_, what, _) -> if kind == 2 && what == 2 { Unit } else {
-      let a = f()
-      let c = marked(l)
-      if kind == 1 { mesh.draw(a, m, sight, fn(p: Vec3, n: Vec3) { direction(n) }) } else { mesh.draw(a, m, sight, fn(p: Vec3, n: Vec3) { c }) }
-    } }
+    SceneShape(f, l) -> if is_faint(l) || kind == 2 && glows_itself(l) { Unit } else { one_shape(f, l, m, sight, kind) }
     ScenePlaced(n, t) -> shapes(t, geometry.mul(m, n), sight, kind)
     SceneBoth(a, b) -> { shapes(a, m, sight, kind)  shapes(b, m, sight, kind) }
     _ -> Unit
   }
+}
+
+fn glows_itself(l: Look) -> Bool { match plain(l) { Look(_, k, _) -> k == 2  _ -> False } }
+fn one_shape(f: fn() -> Mesh, l: Look, m: Mat4, sight: Mat4, kind: Int) / {Draw} -> Unit {
+  let a = f()
+  let c = marked(l)
+  if kind == 1 { mesh.draw(a, m, sight, fn(p: Vec3, n: Vec3) { direction(n) }) } else { mesh.draw(a, m, sight, fn(p: Vec3, n: Vec3) { c }) }
+}
+
+// ---- Pictures on things ----
+
+// The things as a list, each where it is, in the order they are drawn.
+type SceneThings { ThingsEnd, ThingAnd(SceneThing, SceneThings) }
+type SceneThing { SceneThing(fn() -> Mesh, Look, Mat4) }
+fn things(s: Scene, m: Mat4, got: SceneThings) -> SceneThings {
+  match s {
+    SceneBall(l) -> ThingAnd(SceneThing(fn() { mesh.sphere(40) }, going(1, l), m), got)
+    SceneShape(f, l) -> ThingAnd(SceneThing(f, going(0, l), m), got)
+    ScenePlaced(n, t) -> things(t, geometry.mul(m, n), got)
+    SceneBoth(a, b) -> things(a, m, things(b, m, got))
+    _ -> got
+  }
+}
+fn those(ts: SceneThings, f: fn(Look) -> Bool) -> SceneThings { match ts { ThingsEnd -> ThingsEnd  ThingAnd(SceneThing(g, l, m), r) -> if f(l) { ThingAnd(SceneThing(g, l, m), those(r, f)) } else { those(r, f) } } }
+fn any_thing(ts: SceneThings) -> Bool { match ts { ThingsEnd -> False  _ -> True } }
+
+// For each thing with a picture 27 numbers: how to get from a place to the thing's own, which way it faces there,
+// how the picture goes round, how often across and up, where its points begin, its width and height.
+linear type SceneCovers { SceneCovers(Array(Float), Array(Int), Int) }
+fn covers(ts: SceneThings, c: SceneCovers) -> SceneCovers {
+  match ts { ThingsEnd -> c  ThingAnd(SceneThing(_, l, m), r) -> covers(r, cover(l, m, c)) }
+}
+pub fn cover(l: Look, m: Mat4, c: SceneCovers) -> SceneCovers {
+  match l {
+    Faint(_, k) -> cover(k, m, c)
+    Covered(Picture(w, h, xs), how, across, up, _) -> match c { SceneCovers(ns, px, n) -> {
+      let from = array.length(px)
+      let ns = turn_in(turn_in(ns, geometry.inverse(m), 4), geometry.transpose(m), 3)
+      let ns = array.push(array.push(array.push(array.push(array.push(array.push(ns, float.of_int(how)), across), up), float.of_int(from)), float.of_int(w)), float.of_int(h))
+      SceneCovers(ns, all_points(px, xs, 0), n + 1)
+    } }
+    _ -> c
+  }
+}
+// The first three rows of `m`, `n` of each.
+fn turn_in(xs: Array(Float), m: Mat4, n: Int) -> Array(Float) {
+  let row = fn(xs: Array(Float), v: Vec4) { match v { Vec4(a, b, c, d) -> { let xs = array.push(array.push(array.push(xs, a), b), c)  if n == 4 { array.push(xs, d) } else { xs } } } }
+  let of = fn(v: Vec4) { geometry.apply(geometry.transpose(m), v) }
+  row(row(row(xs, of(Vec4(1.0, 0.0, 0.0, 0.0))), of(Vec4(0.0, 1.0, 0.0, 0.0))), of(Vec4(0.0, 0.0, 1.0, 0.0)))
+}
+fn all_points(px: Array(Int), xs: Frozen(Int), i: Int) -> Array(Int) { if i == frozen.length(xs) { px } else { all_points(array.push(px, frozen.get(xs, i)), xs, i + 1) } }
+// Which of them is seen: the first is 1.
+fn numbered(ts: SceneThings, sight: Mat4, n: Int) / {Draw} -> Unit {
+  match ts { ThingsEnd -> Unit  ThingAnd(SceneThing(f, l, m), r) -> {
+    let k = if is_covered(l) { n + 1 } else { n }
+    let c = Rgb(if is_covered(l) { float.of_int(k) /. 1048575.0 } else { 0.0 }, 0.0, 0.0)
+    let a = f()
+    mesh.draw(a, m, sight, fn(p: Vec3, d: Vec3) { c })
+    numbered(r, sight, k)
+  } }
+}
+fn along3(borrow ns: Array(Float), i: Int, v: Vec3) -> Float { match v { Vec3(x, y, z) -> array.get(ns, i) *. x +. array.get(ns, i + 1) *. y +. array.get(ns, i + 2) *. z } }
+// What picture `k` has at a place, red, green and blue from 0 to 1 and how much is there.
+pub fn painted(borrow ns: Array(Float), borrow px: Array(Int), k: Int, p: Vec3, n: Vec3) -> Vec4 {
+  let i = 27 * (k - 1)
+  let x = along3(ns, i, p) +. array.get(ns, i + 3)
+  let y = along3(ns, i + 4, p) +. array.get(ns, i + 7)
+  let z = along3(ns, i + 8, p) +. array.get(ns, i + 11)
+  let a = along3(ns, i + 12, n)
+  let b = along3(ns, i + 15, n)
+  let c = along3(ns, i + 18, n)
+  let how = array.get(ns, i + 21)
+  let turn = 6.283185307179586
+  let flat = math.fabs(a) >. math.fabs(b) && math.fabs(a) >. math.fabs(c)
+  let top = math.fabs(b) >=. math.fabs(c)
+  let u = if how >. 0.5 { math.atan2(x, z) /. turn +. 0.5 } else { if flat { if a >. 0.0 { 0.5 -. z } else { z +. 0.5 } } else { if !top && c <. 0.0 { 0.5 -. x } else { x +. 0.5 } } }
+  let v = if how >. 1.5 { y *. 0.5 +. 0.5 } else { if how >. 0.5 { math.asin(math.fmax(-1.0, math.fmin(1.0, y /. (0.000001 +. float.sqrt(x *. x +. y *. y +. z *. z))))) /. (turn *. 0.5) +. 0.5 } else {
+    if flat || !top { y +. 0.5 } else { if b >. 0.0 { 0.5 -. z } else { z +. 0.5 } } } }
+  let w = float.truncate(array.get(ns, i + 25))
+  let h = float.truncate(array.get(ns, i + 26))
+  let from = float.truncate(array.get(ns, i + 24))
+  let s = u *. array.get(ns, i + 22)
+  let t = v *. array.get(ns, i + 23)
+  let fx = (s -. math.floor(s)) *. float.of_int(w) -. 0.5
+  let fy = (1.0 -. (t -. math.floor(t))) *. float.of_int(h) -. 0.5
+  let x0 = math.floor(fx)
+  let y0 = math.floor(fy)
+  let gx = float.truncate(x0)
+  let gy = float.truncate(y0)
+  let mx = fx -. x0
+  let my = fy -. y0
+  geometry.lerp(geometry.lerp(texel(px, from, w, h, gx, gy), texel(px, from, w, h, gx + 1, gy), mx), geometry.lerp(texel(px, from, w, h, gx, gy + 1), texel(px, from, w, h, gx + 1, gy + 1), mx), my)
+}
+fn texel(borrow px: Array(Int), from: Int, w: Int, h: Int, x: Int, y: Int) -> Vec4 {
+  let c = array.get(px, from + (y + h) % h * w + (x + w) % w)
+  let k = 1.0 /. 255.0
+  Vec4(float.of_int(int.and(int.shr(c, 16), 255)) *. k, float.of_int(int.and(int.shr(c, 8), 255)) *. k, float.of_int(int.and(c, 255)) *. k, 1.0 -. float.of_int(int.shr(c, 24)) *. k)
 }
 
 // ---- The lights, as numbers ----
@@ -174,46 +305,93 @@ pub fn render(s: Scene, c: Camera, width: Int, height: Int) -> Image {
     let up = match toward { Vec3(_, y, _) -> if math.fabs(y) >. 0.99 { Vec3(1.0, 0.0, 0.0) } else { Vec3(0.0, 1.0, 0.0) } }
     let from = geometry.mul(geometry.orthographic(2.0 *. reach, 2.0 *. reach, 0.0, 8.0 *. reach), geometry.look_at(geometry.add(target, geometry.scale(4.0 *. reach, toward)), target, up))
     let step = 2.0 *. reach /. float.of_int(size)
+    let all = things(s, here, ThingsEnd)
+    let solid = those(all, fn(l: Look) { !is_faint(l) })
+    let pictures = any_thing(those(solid, is_covered))
     match draw.fine(width, height, fn() { shapes(s, here, sight, 0) }) { Image(_, _, what, far) ->
     match draw.fine(width, height, fn() { shapes(s, here, sight, 1) }) { Image(_, _, ways, _) ->
+    match draw.fine(if pictures { width } else { 1 }, if pictures { height } else { 1 }, fn() { if pictures { numbered(solid, sight, 0) } else { Unit } }) { Image(_, _, which, _) ->
+    match covers(solid, SceneCovers(array.new(), array.new(), 0)) { SceneCovers(ns, ps, _) ->
     match draw.depths(size, size, fn() { if sun < 0 { Unit } else { shapes(s, here, from, 2) } }) { Image(_, _, _, shadow) -> {
-      match sky_of(s, Rgb(0.0, 0.0, 0.0)) { Rgb(sr, sg, sb) -> {
-        let behind = eight_bits(sr *. sr) * 65536 + eight_bits(sg *. sg) * 256 + eight_bits(sb *. sb)
-        let all = 0.12
-        let px = array.build(width * height, fn(i: Int) {
-          let z = array.get(far, i)
-          if z >=. 1.0 { behind } else {
-            let v = array.get(what, i)
-            let r1 = twenty(v, 40)
-            let g1 = twenty(v, 20)
-            let shines = r1 >. 0.495
-            let glows = g1 >. 0.495
-            // Light adds up as light, not as it looks: colours are squared on
-            // the way in and rooted on the way out.
-            let r = (if shines { r1 -. 0.5 } else { r1 }) /. 0.49
-            let g = (if glows { g1 -. 0.5 } else { g1 }) /. 0.49
-            let b = twenty(v, 0) /. 0.49
-            let base = Vec3(r *. r, g *. g, b *. b)
-            if glows { eight_bits(r *. r) * 65536 + eight_bits(g *. g) * 256 + eight_bits(b *. b) } else {
-              let w = array.get(ways, i)
-              let n = geometry.normalize(Vec3(twenty(w, 40) *. 2.0 -. 1.0, twenty(w, 20) *. 2.0 -. 1.0, twenty(w, 0) *. 2.0 -. 1.0))
-              let x = (float.of_int(i % width) +. 0.5) /. float.of_int(width) *. 2.0 -. 1.0
-              let y = 1.0 -. (float.of_int(i / width) +. 0.5) /. float.of_int(height) *. 2.0
-              let p = geometry.move_point(back, Vec3(x, y, z))
-              let e = geometry.normalize(geometry.sub(eye, p))
-              let shade = if size == 1 { 1.0 } else {
-                // From a little off the surface, so that it is not in its own shadow.
-                match geometry.move_point(from, geometry.add(p, geometry.scale(2.0 *. step, n))) { Vec3(a, d, t) ->
-                  open(shadow, size, place(a, size), place(0.0 -. d, size), t, 0, 0) }
-              }
-              let sum = SceneSum(r *. r *. (all +. 0.5 *. sr), g *. g *. (all +. 0.5 *. sg), b *. b *. (all +. 0.5 *. sb))
-              match lit(ls, 0, p, n, e, base, shines, shade, sum) { SceneSum(lr, lg, lb) -> eight_bits(lr) * 65536 + eight_bits(lg) * 256 + eight_bits(lb) }
-            }
+      let sky = sky_of(s, Rgb(0.0, 0.0, 0.0))
+      let f = SceneSight(width, height, back, from, eye, sky, size, step)
+      let behind = match sky { Rgb(sr, sg, sb) -> eight_bits(sr *. sr) * 65536 + eight_bits(sg *. sg) * 256 + eight_bits(sb *. sb) }
+      let px = array.build(width * height, fn(i: Int) {
+        let z = array.get(far, i)
+        if z >=. 1.0 { behind } else {
+          match seen(f, i, z, array.get(what, i), array.get(ways, i), if pictures { int.shr(array.get(which, i), 40) } else { 0 }, ns, ps, ls, shadow) { Vec4(r, g, b, _) -> eight_bits(r) * 65536 + eight_bits(g) * 256 + eight_bits(b) }
+        }
+      })
+      faint_ones(farthest(those(all, is_faint), eye), f, sight, px, far, ls, shadow)
+    } } } } } }
+  } }
+}
+// What `seen` needs to know of the picture and its camera.
+type SceneSight { SceneSight(Int, Int, Mat4, Mat4, Vec3, Colour, Int, Float) }
+// The light that comes to the eye from a point, and how much of it is there.
+fn seen(f: SceneSight, i: Int, z: Float, v: Int, w: Int, k: Int, borrow ns: Array(Float), borrow ps: Array(Int), borrow ls: Array(Float), borrow shadow: Array(Float)) -> Vec4 {
+  match f { SceneSight(width, height, back, from, eye, Rgb(sr, sg, sb), size, step) -> {
+    let all = 0.12
+    let r1 = twenty(v, 40)
+    let g1 = twenty(v, 20)
+    let shines = r1 >. 0.495
+    let glows = g1 >. 0.495
+    let n = geometry.normalize(Vec3(twenty(w, 40) *. 2.0 -. 1.0, twenty(w, 20) *. 2.0 -. 1.0, twenty(w, 0) *. 2.0 -. 1.0))
+    let x = (float.of_int(i % width) +. 0.5) /. float.of_int(width) *. 2.0 -. 1.0
+    let y = 1.0 -. (float.of_int(i / width) +. 0.5) /. float.of_int(height) *. 2.0
+    let p = geometry.move_point(back, Vec3(x, y, z))
+    let paint = if k == 0 { Vec4(1.0, 1.0, 1.0, 1.0) } else { painted(ns, ps, k, p, n) }
+    match paint { Vec4(pr, pg, pb, there) -> {
+      // Light adds up as light, not as it looks: colours are squared on
+      // the way in and rooted on the way out.
+      let r = (if shines { r1 -. 0.5 } else { r1 }) /. 0.49 *. pr
+      let g = (if glows { g1 -. 0.5 } else { g1 }) /. 0.49 *. pg
+      let b = twenty(v, 0) /. 0.49 *. pb
+      let base = Vec3(r *. r, g *. g, b *. b)
+      if glows { Vec4(r *. r, g *. g, b *. b, there) } else {
+        let e = geometry.normalize(geometry.sub(eye, p))
+        let shade = if size == 1 { 1.0 } else {
+          // From a little off the surface, so that it is not in its own shadow.
+          match geometry.move_point(from, geometry.add(p, geometry.scale(2.0 *. step, n))) { Vec3(a, d, t) ->
+            open(shadow, size, place(a, size), place(0.0 -. d, size), t, 0, 0) }
+        }
+        let sum = SceneSum(r *. r *. (all +. 0.5 *. sr), g *. g *. (all +. 0.5 *. sg), b *. b *. (all +. 0.5 *. sb))
+        match lit(ls, 0, p, n, e, base, shines, shade, sum) { SceneSum(lr, lg, lb) -> Vec4(lr, lg, lb, there) }
+      }
+    } }
+  } }
+}
+
+// ---- What is seen through ----
+
+// Those farther away first, so that nearer ones are laid over them.
+fn farthest(ts: SceneThings, eye: Vec3) -> SceneThings { match ts { ThingsEnd -> ThingsEnd  ThingAnd(t, r) -> laid(t, how_far(t, eye), farthest(r, eye), eye) } }
+fn how_far(t: SceneThing, eye: Vec3) -> Float { match t { SceneThing(_, _, m) -> geometry.distance(eye, geometry.move_point(m, Vec3(0.0, 0.0, 0.0))) } }
+fn laid(t: SceneThing, d: Float, ts: SceneThings, eye: Vec3) -> SceneThings { match ts { ThingsEnd -> ThingAnd(t, ThingsEnd)  ThingAnd(u, r) -> if d >=. how_far(u, eye) { ThingAnd(t, ts) } else { ThingAnd(u, laid(t, d, r, eye)) } } }
+fn eighth(c: Int, k: Int) -> Float { let x = float.of_int(int.and(int.shr(c, k), 255)) /. 255.0  x *. x }
+fn faint_ones(ts: SceneThings, f: SceneSight, sight: Mat4, px: Array(Int), far: Array(Float), borrow ls: Array(Float), borrow shadow: Array(Float)) -> Image {
+  match f { SceneSight(width, height, _, _, _, _, _, _) -> match ts {
+    ThingsEnd -> Image(width, height, px, far)
+    ThingAnd(SceneThing(g, l, m), rest) -> {
+      let much = math.fmin(1.0, math.fmax(0.0, strength(l)))
+      let k = if is_covered(l) { 1 } else { 0 }
+      match draw.fine(width, height, fn() { one_shape(g, l, m, sight, 0) }) { Image(_, _, what, zs) ->
+      match draw.fine(width, height, fn() { one_shape(g, l, m, sight, 1) }) { Image(_, _, ways, _) ->
+      match cover(l, m, SceneCovers(array.new(), array.new(), 0)) { SceneCovers(ns, ps, _) -> {
+        let over = array.build(width * height, fn(i: Int) {
+          let z = array.get(zs, i)
+          let c = array.get(px, i)
+          if z >=. array.get(far, i) { c } else {
+            match seen(f, i, z, array.get(what, i), array.get(ways, i), k, ns, ps, ls, shadow) { Vec4(r, g, b, there) -> {
+              let a = much *. there
+              let q = 1.0 -. a
+              eight_bits(r *. a +. eighth(c, 16) *. q) * 65536 + eight_bits(g *. a +. eighth(c, 8) *. q) * 256 + eight_bits(b *. a +. eighth(c, 0) *. q)
+            } }
           }
         })
-        Image(width, height, px, far)
-      } }
-    } } } }
+        faint_ones(rest, f, sight, over, far, ls, shadow)
+      } } } }
+    }
   } }
 }
 // The first sun first, so that its shadows are the first light's.

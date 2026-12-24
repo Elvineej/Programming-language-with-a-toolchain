@@ -879,11 +879,8 @@ fn put_all(s: List(KV), ks: List(Int), u: Int) -> List(KV) {
   match ks { Nil -> s  Cons(k, rest) -> put_all(live_put(s, k, u), rest, u) }
 }
 // The state: the tables, the constructors' names, `held` (by point),
-// `resumes` (by `handle`, newest first), the `handle`s whose clauses the
+// newest first, where a later one takes an earlier one's place (`lp_sorted`), `resumes` (by `handle`, newest first), the `handle`s whose clauses the
 // walk is in (innermost first), the values waiting (newest first).
-fn lp_put(xs: List(LP), k: Int, v: List(KV)) -> List(LP) {
-  match xs { Nil -> Cons(LP(k, v), Nil)  Cons(LP(a, w), rest) -> if a == k { Cons(LP(k, v), rest) } else { Cons(LP(a, w), lp_put(rest, k, v)) } }
-}
 fn lp_push(xs: List(LP), k: Int, u: Int) -> List(LP) {
   match xs { Nil -> Cons(LP(k, Cons(KV(u, 0), Nil)), Nil)  Cons(LP(a, w), rest) -> if a == k { Cons(LP(k, append(w, Cons(KV(u, 0), Nil))), rest) } else { Cons(LP(a, w), lp_push(rest, k, u)) } }
 }
@@ -912,7 +909,7 @@ fn pairs_with(cs: List(Int), u: Int, acc: List(KV)) -> List(KV) {
 }
 fn point(l: LS, at: Int, s: List(KV)) -> LS {
   match l {
-    LS(t, ctors, held, res, cls, pending) -> LS(t, ctors, lp_put(held, at, pend_into(s, rev(pending))), res, cls, pending)
+    LS(t, ctors, held, res, cls, pending) -> LS(t, ctors, Cons(LP(at, pend_into(s, rev(pending))), held), res, cls, pending)
   }
 }
 fn pend_into(s: List(KV), ps: List(KV)) -> List(KV) {
@@ -1119,9 +1116,19 @@ fn lent_gets(bs: List(KV), borrow occ: Array(List(KV)), acc: List(KV)) -> List(K
 fn why_text(w: AWhy) -> String {
   match w { WTwice -> "twice"  WClosure(k) -> "closure " <> show_key(k)  WClause(k) -> "clause " <> show_key(k) }
 }
-fn insert_lp(xs: List(LP), e: LP) -> List(LP) {
-  match xs { Nil -> Cons(e, Nil)  Cons(LP(a, m), rest) -> match e { LP(k, _) -> if k < a { Cons(e, xs) } else { Cons(LP(a, m), insert_lp(rest, e)) } } }
+// By key; of those with the same, the first given stays.
+type LP2 { LP2(List(LP), List(LP)) }
+fn lp_halves(xs: List(LP), n: Int, a: List(LP)) -> LP2 { if n == 0 { LP2(rev(a), xs) } else { match xs { Nil -> LP2(rev(a), Nil)  Cons(x, rest) -> lp_halves(rest, n - 1, Cons(x, a)) } } }
+fn lp_count(xs: List(LP), n: Int) -> Int { match xs { Nil -> n  Cons(_, rest) -> lp_count(rest, n + 1) } }
+fn lp_sorted(xs: List(LP)) -> List(LP) { lp_sort(xs, lp_count(xs, 0)) }
+fn lp_sort(xs: List(LP), n: Int) -> List(LP) {
+  if n < 2 { xs } else { match lp_halves(xs, n / 2, Nil) { LP2(a, b) -> lp_merge(lp_sort(a, n / 2), lp_sort(b, n - n / 2), Nil) } }
 }
+fn lp_merge(xs: List(LP), ys: List(LP), acc: List(LP)) -> List(LP) {
+  match xs { Nil -> lp_onto(acc, ys)  Cons(LP(a, m), xr) -> match ys { Nil -> lp_onto(acc, xs)  Cons(LP(b, n), yr) ->
+    if b < a { lp_merge(xs, yr, Cons(LP(b, n), acc)) } else { lp_merge(xr, if a == b { yr } else { ys }, Cons(LP(a, m), acc)) } } }
+}
+fn lp_onto(acc: List(LP), ys: List(LP)) -> List(LP) { match acc { Nil -> ys  Cons(x, rest) -> lp_onto(rest, Cons(x, ys)) } }
 fn insert_le(xs: List(LE), e: LE) -> List(LE) {
   match xs { Nil -> Cons(e, Nil)  Cons(LE(a, r, y), rest) -> match e { LE(k, _, _) -> if k < a { Cons(e, xs) } else { Cons(LE(a, r, y), insert_le(rest, e)) } } }
 }
@@ -1199,7 +1206,7 @@ pub fn facts(m: Module, size: Int) -> Facts {
                 let bv = sort_by_insert(bvs, Nil, insert_bv)
                 if any_multi(decls) {
                   match live_fns(LS(Tabs(occ, caps, outer), ctors_of(decls, Nil), Nil, Nil, Nil, Nil), fs) {
-                    LS(_, _, held, res, _, _) -> Facts(mny, sort_by_insert(held, Nil, insert_lp), sort_by_insert(res, Nil, insert_lp), lt, gv, bv)
+                    LS(_, _, held, res, _, _) -> Facts(mny, lp_sorted(held), lp_sorted(res), lt, gv, bv)
                   }
                 } else { Facts(mny, Nil, Nil, lt, gv, bv) }
               }

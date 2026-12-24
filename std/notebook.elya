@@ -97,7 +97,7 @@ fn cell_parts(ls: NbLines, cell: Int, n: Int, shows: Bool, p: NbParts) -> NbPart
   match ls { NbLinesEnd -> p  NbLine(l, r) -> if blank_line(l) || starts(l, "//") { cell_parts(r, cell, n + 1, shows, p) } else {
     match piece(ls, cell, n, 0, NbProgEnd, True) { NbPiece(got, more, m) -> match p { NbParts(imports, decls, does) ->
       cell_parts(more, cell, m, shows, if word(l, 0) == "import" { NbParts(onto_back(got, imports), decls, does) } else { if declares(l) { NbParts(imports, onto_back(got, decls), does) } else {
-        if shows && word(l, 0) != "let" && none_left(more) { NbParts(imports, decls, NbProg(")", 0, 0, onto_back(got, NbProg("shown.show(" <> int.to_string(cell) <> ",", 0, 0, does)))) } else { NbParts(imports, decls, onto_back(got, does)) }
+        if shows && word(l, 0) != "let" && none_left(more) { NbParts(imports, decls, NbProg(")", 0, 0, onto_back(got, NbProg("shown.show(" <> int.to_string(cell) <> ",", cell, n, does)))) } else { NbParts(imports, decls, onto_back(got, does)) }
       } })
     } }
   } }
@@ -316,12 +316,88 @@ fn opened_in(url: String) / {IO} -> Unit {
   let b = if io.os() == "windows" { net.start(Word("rundll32", Word("url.dll,FileProtocolHandler", Word(url, WordsEnd)))) } else { if io.os() == "macos" { net.start(Word("open", Word(url, WordsEnd))) } else { net.start_into("/dev/null", Word("xdg-open", Word(url, WordsEnd))) } }
   Unit
 }
+// ---- Jupyter's files ----
+
+fn number(n: Int) -> Json { JsonNumber(float.of_int(n)) }
+fn mime(kind: String, v: String) -> Json { JsonObject(Field(kind, JsonText(v), FieldsEnd)) }
+fn gave_json(ls: NbLines, dir: String, r: Jsons) / {IO} -> Jsons {
+  match ls { NbLinesEnd -> r  NbLine(l, more) -> {
+    let after = gave_json(more, dir, r)
+    if l == "" || !io.file_exists(dir <> l) { after } else {
+      JsonAnd(JsonObject(Field("output_type", JsonText("display_data"), Field("data", mime("image/png", bytes.to_base64(array.freeze(bytes.read_file(dir <> l)))), Field("metadata", JsonObject(FieldsEnd), FieldsEnd)))), after)
+    }
+  } }
+}
+fn to_jupyter(cs: Cells, dir: String, i: Int) / {IO} -> Jsons {
+  match cs { CellsEnd -> JsonsEnd  CellAnd(c, r) -> {
+    let after = to_jupyter(r, dir, i + 1)
+    let common = fn(kind: String, src: String, more: Fields) { JsonObject(Field("cell_type", JsonText(kind), Field("id", JsonText("cell-" <> int.to_string(i)), Field("metadata", JsonObject(FieldsEnd), Field("source", JsonText(src), more))))) }
+    JsonAnd(match c {
+      NbText(t) -> common("markdown", t, FieldsEnd)
+      NbCode(src, out, pics) -> {
+        let shown = gave_json(lines(pics, 0, 0), dir, JsonsEnd)
+        let outs = if out == "" { shown } else { JsonAnd(JsonObject(Field("output_type", JsonText("stream"), Field("name", JsonText("stdout"), Field("text", JsonText(out <> "\n"), FieldsEnd)))), shown) }
+        common("code", src, Field("execution_count", JsonNull, Field("outputs", JsonList(outs), FieldsEnd)))
+      }
+    }, after)
+  } }
+}
+fn jupyter_page(cs: Cells, dir: String) / {IO} -> String {
+  let spec = JsonObject(Field("name", JsonText("elya"), Field("display_name", JsonText("Elya"), Field("language", JsonText("elya"), FieldsEnd))))
+  let about = JsonObject(Field("kernelspec", spec, Field("language_info", JsonObject(Field("name", JsonText("elya"), Field("file_extension", JsonText(".elya"), FieldsEnd))), FieldsEnd)))
+  json.to_string(JsonObject(Field("cells", JsonList(to_jupyter(cs, dir, 1)), Field("metadata", about, Field("nbformat", number(4), Field("nbformat_minor", number(5), FieldsEnd)))))) <> "\n"
+}
+// A text there is one, or a list of its lines.
+fn whole_text(j: Json) -> String { match j { JsonText(s) -> s  JsonList(xs) -> all_texts(xs, buffer.new())  _ -> "" } }
+fn all_texts(xs: Jsons, b: Buffer) -> String { match xs { JsonsEnd -> buffer.finish(b)  JsonAnd(x, r) -> all_texts(r, buffer.push(b, json.text(x, ""))) } }
+fn by_lines(xs: Jsons, b: Buffer) -> String { match xs { JsonsEnd -> buffer.finish(b)  JsonAnd(x, r) -> by_lines(r, buffer.push(buffer.push(b, json.text(x, "")), "\n")) } }
+type NbShown { NbShown(String, String, Int) }
+fn outputs_of(xs: Jsons, to: String, cell: Int, was: NbShown) / {IO} -> NbShown {
+  match xs { JsonsEnd -> was  JsonAnd(x, r) -> match was { NbShown(out, pics, n) -> {
+    let data = json.at(x, "data")
+    let png = whole_text(json.at(data, "image/png"))
+    let next = if png != "" {
+      let name = spaceless(stem(name_of(to)), 0, 0, buffer.new()) <> "-" <> int.to_string(cell) <> "-" <> int.to_string(n) <> ".png"
+      bytes.write_file(folder(to) <> name, bytes.of_base64(png))
+      NbShown(out, joined(pics, name), n + 1)
+    } else {
+      let t = whole_text(json.at(x, "text")) <> whole_text(json.at(data, "text/plain")) <> (match json.at(x, "traceback") { JsonList(ls) -> by_lines(ls, buffer.new())  _ -> "" })
+      NbShown(out <> without_colours(lines(t, 0, 0), buffer.new()), pics, n)
+    }
+    outputs_of(r, to, cell, next)
+  } } }
+}
+fn without_colours(ls: NbLines, b: Buffer) -> String { match ls { NbLinesEnd -> buffer.finish(b)  NbLine(l, r) -> { let c = buffer.push(b, plain(l, 0, 0, buffer.new()))  match r { NbLinesEnd -> buffer.finish(c)  _ -> without_colours(r, buffer.push(c, "\n")) } } } }
+fn of_jupyter(xs: Jsons, to: String, cell: Int) / {IO} -> Cells {
+  match xs { JsonsEnd -> CellsEnd  JsonAnd(x, r) -> {
+    let src = whole_text(json.at(x, "source"))
+    if json.text(json.at(x, "cell_type"), "") == "code" {
+      match outputs_of(match json.at(x, "outputs") { JsonList(os) -> os  _ -> JsonsEnd }, to, cell, NbShown("", "", 1)) { NbShown(out, pics, _) -> CellAnd(NbCode(src, trimmed_end(trimmed_start(out)), pics), of_jupyter(r, to, cell + 1)) }
+    } else { with_text(src, of_jupyter(r, to, cell)) }
+  } }
+}
+fn turned_wrong(why: String) / {IO} -> Unit { io.eprintln("elya notebook: " <> why)  io.exit(1) }
+fn turned_into(file: String, to: String) / {IO} -> Unit {
+  if !io.file_exists(file) { turned_wrong("there is no file `" <> file <> "`") } else {
+  if ends(file, ".ipynb") && ends(to, ".md") {
+    match json.read(io.read_file(file)) {
+      JsonWrong(w, i) -> turned_wrong(file <> ": " <> w <> ", at byte " <> int.to_string(i))
+      JsonRead(j) -> match json.at(j, "cells") {
+        JsonList(xs) -> { io.write_file(to, to_text(of_jupyter(xs, to, 1)))  io.println("made " <> to) }
+        _ -> turned_wrong(file <> ": this is no Jupyter notebook of version 4, as it has no `cells`")
+      }
+    }
+  } else {
+  if ends(file, ".md") && ends(to, ".ipynb") { io.write_file(to, jupyter_page(read(io.read_file(file)), folder(file)))  io.println("made " <> to) } else {
+    turned_wrong("`--to` makes an .ipynb of an .md, or an .md of an .ipynb") } } }
+}
 fn until_idle(a: NbAll) / {IO} -> NbAll { if idle(a) { a } else { time.sleep_ms(30)  until_idle(on(a)) } }
 fn wrong(cs: Cells) -> Bool { match cs { CellsEnd -> False  CellAnd(NbCode(_, out, _), r) -> starts(out, "[E0") || place(out, "\n[E0", 0) >= 0 || starts(out, "elya: ") || place(out, "\nelya: ", 0) >= 0 || wrong(r)  CellAnd(_, r) -> wrong(r) } }
 fn length(cs: Cells, n: Int) -> Int { match cs { CellsEnd -> n  CellAnd(c, r) -> length(r, match c { NbCode(_, _, _) -> n + 1  _ -> n }) } }
 // What `elya notebook` runs: the file, the compiler, its library, the runtime, and `run` to run
-// every cell and end, or `serve` for the page.
+// every cell and end, `to:` and a name for the same in that file, or `serve` for the page.
 pub fn start(file: String, elya: String, lib: String, rt: String, how: String) / {IO} -> Unit {
+  if starts(how, "to:") { turned_into(file, rest(how, 3)) } else {
   let text = if io.file_exists(file) { io.read_file(file) } else { "# " <> stem(name_of(file)) <> "\n\n```elya\nlet x = 6\nx * 7\n```\n" }
   let a = NbAll(file, elya, lib, rt, read(text), NbIdle)
   if how == "run" { match a { NbAll(_, _, _, _, cs, _) -> match until_idle(begin(a, length(cs, 0))) { NbAll(_, _, _, _, done, _) -> if wrong(done) { io.eprintln(file <> ": a cell is wrong: what it said is in the file")  io.exit(1) } else { Unit } } } } else {
@@ -333,5 +409,5 @@ pub fn start(file: String, elya: String, lib: String, rt: String, how: String) /
     let page = io.read_file(lib <> "/notebook.html")
     net.serve_from(d, a, fn(b: NbAll, r: Request) { reply(b, key, page, r) })
     Unit
-  }
+  } }
 }

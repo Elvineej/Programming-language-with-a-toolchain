@@ -63,7 +63,7 @@ fn prefixed(p: String, xs: List(String)) -> List(String) {
 fn std_modules() -> List(String) {
   Cons("elya/replay", Cons("elya/console", Cons("elya/clock", Cons("elya/host", Cons("elya/files",
   Cons("elya/async", Cons("elya/async_host", Cons("elya/map", Cons("elya/math", Cons("elya/arena", Cons("elya/pinned", Cons("elya/disk",
-  Cons("elya/bigint", Cons("elya/rational", Cons("elya/complex", Cons("elya/interval", Cons("elya/dual", Cons("elya/bigfloat", Cons("elya/geometry", Cons("elya/matrix", Cons("elya/fail", Cons("elya/bytes", Cons("elya/draw", Cons("elya/mesh", Cons("elya/window", Cons("elya/scene", Cons("elya/motion", Cons("elya/ode", Cons("elya/symbolic", Cons("elya/physics", Cons("elya/trace", Cons("elya/random", Cons("elya/tensor", Cons("elya/learn", Cons("elya/chance", Cons("elya/quantum", Cons("elya/json", Cons("elya/runs", Cons("elya/net", Cons("elya/many", Cons("elya/python", Cons("elya/imagine", Cons("elya/notebook", Cons("elya/shown", Cons("elya/shader", Cons("elya/shaped", Cons("elya/piece", Cons("elya/algebra", Cons("elya/stiff", Nil)))))))))))))))))))))))))))))))))))))))))))))))))
+  Cons("elya/bigint", Cons("elya/rational", Cons("elya/complex", Cons("elya/interval", Cons("elya/dual", Cons("elya/bigfloat", Cons("elya/geometry", Cons("elya/matrix", Cons("elya/fail", Cons("elya/bytes", Cons("elya/draw", Cons("elya/mesh", Cons("elya/window", Cons("elya/scene", Cons("elya/motion", Cons("elya/ode", Cons("elya/symbolic", Cons("elya/physics", Cons("elya/trace", Cons("elya/random", Cons("elya/tensor", Cons("elya/learn", Cons("elya/chance", Cons("elya/quantum", Cons("elya/json", Cons("elya/runs", Cons("elya/net", Cons("elya/many", Cons("elya/python", Cons("elya/imagine", Cons("elya/notebook", Cons("elya/shown", Cons("elya/shader", Cons("elya/shaped", Cons("elya/piece", Cons("elya/algebra", Cons("elya/stiff", Cons("elya/picture", Cons("elya/skeleton", Cons("elya/hull", Nil))))))))))))))))))))))))))))))))))))))))))))))))))))
 }
 
 // ---- Lists and strings --------------------------------------------------
@@ -534,23 +534,24 @@ fn tab_decls(m: Array(MapSlot(RV)), i: Int, ds: List(Sp(Decl))) -> Array(MapSlot
 fn tab_units(m: Array(MapSlot(RV)), us: List(RUnit), i: Int) -> Array(MapSlot(RV)) {
   match us { Nil -> m Cons(u, rest) -> tab_units(tab_decls(m, i, u_decls(u)), rest, i + 1) }
 }
-// E0205 in a module (the review's R2).
-fn op_named_fns(borrow m: Array(MapSlot(RV)), ds: List(Sp(Decl)), out: List(ParseDiag)) -> List(ParseDiag) {
+// E0205 in a module (the review's R2), for an operation that it can see: declared there or in a file
+// that it imports. Of any other the module's own function is what the name means.
+fn op_named_fns(borrow m: Array(MapSlot(RV)), me: Int, paths: List(String), imports: List(String), ds: List(Sp(Decl)), out: List(ParseDiag)) -> List(ParseDiag) {
   match ds {
     Nil -> out
     Cons(Sp(DFn(_, n, _, _, _, _), a, b), rest) -> {
       let out = match map.get(m, "x" <> n) {
-        MapFound(RvRS(eff)) -> Cons(ParseDiag("E0205", a, b, "function `" <> n <> "` has the name of an operation of `" <> eff <> "`", e0205_px(a, b)), out)
+        MapFound(RvRS(eff)) -> if !map.has(m, "d" <> its(me) <> ":O" <> n) && !any_declares(m, paths, imports, "O" <> n) { out } else { Cons(ParseDiag("E0205", a, b, "function `" <> n <> "` has the name of an operation of `" <> eff <> "`", e0205_px(a, b)), out) }
         _ -> out
       }
-      op_named_fns(m, rest, out)
+      op_named_fns(m, me, paths, imports, rest, out)
     }
-    Cons(_, rest) -> op_named_fns(m, rest, out)
+    Cons(_, rest) -> op_named_fns(m, me, paths, imports, rest, out)
   }
 }
-fn module_e0205(borrow m: Array(MapSlot(RV)), us: List(RUnit), i: Int, root: Int, out: List(ParseDiag)) -> List(ParseDiag) {
+fn module_e0205(borrow m: Array(MapSlot(RV)), all: List(RUnit), us: List(RUnit), i: Int, root: Int, out: List(ParseDiag)) -> List(ParseDiag) {
   if i >= root { out } else {
-    match us { Nil -> out Cons(u, rest) -> module_e0205(m, rest, i + 1, root, op_named_fns(m, u_decls(u), out)) }
+    match us { Nil -> out Cons(u, rest) -> module_e0205(m, all, rest, i + 1, root, op_named_fns(m, i, u_paths(all), u_imports(u), u_decls(u), out)) }
   }
 }
 
@@ -854,7 +855,7 @@ fn merge(us: List(RUnit), ds: List(ParseDiag)) -> Merged {
     match us { Cons(RUnit(_, m, _, _, _), _) -> Merged(m, ds, Nil) Nil -> Merged(Module(Nil, Nil), ds, Nil) }
   } else {
     let tab: Array(MapSlot(RV)) = tab_units(map.new(), us, 0)
-    let ds = module_e0205(tab, us, 0, n - 1, ds)
+    let ds = module_e0205(tab, us, us, 0, n - 1, ds)
     match rw_units(tab, us, us, 0, n - 1, RW(Nil, ds, Nil), Nil) {
       RR(decls, RW(_, ds, refused)) -> Merged(Module(root_imports(us), rev(decls)), ds, refused)
     }

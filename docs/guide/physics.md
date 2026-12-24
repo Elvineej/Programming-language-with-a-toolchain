@@ -29,6 +29,8 @@ go back to it, or try two throws from it. The same steps give the same world on 
 | Bodies | |
 |---|---|
 | `ball(radius, mass)`, `block(x, y, z, mass)`, `ground()` | at the origin, at rest |
+| `pill(radius, long, mass)`, `can(radius, high, mass)`, `cone(radius, high, mass)` | standing |
+| `solid(points, mass)` | the solid around these points: anything without a hollow |
 | `at(x, y, z, b)`, `turned(q, b)` | where it is, how it is turned |
 | `moving(v, b)`, `spinning(w, b)` | its speed; its spin, in radians a second around `w` |
 | `bouncy(e, b)`, `grip(k, b)` | 0 stops dead, 1 comes back as fast; 0 is ice, 1 rubber |
@@ -45,7 +47,33 @@ go back to it, or try two throws from it. The same steps give the same world on 
 | `step(w, seconds)`, `steps(w, seconds, n)` | |
 | `touch(w, i, j)` | whether two touch: for a sound or a goal |
 
-To draw one, give its matrix to a shape: `scene.placed(physics.matrix(b), scene.box(look))`.
+## What holds them together
+
+![A bridge of planks, things on it, and a ball on a rope](bridge.png)
+
+`examples/21_bridge.elya` is ten planks on hinges and a ball on a rope. Put the bodies where they belong, then join
+them there:
+
+```elya
+let door = physics.at(0.5, 1.0, 0.0, physics.block(1.0, 2.0, 0.05, 20.0))
+let w = physics.with_body(physics.with_body(physics.world(), physics.fixed(physics.block(0.1, 2.0, 0.1, 1.0))), door)
+let w = physics.hinge(0, 1, Vec3(0.0, 1.0, 0.0), Vec3(0.0, 1.0, 0.0), w)
+```
+
+| Bodies `i` and `j` | |
+|---|---|
+| `hinge(i, j, where, around, w)` | turn against each other only around this axis there: a door, a wheel |
+| `pin(i, j, where, w)` | meet there, and turn as they like: a chain, a shoulder |
+| `weld(i, j, where, w)` | are as one |
+| `rope(i, j, from, to, w)` | two places on them are never farther apart than now |
+| `rod(i, j, from, to, w)` | nor nearer |
+| `spring(i, j, from, to, stiff, damp, w)` | are pulled back to this distance: `stiff` newtons for a metre, `damp` for a metre a second |
+| `free(i, j, w)` | nothing holds them any more |
+
+Two bodies that are held together pass through one another. A long chain with something heavy at its end gives a little.
+
+To draw one, give its matrix to a shape: `scene.placed(physics.matrix(b), scene.box(look))`. It is
+`scene.ball`, `box`, `cylinder` for a can, `cone`, `pill` with the same sizes, `solid` with the same points.
 
 - Works best for things from some centimetres to some tens of metres. A small thing that is very fast can pass
   through a thin one: in 1/240 of a second it is on the other side. Nothing passes through the ground.

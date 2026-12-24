@@ -1,0 +1,60 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Somebody walking (`elya/skeleton`), with a ball in one hand, on a floor with a picture on
+// it. The left and right keys turn the view. With `-- walk.png` it makes a picture instead.
+
+import elya/bytes / {IO}
+import elya/draw / {Draw}
+import elya/geometry
+import elya/math
+import elya/mesh / {Draw}
+import elya/motion
+import elya/picture / {IO, Draw}
+import elya/scene / {Draw, IO}
+import elya/skeleton / {Draw}
+import elya/window / {IO, Draw}
+
+fn bend(a: Float) -> Quat { geometry.turn(Vec3(1.0, 0.0, 0.0), a) }
+// One of the four poses a round of walking goes through, `k` 1 for the left leg in front
+// and -1 for the right one; `pass` when the legs are side by side.
+fn stride(b: Bones, k: Float, pass: Bool) -> Pose {
+  let front = if k >. 0.0 { "left" } else { "right" }
+  let back = if k >. 0.0 { "right" } else { "left" }
+  if pass {
+    skeleton.pose(b, Vec3(0.0, 0.0, 0.0), Bent(back <> " hip", bend(-0.45), Bent(back <> " knee", bend(1.05), Bent(front <> " hip", bend(0.05), Bent("left elbow", bend(-0.35), Bent("right elbow", bend(-0.35), TurnsEnd))))))
+  } else {
+    skeleton.pose(b, Vec3(0.0, -0.045, 0.0), Bent(front <> " hip", bend(-0.5), Bent(front <> " knee", bend(0.1), Bent(back <> " hip", bend(0.42), Bent(back <> " knee", bend(0.35), Bent(back <> " ankle", bend(0.3),
+      Bent(front <> " shoulder", bend(0.5), Bent(back <> " shoulder", bend(-0.5), Bent(back <> " elbow", bend(-0.6), Bent(front <> " elbow", bend(-0.2),
+      Bent("chest", geometry.turn(Vec3(0.0, 1.0, 0.0), -0.14 *. k), Bent("hips", geometry.turn(Vec3(0.0, 1.0, 0.0), 0.1 *. k), TurnsEnd))))))))))))
+  }
+}
+fn walking(b: Bones, t: Float) -> Pose {
+  let a = stride(b, 1.0, False)
+  motion.along(Key(0.0, a, Key(0.25, stride(b, 1.0, True), Key(0.5, stride(b, -1.0, False), Key(0.75, stride(b, -1.0, True), Key(1.0, a, KeysEnd))))), motion.round_of(t, 1.1), skeleton.mix, a)
+}
+fn tiles() -> Picture {
+  picture.build(64, 64, fn(x: Int, y: Int) {
+    if x % 32 == 0 || y % 32 == 0 { Rgb(0.35, 0.36, 0.4) } else { if (x / 32 + y / 32) % 2 == 0 { Rgb(0.78, 0.74, 0.66) } else { Rgb(0.62, 0.66, 0.68) } }
+  })
+}
+fn all(b: Bones, s: Skin, floor: Picture, t: Float) -> Scene {
+  let p = walking(b, t)
+  let gone = t *. 1.25
+  let ground = scene.at(0.0, 0.0, 0.0 -. (gone -. math.floor(gone)), scene.sized(14.0, 1.0, 14.0, scene.floor(scene.tiled(floor, 7.0, 7.0, scene.matte(Rgb(1.0, 1.0, 1.0))))))
+  let ball = scene.placed(skeleton.place(b, p, "right hand"), scene.at(0.0, -0.1, 0.02, scene.sized(0.09, 0.09, 0.09, scene.ball(scene.shiny(Rgb(0.95, 0.75, 0.2))))))
+  let light = scene.both(scene.sky(Rgb(0.55, 0.7, 0.82)), scene.sun(Vec3(1.0, 1.6, 0.9), Rgb(1.0, 0.95, 0.88)))
+  scene.both(light, scene.both(ground, scene.both(ball, scene.shape(fn() { skeleton.posed(s, p) }, scene.shiny(Rgb(0.85, 0.36, 0.3))))))
+}
+pub fn main() / {IO} {
+  let b = skeleton.person()
+  let s = skeleton.skin(b, skeleton.person_body(b))
+  let floor = tiles()
+  let eye = mesh.camera(Vec3(1.7, 1.2, 1.5), Vec3(0.0, 0.88, 0.0))
+  if io.arg_count() > 0 { bytes.write_file(io.arg(0), draw.png(scene.render(all(b, s, floor, 0.05), eye, 640, 400))) } else {
+    window.images("Walk", 640, 400, Both2(0.0, 0.0), fn(was: Both2, f: Frame) { match was { Both2(t, a) -> {
+      let turn = a +. window.seconds(f) *. ((if window.held(f, "right") { 1.5 } else { 0.0 }) -. (if window.held(f, "left") { 1.5 } else { 0.0 }))
+      Drawn(scene.render(all(b, s, floor, t), mesh.orbit(eye, turn), 640, 400), Both2(t +. window.seconds(f), turn))
+    } } })
+  }
+}
+type Both2 { Both2(Float, Float) }

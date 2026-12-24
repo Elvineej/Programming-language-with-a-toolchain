@@ -1,0 +1,12 @@
+// `elya/bytes` has a `write_file`, and so has the effect of `elya/files`; `elya/mesh` a `draw`, as
+// `elya/chance`'s effect: they go together (spec 2026-12-24-elya-operation-names).
+import elya/bytes / {IO}
+import elya/chance / {Chance}
+import elya/draw / {Draw}
+import elya/files / {Files}
+import elya/mesh / {Draw}
+
+pub fn main() / {IO} {
+  let t = bytes.to_base64(array.freeze(array.build(5, fn(i: Int) { 65 + i * i })))
+  io.println(t <> " " <> int.to_string(array.get(bytes.of_base64(t), 4)) <> " " <> int.to_string(mesh.triangles(mesh.cube())))
+}

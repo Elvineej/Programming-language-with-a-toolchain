@@ -19,6 +19,7 @@ __attribute__((import_module("elya"), import_name("input"))) double elya_host_in
 /* The page's graphics card (spec 2026-12-24-elya-shader). */
 __attribute__((import_module("elya"), import_name("card"))) int elya_host_card(void);
 __attribute__((import_module("elya"), import_name("shade"))) int elya_host_shade(const char *text, const int32_t *words, int n);
+__attribute__((import_module("elya"), import_name("array"))) int elya_host_array(int i, const void *xs, int n, int kind);
 __attribute__((import_module("elya"), import_name("list"))) void elya_host_list(const float *xs, int n, const int64_t *runs, int m);
 
 void elya_heap_init(void *base, size_t bytes);
@@ -95,16 +96,29 @@ void elya_window_word(int64_t i, int64_t x) {
         page_words[i] = x;
     }
 }
+static struct { const void *xs; int64_t n; } page_arrays[8];
+void elya_window_array(int64_t i, int64_t n, const void *xs) {
+    if (i >= 0 && i < 8) {
+        page_arrays[i].xs = xs;
+        page_arrays[i].n = n;
+    }
+}
 int64_t elya_window_shade(const char *text) {
     static int32_t words[PAGE_WORDS];
     int n = 0;
-    for (; text[n] && text[n] != '\n'; n++) {
+    for (; text[n] == 'f' || text[n] == 'i'; n++) {
         if (n >= PAGE_WORDS || (text[n] == 'i' && (page_words[n] > 2147483647 || page_words[n] < -2147483648LL))) {
             return 0;
         }
         words[n] = (int32_t)(uint32_t)(uint64_t)page_words[n];
     }
-    return elya_host_shade(text + n, words, n);
+    int m = 0;
+    for (; text[n + m] && text[n + m] != '\n'; m++) {
+        if (m >= 8 || !elya_host_array(m, page_arrays[m].xs, (int)page_arrays[m].n, text[n + m])) {
+            return 0;
+        }
+    }
+    return elya_host_shade(text + n + m, words, n);
 }
 
 extern unsigned char __heap_base[];

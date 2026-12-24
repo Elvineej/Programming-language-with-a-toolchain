@@ -47,7 +47,7 @@ fn usage() -> String {
     "  elya check <file.elya>                Check a program without building it.\n" <>
     "  elya <pass> --dump <file.elya>        A pass's dump: parse, resolve, check, exhaust,\n" <>
     "                                        affine, core (--dump-full: parse to exhaust).\n" <>
-    "  elya notebook <file.md> [--run] [--port <n>]\n" <>
+    "  elya notebook <file.md> [--run] [--port <n>] [--to <file.ipynb>]\n  elya notebook --jupyter\n" <>
     "                                        Text and code that runs, in the browser\n" <>
     "                                        (--run: run every cell and save, no browser).\n" <>
     "  elya --version                        Print the version, copyright and license.\n" <>
@@ -590,8 +590,12 @@ pub fn main() / {IO} {
 // built once and kept beside the runtime, as the JIT's is. It is given this
 // compiler, which builds what the cells make.
 fn notebook() -> Int {
+  if io.arg_count() >= 2 && io.arg(1) == "--jupyter" { into_jupyter(flag_value(2, "--std", default_std())) } else {
   if io.arg_count() < 2 || starts_flag(io.arg(1)) || !notebook_flags(2) {
-    io.eprintln("usage: elya notebook <file.md> [--run] [--port <n>]")
+    io.eprintln("usage: elya notebook <file.md> [--run] [--port <n>] [--to <file.ipynb>], or elya notebook --jupyter")
+    2
+  } else { if ends_with(io.arg(1), ".ipynb") && flag_value(2, "--to", "") == "" {
+    io.eprintln("elya: `elya notebook` keeps its pages as Markdown: make one with `elya notebook " <> io.arg(1) <> " --to " <> stem_of(io.arg(1), 6) <> ".md`, or open this one in Jupyter (`elya notebook --jupyter`)")
     2
   } else {
     let runtime = flag_value(2, "--runtime", default_runtime())
@@ -611,16 +615,29 @@ fn notebook() -> Int {
     }
     if status != 0 { status } else {
       let made = if io.file_exists(own) { own } else { kept }
-      let s = io.run(made <> "\n" <> io.arg(1) <> "\n" <> io.exe_path() <> "\n" <> std <> "\n" <> runtime <> "\n" <> (if has_flag(2, "--run") { "run" } else { flag_value(2, "--port", "serve") }))
+      let s = io.run(made <> "\n" <> io.arg(1) <> "\n" <> io.exe_path() <> "\n" <> std <> "\n" <> runtime <> "\n" <> (if flag_value(2, "--to", "") != "" { "to:" <> flag_value(2, "--to", "") } else { if has_flag(2, "--run") { "run" } else { flag_value(2, "--port", "serve") } }))
       if io.file_exists(own) { io.remove_file(own) } else { Unit }
       s
     }
+  } } }
+}
+fn ends_with(s: String, e: String) -> Bool { let n = string.length(s) - string.length(e)  n >= 0 && string.slice(s, n, string.length(s)) == e }
+fn stem_of(s: String, n: Int) -> String { string.slice(s, 0, string.length(s) - n) }
+// The kernel is a Python program of the library's, which puts itself into Jupyter
+// (spec 2026-12-24-elya-jupyter).
+fn into_jupyter(std: String) -> Int {
+  let python = fn(name: String) { name <> "\n" <> std <> "/elya_kernel.py\ninstall\n" <> io.exe_path() }
+  let windows = io.os() == "windows"
+  let s = io.run(python(if windows { "python" } else { "python3" }))
+  if s != 127 && s != 9009 && s >= 0 { s } else {
+    let t = io.run(python(if windows { "py" } else { "python" }))
+    if t == 127 || t == 9009 || t < 0 { io.eprintln("elya: Jupyter needs Python, and there is none here: https://www.python.org")  1 } else { t }
   }
 }
 fn notebook_flags(i: Int) -> Bool {
   if i >= io.arg_count() { True } else {
     let a = io.arg(i)
-    if a == "--run" { notebook_flags(i + 1) } else { (a == "--port" || a == "--std" || a == "--runtime") && i + 1 < io.arg_count() && notebook_flags(i + 2) }
+    if a == "--run" { notebook_flags(i + 1) } else { (a == "--port" || a == "--to" || a == "--std" || a == "--runtime") && i + 1 < io.arg_count() && notebook_flags(i + 2) }
   }
 }
 // `run --record <trace> <file> [-- <args>...]` and `run --replay <trace>

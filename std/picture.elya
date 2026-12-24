@@ -1,0 +1,221 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/picture: a picture to put on things, to look at in a shader, or from a file
+// (spec 2026-12-24-elya-picture). It never changes, so many can hold it.
+
+import elya/bytes / {IO}
+import elya/draw / {Draw}
+import elya/fail
+import elya/math
+
+// Its width and height, and its points row after row from the top, each as `draw.as_int`
+// gives a colour; how far one can see through it, from 0 to 255, is above that.
+type Picture { Picture(Int, Int, Frozen(Int)) }
+
+pub fn build(w: Int, h: Int, f: fn(Int, Int) -> Colour) -> Picture {
+  fail.unless(w > 0 && h > 0, "picture.build: " <> int.to_string(w) <> " by " <> int.to_string(h))
+  Picture(w, h, array.freeze(array.build(w * h, fn(i: Int) { draw.as_int(f(i % w, i / w)) })))
+}
+pub fn of_image(i: Image) -> Picture { match i { Image(w, h, px, _) -> Picture(w, h, array.freeze(px)) } }
+pub fn width(p: Picture) -> Int { match p { Picture(w, _, _) -> w } }
+pub fn height(p: Picture) -> Int { match p { Picture(_, h, _) -> h } }
+
+pub fn colour(c: Int) -> Colour { let k = 1.0 /. 255.0  Rgb(float.of_int(int.and(int.shr(c, 16), 255)) *. k, float.of_int(int.and(int.shr(c, 8), 255)) *. k, float.of_int(int.and(c, 255)) *. k) }
+// A point of it; past its sides it starts again.
+pub fn at(p: Picture, x: Int, y: Int) -> Colour { match p { Picture(w, h, xs) -> colour(frozen.get(xs, round(y, h) * w + round(x, w))) } }
+fn round(x: Int, n: Int) -> Int { let m = x % n  if m < 0 { m + n } else { m } }
+// The colour at (u, v), both from 0 to 1 across it, v from the bottom up; between points, a
+// mixture of the four around.
+pub fn look(p: Picture, u: Float, v: Float) -> Colour {
+  match p { Picture(w, h, _) -> {
+    let x = (u -. math.floor(u)) *. float.of_int(w) -. 0.5
+    let y = (1.0 -. (v -. math.floor(v))) *. float.of_int(h) -. 0.5
+    let x0 = math.floor(x)
+    let y0 = math.floor(y)
+    let i = float.truncate(x0)
+    let j = float.truncate(y0)
+    draw.mix(draw.mix(at(p, i, j), at(p, i + 1, j), x -. x0), draw.mix(at(p, i, j + 1), at(p, i + 1, j + 1), x -. x0), y -. y0)
+  } }
+}
+
+// ---- From a file ----
+
+type PictureRead { PictureRead(Picture), NoPicture(String) }
+// A PNG file's; or why not.
+pub fn read(path: String) / {IO} -> PictureRead { if io.file_exists(path) { of_png(array.freeze(bytes.read_file(path))) } else { NoPicture("there is no file `" <> path <> "`") } }
+// The same, for one that must be there.
+pub fn file(path: String) / {IO} -> Picture { match read(path) { PictureRead(p) -> p  NoPicture(why) -> fail.stop("picture.file: " <> path <> ": " <> why) } }
+
+fn four(xs: Frozen(Int), i: Int) -> Int { ((frozen.get(xs, i) * 256 + frozen.get(xs, i + 1)) * 256 + frozen.get(xs, i + 2)) * 256 + frozen.get(xs, i + 3) }
+fn name(xs: Frozen(Int), i: Int) -> Int { four(xs, i) }
+type PngHead { PngHead(Int, Int, Int, Int, Int) }
+// Those of its parts that matter: its size, its colours if it has a list of them, how clear
+// each of these is, and the packed points.
+pub fn of_png(xs: Frozen(Int)) -> PictureRead {
+  let n = frozen.length(xs)
+  if n < 33 || four(xs, 0) != 2303741511 || four(xs, 4) != 218765834 { NoPicture("this is not a PNG file") } else {
+    let head = PngHead(four(xs, 16), four(xs, 20), frozen.get(xs, 24), frozen.get(xs, 25), frozen.get(xs, 28))
+    parts(xs, n, 33, head, array.freeze(array.new()), array.freeze(array.new()), array.new())
+  }
+}
+fn some(xs: Frozen(Int), i: Int, n: Int) -> Frozen(Int) { array.freeze(array.build(n, fn(k: Int) { frozen.get(xs, i + k) })) }
+fn more(out: Array(Int), xs: Frozen(Int), i: Int, end: Int) -> Array(Int) { if i == end { out } else { more(array.push(out, frozen.get(xs, i)), xs, i + 1, end) } }
+fn parts(xs: Frozen(Int), n: Int, i: Int, head: PngHead, colours: Frozen(Int), clear: Frozen(Int), got: Array(Int)) -> PictureRead {
+  if i + 12 > n { NoPicture("the file ends too soon") } else {
+    let size = four(xs, i)
+    let kind = name(xs, i + 4)
+    if i + 12 + size > n { NoPicture("the file ends too soon") } else {
+      if kind == 1229278788 { points(head, colours, clear, array.freeze(got)) } else {
+        if kind == 1229209940 { parts(xs, n, i + 12 + size, head, colours, clear, more(got, xs, i + 8, i + 8 + size)) } else {
+          if kind == 1347179589 { parts(xs, n, i + 12 + size, head, some(xs, i + 8, size), clear, got) } else {
+            if kind == 1951551059 { parts(xs, n, i + 12 + size, head, colours, some(xs, i + 8, size), got) } else { parts(xs, n, i + 12 + size, head, colours, clear, got) } } } }
+    }
+  }
+}
+fn points(head: PngHead, colours: Frozen(Int), clear: Frozen(Int), packed: Frozen(Int)) -> PictureRead {
+  match head { PngHead(w, h, bits, kind, laced) -> {
+    let each = if kind == 2 { 3 } else { if kind == 4 { 2 } else { if kind == 6 { 4 } else { 1 } } }
+    if w < 1 || h < 1 || w > 65536 || h > 65536 { NoPicture("its size is " <> int.to_string(w) <> " by " <> int.to_string(h)) } else {
+    if laced != 0 { NoPicture("it is interlaced, which is not read here") } else {
+    if !(kind == 0 || kind == 2 || kind == 3 || kind == 4 || kind == 6) || !(bits == 1 || bits == 2 || bits == 4 || bits == 8 || bits == 16) { NoPicture("it is of no kind that PNG has") } else {
+      let row = (w * each * bits + 7) / 8
+      let far = math.max(1, each * bits / 8)
+      match unpacked(packed) { Bad(why) -> NoPicture(why)  Plain(raw) -> if array.length(raw) < (row + 1) * h { NoPicture("the file has not all its points") } else {
+        let px = array.freeze(filtered(raw, row, far, h, 0))
+        let last = frozen.length(colours) / 3
+        // Part k of point i, as 0 to 255; of a list's, which one.
+        let part = fn(i: Int, k: Int) {
+          let at = i / w * (row + 1) + 1
+          let j = i % w * each + k
+          if bits == 8 { frozen.get(px, at + j) } else { if bits == 16 { frozen.get(px, at + 2 * j) } else {
+            let v = int.and(int.shr(frozen.get(px, at + j * bits / 8), 8 - bits - j * bits % 8), int.shl(1, bits) - 1)
+            if kind == 3 { v } else { v * 255 / (int.shl(1, bits) - 1) }
+          } }
+        }
+        if kind == 3 && last == 0 { NoPicture("its list of colours is missing") } else {
+          PictureRead(Picture(w, h, array.freeze(array.build(w * h, fn(i: Int) {
+            if kind == 3 { let c = math.min(part(i, 0), last - 1)  frozen.get(colours, 3 * c) * 65536 + frozen.get(colours, 3 * c + 1) * 256 + frozen.get(colours, 3 * c + 2) + (if c < frozen.length(clear) { (255 - frozen.get(clear, c)) * 16777216 } else { 0 }) } else {
+              if kind == 0 || kind == 4 { let g = part(i, 0)  g * 65793 + (if kind == 4 { (255 - part(i, 1)) * 16777216 } else { 0 }) } else {
+                (if kind == 6 { (255 - part(i, 3)) * 16777216 } else { 0 }) + part(i, 0) * 65536 + part(i, 1) * 256 + part(i, 2) } }
+          }))))
+        }
+      } }
+    } } }
+  } }
+}
+// Each row is kept as its difference from what is beside it and above it, in one of five ways.
+fn filtered(xs: Array(Int), row: Int, far: Int, h: Int, y: Int) -> Array(Int) {
+  if y == h { xs } else { let at = y * (row + 1)  let way = array.get(xs, at)  filtered(unfiltered(xs, way, at + 1, row, far, y == 0, 0), row, far, h, y + 1) }
+}
+fn unfiltered(xs: Array(Int), way: Int, at: Int, row: Int, far: Int, top: Bool, i: Int) -> Array(Int) {
+  if i == row || way == 0 { xs } else {
+    let a = if i < far { 0 } else { array.get(xs, at + i - far) }
+    let b = if top { 0 } else { array.get(xs, at + i - row - 1) }
+    let c = if top || i < far { 0 } else { array.get(xs, at + i - row - 1 - far) }
+    let v = array.get(xs, at + i)
+    unfiltered(array.set(xs, at + i, int.and(v + (if way == 1 { a } else { if way == 2 { b } else { if way == 3 { (a + b) / 2 } else { nearest(a, b, c) } } }), 255)), way, at, row, far, top, i + 1)
+  }
+}
+fn nearest(a: Int, b: Int, c: Int) -> Int {
+  let p = a + b - c
+  let x = math.abs(p - a)
+  let y = math.abs(p - b)
+  let z = math.abs(p - c)
+  if x <= y && x <= z { a } else { if y <= z { b } else { c } }
+}
+
+// ---- Deflate ----
+
+type Unpacked { Plain(Array(Int)), Bad(String) }
+// Where in the bits it is, and what came out.
+type PngGoing { PngGoing(Int, Array(Int)), Wrong(String) }
+fn bad() -> String { "its packed points are damaged" }
+fn unpacked(xs: Frozen(Int)) -> Unpacked { if frozen.length(xs) < 6 { Bad(bad()) } else { match blocks(xs, 16, array.new()) { PngGoing(_, out) -> Plain(out)  Wrong(why) -> Bad(why) } } }
+fn bit(xs: Frozen(Int), at: Int) -> Int { let i = int.shr(at, 3)  if i < frozen.length(xs) { int.and(int.shr(frozen.get(xs, i), int.and(at, 7)), 1) } else { 0 } }
+fn number(xs: Frozen(Int), at: Int, n: Int) -> Int { if n == 0 { 0 } else { bit(xs, at) + 2 * number(xs, at + 1, n - 1) } }
+fn blocks(xs: Frozen(Int), at: Int, out: Array(Int)) -> PngGoing {
+  if at > 8 * frozen.length(xs) { Wrong(bad()) } else {
+    let last = bit(xs, at) == 1
+    let kind = number(xs, at + 1, 2)
+    let done = if kind == 0 { stored(xs, int.shr(at + 10, 3), out) } else {
+      if kind == 1 { coded(xs, at + 3, code(array.freeze(array.build(288, fn(i: Int) { if i < 144 { 8 } else { if i < 256 { 9 } else { if i < 280 { 7 } else { 8 } } } })), 0, 288), code(array.freeze(array.build(30, fn(i: Int) { 5 })), 0, 30), out) } else {
+        if kind == 2 { own_codes(xs, at + 3, out) } else { Wrong(bad()) } } }
+    match done { Wrong(why) -> Wrong(why)  PngGoing(next, got) -> if last { PngGoing(next, got) } else { blocks(xs, next, got) } }
+  }
+}
+fn stored(xs: Frozen(Int), i: Int, out: Array(Int)) -> PngGoing {
+  if i + 4 > frozen.length(xs) { Wrong(bad()) } else {
+    let n = frozen.get(xs, i) + 256 * frozen.get(xs, i + 1)
+    if i + 4 + n > frozen.length(xs) { Wrong(bad()) } else { PngGoing(8 * (i + 4 + n), more(out, xs, i + 4, i + 4 + n)) }
+  }
+}
+// A code: how many are of each length, and what they stand for, the shortest first.
+type Code { Code(Frozen(Int), Frozen(Int)) }
+fn code(lengths: Frozen(Int), from: Int, n: Int) -> Code {
+  let counts = array.freeze(counted(lengths, from, n, 0, array.build(16, fn(i: Int) { 0 })))
+  Code(counts, array.freeze(listed(lengths, from, n, 1, 0, array.new())))
+}
+fn counted(ls: Frozen(Int), from: Int, n: Int, i: Int, cs: Array(Int)) -> Array(Int) { if i == n { cs } else { counted(ls, from, n, i + 1, array.update(cs, frozen.get(ls, from + i), fn(c: Int) { c + 1 })) } }
+fn listed(ls: Frozen(Int), from: Int, n: Int, k: Int, i: Int, out: Array(Int)) -> Array(Int) {
+  if k == 16 { out } else { if i == n { listed(ls, from, n, k + 1, 0, out) } else { listed(ls, from, n, k, i + 1, if frozen.get(ls, from + i) == k { array.push(out, i) } else { out }) } }
+}
+// What the bits at `at` stand for, and after how many bits: in one number, or -1.
+fn next(xs: Frozen(Int), at: Int, c: Code, k: Int, v: Int, first: Int, index: Int) -> Int {
+  match c { Code(counts, values) -> if k == 16 { -1 } else {
+    let w = v + bit(xs, at + k - 1)
+    let n = frozen.get(counts, k)
+    if w - n < first { frozen.get(values, index + w - first) * 16 + k } else { next(xs, at, c, k + 1, 2 * w, 2 * (first + n), index + n) }
+  } }
+}
+fn symbol(xs: Frozen(Int), at: Int, c: Code) -> Int { next(xs, at, c, 1, 0, 0, 0) }
+fn length_bits(s: Int) -> Int { if s < 265 || s == 285 { 0 } else { (s - 261) / 4 } }
+fn length_from(s: Int) -> Int { if s < 265 { s - 254 } else { if s == 285 { 258 } else { let e = (s - 261) / 4  int.shl(4 + (s - 261) % 4, e) + 3 } } }
+fn far_bits(s: Int) -> Int { if s < 4 { 0 } else { s / 2 - 1 } }
+fn far_from(s: Int) -> Int { if s < 4 { s + 1 } else { int.shl(2 + s % 2, s / 2 - 1) + 1 } }
+fn coded(xs: Frozen(Int), at: Int, c: Code, d: Code, out: Array(Int)) -> PngGoing {
+  let r = symbol(xs, at, c)
+  let s = r / 16
+  let p = at + r % 16
+  if r < 0 || p > 8 * frozen.length(xs) { Wrong(bad()) } else {
+    if s < 256 { coded(xs, p, c, d, array.push(out, s)) } else { if s == 256 { PngGoing(p, out) } else { if s > 285 { Wrong(bad()) } else {
+      let n = length_from(s) + number(xs, p, length_bits(s))
+      let p = p + length_bits(s)
+      let q = symbol(xs, p, d)
+      let t = q / 16
+      if q < 0 || t > 29 { Wrong(bad()) } else {
+        let p = p + q % 16
+        let far = far_from(t) + number(xs, p, far_bits(t))
+        if far > array.length(out) { Wrong(bad()) } else { coded(xs, p + far_bits(t), c, d, again(out, far, n)) }
+      }
+    } } }
+  }
+}
+fn again(out: Array(Int), far: Int, n: Int) -> Array(Int) { if n == 0 { out } else { let v = array.get(out, array.length(out) - far)  again(array.push(out, v), far, n - 1) } }
+fn own_codes(xs: Frozen(Int), at: Int, out: Array(Int)) -> PngGoing {
+  let n = number(xs, at, 5) + 257
+  let m = number(xs, at + 5, 5) + 1
+  let k = number(xs, at + 10, 4) + 4
+  let ls = array.freeze(each_length(xs, at + 14, k, 0, array.build(19, fn(i: Int) { 0 })))
+  match lengths(xs, at + 14 + 3 * k, code(ls, 0, 19), n + m, array.new()) {
+    Wrong(why) -> Wrong(why)
+    PngGoing(p, all) -> { let all = array.freeze(all)  coded(xs, p, code(all, 0, n), code(all, n, m), out) }
+  }
+}
+fn each_length(xs: Frozen(Int), at: Int, k: Int, i: Int, ls: Array(Int)) -> Array(Int) { if i == k { ls } else { each_length(xs, at + 3, k, i + 1, array.set(ls, place(i), number(xs, at, 3))) } }
+// 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15
+fn place(i: Int) -> Int { if i < 3 { 16 + i } else { if i == 3 { 0 } else { if i % 2 == 0 { 6 + i / 2 } else { 9 - i / 2 } } } }
+fn lengths(xs: Frozen(Int), at: Int, c: Code, n: Int, out: Array(Int)) -> PngGoing {
+  let have = array.length(out)
+  if have == n { PngGoing(at, out) } else {
+    let r = symbol(xs, at, c)
+    let s = r / 16
+    let p = at + r % 16
+    if r < 0 || have > n || p > 8 * frozen.length(xs) { Wrong(bad()) } else {
+      if s < 16 { lengths(xs, p, c, n, array.push(out, s)) } else {
+        if s == 16 { if have == 0 { Wrong(bad()) } else { let v = array.get(out, have - 1)  lengths(xs, p + 2, c, n, same(out, v, 3 + number(xs, p, 2))) } } else {
+          if s == 17 { lengths(xs, p + 3, c, n, same(out, 0, 3 + number(xs, p, 3))) } else { lengths(xs, p + 7, c, n, same(out, 0, 11 + number(xs, p, 7))) } }
+      }
+    }
+  }
+}
+fn same(out: Array(Int), v: Int, n: Int) -> Array(Int) { if n == 0 { out } else { same(array.push(out, v), v, n - 1) } }

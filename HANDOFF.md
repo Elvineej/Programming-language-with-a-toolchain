@@ -38,7 +38,11 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
 - **After the first roadmap (the maintainer, 2026-12-24: "Finish to build those aswell")**: tensors with sizes in their types
   (`std/shaped.elya`), pieces of arrays (`std/piece.elya`), arrays of records as their numbers and `Columns`
   (`selfhost/layout.elya`, right after `prepared`; a new array builtin must be handled there), specs 2026-12-24 -shaped, -piece, -layouts. Then `float.gradient` (reverse mode, `derive.elya` and the runtime's
-  tape), `elya/algebra`, `elya/stiff`, tensors of 32 bits (specs -gradients, -algebra, -stiff, -tensor-singles).
+  tape), `elya/algebra`, `elya/stiff`, tensors of 32 bits (specs -gradients, -algebra, -stiff, -tensor-singles). Then pictures on things,
+  faint things and arrays in shaders (-covers, `std/picture.elya`), `std/skeleton.elya`, joints and solids for `std/physics.elya` with
+  `std/hull.elya` (-joints), and Jupyter (-jupyter: `std/elya_kernel.py` runs cells by `elya notebook --run`). A new library module goes into
+  `tests/cli/library.sh`, which finds names taken twice (-operation-names). The table of gaps the
+  maintainer asked for is done; next is v0.2.0's release and what testers find.
 - **Rank-N** (spec 2026-12-23-elya-rank-n): `f: forall a. fn(a) -> a`, by copies (`selfhost/rank.elya`).
 - **GADTs** (spec 2026-12-24-elya-gadts): `Num(Int) -> Expr(Int)`; an arm binds rigid variables until
   it ends (check.elya, `gd_*`), exhaustiveness reads types.

@@ -1,0 +1,31 @@
+// Joints inside a shape, and the solid around some points (specs 2026-12-24-elya-skeleton
+// and -joints).
+import elya/draw / {Draw}
+import elya/geometry
+import elya/hull
+import elya/math
+import elya/mesh / {Draw}
+import elya/skeleton
+
+fn n(x: Float) -> String { float.to_string(float.of_int(float.round(x *. 1000.0)) /. 1000.0) }
+fn v(p: Vec3) -> String { match p { Vec3(x, y, z) -> n(x) <> " " <> n(y) <> " " <> n(z) } }
+fn quarter() -> Quat { geometry.turn(Vec3(0.0, 0.0, 1.0), 1.5707963267948966) }
+fn off(borrow a: Array(Float), borrow b: Array(Float), i: Int, m: Float) -> Float { if i == array.length(a) { m } else { let d = math.fabs(array.get(a, i) -. array.get(b, i))  off(a, b, i + 1, if d >. m { d } else { m }) } }
+
+pub fn main() / {IO} {
+  // An arm along x: the shoulder at 0, the elbow at 1, the hand at 2.
+  let b = skeleton.bones(Joint("shoulder", "", Vec3(0.0, 0.0, 0.0), Joint("elbow", "shoulder", Vec3(1.0, 0.0, 0.0), Joint("hand", "elbow", Vec3(2.0, 0.0, 0.0), JointsEnd))))
+  let p = skeleton.pose(b, Vec3(0.0, 0.0, 5.0), Bent("shoulder", quarter(), Bent("elbow", quarter(), TurnsEnd)))
+  let at = fn(name: String, p: Pose) { geometry.move_point(skeleton.place(b, p, name), Vec3(0.0, 0.0, 0.0)) }
+  io.println("elbow " <> v(at("elbow", p)) <> ", hand " <> v(at("hand", p)))
+  io.println("half way: elbow " <> v(at("elbow", skeleton.mix(skeleton.pose(b, Vec3(0.0, 0.0, 0.0), TurnsEnd), p, 0.5))))
+  let person = skeleton.person()
+  let body = skeleton.person_body(person)
+  let s = skeleton.skin(person, skeleton.person_body(person))
+  match body { Mesh(ps, _, _) -> match skeleton.posed(s, skeleton.pose(person, Vec3(0.0, 0.0, 0.0), TurnsEnd)) { Mesh(qs, _, _) -> io.println("standing, the same shape: " <> n(off(ps, qs, 0, 0.0)) <> ", " <> int.to_string(skeleton.count(person)) <> " joints") } }
+  // A box of 2 by 3 by 4 with points inside it, and one with a corner cut off.
+  let h = hull.of(array.freeze(array.build(12, fn(i: Int) { let s = fn(k: Int, h: Float) { if int.and(i, k) == 0 { h } else { 0.0 } }  if i > 7 { Vec3(0.5 +. 0.1 *. float.of_int(i), 1.0, 1.0) } else { Vec3(s(1, 2.0), s(2, 3.0), s(4, 4.0)) } })))
+  match hull.weight(h) { Weight(size, middle, _, _) -> io.println("a box: " <> int.to_string(frozen.length(hull.corners(h))) <> " corners, " <> int.to_string(frozen.length(hull.sides(h))) <> " sides, " <> n(size) <> ", middle " <> v(middle)) }
+  let t = hull.of(array.freeze(array.build(4, fn(i: Int) { if i == 0 { Vec3(0.0, 0.0, 0.0) } else { if i == 1 { Vec3(1.0, 0.0, 0.0) } else { if i == 2 { Vec3(0.0, 1.0, 0.0) } else { Vec3(0.0, 0.0, 1.0) } } } })))
+  match hull.weight(t) { Weight(size, middle, _, _) -> io.println("a corner: " <> n(size *. 6.0) <> " sixths, middle " <> v(middle) <> ", drawn with " <> int.to_string(mesh.triangles(mesh.of_hull(t))) <> " triangles") }
+}

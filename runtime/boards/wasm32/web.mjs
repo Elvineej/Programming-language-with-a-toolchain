@@ -39,7 +39,7 @@ function card(w, h) {
     gl = canvas.getContext("webgl2", { antialias: false, alpha: false, preserveDrawingBuffer: true });
   } catch {}
   if (!gl) return null;
-  const head = "#version 300 es\nprecision highp float;\nprecision highp int;\n";
+  const head = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp isampler2D;\n";
   const made = (vertex, fragment) => {
     const p = gl.createProgram();
     for (const [kind, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
@@ -56,10 +56,11 @@ function card(w, h) {
     return p;
   };
   const shaders = new Map();
+  const kept = [];
   let shapes, corners;
   return {
     canvas,
-    shade(text, words) {
+    shade(text, words, arrays) {
       let p = shaders.get(text);
       if (!p) shaders.set(text, p = made("void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }", text));
       gl.viewport(0, 0, w, h);
@@ -68,6 +69,19 @@ function card(w, h) {
       gl.useProgram(p);
       if (words.length) gl.uniform1iv(gl.getUniformLocation(p, "u"), words);
       gl.uniform2f(gl.getUniformLocation(p, "size"), w, h);
+      // Each array is a picture of whole numbers, 2,048 in a row; one that is the same as before is there still.
+      arrays.forEach((a, i) => {
+        gl.activeTexture(gl.TEXTURE0 + i);
+        kept[i] ||= gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, kept[i]);
+        if (a.data) {
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32I, 2048, a.data.length / 2048, 0, gl.RED_INTEGER, gl.INT, a.data);
+        }
+        gl.uniform1i(gl.getUniformLocation(p, "a" + i), i);
+        gl.uniform1i(gl.getUniformLocation(p, "a" + i + "n"), a.n);
+      });
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
     // As `elya_window_list` of runtime/opengl.c.
@@ -148,7 +162,7 @@ function windowOn(canvas, title, w, h, next, carded) {
     next([input.x, input.y, input.buttons, keys, own ? 1 : 0]);
   };
   return {
-    shade(text, words) { by((c) => c.shade(text, words)); },
+    shade(text, words, arrays) { by((c) => c.shade(text, words, arrays)); },
     list(xs, runs) { by((c) => c.list(xs, runs)); },
     shown(pixels) { context.putImageData(new ImageData(new Uint8ClampedArray(pixels), w, h), 0, 0); },
     // The next frame when the screen is ready for it.
@@ -159,10 +173,11 @@ function windowOn(canvas, title, w, h, next, carded) {
 // Runs `bytes`, giving output to `out(stream, text)`; gives the status, or, for
 // a program that goes on, a function that does a frame and gives the same.
 // `page` has `open(title, w, h)`, `show(pixels)` and, for the graphics card,
-// `shade(text, words)` and `list(corners, runs)`; `cards` is whether it may have one.
+// `shade(text, words, arrays)` and `list(corners, runs)`; `cards` is whether it may have one.
 async function start(bytes, out, page, cards) {
   let memory, input = [0, 0, 0, 0, cards ? 1 : 0];
   const words = (p) => { const from = new Uint8Array(memory.buffer, p); return new TextDecoder().decode(from.slice(0, from.indexOf(0))); };
+  const arrays = [], before = [];
   const decoders = { 1: new TextDecoder(), 2: new TextDecoder() };
   const imports = { elya: {
     write(stream, p, n) {
@@ -182,9 +197,27 @@ async function start(bytes, out, page, cards) {
     },
     input(k) { return input[k]; },
     card() { return input[4]; },
+    // An array a shader reads: doubles (`D`) as floats, floats (`S`), whole numbers (`I`).
+    array(i, p, n, kind) {
+      const rows = Math.max(1, Math.ceil(n / 2048)), k = String.fromCharCode(kind);
+      if (!input[4] || rows > 2048) return 0;
+      const raw = new Uint32Array(memory.buffer, p, k === "S" ? n : 2 * n);
+      let mark = kind;
+      for (let j = 0; j < raw.length; j++) mark = Math.imul(mark ^ raw[j], 0x01000193) ^ mark >>> 13;
+      arrays.length = i;
+      if (before[i] && before[i].n === n && before[i].mark === mark) { arrays.push({ n }); return 1; }
+      const data = new Int32Array(rows * 2048);
+      if (k === "D") new Float32Array(data.buffer).set(new Float64Array(memory.buffer, p, n));
+      else if (k === "S") data.set(new Int32Array(memory.buffer, p, n));
+      else for (let j = 0; j < n; j++) { data[j] = raw[2 * j]; if (raw[2 * j + 1] !== (data[j] < 0 ? 0xffffffff : 0)) return 0; }
+      before[i] = { n, mark };
+      arrays.push({ n, data });
+      return 1;
+    },
     shade(text, p, n) {
       if (!input[4]) return 0;
-      page.shade(words(text), new Int32Array(memory.buffer, p, n).slice());
+      const t = words(text);
+      page.shade(t, new Int32Array(memory.buffer, p, n).slice(), /isampler2D a0;/.test(t) ? arrays.splice(0) : []);
       return 1;
     },
     list(p, n, r, m) { page.list(new Float32Array(memory.buffer, p, n).slice(), Array.from(new BigInt64Array(memory.buffer, r, m), Number)); },
@@ -225,7 +258,7 @@ export async function run(module, options = {}) {
       start(bytes, (s, t) => (s === 2 ? stderr : stdout)(t), {
         open(title, width, height) { w = windowOn(options.canvas, title, width, height, (input) => go(frame(input)), options.card !== false); },
         show(pixels) { w.shown(pixels); },
-        shade(text, words) { w.shade(text, words); },
+        shade(text, words, arrays) { w.shade(text, words, arrays); },
         list(xs, runs) { w.list(xs, runs); },
       }, options.card !== false && cards()).then(go);
     });
@@ -238,7 +271,7 @@ export async function run(module, options = {}) {
       if (d.kind === "out") (d.stream === 2 ? stderr : stdout)(d.text);
       else if (d.kind === "open") shown = windowOn(options.canvas, d.title, d.w, d.h, (input) => w.postMessage({ input }), options.card !== false);
       else if (d.kind === "show") shown.shown(d.pixels);
-      else if (d.kind === "shade") shown.shade(d.text, d.words);
+      else if (d.kind === "shade") shown.shade(d.text, d.words, d.arrays);
       else if (d.kind === "list") shown.list(d.xs, d.runs);
       else if (d.kind === "again") shown.again();
       else { w.terminate(); resolve(d.code); }
@@ -258,7 +291,7 @@ if (isWorker) {
     go(await start(m.data.bytes, (stream, text) => { if (text) self.postMessage({ kind: "out", stream, text }); }, {
       open(title, w, h) { self.postMessage({ kind: "open", title, w, h }); },
       show(pixels) { self.postMessage({ kind: "show", pixels }, [pixels]); },
-      shade(text, words) { self.postMessage({ kind: "shade", text, words }); },
+      shade(text, words, arrays) { self.postMessage({ kind: "shade", text, words, arrays }); },
       list(xs, runs) { self.postMessage({ kind: "list", xs, runs }, [xs.buffer]); },
     }, m.data.cards));
   };

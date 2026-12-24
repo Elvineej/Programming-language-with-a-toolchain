@@ -51,4 +51,12 @@ printf '```elya\nio.println("first")\n```\n\n```elya\nlet n = 0\n1 / n\n```\n' >
 "$ELYA" notebook stops.md --run; echo "status $?"
 cat stops.md
 "$ELYA" notebook; echo "status $?"
+# Jupyter's files, there and back.
+"$ELYA" notebook n.md --to j.ipynb; echo "status $?"
+grep -o '"nbformat": 4' j.ipynb
+"$ELYA" notebook j.ipynb --to back.md; echo "status $?"
+sed 's/back-/n-/' back.md | cmp - n.md && echo the same page
+for p in n-*.png; do cmp "$p" "back-${p#n-}" && echo the same picture; done
+"$ELYA" notebook j.ipynb; echo "status $?"
+"$ELYA" notebook n.md --to n.txt; echo "status $?"
 ls

@@ -36,12 +36,20 @@ ground. Move the mouse to look around.
 
 - **What it may use**: numbers, `Bool`, types made of those, `match`, `if`, functions that call themselves last, `elya/math`,
   `elya/geometry` and your own functions like that. The build says so when something else is in it.
-- **What it reads from around it**, such as `t` above, a `Vec3` or a camera, is given to the card anew for each frame. An array is
-  not read yet.
+- **What it reads from around it**, such as `t` above, a `Vec3` or a camera, is given to the card anew for each frame. An array
+  (a `Frozen`, up to eight of them) and a [picture](drawing.md#pictures-on-things) are kept on the card until they change.
 - **On the card a `Float` has 32 bits** and so has an `Int`, so the last digits differ from Elya's own. Where an `Int`
   grows past that, or the function divides by zero, or a loop takes more than two million turns, the point is magenta.
 - **Without a card** for it (it wants OpenGL 3.3, or WebGL 2 on a page), or with `ELYA_GPU=0`, every core of the computer works
   the picture out instead: the same, but slower. `ELYA_KERNEL_STATS=1` says which it is.
+
+A picture under the shader, bent by waves:
+
+```elya
+fn waves(p: Picture, t: Float) -> Shader {
+  shader.of(fn(x: Float, y: Float) { picture.look(p, 0.5 +. 0.3 *. x +. 0.02 *. math.sin(9.0 *. y +. t), 0.5 -. 0.5 *. y) })
+}
+```
 
 For a page, build with `--target wasm32` ([WebAssembly](webassembly.md)): the same program then draws by WebGL.
 

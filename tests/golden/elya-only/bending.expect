@@ -1,0 +1,6 @@
+status 0 stdout 230 diagnostics 0
+elbow 0.0 1.0 5.0, hand -1.0 1.0 5.0
+half way: elbow 0.707 0.707 2.5
+standing, the same shape: 0.0, 22 joints
+a box: 8 corners, 6 sides, 24.0, middle 1.0 1.5 2.0
+a corner: 1.0 sixths, middle 0.25 0.25 0.25, drawn with 4 triangles

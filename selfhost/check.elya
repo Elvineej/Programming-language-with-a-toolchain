@@ -3368,12 +3368,13 @@ fn array_build(s: St, args: List(Sp(Expr)), cs: Int, ce: Int, start: Int, end: I
     match call_with(record(s1, cs, ce, want), want, args, start, end, env, amb) { R(t, s3) -> R(match t { TErr -> TErr  _ -> xs }, s3) }
   } }
 }
-// `gpu.shader(f, k)` gives `k` the shader `f` makes, as a text, and the numbers it reads
-// from around it (spec 2026-12-24-elya-shader).
+// `gpu.shader(f, k)` gives `k` the shader `f` makes, as a text, and the numbers and
+// the arrays it reads from around it (spec 2026-12-24-elya-shader).
 fn gpu_shader(s: St, args: List(Sp(Expr)), cs: Int, ce: Int, start: Int, end: Int, env: List(Entry), amb: Int) -> R(Ty) {
   match fresh(s) { R(a, s0) -> match fresh(s0) { R(b, s1) -> {
     let made = TFn(Cons(TB(1), Cons(TB(1), Nil)), pure_row(), a)
-    let want = TFn(Cons(made, Cons(TFn(Cons(TB(3), Cons(TCon("Frozen", Cons(TB(0), Nil)), Nil)), pure_row(), b), Nil)), pure_row(), b)
+    let words = TCon("Frozen", Cons(TB(0), Nil))
+    let want = TFn(Cons(made, Cons(TFn(Cons(TB(3), Cons(words, Cons(TCon("Frozen", Cons(words, Nil)), Nil))), pure_row(), b), Nil)), pure_row(), b)
     match call_with(record(s1, cs, ce, want), want, args, start, end, env, amb) { R(t, s3) -> R(match t { TErr -> TErr  _ -> b }, s3) }
   } } }
 }
@@ -5905,7 +5906,8 @@ fn rec_at(rs: List(Rec), a: Int, b: Int) -> Ty {
 fn has_inst(is: List(String), n: String) -> Bool {
   match is { Nil -> False  Cons(i, rest) -> i == n || (string.length(i) > string.length(n) && string.slice(i, string.length(i) - string.length(n) - 1, string.length(i)) == "." <> n) || has_inst(rest, n) }
 }
-type CC { CC(List(CT), List(String), List(Rec), List(Sp(Decl))) }
+// The classes, the instances, the types, the markers, every declaration.
+type CC { CC(List(CT), List(String), List(Rec), List(Sp(Decl)), List(Sp(Decl))) }
 // `m.where$sum$` of `m.sum`: a marker is in its function's module.
 fn where_mark(n: String) -> String {
   let b = mu_base(n, 0, 0)
@@ -5913,9 +5915,9 @@ fn where_mark(n: String) -> String {
 }
 fn cc_use(c: CC, s: St, n: String, a: Int, b: Int) -> St {
   match c {
-    CC(cts, is, rs, ds) -> {
+    CC(cts, is, rs, marked, ds) -> {
       let t = ct_find(cts, n)
-      if t == "" { where_check(ds, is, rs, s, n, a, b, wheres_of(ds, where_mark(n), False)) } else {
+      if t == "" { where_check(ds, is, rs, s, n, a, b, wheres_of(marked, where_mark(n), False)) } else {
         let parts = ct_parts(t, 0, 0, Nil)
         let w = ct_nth(parts, 2)
         let wt = match rec_at(rs, a, b) {
@@ -6045,6 +6047,11 @@ fn resolve_keep(s: St, rs: List(Rec), acc: List(Rec)) -> KeptRecs {
 // Only when inference found no error, and the program has a class.
 // C8: each instance (its marker `inst$C$H$`) of a class with a superclass
 // (`super$C$S`) needs an instance of the superclass for the same type.
+// The markers alone, which are few: they are looked through for each use.
+fn markers(ds: List(Sp(Decl)), acc: List(Sp(Decl))) -> List(Sp(Decl)) {
+  match ds { Nil -> rev(acc)  Cons(Sp(DFn(p, n, ps, w, t, b), x, y), rest) -> markers(rest, if has_dollar(n, 0) { Cons(Sp(DFn(p, n, ps, w, t, b), x, y), acc) } else { acc })  Cons(_, rest) -> markers(rest, acc) }
+}
+fn has_dollar(n: String, i: Int) -> Bool { i < string.length(n) && (string.byte_at(n, i) == 36 || has_dollar(n, i + 1)) }
 fn super_check(ds: List(Sp(Decl)), all: List(Sp(Decl)), is: List(String), s: St) -> St {
   match ds {
     Nil -> s
@@ -6068,7 +6075,7 @@ fn class_check(m: Module, s: St) -> St {
       match s {
         St(sub, lv, cur, ds0, rs, cx, rw, gx, eq, hx) -> if any_error(ds0) || class_none(cts) { St(sub, lv, cur, ds0, rs, cx, rw, gx, eq, hx) } else {
           match resolve_keep(St(sub, lv, cur, Nil, Nil, cx, rw, gx, eq, hx), last_per_span(sort_by(rs, rec_le), 0 - 1, 0 - 1, Nil), Nil) {
-            KeptRecs(recs, St(sub2, lv2, cur2, _, _, cx2, rw2, gx2, eq2, hx2)) -> super_check(ds, ds, inst_names(ds, Nil), cc_decls(CC(cts, inst_names(ds, Nil), recs, ds), St(sub2, lv2, cur2, ds0, rs, cx2, rw2, gx2, eq2, hx2), ds))
+            KeptRecs(recs, St(sub2, lv2, cur2, _, _, cx2, rw2, gx2, eq2, hx2)) -> { let marked = markers(ds, Nil)  super_check(ds, marked, inst_names(marked, Nil), cc_decls(CC(cts, inst_names(marked, Nil), recs, marked, ds), St(sub2, lv2, cur2, ds0, rs, cx2, rw2, gx2, eq2, hx2), ds)) }
           }
         }
       }
@@ -7208,11 +7215,13 @@ fn gd_flat(m: List(Pair)) -> List(Ty) { match m { Nil -> Nil  Cons(Pair(v, t), r
 fn gd_again(s: St, env: List(Entry)) -> St {
   if !gd_on(env) { s } else { match s { St(sub, lv, cur, ds, rs, cx, rw, gx, eq, hx) -> {
     let us = gd_uses(rs, Nil)
-    gd_rounds(St(sub, lv, cur, ds, rs, cx, rw, gx, eq, hx), us, len(us))
+    let s2 = gd_rounds(St(sub, lv, cur, ds, rs, cx, rw, gx, eq, hx), us, len(us))
+    // The next group's look ends here.
+    record(s2, 0 - 1, 0 - 1, TCon("$seen", Nil))
   } } }
 }
 fn gd_uses(rs: List(Rec), acc: List(Ty)) -> List(Ty) {
-  match rs { Nil -> acc  Cons(Rec(a, _, t), rest) -> gd_uses(rest, if a == 0 - 1 { match t { TCon("$used", _) -> Cons(t, acc)  _ -> acc } } else { acc }) }
+  match rs { Nil -> acc  Cons(Rec(_, _, TCon("$seen", _)), _) -> acc  Cons(Rec(a, _, t), rest) -> gd_uses(rest, if a == 0 - 1 { match t { TCon("$used", _) -> Cons(t, acc)  _ -> acc } } else { acc }) }
 }
 fn gd_rounds(s: St, us: List(Ty), k: Int) -> St { if k <= 0 { s } else { gd_rounds(gd_round(s, us), us, k - 1) } }
 fn gd_round(s: St, us: List(Ty)) -> St {

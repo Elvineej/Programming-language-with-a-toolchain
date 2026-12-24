@@ -31,6 +31,33 @@ instance Shown(Pair) { fn shown(x) { match x { Pair(a, b) -> Says(int.to_string(
 hidden state from a cell you have since changed. The other side of it: a cell that takes a minute takes it again each
 time. Keep what it made in a file (`elya/bytes`), or run it on its own first.
 
+## Jupyter
+
+Elya is also a language of [Jupyter](https://jupyter.org). With Python and Jupyter there (`pip install jupyterlab`), once:
+
+```
+elya notebook --jupyter
+```
+
+![A page in JupyterLab](jupyter.png)
+
+Then `jupyter lab` has Elya for new notebooks. It works as above: a cell knows the names of those run before it, what it ends with is
+shown, pictures too, Tab completes, Shift+Tab tells about a function, and the square stops what runs too long.
+
+- Each cell is run with those before it, as one program, and only what the new one gives is shown. So what an earlier cell does to a file or
+  a computer elsewhere it does again.
+- A cell that you change and run again takes its old place. One that declares a name anew, `fn area` say, replaces the cell
+  that had it.
+
+A page goes from one form to the other, with what it gave:
+
+```
+elya notebook first.md --to first.ipynb
+elya notebook first.ipynb --to first.md
+```
+
+## Without a page
+
 `elya notebook first.md --run` runs every cell and saves the file, with no page, and its status is 1 when a cell is
 wrong. `--port 8000` serves it there without opening a browser. The page is for this computer only, and its address has
 a key in it that no other page knows.

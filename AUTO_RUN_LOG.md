@@ -1288,3 +1288,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-24: `elya/shader`: pictures as functions, on the card by OpenGL and WebGL; `window.run` draws on the card where there is one. The first roadmap is done.
 - 2026-12-24: `elya/shaped`, `elya/piece`, arrays of records laid out as numbers, `Columns(a)`; kernels make and read records and values with arrays in them; a signature's sizes are kept apart while its body is checked.
 - 2026-12-24: `float.gradient`; `elya/algebra` (factors, zeros), `elya/stiff`; tensors of 32 bits, on the card when large; vectors in kernels.
+- 2026-12-24: pictures on things, faint things, arrays in shaders; `elya/skeleton`; pills, solids and joints in `elya/physics`, `elya/hull`; Elya in Jupyter, and pages to and from `.ipynb`.

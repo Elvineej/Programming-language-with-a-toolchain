@@ -1,0 +1,18 @@
+status 0 stdout 956 diagnostics 0
+a pendulum's swing: 2.839  by hand 2.839
+a stick on a pin: 2.319  by hand 2.319
+on a spring, after a quarter: 3.198  by hand 3.2
+on a slack rope: -0.4  by hand -0.396, hanging: -1.0
+a chain of ten, its last at 0.665 -2.72 0.0, energy 10.474
+a door stays upright: 0.0 1.0 0.0, its middle 0.5 from the hinge, at height 0.999
+welded, after 2 radians: -0.414 0.911 0.0  by hand -0.416 0.909 0.0
+a pill rolls down: 0.66  by hand 0.659
+standing: a can 0.499, a cone 0.248, a pill on its side 0.198, a solid box 0.298
+the same as a block: 0.0
+a stack: 0.498 1.196 1.693 2.091, energy 0.0
+a ball of 0.2 on a block 1.198, a can 1.198, a solid box 1.2
+a block 0.4 high on a block 1.198, a can 1.198, a solid box 1.198
+a pill on its side on a block 1.198, a can 1.198, a solid box 1.198
+a can 0.4 high on a block 1.198, a can 1.198, a solid box 1.198
+a solid box 0.4 high on a block 1.198, a can 1.198, a solid box 1.198
+a pill on a wall: 1.097, one across it: 1.294

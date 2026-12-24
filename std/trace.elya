@@ -28,26 +28,34 @@ pub fn focus(open: Float, far: Float, f: Film) -> Film { match f { Film(w, h, n,
 
 // Eighteen for each triangle: a corner, the ways to the other two, which way
 // each faces; or for a ball, the first three rows of what takes it back to the ball of
-// radius 1. Which look each has, and 1 more than twice it for a ball. Five
-// for each look: its kind, its colour as light, how rough.
-linear type TrParts { TrParts(Array(Float), Array(Int), Array(Float)) }
+// radius 1. Which look each has, and 1 more than twice it for a ball. Seven
+// for each look: its kind, its colour as light, how rough, which picture is on it (0: none) and
+// how much of it is there. The pictures are kept as `elya/scene` keeps them.
+linear type TrParts { TrParts(Array(Float), Array(Int), Array(Float), SceneCovers) }
 
 fn push3(xs: Array(Float), v: Vec3) -> Array(Float) { match v { Vec3(x, y, z) -> array.push(array.push(array.push(xs, x), y), z) } }
 fn push4(xs: Array(Float), v: Vec4) -> Array(Float) { match v { Vec4(x, y, z, w) -> array.push(array.push(array.push(array.push(xs, x), y), z), w) } }
-fn with_look(ms: Array(Float), l: Look) -> Array(Float) {
-  match l { Look(Rgb(r, g, b), k, rough) -> array.push(push3(array.push(ms, float.of_int(k)), Vec3(r *. r, g *. g, b *. b)), rough) }
+linear type TrLooks { TrLooks(Array(Float), SceneCovers) }
+fn with_look(ms: Array(Float), l: Look, m: Mat4, cs: SceneCovers) -> TrLooks {
+  let much = math.fmin(1.0, math.fmax(0.0, scene.strength(l)))
+  match scene.cover(l, m, cs) { SceneCovers(ns, px, n) -> {
+    let k = if scene.is_covered(l) { n } else { 0 }
+    TrLooks(match scene.plain(l) { Look(Rgb(r, g, b), kind, rough) -> array.push(array.push(array.push(push3(array.push(ms, float.of_int(kind)), Vec3(r *. r, g *. g, b *. b)), rough), float.of_int(k)), if scene.is_faint(l) { much } else { 2.0 })  _ -> ms }, SceneCovers(ns, px, n))
+  } }
 }
 fn gathered(s: Scene, m: Mat4, all: TrParts) -> TrParts {
   match s {
     ScenePlaced(n, t) -> gathered(t, geometry.mul(m, n), all)
     SceneBoth(a, b) -> gathered(b, m, gathered(a, m, all))
-    SceneBall(l) -> match all { TrParts(ps, ks, ms) -> {
-      let k = array.length(ms) / 5
-      match geometry.inverse(m) { Mat4(a, b, c, _) -> TrParts(push3(push3(push4(push4(push4(ps, a), b), c), Vec3(0.0, 0.0, 0.0)), Vec3(0.0, 0.0, 0.0)), array.push(ks, k * 2 + 1), with_look(ms, l)) }
+    SceneBall(l) -> match all { TrParts(ps, ks, ms, cs) -> {
+      let k = array.length(ms) / 7
+      match with_look(ms, scene.going(1, l), m, cs) { TrLooks(ms, cs) ->
+        match geometry.inverse(m) { Mat4(a, b, c, _) -> TrParts(push3(push3(push4(push4(push4(ps, a), b), c), Vec3(0.0, 0.0, 0.0)), Vec3(0.0, 0.0, 0.0)), array.push(ks, k * 2 + 1), ms, cs) } }
     } }
-    SceneShape(f, l) -> match all { TrParts(ps, ks, ms) -> {
-      let k = array.length(ms) / 5
-      match mesh.moved(m, f()) { Mesh(at, ways, ts) -> match triangles(at, ways, ts, 0, k * 2, ps, ks) { TrTwo(qs, js) -> TrParts(qs, js, with_look(ms, l)) } }
+    SceneShape(f, l) -> match all { TrParts(ps, ks, ms, cs) -> {
+      let k = array.length(ms) / 7
+      match with_look(ms, scene.going(0, l), m, cs) { TrLooks(ms, cs) ->
+        match mesh.moved(m, f()) { Mesh(at, ways, ts) -> match triangles(at, ways, ts, 0, k * 2, ps, ks) { TrTwo(qs, js) -> TrParts(qs, js, ms, cs) } } }
     } }
     _ -> all
   }
@@ -260,7 +268,8 @@ fn back_to(borrow ps: Array(Float), k: Int, v: Vec3, w: Float) -> Vec3 {
 // `clear`: what glows and what is of glass is passed, for the way to a lamp.
 fn parts(borrow ps: Array(Float), borrow ks: Array(Int), borrow ms: Array(Float), i: Int, end: Int, clear: Bool, o: Vec3, d: Vec3, best: TrHit) -> TrHit {
   if i == end { best } else {
-    let pass = clear && (let_through(array.get(ms, int.shr(array.get(ks, i), 1) * 5)))
+    let look = int.shr(array.get(ks, i), 1) * 7
+    let pass = clear && (let_through(array.get(ms, look)) || array.get(ms, look + 6) <=. 1.0)
     parts(ps, ks, ms, i + 1, end, clear, o, d, if pass { best } else { one_part(ps, ks, i, o, d, best) })
   }
 }
@@ -354,15 +363,20 @@ fn beyond(borrow lamps: Array(Float), i: Int, d: Vec3, sky: Vec3, straight: Bool
 fn largest(v: Vec3) -> Float { match v { Vec3(x, y, z) -> math.fmax(x, math.fmax(y, z)) } }
 // One way of the light, backward from the eye. `rest` is what part of what comes from
 // here on gets there, `got` what has come.
-fn follow(borrow ns: Array(Float), borrow ls: Array(Int), borrow ps: Array(Float), borrow ks: Array(Int), borrow ms: Array(Float), borrow lamps: Array(Float),
+fn follow(borrow ns: Array(Float), borrow ls: Array(Int), borrow ps: Array(Float), borrow ks: Array(Int), borrow ms: Array(Float), borrow cs: Array(Float), borrow px: Array(Int), borrow lamps: Array(Float),
           o: Vec3, d: Vec3, sky: Vec3, s: Int, k: Int, turn: Int, straight: Bool, rest: Vec3, got: Vec3) -> Vec3 {
   let h = first_hit(ns, ls, ps, ks, ms, False, o, d, 1.0e300)
   match h { TrHit(t, i, _, _) -> if i < 0 { geometry.add(got, times(rest, beyond(lamps, 0, d, sky, straight))) } else {
-    let look = int.shr(array.get(ks, i), 1) * 5
+    let look = int.shr(array.get(ks, i), 1) * 7
     let kind = array.get(ms, look)
-    let c = three(ms, look + 1)
+    let p = geometry.add(o, geometry.scale(t, d))
+    let paint = float.truncate(array.get(ms, look + 5))
+    let much = array.get(ms, look + 6)
+    match if paint == 0 { Vec4(1.0, 1.0, 1.0, 1.0) } else { match face(ps, ks, h, p) { TrFace(_, n0) -> scene.painted(cs, px, paint, p, if geometry.dot(d, n0) >. 0.0 { geometry.neg(n0) } else { n0 }) } } { Vec4(pr, pg, pb, there) -> {
+    let c = times(three(ms, look + 1), Vec3(pr *. pr, pg *. pg, pb *. pb))
+    // What is only partly there lets that part of the light by.
+    if much <=. 1.0 && chance(mixed(int.wrapping_add(s, k * 977 + 13)), 12) >=. much *. there { if k >= 40 { got } else { follow(ns, ls, ps, ks, ms, cs, px, lamps, geometry.add(p, geometry.scale(0.0000001 *. (1.0 +. t), d)), d, sky, s, k + 1, turn, straight, rest, got) } } else {
     if kind == 2.0 { geometry.add(got, times(rest, c)) } else {
-      let p = geometry.add(o, geometry.scale(t, d))
       match face(ps, ks, h, p) { TrFace(side0, n0) -> {
         let inside = geometry.dot(d, side0) >. 0.0
         let side = if inside { geometry.neg(side0) } else { side0 }
@@ -387,7 +401,7 @@ fn follow(borrow ns: Array(Float), borrow ls: Array(Int), borrow ps: Array(Float
               let w = if rough >. 0.0 { around_it(geometry.normalize(thrown), chance(s1, 0), chance(s1, 1), math.fmin(1.0, rough)) } else { thrown }
               // One that would go into it is thrown back out.
               let out = if geometry.dot(w, side) <. 0.0 { geometry.reflect(w, side) } else { w }
-              follow(ns, ls, ps, ks, ms, lamps, above, out, sky, s, k + 1, turn, rough <. 0.02, times(rest1, c), got)
+              follow(ns, ls, ps, ks, ms, cs, px, lamps, above, out, sky, s, k + 1, turn, rough <. 0.02, times(rest1, c), got)
             } else {
               if kind == 4.0 {
                 let ratio = if inside { 1.5 } else { 1.0 /. 1.5 }
@@ -396,26 +410,26 @@ fn follow(borrow ns: Array(Float), borrow ls: Array(Int), borrow ps: Array(Float
                 let cos2 = float.sqrt(math.fmax(0.0, 1.0 -. sine))
                 let slant = if inside { 1.0 -. cos2 } else { e }
                 let back = if sine >=. 1.0 { 1.0 } else { 0.04 +. 0.96 *. slant *. slant *. slant *. slant *. slant }
-                if chance(s1, 2) <. back { follow(ns, ls, ps, ks, ms, lamps, above, thrown, sky, s, k + 1, turn, True, rest1, got) } else {
+                if chance(s1, 2) <. back { follow(ns, ls, ps, ks, ms, cs, px, lamps, above, thrown, sky, s, k + 1, turn, True, rest1, got) } else {
                   let on = geometry.normalize(geometry.add(geometry.scale(ratio, d), geometry.scale(ratio *. cosine -. cos2, n)))
-                  follow(ns, ls, ps, ks, ms, lamps, geometry.add(p, geometry.scale(0.0 -. off, side)), on, sky, s, k + 1, turn, True, if inside { rest1 } else { times(rest1, c) }, got)
+                  follow(ns, ls, ps, ks, ms, cs, px, lamps, geometry.add(p, geometry.scale(0.0 -. off, side)), on, sky, s, k + 1, turn, True, if inside { rest1 } else { times(rest1, c) }, got)
                 }
               } else {
-                if kind == 1.0 && chance(s1, 3) <. edge && geometry.dot(thrown, side) >. 0.0 { follow(ns, ls, ps, ks, ms, lamps, above, thrown, sky, s, k + 1, turn, True, rest1, got) } else {
+                if kind == 1.0 && chance(s1, 3) <. edge && geometry.dot(thrown, side) >. 0.0 { follow(ns, ls, ps, ks, ms, cs, px, lamps, above, thrown, sky, s, k + 1, turn, True, rest1, got) } else {
                   let rest2 = times(rest1, c)
                   let here = geometry.add(got, times(rest2, from_lamps(ns, ls, ps, ks, ms, lamps, 0, above, n, s1, Vec3(0.0, 0.0, 0.0))))
                   // The first turn of each way through this point is spread evenly.
                   let a = if k == 0 { part_only(chance(turn / 1000000 * 7919, 4) +. float.of_int(turn % 1000000) *. 0.7548776662466927) } else { chance(s1, 4) }
                   let b = if k == 0 { part_only(chance(turn / 1000000 * 7919, 5) +. float.of_int(turn % 1000000) *. 0.5698402909980532) } else { chance(s1, 5) }
                   let w = around_it(n, a, b, 1.0)
-                  if geometry.dot(w, side) <=. 0.0 { here } else { follow(ns, ls, ps, ks, ms, lamps, above, w, sky, s, k + 1, turn, False, rest2, here) }
+                  if geometry.dot(w, side) <=. 0.0 { here } else { follow(ns, ls, ps, ks, ms, cs, px, lamps, above, w, sky, s, k + 1, turn, False, rest2, here) }
                 }
               }
             }
           }
         }
       } }
-    }
+    } } } }
   } }
 }
 
@@ -427,7 +441,7 @@ fn eight_bits(x: Float) -> Int { if x >=. 1.0 { 255 } else { if x >. 0.0 { float
 fn at_most(v: Vec3, m: Float) -> Vec3 { match v { Vec3(x, y, z) -> Vec3(math.fmin(x, m), math.fmin(y, m), math.fmin(z, m)) } }
 // All the ways through one point. One that is very bright is dimmed: it would leave a
 // white speck where a thousand more would leave none.
-fn point(borrow ns: Array(Float), borrow ls: Array(Int), borrow ps: Array(Float), borrow ks: Array(Int), borrow ms: Array(Float), borrow lamps: Array(Float), i: Int, j: Int, n: Int, w: Int, h: Int,
+fn point(borrow ns: Array(Float), borrow ls: Array(Int), borrow ps: Array(Float), borrow ks: Array(Int), borrow ms: Array(Float), borrow cs: Array(Float), borrow px: Array(Int), borrow lamps: Array(Float), i: Int, j: Int, n: Int, w: Int, h: Int,
          eye: Vec3, right: Vec3, up: Vec3, ahead: Vec3, open: Float, far: Float, sky: Vec3, sum: Vec3) -> Vec3 {
   if j == n { sum } else {
     let s = mixed(int.wrapping_add(i * 4294967296, j))
@@ -440,8 +454,8 @@ fn point(borrow ns: Array(Float), borrow ls: Array(Int), borrow ps: Array(Float)
     let a = 6.283185307179586 *. chance(s, 11)
     let off = if open >. 0.0 { geometry.add(geometry.scale(r *. math.cos(a), geometry.normalize(right)), geometry.scale(r *. math.sin(a), geometry.normalize(up))) } else { Vec3(0.0, 0.0, 0.0) }
     let d = geometry.normalize(geometry.sub(geometry.scale(far, to), off))
-    let got = follow(ns, ls, ps, ks, ms, lamps, geometry.add(eye, off), d, sky, s, 0, i % 1000000 * 1000000 + j, True, Vec3(1.0, 1.0, 1.0), Vec3(0.0, 0.0, 0.0))
-    point(ns, ls, ps, ks, ms, lamps, i, j + 1, n, w, h, eye, right, up, ahead, open, far, sky, geometry.add(sum, at_most(got, 8.0)))
+    let got = follow(ns, ls, ps, ks, ms, cs, px, lamps, geometry.add(eye, off), d, sky, s, 0, i % 1000000 * 1000000 + j, True, Vec3(1.0, 1.0, 1.0), Vec3(0.0, 0.0, 0.0))
+    point(ns, ls, ps, ks, ms, cs, px, lamps, i, j + 1, n, w, h, eye, right, up, ahead, open, far, sky, geometry.add(sum, at_most(got, 8.0)))
   }
 }
 
@@ -452,7 +466,7 @@ pub fn picture(s: Scene, c: Camera, f: Film) -> Image { taken(s, c, f, False) }
 pub fn on_card(s: Scene, c: Camera, f: Film) -> Image { taken(s, c, f, True) }
 fn taken(s: Scene, c: Camera, f: Film, card: Bool) -> Image {
   let here = geometry.identity()
-  match gathered(s, here, TrParts(array.new(), array.new(), array.new())) { TrParts(ps0, ks0, ms) -> {
+  match gathered(s, here, TrParts(array.new(), array.new(), array.new(), SceneCovers(array.new(), array.new(), 0))) { TrParts(ps0, ks0, ms, SceneCovers(cs, qx, _)) -> {
     let bs = boxes_of(ps0, ks0, 0, array.new())
     let n = array.length(bs)
     let none = TrTree(array.new(), array.new(), numbered(n))
@@ -470,9 +484,9 @@ fn taken(s: Scene, c: Camera, f: Film, card: Bool) -> Image {
         let right = geometry.scale(half *. float.of_int(w) /. float.of_int(h), side)
         let sky = match scene.sky_of(s, Rgb(0.0, 0.0, 0.0)) { Rgb(r, g, b) -> Vec3(r *. r, g *. g, b *. b) }
         let px = if card {
-          gpu.build(w * h, fn(i: Int) { seen(point(ns, ls, ps, ks, ms, lamps, i, 0, times_each, w, h, eye, right, up, ahead, open, far, sky, Vec3(0.0, 0.0, 0.0)), times_each) })
+          gpu.build(w * h, fn(i: Int) { seen(point(ns, ls, ps, ks, ms, cs, qx, lamps, i, 0, times_each, w, h, eye, right, up, ahead, open, far, sky, Vec3(0.0, 0.0, 0.0)), times_each) })
         } else {
-          array.build(w * h, fn(i: Int) { seen(point(ns, ls, ps, ks, ms, lamps, i, 0, times_each, w, h, eye, right, up, ahead, open, far, sky, Vec3(0.0, 0.0, 0.0)), times_each) })
+          array.build(w * h, fn(i: Int) { seen(point(ns, ls, ps, ks, ms, cs, qx, lamps, i, 0, times_each, w, h, eye, right, up, ahead, open, far, sky, Vec3(0.0, 0.0, 0.0)), times_each) })
         }
         Image(w, h, px, array.build(w * h, fn(i: Int) { 1.0 }))
       } } }

@@ -42,7 +42,7 @@ pub fn main() {
 ## `elya/mesh`
 
 - Shapes: `sphere(parts)`, `cube()`, `cylinder(parts)`, `cone(top, parts)`, `torus(tube, around, along)`,
-  `plane(parts)`, and `surface(nu, nv, f)` for any of your own. `join(a, b)` makes one of two.
+  `plane(parts)`, `pill(radius, long)`, `of_hull(h)`, and `surface(nu, nv, f)` for any of your own. `join(a, b)` makes one of two.
 - `mesh.draw(shape, place, sight, colour)`: `place` is a `Mat4` that puts the shape somewhere
   ([geometry](matrices.md)), `sight` comes from the camera, and `colour` is given where a point is and which way
   it faces. `mesh.lit` lights a colour with one lamp.
@@ -130,13 +130,52 @@ pub fn main() {
 }
 ```
 
-- **Things**: `ball`, `box`, `cylinder`, `cone`, `ring(tube, look)`, `floor`, and `shape(fn() { … }, look)` for a mesh
+- **Things**: `ball`, `box`, `cylinder`, `cone`, `ring(tube, look)`, `floor`, `pill(radius, long, look)`, `solid(points, look)` around some
+  points, `bar(from, to, thick, look)` between two places, and `shape(fn() { … }, look)` for a mesh
   of your own.
 - **Looks**: `matte(c)`, `shiny(c)` with highlights, `glowing(c)` for what gives its own light.
 - **Lights**: `sun(toward, c)`, whose shadows are drawn (the first one's); `lamp(c, reach)`, which has a place; and
   `sky(c)`, the colour behind everything.
 - **Together**: `both(a, b)`; `at(x, y, z, s)`, `turned(axis, angle, s)`, `sized(x, y, z, s)`, `placed(matrix, s)` move all
   that is in `s`, lamps too, so a lantern is a lamp and a glowing ball in one `both`.
+
+### Pictures on things
+
+A look may be covered with a picture, or let through what is behind it:
+
+```elya
+import elya/picture / {IO, Draw}
+
+let wood = picture.file("wood.png")
+let crate = scene.box(scene.covered(wood, scene.matte(Rgb(1.0, 1.0, 1.0))))
+let ghost = scene.ball(scene.faint(0.4, scene.shiny(Rgb(0.4, 0.8, 1.0))))
+```
+
+- `covered(picture, look)` puts it once on each side of a box or around a ball; `tiled(picture, across, up, look)` puts it
+  so many times. The look's own colour goes over it: white leaves it as it is.
+- `faint(k, look)` is seen through: 0 is not there, 1 is solid. Faint things lie over one another in the right order, and
+  throw no shadow in `render`.
+- `elya/picture`: `picture.file(path)` reads a PNG file, `picture.read(path)` says why it could not, `picture.build(w, h, f)` makes
+  one from a colour for each point, `picture.of_image(i)` takes something drawn. `picture.look(p, u, v)` is the colour at
+  a place from 0 to 1, between the points; `picture.at(p, x, y)` is one point.
+- In a photo (`elya/trace`) they work as well, and there a faint thing's shadow is as faint.
+
+### Bodies that bend
+
+![Somebody walking, with a ball in one hand](walk.png)
+
+`examples/20_walk.elya` is somebody walking. `elya/skeleton` puts joints inside a shape, and the shape goes along when they turn:
+
+```elya
+let b = skeleton.person()
+let s = skeleton.skin(b, skeleton.person_body(b))
+let up = skeleton.pose(b, Vec3(0.0, 0.0, 0.0), Bent("left shoulder", geometry.turn(Vec3(0.0, 0.0, 1.0), 2.4), TurnsEnd))
+let waving = scene.shape(fn() { skeleton.posed(s, up) }, scene.matte(Rgb(0.8, 0.4, 0.3)))
+```
+
+`skeleton.bones(joints)` is for a body of your own: each joint has a name, the name of the one it hangs on, and a place.
+`skin(bones, mesh)` takes any mesh. `mix(a, b, t)` is a pose between two, for `motion.along`; `place(bones, pose, "right hand")` is a
+matrix to put something in the hand with.
 
 In a window, use `window.images`, whose `step` gives `Drawn(picture, next)`:
 

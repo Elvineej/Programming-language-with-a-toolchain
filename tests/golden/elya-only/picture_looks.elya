@@ -1,0 +1,39 @@
+// Pictures: read back from PNG, on things, in a shader; and things seen through (spec
+// 2026-12-24-elya-covers).
+import elya/bytes / {IO}
+import elya/draw / {Draw}
+import elya/geometry
+import elya/math
+import elya/mesh / {Draw}
+import elya/picture / {IO, Draw}
+import elya/scene / {Draw, IO}
+import elya/shader / {IO, Draw}
+
+fn squares() -> Picture { picture.build(8, 8, fn(x: Int, y: Int) { if (x / 4 + y / 4) % 2 == 0 { Rgb(1.0, 0.0, 0.0) } else { Rgb(0.0, 0.0, 1.0) } }) }
+fn text(c: Colour) -> String { match c { Rgb(r, g, b) -> { let n = fn(x: Float) { int.to_string(float.round(x *. 100.0)) }  n(r) <> " " <> n(g) <> " " <> n(b) } } }
+fn same(a: Picture, b: Picture, i: Int) -> Bool { match a { Picture(w, h, xs) -> match b { Picture(v, g, ys) -> w == v && h == g && (i == w * h || frozen.get(xs, i) == frozen.get(ys, i) && same(a, b, i + 1)) } } }
+fn told(name: String, l: Look) / {IO} -> Unit {
+  let light = scene.both(scene.sky(Rgb(0.0, 0.5, 0.0)), scene.sun(Vec3(0.0, 0.0, 1.0), Rgb(0.8, 0.8, 0.8)))
+  let i = scene.render(scene.both(light, scene.box(l)), mesh.camera(Vec3(0.0, 0.0, 2.0), Vec3(0.0, 0.0, 0.0)), 40, 40)
+  io.println(name <> ": " <> text(picture.colour(draw.colour_at(i, 14, 14))) <> " | " <> text(picture.colour(draw.colour_at(i, 26, 14))) <> " | " <> text(picture.colour(draw.colour_at(i, 1, 1))))
+}
+pub fn main() / {IO} {
+  let p = squares()
+  let drawn = draw.image(37, 21, fn() { clear(Rgb(0.2, 0.4, 0.6))  pixel(5, 6, Rgb(1.0, 1.0, 0.0)) })
+  let file = array.freeze(draw.png(drawn))
+  match picture.of_png(file) {
+    PictureRead(q) -> io.println("read back: " <> int.to_string(picture.width(q)) <> " by " <> int.to_string(picture.height(q)) <> ", " <> text(picture.at(q, 5, 6)) <> ", " <> text(picture.at(q, 0, 0)) <> (if same(q, q, 0) { "" } else { " no" }))
+    NoPicture(why) -> io.println(why)
+  }
+  match picture.of_png(array.freeze(array.build(100, fn(i: Int) { if i == 60 { 7 } else { frozen.get(file, i) } }))) { PictureRead(_) -> io.println("a cut file was read")  NoPicture(_) -> io.println("a cut file is refused") }
+  io.println("between two points: " <> text(picture.look(p, 0.5, 0.25)) <> ", in one: " <> text(picture.look(p, 0.2, 0.2)))
+  told("plain", scene.matte(Rgb(1.0, 1.0, 1.0)))
+  told("covered", scene.covered(p, scene.matte(Rgb(1.0, 1.0, 1.0))))
+  told("half seen through", scene.faint(0.5, scene.covered(p, scene.matte(Rgb(1.0, 1.0, 1.0)))))
+  told("not there", scene.faint(0.0, scene.matte(Rgb(1.0, 1.0, 1.0))))
+  let bars = array.freeze(array.build(4, fn(i: Int) { 0.25 *. float.of_int(i) }))
+  let s = shader.of(fn(x: Float, y: Float) { if y >. 0.0 { picture.look(p, 0.5 *. x +. 0.5, 0.5 *. y) } else { let k = frozen.get(bars, math.min(3, math.max(0, float.round(2.0 *. x +. 1.5))))  Rgb(k, k, k) } })
+  let i = shader.picture(16, 16, s)
+  io.println("a shader: " <> text(picture.colour(draw.colour_at(i, 2, 1))) <> " | " <> text(picture.colour(draw.colour_at(i, 13, 1))) <> " | " <> text(picture.colour(draw.colour_at(i, 1, 14))) <> " | " <> text(picture.colour(draw.colour_at(i, 14, 14))))
+  io.println(if string.length(shader.text(s)) > 100 { "and its text is there" } else { "no text" })
+}
