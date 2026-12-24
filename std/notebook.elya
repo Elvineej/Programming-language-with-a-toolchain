@@ -1,0 +1,337 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/notebook: a page of text and code that runs (spec 2026-12-24-elya-notebook). The
+// notebook is a Markdown file: its ```elya blocks are the code, and what they gave
+// stands under them. `elya notebook file.md` opens it in the browser. What a cell ends
+// with is shown by `elya/shown`.
+
+import elya/bytes / {IO}
+import elya/json
+import elya/net / {IO}
+
+// ---- The file ----
+
+// Text; or code, what it gave, and its pictures' names, each on a line.
+// Cells are counted from 1, code only.
+type Cell { NbText(String), NbCode(String, String, String) }
+type Cells { CellsEnd, CellAnd(Cell, Cells) }
+type NbLines { NbLinesEnd, NbLine(String, NbLines) }
+
+fn lines(s: String, i: Int, from: Int) -> NbLines {
+  if i == string.length(s) { NbLine(string.slice(s, from, i), NbLinesEnd) } else {
+    if string.byte_at(s, i) == 10 { NbLine(string.slice(s, from, if i > from && string.byte_at(s, i - 1) == 13 { i - 1 } else { i }), lines(s, i + 1, i + 1)) } else { lines(s, i + 1, from) }
+  }
+}
+fn starts(s: String, p: String) -> Bool { string.length(s) >= string.length(p) && same(s, p, 0, 0) }
+fn rest(s: String, n: Int) -> String { string.slice(s, n, string.length(s)) }
+fn joined(a: String, l: String) -> String { if a == "" { l } else { a <> "\n" <> l } }
+type NbTook { NbTook(String, NbLines) }
+fn until_fence(ls: NbLines, b: Buffer, first: Bool) -> NbTook {
+  match ls { NbLinesEnd -> NbTook(buffer.finish(b), ls)  NbLine(l, r) -> if starts(l, "```") { NbTook(buffer.finish(b), r) } else { until_fence(r, buffer.push(if first { b } else { buffer.push(b, "\n") }, l), False) } }
+}
+fn blank_line(l: String) -> Bool { all_blank(l, 0) }
+fn all_blank(l: String, i: Int) -> Bool { i == string.length(l) || (string.byte_at(l, i) == 32 || string.byte_at(l, i) == 9) && all_blank(l, i + 1) }
+fn skipped(ls: NbLines) -> NbLines { match ls { NbLine(l, r) -> if blank_line(l) { skipped(r) } else { ls }  _ -> ls } }
+type NbGave { NbGave(String, String, NbLines) }
+fn gave(ls: NbLines, out: String, pics: String) -> NbGave {
+  match skipped(ls) {
+    NbLine(l, r) -> if l == "```output" { match until_fence(r, buffer.new(), True) { NbTook(t, more) -> gave(more, t, pics) } } else {
+      if starts(l, "![output](") { gave(r, out, joined(pics, string.slice(l, 10, string.length(l) - 1))) } else { NbGave(out, pics, ls) } }
+    _ -> NbGave(out, pics, ls)
+  }
+}
+fn trimmed_end(s: String) -> String { let n = string.length(s)  if n > 0 && (string.byte_at(s, n - 1) == 10 || string.byte_at(s, n - 1) == 32) { trimmed_end(string.slice(s, 0, n - 1)) } else { s } }
+fn trimmed_start(s: String) -> String { if string.length(s) > 0 && string.byte_at(s, 0) == 10 { trimmed_start(rest(s, 1)) } else { s } }
+fn with_text(t: String, r: Cells) -> Cells { let u = trimmed_end(trimmed_start(t))  if u == "" { r } else { CellAnd(NbText(u), r) } }
+fn cells_of(ls: NbLines, b: Buffer, fenced: Bool) -> Cells {
+  match ls { NbLinesEnd -> with_text(buffer.finish(b), CellsEnd)  NbLine(l, r) ->
+    if !fenced && l == "```elya" { let t = buffer.finish(b)  match until_fence(r, buffer.new(), True) { NbTook(src, more) -> match gave(more, "", "") { NbGave(out, pics, more2) -> with_text(t, CellAnd(NbCode(src, out, pics), cells_of(more2, buffer.new(), False))) } } } else {
+      cells_of(r, buffer.push(buffer.push(b, l), "\n"), if starts(l, "```") { !fenced } else { fenced })
+    }
+  }
+}
+pub fn read(text: String) -> Cells { cells_of(lines(text, 0, 0), buffer.new(), False) }
+fn pictures(ls: NbLines, b: Buffer) -> Buffer { match ls { NbLinesEnd -> b  NbLine(l, r) -> pictures(r, if l == "" { b } else { buffer.push(b, "\n![output](" <> l <> ")\n") }) } }
+fn written(cs: Cells, first: Bool, b: Buffer) -> Buffer {
+  match cs { CellsEnd -> b  CellAnd(c, r) -> {
+    let b = if first { b } else { buffer.push(b, "\n") }
+    written(r, False, match c {
+      NbText(t) -> buffer.push(buffer.push(b, t), "\n")
+      NbCode(src, out, pics) -> {
+        let b = buffer.push(b, "```elya\n" <> src <> "\n```\n")
+        let b = if out == "" { b } else { buffer.push(b, "\n```output\n" <> out <> "\n```\n") }
+        pictures(lines(pics, 0, 0), b)
+      }
+    })
+  } }
+}
+pub fn to_text(cs: Cells) -> String { buffer.finish(written(cs, True, buffer.new())) }
+
+// ---- The program the cells make ----
+
+// A line of it, and the cell and line it comes from (0: neither).
+type NbProg { NbProgEnd, NbProg(String, Int, Int, NbProg) }
+type NbParts { NbParts(NbProg, NbProg, NbProg) }
+fn onto(a: NbProg, b: NbProg) -> NbProg { match a { NbProgEnd -> b  NbProg(l, c, n, r) -> onto(r, NbProg(l, c, n, b)) } }
+// How many more brackets a line opens than it shuts, outside texts and remarks.
+fn opened(l: String, i: Int, n: Int, inside: Bool) -> Int {
+  if i >= string.length(l) { n } else {
+    let c = string.byte_at(l, i)
+    if inside { if c == 92 { opened(l, i + 2, n, True) } else { opened(l, i + 1, n, c != 34) } } else {
+      if c == 34 { opened(l, i + 1, n, True) } else { if c == 47 && i + 1 < string.length(l) && string.byte_at(l, i + 1) == 47 { n } else {
+        opened(l, i + 1, if c == 40 || c == 91 || c == 123 { n + 1 } else { if c == 41 || c == 93 || c == 125 { n - 1 } else { n } }, False) } }
+    }
+  }
+}
+fn word(l: String, i: Int) -> String { if i < string.length(l) && (string.byte_at(l, i) >= 97 && string.byte_at(l, i) <= 122) { word(l, i + 1) } else { string.slice(l, 0, i) } }
+fn declares(l: String) -> Bool { match word(l, 0) { "fn" -> True  "pub" -> True  "type" -> True  "effect" -> True  "class" -> True  "instance" -> True  "const" -> True  "extern" -> True  "linear" -> True  "must" -> True  "unit" -> starts(l, "unit ")  _ -> False } }
+fn goes_on(l: String) -> Bool { l == "" || { let c = string.byte_at(l, 0)  c == 32 || c == 9 || c == 125 || c == 41 || c == 93 } }
+// A cell's lines, last first: imports, declarations, and what is to be done, whose last part
+// is shown when `shows`.
+type NbPiece { NbPiece(NbProg, NbLines, Int) }
+fn piece(ls: NbLines, cell: Int, n: Int, deep: Int, got: NbProg, first: Bool) -> NbPiece {
+  match ls { NbLinesEnd -> NbPiece(got, ls, n)  NbLine(l, r) -> if !first && deep <= 0 && !goes_on(l) { NbPiece(got, ls, n) } else { piece(r, cell, n + 1, deep + opened(l, 0, 0, False), NbProg(l, cell, n, got), False) } }
+}
+fn none_left(ls: NbLines) -> Bool { match skipped(ls) { NbLinesEnd -> True  NbLine(l, r) -> starts(l, "//") && none_left(r) } }
+fn cell_parts(ls: NbLines, cell: Int, n: Int, shows: Bool, p: NbParts) -> NbParts {
+  match ls { NbLinesEnd -> p  NbLine(l, r) -> if blank_line(l) || starts(l, "//") { cell_parts(r, cell, n + 1, shows, p) } else {
+    match piece(ls, cell, n, 0, NbProgEnd, True) { NbPiece(got, more, m) -> match p { NbParts(imports, decls, does) ->
+      cell_parts(more, cell, m, shows, if word(l, 0) == "import" { NbParts(onto_back(got, imports), decls, does) } else { if declares(l) { NbParts(imports, onto_back(got, decls), does) } else {
+        if shows && word(l, 0) != "let" && none_left(more) { NbParts(imports, decls, NbProg(")", 0, 0, onto_back(got, NbProg("shown.show(" <> int.to_string(cell) <> ",", 0, 0, does)))) } else { NbParts(imports, decls, onto_back(got, does)) }
+      } })
+    } }
+  } }
+}
+// Both last first, the later before.
+fn onto_back(later: NbProg, earlier: NbProg) -> NbProg { onto(onto(later, NbProgEnd), earlier) }
+fn shows_not(ns: String, cell: Int) -> Bool { find(ns, "|" <> int.to_string(cell) <> "|", 0) }
+fn find(s: String, w: String, i: Int) -> Bool { i + string.length(w) <= string.length(s) && (same(s, w, i, 0) || find(s, w, i + 1)) }
+fn same(s: String, w: String, i: Int, k: Int) -> Bool { k == string.length(w) || string.byte_at(s, i + k) == string.byte_at(w, k) && same(s, w, i, k + 1) }
+fn all_parts(cs: Cells, cell: Int, upto: Int, quiet: String, p: NbParts) -> NbParts {
+  match cs { CellsEnd -> p  CellAnd(c, r) -> if cell > upto { p } else { match c {
+    NbText(_) -> all_parts(r, cell, upto, quiet, p)
+    NbCode(src, _, _) -> match p { NbParts(a, b, does) -> all_parts(r, cell + 1, upto, quiet, cell_parts(lines(src, 0, 0), cell, 1, !shows_not(quiet, cell), NbParts(a, b, NbProg("shown.begins(" <> int.to_string(cell) <> ")", 0, 0, does)))) }
+  } } }
+}
+fn known(p: NbProg, w: String) -> Bool { match p { NbProgEnd -> False  NbProg(l, _, _, r) -> starts(l, w) || known(r, w) } }
+fn once(p: NbProg, got: NbProg) -> NbProg { match p { NbProgEnd -> got  NbProg(l, c, n, r) -> once(r, if known(r, l) { got } else { NbProg(l, c, n, got) }) } }
+// The cells up to `upto`, the first is 1. `quiet`: those whose end is not shown.
+fn program(cs: Cells, upto: Int, quiet: String) -> NbProg {
+  match all_parts(cs, 1, upto, quiet, NbParts(NbProgEnd, NbProgEnd, NbProgEnd)) { NbParts(imports, decls, does) -> {
+    let own = if known(imports, "import elya/shown") { NbProgEnd } else { NbProg("import elya/shown / {IO, Draw}", 0, 0, NbProgEnd) }
+    let own = if known(imports, "import elya/draw") { own } else { NbProg("import elya/draw / {Draw}", 0, 0, own) }
+    onto(onto(own, NbProgEnd), onto(onto(once(imports, NbProgEnd), NbProgEnd), onto(onto_first(decls), NbProg("pub fn main() {", 0, 0, onto(onto_first(does), NbProg("Unit", 0, 0, NbProg("}", 0, 0, NbProgEnd)))))))
+  } }
+}
+fn onto_first(p: NbProg) -> NbProg { onto(onto(p, NbProgEnd), NbProgEnd) }
+fn text_of(p: NbProg, b: Buffer) -> String { match p { NbProgEnd -> buffer.finish(b)  NbProg(l, _, _, r) -> text_of(r, buffer.push(buffer.push(b, l), "\n")) } }
+
+// ---- What the compiler said, by cell ----
+
+type NbFrom { NbFrom(Int, Int) }
+// For a line that is no cell's, the last one before it that is.
+fn from_line(p: NbProg, n: Int) -> NbFrom { line_after(p, n, NbFrom(0, 0)) }
+fn line_after(p: NbProg, n: Int, was: NbFrom) -> NbFrom { match p { NbProgEnd -> was  NbProg(_, c, l, r) -> { let now = if c > 0 { NbFrom(c, l) } else { was }  if n <= 1 { now } else { line_after(r, n - 1, now) } } } }
+fn digits(s: String, i: Int) -> Int { if i < string.length(s) && string.byte_at(s, i) >= 48 && string.byte_at(s, i) <= 57 { digits(s, i + 1) } else { i } }
+fn spaces(s: String, i: Int) -> Int { if i < string.length(s) && string.byte_at(s, i) == 32 { spaces(s, i + 1) } else { i } }
+fn place(s: String, w: String, i: Int) -> Int { if i + string.length(w) > string.length(s) { -1 } else { if same(s, w, i, 0) { i } else { place(s, w, i + 1) } } }
+fn padded(s: String, n: Int) -> String { if string.length(s) >= n { s } else { padded(" " <> s, n) } }
+// A line of an error with its numbers as the cell has them.
+fn said_line(p: NbProg, l: String, file: String) -> String {
+  let a = place(l, file <> ":", 0)
+  if a >= 0 {
+    let b = a + string.length(file) + 1
+    let e = digits(l, b)
+    match from_line(p, net.whole(string.slice(l, b, e), 0, 0)) { NbFrom(c, n) -> string.slice(l, 0, bracket(l, a)) <> "cell " <> int.to_string(c) <> ", line " <> int.to_string(n) <> rest(l, e) }
+  } else {
+    let b = spaces(l, 0)
+    let e = digits(l, b)
+    if e > b && starts(rest(l, e), " │") { match from_line(p, net.whole(string.slice(l, b, e), 0, 0)) { NbFrom(_, n) -> padded(int.to_string(n), e) <> rest(l, e) } } else { l }
+  }
+}
+// The path before the file's name goes too.
+fn bracket(l: String, i: Int) -> Int { if i > 0 && string.byte_at(l, i - 1) != 91 { bracket(l, i - 1) } else { i } }
+fn said(p: NbProg, ls: NbLines, file: String, b: Buffer) -> String { match ls { NbLinesEnd -> trimmed_end(buffer.finish(b))  NbLine(l, r) -> said(p, r, file, buffer.push(buffer.push(b, said_line(p, plain(l, 0, 0, buffer.new()), file)), "\n")) } }
+// Without colours.
+fn plain(l: String, i: Int, from: Int, b: Buffer) -> String {
+  if i >= string.length(l) { buffer.finish(buffer.push(b, string.slice(l, from, string.length(l)))) } else {
+    if string.byte_at(l, i) == 27 { let e = after_m(l, i)  plain(l, e, e, buffer.push(b, string.slice(l, from, i))) } else { plain(l, i + 1, from, b) }
+  }
+}
+fn after_m(l: String, i: Int) -> Int { if i >= string.length(l) { i } else { if string.byte_at(l, i) == 109 { i + 1 } else { after_m(l, i + 1) } } }
+// The cell of the first error.
+fn wrong_cell(p: NbProg, ls: NbLines, file: String) -> Int {
+  match ls { NbLinesEnd -> 0  NbLine(l0, r) -> { let l = plain(l0, 0, 0, buffer.new())  let a = place(l, file <> ":", 0)  if a < 0 { wrong_cell(p, r, file) } else { let b = a + string.length(file) + 1  match from_line(p, net.whole(string.slice(l, b, digits(l, b)), 0, 0)) { NbFrom(c, _) -> if c > 0 { c } else { near_cell(p, net.whole(string.slice(l, b, digits(l, b)), 0, 0)) } } } } }
+}
+// For a line that is no cell's: the next that is.
+fn near_cell(p: NbProg, n: Int) -> Int { match p { NbProgEnd -> 0  NbProg(_, c, _, r) -> if n <= 1 && c > 0 { c } else { near_cell(r, n - 1) } } }
+
+// ---- What it gave, by cell ----
+
+fn with_out(cs: Cells, cell: Int, out: String, pics: String) -> Cells {
+  match cs { CellsEnd -> cs  CellAnd(c, r) -> match c {
+    NbText(_) -> CellAnd(c, with_out(r, cell, out, pics))
+    NbCode(src, _, _) -> if cell > 1 { CellAnd(c, with_out(r, cell - 1, out, pics)) } else { CellAnd(NbCode(src, out, pics), r) }
+  } }
+}
+fn shared(cs: Cells, ls: NbLines, cell: Int, early: String, out: Buffer, pics: String) -> Cells {
+  let mark = string.of_code(30)
+  match ls {
+    NbLinesEnd -> { let o = trimmed_end(buffer.finish(out))  if cell == 0 { cs } else { with_out(cs, cell, trimmed_end(trimmed_start(o <> (if early == "" { "" } else { "\n" <> early }))), pics) } }
+    NbLine(l, r) -> if starts(l, mark <> "cell ") {
+      let o = trimmed_end(buffer.finish(out))
+      let next = net.whole(rest(l, 6), 0, 0)
+      if cell == 0 { shared(cs, r, next, o, buffer.new(), "") } else { shared(with_out(cs, cell, o, pics), r, next, early, buffer.new(), "") }
+    } else { if starts(l, mark <> "image ") { shared(cs, r, cell, early, out, joined(pics, rest(l, 7))) } else { shared(cs, r, cell, early, buffer.push(buffer.push(out, l), "\n"), pics) } }
+  }
+}
+// Those from the first cell to `upto` lose what they gave before.
+fn emptied(cs: Cells, upto: Int) / {IO} -> Cells {
+  match cs { CellsEnd -> cs  CellAnd(c, r) -> if upto < 1 { cs } else { match c {
+    NbText(_) -> CellAnd(c, emptied(r, upto))
+    NbCode(src, _, pics) -> { gone(lines(pics, 0, 0))  CellAnd(NbCode(src, "", ""), emptied(r, upto - 1)) }
+  } } }
+}
+fn gone(ls: NbLines) / {IO} -> Unit { match ls { NbLinesEnd -> Unit  NbLine(l, r) -> { if l != "" && ends(l, ".png") && place(l, "/", 0) < 0 && place(l, "\\", 0) < 0 && io.file_exists(l) { io.remove_file(l) } else { Unit }  gone(r) } } }
+fn ends(s: String, e: String) -> Bool { string.length(s) >= string.length(e) && same(s, e, string.length(s) - string.length(e), 0) }
+
+// ---- Running ----
+
+// Nothing; the compiler; the program. With what is being run: up to which cell, those not
+// shown, the program.
+type NbState { NbIdle, NbBuilding(Beside, Int, String, NbProg), NbRunning(Beside, Int) }
+// The file, the compiler, its library, the runtime; the cells; what runs.
+type NbAll { NbAll(String, String, String, String, Cells, NbState) }
+
+fn stem(file: String) -> String { if ends(file, ".md") { string.slice(file, 0, string.length(file) - 3) } else { file } }
+fn source(file: String) -> String { stem(file) <> ".notebook.elya" }
+fn target(file: String) / {IO} -> String { stem(file) <> ".notebook" <> (if io.os() == "windows" { ".exe" } else { ".out" }) }
+fn output(file: String) -> String { stem(file) <> ".notebook.txt" }
+fn build(a: NbAll, upto: Int, quiet: String) / {IO} -> NbAll {
+  match a { NbAll(file, elya, lib, rt, cs, _) -> {
+    let p = program(cs, upto, quiet)
+    io.write_file(source(file), text_of(p, buffer.new()))
+    let b = net.start_into(output(file), Word(elya, Word("build", Word(source(file), Word("--quick", Word("-o", Word(target(file), Word("--std", Word(lib, Word("--runtime", Word(rt, WordsEnd)))))))))))
+    NbAll(file, elya, lib, rt, cs, NbBuilding(b, upto, quiet, p))
+  } }
+}
+fn cleaned(file: String) / {IO} -> Unit { let away = fn(p: String) { if io.file_exists(p) { io.remove_file(p) } else { Unit } }  away(source(file)) away(target(file) <> ".ll") away(target(file)) away(output(file)) }
+fn begin(a: NbAll, upto: Int) / {IO} -> NbAll { match a { NbAll(file, elya, lib, rt, cs, _) -> build(NbAll(file, elya, lib, rt, emptied(cs, upto), NbIdle), upto, "") } }
+// Looks whether what runs has ended, and goes on to what follows.
+fn on(a: NbAll) / {IO} -> NbAll {
+  match a { NbAll(file, elya, lib, rt, cs, st) -> match st {
+    NbIdle -> a
+    NbBuilding(b, upto, quiet, p) -> { let s = net.status(b)  if s < 0 { a } else {
+      let ls = lines(io.read_file(output(file)), 0, 0)
+      let name = name_of(source(file))
+      if s == 0 {
+        io.set_env("ELYA_NOTEBOOK", spaceless(stem(name_of(file)), 0, 0, buffer.new()))
+        io.set_env("ELYA_LINES", "1")
+        let r = net.start_into(output(file), Word(here(target(file)), WordsEnd))
+        NbAll(file, elya, lib, rt, cs, NbRunning(r, upto))
+      } else {
+        let text = said(p, ls, name, buffer.new())
+        let c = wrong_cell(p, ls, name)
+        // A last value that nothing shows is left alone.
+        if place(text, "no instance Shown(", 0) >= 0 && c > 0 && !shows_not(quiet, c) { build(a, upto, quiet <> "|" <> int.to_string(c) <> "|") } else {
+          cleaned(file)
+          let done = with_out(cs, if c > 0 { c } else { upto }, text, "")
+          io.write_file(file, to_text(done))
+          let b = NbAll(file, elya, lib, rt, done, NbIdle)
+          // Those before the wrong one still give what they give.
+          if c > 1 { build(b, c - 1, quiet) } else { b }
+        }
+      }
+    } }
+    NbRunning(b, upto) -> {
+      let s = net.status(b)
+      let now = shared(cs, lines(io.read_file(output(file)), 0, 0), 0, "", buffer.new(), "")
+      if s < 0 { NbAll(file, elya, lib, rt, now, st) } else {
+        cleaned(file)
+        io.write_file(file, to_text(now))
+        NbAll(file, elya, lib, rt, now, NbIdle)
+      }
+    }
+  } }
+}
+// A picture's name goes into Markdown, which has no spaces there.
+fn spaceless(s: String, i: Int, from: Int, b: Buffer) -> String {
+  if i == string.length(s) { buffer.finish(buffer.push(b, string.slice(s, from, i))) } else { let c = string.byte_at(s, i)  if c == 32 || c == 40 || c == 41 { spaceless(s, i + 1, i + 1, buffer.push(buffer.push(b, string.slice(s, from, i)), "_")) } else { spaceless(s, i + 1, from, b) } }
+}
+fn here(p: String) / {IO} -> String { if place(p, "/", 0) >= 0 || place(p, "\\", 0) >= 0 { p } else { if io.os() == "windows" { ".\\" <> p } else { "./" <> p } } }
+fn name_of(p: String) -> String { after_slash(p, string.length(p)) }
+fn after_slash(p: String, i: Int) -> String { if i == 0 { p } else { let c = string.byte_at(p, i - 1)  if c == 47 || c == 92 { rest(p, i) } else { after_slash(p, i - 1) } } }
+fn idle(a: NbAll) -> Bool { match a { NbAll(_, _, _, _, _, NbIdle) -> True  _ -> False } }
+fn stopped(a: NbAll) / {IO} -> NbAll {
+  match a { NbAll(file, elya, lib, rt, cs, st) -> { match st { NbIdle -> Unit  NbBuilding(b, _, _, _) -> net.stop(b)  NbRunning(b, _) -> net.stop(b) }  cleaned(file)  NbAll(file, elya, lib, rt, cs, NbIdle) } }
+}
+
+// ---- The page ----
+
+fn json_cells(cs: Cells) -> Jsons {
+  match cs { CellsEnd -> JsonsEnd  CellAnd(c, r) -> JsonAnd(match c {
+    NbText(t) -> JsonObject(Field("text", JsonText(t), FieldsEnd))
+    NbCode(src, out, pics) -> JsonObject(Field("code", JsonText(src), Field("out", JsonText(out), Field("pics", JsonText(pics), FieldsEnd))))
+  }, json_cells(r)) }
+}
+fn cells_from(xs: Jsons) -> Cells {
+  match xs { JsonsEnd -> CellsEnd  JsonAnd(x, r) -> CellAnd(match json.at(x, "code") {
+    JsonText(src) -> NbCode(src, json.text(json.at(x, "out"), ""), json.text(json.at(x, "pics"), ""))
+    _ -> NbText(json.text(json.at(x, "text"), ""))
+  }, cells_from(r)) }
+}
+fn taken(j: Json) -> Cells { match json.at(j, "cells") { JsonList(xs) -> cells_from(xs)  _ -> CellsEnd } }
+fn state_of(a: NbAll) -> String {
+  match a { NbAll(file, _, _, _, cs, st) -> json.to_string(JsonObject(Field("name", JsonText(name_of(file)), Field("state", JsonText(match st { NbIdle -> "idle"  NbBuilding(_, _, _, _) -> "building"  NbRunning(_, _) -> "running" }), Field("cells", JsonList(json_cells(cs)), FieldsEnd))))) }
+}
+fn folder(file: String) -> String { string.slice(file, 0, string.length(file) - string.length(name_of(file))) }
+fn until_query(s: String, i: Int) -> Int { if i >= string.length(s) || string.byte_at(s, i) == 63 { i } else { until_query(s, i + 1) } }
+fn safe_name(n: String) -> Bool { place(n, "/", 0) < 0 && place(n, "\\", 0) < 0 && place(n, "..", 0) < 0 && ends(n, ".png") }
+fn reply(a: NbAll, key: String, page: String, r: Request) / {IO} -> Served(NbAll) {
+  let kind = "application/json; charset=utf-8"
+  match r { Request(how, path, body) -> {
+    // Every address has the key, so no other page can ask for anything here.
+    let k = "/" <> key <> "/"
+    if !starts(path, k) { Served(a, Reply(403, "text/plain", "the address printed by `elya notebook` has a key in it: use that one")) } else {
+      let what = rest(path, string.length(k))
+      let what = string.slice(what, 0, until_query(what, 0))
+      if what == "" { Served(a, Reply(200, "text/html; charset=utf-8", page)) } else {
+      if what == "now" { let b = on(a)  Served(b, Reply(200, kind, state_of(b))) } else {
+      if how == "POST" && (what == "save" || what == "run") {
+        match json.read(body) { JsonWrong(w, _) -> Served(a, Reply(400, "text/plain", w))  JsonRead(j) -> if !idle(a) { Served(a, Reply(200, kind, state_of(a))) } else { match a { NbAll(file, elya, lib, rt, _, st) -> {
+          let cs = taken(j)
+          io.write_file(file, to_text(cs))
+          let b = NbAll(file, elya, lib, rt, cs, st)
+          let c = if what == "run" { begin(b, float.truncate(json.number(json.at(j, "upto"), 0.0))) } else { b }
+          Served(c, Reply(200, kind, state_of(c)))
+        } } } }
+      } else {
+      if how == "POST" && what == "stop" { let b = stopped(a)  Served(b, Reply(200, kind, state_of(b))) } else {
+        match a { NbAll(file, _, _, _, _, _) -> if safe_name(what) && io.file_exists(folder(file) <> what) { let xs = bytes.read_file(folder(file) <> what)  Served(a, ReplyBytes(200, "image/png", array.freeze(xs))) } else { Served(a, Reply(404, "text/plain", "nothing here")) } }
+      } } } }
+    }
+  } }
+}
+fn opened_in(url: String) / {IO} -> Unit {
+  let b = if io.os() == "windows" { net.start(Word("rundll32", Word("url.dll,FileProtocolHandler", Word(url, WordsEnd)))) } else { if io.os() == "macos" { net.start(Word("open", Word(url, WordsEnd))) } else { net.start_into("/dev/null", Word("xdg-open", Word(url, WordsEnd))) } }
+  Unit
+}
+fn until_idle(a: NbAll) / {IO} -> NbAll { if idle(a) { a } else { time.sleep_ms(30)  until_idle(on(a)) } }
+fn wrong(cs: Cells) -> Bool { match cs { CellsEnd -> False  CellAnd(NbCode(_, out, _), r) -> starts(out, "[E0") || place(out, "\n[E0", 0) >= 0 || starts(out, "elya: ") || place(out, "\nelya: ", 0) >= 0 || wrong(r)  CellAnd(_, r) -> wrong(r) } }
+fn length(cs: Cells, n: Int) -> Int { match cs { CellsEnd -> n  CellAnd(c, r) -> length(r, match c { NbCode(_, _, _) -> n + 1  _ -> n }) } }
+// What `elya notebook` runs: the file, the compiler, its library, the runtime, and `run` to run
+// every cell and end, or `serve` for the page.
+pub fn start(file: String, elya: String, lib: String, rt: String, how: String) / {IO} -> Unit {
+  let text = if io.file_exists(file) { io.read_file(file) } else { "# " <> stem(name_of(file)) <> "\n\n```elya\nlet x = 6\nx * 7\n```\n" }
+  let a = NbAll(file, elya, lib, rt, read(text), NbIdle)
+  if how == "run" { match a { NbAll(_, _, _, _, cs, _) -> match until_idle(begin(a, length(cs, 0))) { NbAll(_, _, _, _, done, _) -> if wrong(done) { io.eprintln(file <> ": a cell is wrong: what it said is in the file")  io.exit(1) } else { Unit } } } } else {
+    let d = net.listen(if how == "serve" { 0 } else { net.whole(how, 0, 0) })
+    let key = net.secret()
+    let url = "http://127.0.0.1:" <> int.to_string(net.port(d)) <> "/" <> key <> "/"
+    io.println("the notebook is at " <> url <> " (Ctrl+C ends it)")
+    if how == "serve" { opened_in(url) } else { Unit }
+    let page = io.read_file(lib <> "/notebook.html")
+    net.serve_from(d, a, fn(b: NbAll, r: Request) { reply(b, key, page, r) })
+    Unit
+  }
+}

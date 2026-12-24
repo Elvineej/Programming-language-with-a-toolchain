@@ -9,3 +9,6 @@
 /runtime/runtime-*.o
 /runtime/jit-*
 *.vsix
+/runtime/notebook-*
+__pycache__/
+__elyacache__/

@@ -1,0 +1,19 @@
+status 0 stdout 147 stderr 0
+1.4
+end
+nobody else
+status 0
+heard: héllo
+there!
+
+GET /a?b=c
+GET /stop
+status 0
+é for /a?b=c
+bye
+
+32
+status 0
+3: 2864311.0
+3: 2864311.0
+status 0

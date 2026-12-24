@@ -1,0 +1,198 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/many: work shared out among copies of this program, here and on other
+// computers (spec 2026-12-24-elya-many). `texts(n, f)` gives `f(0)` to `f(n - 1)`; under
+// `work` each may be found by any copy. A copy that ends or falls silent costs time and
+// nothing else: `f` is pure, so what it had is given to another.
+//
+// Every copy runs the same program from its start. What is not in `work` before it happens
+// in each of them; what is after it, only in the first.
+
+import elya/net / {IO}
+
+effect Many { fn share(n: Int, f: fn(Int) -> String) -> Frozen(String) }
+
+extern "getenv" fn c_getenv(name: String) -> String
+
+pub fn texts(n: Int, f: fn(Int) -> String) / {Many} -> Frozen(String) { share(n, f) }
+pub fn numbers(n: Int, f: fn(Int) -> Float) / {Many} -> Frozen(Float) {
+  let ts = share(n, fn(i: Int) { float.to_string(f(i)) })
+  array.freeze(array.build(n, fn(i: Int) { float.parse(frozen.get(ts, i)) }))
+}
+
+// On this one alone: for a test.
+pub fn alone(body: fn() / {Many | e} -> a) / {| e} -> a {
+  handle { body() } with { Many.share(n, f) -> resume(array.freeze(array.build(n, f)))  return(x) -> x }
+}
+
+// ---- The first copy ----
+
+// The results of each share so far, the last first: for a copy that comes late.
+type MnPast { MnPastEnd, MnPast(Frozen(String), MnPast) }
+// The door; the copies' connections (-1: none), what each is at (-1:
+// nothing; -2: something that is not wanted any more).
+linear type MnTeam { MnTeam(Door, Array(Int), Array(Int)) }
+// What each share has: 0 to do, 1 given, 2 given twice, 3 done; the results; how many are done.
+linear type MnJobs { MnJobs(Array(Int), Array(String), Int) }
+linear type MnBoth { MnBoth(MnTeam, MnJobs) }
+
+// `copies` of this program on this computer share the work with it. With a `port` above 0
+// others may join from other computers: it prints how.
+pub fn work(copies: Int, port: Int, body: fn() / {Many | e} -> a) / {IO | e} -> a {
+  let to = c_getenv("ELYA_JOIN")
+  if string.length(to) > 0 { copy(to, body) } else {
+    let d = if port > 0 { net.listen_far(port) } else { net.listen(0) }
+    let key = net.secret()
+    let at = int.to_string(net.port(d)) <> " " <> key
+    if port > 0 { io.eprintln("to join, on another computer: ELYA_JOIN=\"<this computer's name or address>:" <> at <> "\" and this program") } else { Unit }
+    io.set_env("ELYA_JOIN", "127.0.0.1:" <> at)
+    let mine = started(copies)
+    io.set_env("ELYA_JOIN", "")
+    let go = handle { body() } with {
+      Many.share(n, f) -> fn(t: MnTeam, past: MnPast) {
+        match rounds(t, MnJobs(array.build(n, fn(i: Int) { 0 }), array.build(n, fn(i: Int) { "" }), 0), key, past, f, 0) { MnBoth(t2, MnJobs(_, got, _)) -> {
+          let r = array.freeze(got)
+          let t3 = told(t2, r, 0)
+          resume(r)(t3, MnPast(r, past))
+        } }
+      }
+      return(x) -> fn(t: MnTeam, past: MnPast) { bye(t)  x }
+    }
+    let x = go(MnTeam(d, array.new(), array.new()), MnPastEnd)
+    ended(mine, 40)
+    x
+  }
+}
+type MnMine { MnMineEnd, MnMine(Beside, MnMine) }
+fn nowhere() / {IO} -> String { if io.os() == "windows" { "NUL" } else { "/dev/null" } }
+fn arguments(i: Int) / {IO} -> Words { if i == io.arg_count() { WordsEnd } else { Word(io.arg(i), arguments(i + 1)) } }
+fn started(n: Int) / {IO} -> MnMine { if n <= 0 { MnMineEnd } else { MnMine(net.start_into(nowhere(), Word(io.exe_path(), arguments(0))), started(n - 1)) } }
+fn ended(ms: MnMine, tries: Int) / {IO} -> Unit {
+  match ms { MnMineEnd -> Unit  MnMine(b, r) -> if net.status(b) >= 0 { ended(r, tries) } else { if tries == 0 { net.stop(b)  ended(r, 0) } else { time.sleep_ms(50)  ended(ms, tries - 1) } } }
+}
+
+fn state(borrow j: MnJobs, i: Int) -> Int { match j { MnJobs(st, _, _) -> array.get(st, i) } }
+fn first_of(borrow j: MnJobs, want: Int, i: Int) -> Int { match j { MnJobs(st, _, _) -> if i == array.length(st) { -1 } else { if array.get(st, i) == want { i } else { first_of(j, want, i + 1) } } } }
+fn set_state(j: MnJobs, i: Int, s: Int) -> MnJobs { match j { MnJobs(st, xs, n) -> MnJobs(array.set(st, i, s), xs, n) } }
+fn done(j: MnJobs, i: Int, x: String) -> MnJobs { match j { MnJobs(st, xs, n) -> if array.get(st, i) == 3 { MnJobs(st, xs, n) } else { MnJobs(array.set(st, i, 3), array.set(xs, i, x), n + 1) } } }
+fn finished(borrow j: MnJobs) -> Bool { match j { MnJobs(st, _, n) -> n == array.length(st) } }
+fn copies_now(borrow t: MnTeam, i: Int, n: Int) -> Int { match t { MnTeam(_, ls, _) -> if i == array.length(ls) { n } else { copies_now(t, i + 1, if array.get(ls, i) >= 0 { n + 1 } else { n }) } } }
+
+// `from`: no share before it is to do. `quiet`: how often nothing was heard in a row.
+fn rounds(t: MnTeam, j: MnJobs, key: String, past: MnPast, f: fn(Int) -> String, quiet: Int) / {IO} -> MnBoth {
+  if finished(j) { MnBoth(t, j) } else {
+    match given(t, j, 0) { MnBoth(t, j) -> {
+      // With nobody there, or nothing heard for half a minute, this one does a share itself.
+      let alone = copies_now(t, 0, 0) == 0
+      if alone && quiet > 3 || quiet > 60 {
+        let i = first_of(j, 0, 0)
+        let i = if i < 0 { let k = first_of(j, 1, 0)  if k < 0 { first_of(j, 2, 0) } else { k } } else { i }
+        let j = done(j, i, f(i))
+        match heard(t, j, key, past, 0) { MnHeard(t, j, some) -> rounds(t, j, key, past, f, if some { 0 } else { quiet }) }
+      } else {
+        match heard(t, j, key, past, if alone { 50 } else { 500 }) { MnHeard(t, j, some) -> rounds(t, j, key, past, f, if some { 0 } else { quiet + 1 }) }
+      }
+    } }
+  }
+}
+// To each that has nothing: what nobody has, else what only one has.
+fn given(t: MnTeam, j: MnJobs, k: Int) / {IO} -> MnBoth {
+  match t { MnTeam(d, ls, at) -> if k == array.length(ls) { MnBoth(MnTeam(d, ls, at), j) } else {
+    if array.get(ls, k) < 0 || array.get(at, k) != -1 { given(MnTeam(d, ls, at), j, k + 1) } else {
+      let i = first_of(j, 0, 0)
+      let i2 = if i < 0 { first_of(j, 1, 0) } else { i }
+      if i2 < 0 { MnBoth(MnTeam(d, ls, at), j) } else {
+        let ok = net.tell(net.numbered(array.get(ls, k)), "do " <> int.to_string(i2))
+        if ok { let s = state(j, i2)  given(MnTeam(d, ls, array.set(at, k, i2)), set_state(j, i2, s + 1), k + 1) } else { given(MnTeam(d, ls, at), j, k + 1) }
+      }
+    }
+  } }
+}
+linear type MnHeard { MnHeard(MnTeam, MnJobs, Bool) }
+fn heard(t: MnTeam, j: MnJobs, key: String, past: MnPast, ms: Int) / {IO} -> MnHeard {
+  match t { MnTeam(d, ls, at) -> {
+    let hs = array.build(array.length(ls) + 1, fn(i: Int) { if i == 0 { net.door_number(d) } else { array.get(ls, i - 1) } })
+    let w = net.which(hs, ms)
+    if w < 0 { MnHeard(MnTeam(d, ls, at), j, False) } else {
+      if w == 0 {
+        match net.accept(d, 0) { NoLink -> MnHeard(MnTeam(d, ls, at), j, True)  Linked(l) -> {
+          let ok = match net.hear(l, 2000) { Got(s) -> s == "hello " <> key && net.tell(l, "hi") && caught_up(l, past)  _ -> False }
+          if ok { MnHeard(MnTeam(d, array.push(ls, net.number(l)), array.push(at, -1)), j, True) } else { net.close(l)  MnHeard(MnTeam(d, ls, at), j, True) }
+        } }
+      } else {
+        let k = w - 1
+        let l = net.numbered(array.get(ls, k))
+        let i = array.get(at, k)
+        match net.hear(l, 60000) {
+          Got(s) -> MnHeard(MnTeam(d, ls, array.set(at, k, -1)), if i >= 0 { done(j, i, s) } else { j }, True)
+          _ -> {
+            // Gone: what it was at is to do again, unless another has it or did it.
+            net.close(l)
+            let s = if i >= 0 { state(j, i) } else { 3 }
+            MnHeard(MnTeam(d, array.set(ls, k, -1), array.set(at, k, -1)), if s == 1 || s == 2 { set_state(j, i, s - 1) } else { j }, True)
+          }
+        }
+      }
+    }
+  } }
+}
+fn all_told(l: Link, r: Frozen(String), i: Int) / {IO} -> Bool { if i == frozen.length(r) { True } else { net.tell(l, frozen.get(r, i)) && all_told(l, r, i + 1) } }
+fn tell_all(l: Link, r: Frozen(String)) / {IO} -> Bool { net.tell(l, "all " <> int.to_string(frozen.length(r))) && all_told(l, r, 0) }
+fn caught_up(l: Link, past: MnPast) / {IO} -> Bool { match past { MnPastEnd -> True  MnPast(r, more) -> caught_up(l, more) && tell_all(l, r) } }
+// The results to every copy. One still at a share that another did hears them after it.
+fn told(t: MnTeam, r: Frozen(String), k: Int) / {IO} -> MnTeam {
+  match t { MnTeam(d, ls, at) -> if k == array.length(ls) { MnTeam(d, ls, at) } else {
+    let h = array.get(ls, k)
+    if h < 0 { told(MnTeam(d, ls, at), r, k + 1) } else {
+      if tell_all(net.numbered(h), r) { let was = array.get(at, k)  told(MnTeam(d, ls, array.set(at, k, if was == -1 { -1 } else { -2 })), r, k + 1) } else {
+        net.close(net.numbered(h))
+        told(MnTeam(d, array.set(ls, k, -1), array.set(at, k, -1)), r, k + 1)
+      }
+    }
+  } }
+}
+fn bye(t: MnTeam) / {IO} -> Unit { match t { MnTeam(d, ls, _) -> { let _ = byes(ls, 0)  net.shut(d) } } }
+fn byes(borrow ls: Array(Int), k: Int) / {IO} -> Unit { if k == array.length(ls) { Unit } else { if array.get(ls, k) >= 0 { net.tell(net.numbered(array.get(ls, k)), "bye")  net.close(net.numbered(array.get(ls, k))) } else { Unit }  byes(ls, k + 1) } }
+
+// ---- The others ----
+
+type MnTo { MnTo(String, Int, String), MnNowhere }
+fn last_colon(s: String, i: Int) -> Int { if i < 0 { -1 } else { if string.byte_at(s, i) == 58 { i } else { last_colon(s, i - 1) } } }
+fn place(s: String) -> MnTo {
+  let c = last_colon(s, string.length(s) - 1)
+  if c < 0 { MnNowhere } else { let e = blank(s, c)  if e == string.length(s) { MnNowhere } else { MnTo(string.slice(s, 0, c), net.whole(string.slice(s, c + 1, e), 0, 0), string.slice(s, e + 1, string.length(s))) } }
+}
+fn blank(s: String, i: Int) -> Int { if i == string.length(s) || string.byte_at(s, i) == 32 { i } else { blank(s, i + 1) } }
+fn join(to: MnTo, tries: Int) / {IO} -> Link {
+  match to {
+    MnTo(host, port, key) -> match net.connect(host, port, 5000) {
+      Linked(l) -> {
+        net.tell(l, "hello " <> key)
+        match net.hear(l, -1) { Got("hi") -> l  _ -> { io.eprintln("elya: many: " <> host <> " does not know this key")  io.exit(1)  l } }
+      }
+      NoLink -> if tries == 0 { io.eprintln("elya: many: nobody at " <> host)  io.exit(1)  net.numbered(0) } else { time.sleep_ms(200)  join(to, tries - 1) }
+    }
+    MnNowhere -> { io.eprintln("elya: many: ELYA_JOIN should be `host:port key`")  io.exit(1)  net.numbered(0) }
+  }
+}
+fn gone() / {IO} -> String { io.exit(0)  "" }
+// Byte by byte: a slice may not end within a letter.
+fn starts(s: String, p: String) -> Bool { string.length(s) >= string.length(p) && starts_from(s, p, 0) }
+fn starts_from(s: String, p: String, i: Int) -> Bool { i == string.length(p) || string.byte_at(s, i) == string.byte_at(p, i) && starts_from(s, p, i + 1) }
+fn rest(s: String, n: Int) -> String { string.slice(s, n, string.length(s)) }
+fn next(l: Link) / {IO} -> String { match net.hear(l, -1) { Got(s) -> s  _ -> gone() } }
+fn many_from(l: Link, n: Int, xs: Array(String)) / {IO} -> Array(String) { if n == 0 { xs } else { let s = next(l)  many_from(l, n - 1, array.push(xs, s)) } }
+fn shares(l: Link, f: fn(Int) -> String) / {IO} -> Frozen(String) {
+  let s = next(l)
+  if starts(s, "do ") { net.tell(l, f(net.whole(rest(s, 3), 0, 0)))  shares(l, f) } else {
+    if starts(s, "all ") { array.freeze(many_from(l, net.whole(rest(s, 4), 0, 0), array.new())) } else { gone()  array.freeze(array.new()) }
+  }
+}
+fn copy(to: String, body: fn() / {Many | e} -> a) / {IO | e} -> a {
+  io.set_env("ELYA_JOIN", "")
+  let l = join(place(to), 10)
+  let x = handle { body() } with { Many.share(n, f) -> resume(shares(l, f))  return(x) -> x }
+  // What follows is for the first alone.
+  gone()
+  x
+}

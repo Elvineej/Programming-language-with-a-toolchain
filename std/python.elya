@@ -1,0 +1,208 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/python: Python beside this program (spec 2026-12-24-elya-python). `session` starts
+// one, and what is given, run and asked for goes through a connection on this computer:
+// numbers as they are in memory, so a large tensor takes no time. The other way round,
+// `elya.py` calls an Elya file's functions from Python by `offer`.
+
+import elya/fail
+import elya/json
+import elya/net / {IO}
+import elya/tensor
+
+type Python { Python(Link) }
+extern "getenv" fn c_getenv(name: String) -> String
+
+// What Python runs: it hears a name, then what is for it, and says `ok` or `no` and more.
+fn helper() -> String {
+"import os,sys,socket,traceback,json
+key=os.environ.pop('ELYA_KEY','')
+s=socket.create_connection(('127.0.0.1',int(sys.argv[1])))
+s.setsockopt(socket.IPPROTO_TCP,socket.TCP_NODELAY,1)
+f=s.makefile('rwb')
+G={'__name__':'__main__'}
+sys.argv=['']
+def say(t):
+    b=t.encode('utf-8','replace'); f.write(b'%d\\n'%len(b)+b)
+def hear():
+    l=f.readline()
+    if not l: sys.exit()
+    return f.read(int(l)).decode()
+def floats(dims):
+    n=1
+    for d in dims: n*=d
+    b=f.read(8*n)
+    try:
+        import numpy as np
+        return np.frombuffer(b,'<f8').reshape(dims).copy()
+    except ImportError:
+        import array
+        a=array.array('d'); a.frombytes(b); return a
+def numbers(v):
+    try:
+        import numpy as np
+        a=np.ascontiguousarray(v,'<f8'); return a.shape,a.tobytes()
+    except ImportError:
+        import array
+        dims=[]; w=v
+        while hasattr(w,'__len__'): dims.append(len(w)); w=w[0] if len(w) else 0
+        def flat(x): return [z for y in x for z in flat(y)] if hasattr(x,'__len__') else [float(x)]
+        return dims,array.array('d',flat(v)).tobytes()
+def show(e):
+    t=''.join(traceback.format_exception_only(type(e),e)).strip()
+    tb=e.__traceback__; n=None
+    while tb:
+        if tb.tb_frame.f_code.co_filename=='<elya>': n=tb.tb_lineno
+        tb=tb.tb_next
+    return t+(' (line %d)'%n if n else '')
+say(key); f.flush()
+while 1:
+    op=hear()
+    raw=None
+    try:
+        if op=='give':
+            name=hear(); dims=[int(d) for d in hear().split()]; G[name]=floats(dims); r=''
+        elif op=='run':
+            exec(compile(hear(),'<elya>','exec'),G); r=''
+        elif op=='text': r=str(eval(compile(hear(),'<elya>','eval'),G))
+        elif op=='json': r=json.dumps(eval(compile(hear(),'<elya>','eval'),G))
+        elif op=='numbers':
+            d,raw=numbers(eval(compile(hear(),'<elya>','eval'),G)); r=' '.join(map(str,d))
+        else: break
+        sys.stdout.flush(); say('ok'); say(r)
+        if raw is not None: f.write(raw)
+    except SystemExit: raise
+    except BaseException as e: sys.stdout.flush(); say('no'); say(show(e))
+    f.flush()
+"
+}
+
+fn try_start(names: Words, port: Int) / {IO} -> Beside {
+  match names { WordsEnd -> NotBeside  Word(n, r) -> match net.start(Word(n, Word("-c", Word(helper(), Word(int.to_string(port), WordsEnd))))) {
+    NotBeside -> try_start(r, port)
+    b -> b
+  } }
+}
+// Starts Python, gives it to `f`, and ends it. ELYA_PYTHON says which Python; else it is
+// `python3`, or `python`.
+pub fn session(f: fn(Python) / {IO | e} -> a) / {IO | e} -> a {
+  let d = net.listen(0)
+  let key = net.secret()
+  let own = c_getenv("ELYA_PYTHON")
+  io.set_env("ELYA_KEY", key)
+  let b = try_start(if own != "" { Word(own, WordsEnd) } else { if io.os() == "windows" { Word("python", Word("py", WordsEnd)) } else { Word("python3", Word("python", WordsEnd)) } }, net.port(d))
+  io.set_env("ELYA_KEY", "")
+  match b { NotBeside -> fail.stop("python.session: there is no Python here (ELYA_PYTHON can say where)")  _ -> {
+    let l = met(d, b, key, 600)
+    net.shut(d)
+    let x = f(Python(l))
+    net.tell(l, "end")
+    net.close(l)
+    waited(b, 100)
+    x
+  } }
+}
+fn met(d: Door, b: Beside, key: String, tries: Int) / {IO} -> Link {
+  match net.accept(d, 100) {
+    Linked(l) -> match net.hear(l, 5000) { Got(s) -> if s == key { l } else { net.close(l)  met(d, b, key, tries) }  _ -> { net.close(l)  met(d, b, key, tries) } }
+    NoLink -> if tries == 0 || net.status(b) >= 0 { fail.stop("python.session: Python did not start") } else { met(d, b, key, tries - 1) }
+  }
+}
+fn waited(b: Beside, tries: Int) / {IO} -> Unit { if net.status(b) >= 0 { Unit } else { if tries == 0 { net.stop(b) } else { time.sleep_ms(20)  waited(b, tries - 1) } } }
+
+fn asked(p: Python, op: String, what: String) / {IO} -> String {
+  match p { Python(l) -> { net.tell(l, op)  net.tell(l, what)  answer(l) } }
+}
+fn answer(l: Link) / {IO} -> String {
+  match net.hear(l, -1) {
+    Got(ok) -> match net.hear(l, -1) { Got(s) -> if ok == "ok" { s } else { fail.stop("python: " <> s) }  _ -> fail.stop("python: Python ended") }
+    _ -> fail.stop("python: Python ended")
+  }
+}
+// Statements. What Python prints is printed. An error of Python's stops the program and
+// says it.
+pub fn run(p: Python, code: String) / {IO} -> Unit { let _ = asked(p, "run", code)  Unit }
+// An expression's value as `str` writes it.
+pub fn text(p: Python, expression: String) / {IO} -> String { asked(p, "text", expression) }
+pub fn number(p: Python, expression: String) / {IO} -> Float { tensor.value(numbers(p, expression)) }
+// Lists, dicts and what is in them.
+pub fn json(p: Python, expression: String) / {IO} -> Json { json.parse(asked(p, "json", expression)) }
+fn trimmed(t: Tensor) -> String {
+  match tensor.size(t) { Size(a, b, c, d) -> (if a > 1 { int.to_string(a) <> " " } else { "" }) <> (if a > 1 || b > 1 { int.to_string(b) <> " " } else { "" }) <> (if a > 1 || b > 1 || c > 1 { int.to_string(c) <> " " } else { "" }) <> int.to_string(d) }
+}
+// Makes `name` this tensor: a NumPy array, or an `array` where there is no NumPy.
+pub fn give(p: Python, name: String, t: Tensor) / {IO} -> Unit {
+  match p { Python(l) -> {
+    net.tell(l, "give")
+    net.tell(l, name)
+    net.tell(l, trimmed(t))
+    let xs = tensor.numbers(t)
+    let ys = array.build(frozen.length(xs), fn(i: Int) { frozen.get(xs, i) })
+    net.send_floats(l, ys)
+    let _ = answer(l)
+    Unit
+  } }
+}
+fn size_of(s: String, i: Int, from: Int, z: Size) -> Size {
+  if i == string.length(s) { if i > from { along(z, net.whole(string.slice(s, from, i), 0, 0)) } else { z } } else {
+    if string.byte_at(s, i) == 32 { size_of(s, i + 1, i + 1, along(z, net.whole(string.slice(s, from, i), 0, 0))) } else { size_of(s, i + 1, from, z) }
+  }
+}
+fn along(z: Size, n: Int) -> Size { match z { Size(a, b, c, d) -> if a > 1 { fail.stop("python: numbers in more than four directions") } else { Size(b, c, d, n) } } }
+// An expression whose value is numbers: one, a list, a NumPy array in up to four directions.
+pub fn numbers(p: Python, expression: String) / {IO} -> Tensor {
+  match p { Python(l) -> {
+    let s = size_of(asked(p, "numbers", expression), 0, 0, Size(1, 1, 1, 1))
+    match net.take_floats(l, tensor.count(s), -1) { GotFloats(xs) -> tensor.of_array(s, xs)  GotNoFloats -> fail.stop("python: Python ended") }
+  } }
+}
+
+// ---- Called from Python ----
+
+type PyValue { PyInt(Int), PyFloat(Float), PyText(String), PyBool(Bool), PyNumbers(Tensor), PyNothing }
+type PyValues { PyEnd, PyAnd(PyValue, PyValues) }
+pub fn at(vs: PyValues, i: Int) -> PyValue { match vs { PyEnd -> PyNothing  PyAnd(v, r) -> if i == 0 { v } else { at(r, i - 1) } } }
+pub fn an_int(v: PyValue) -> Int { match v { PyInt(n) -> n  _ -> fail.stop("a whole number was expected") } }
+pub fn a_float(v: PyValue) -> Float { match v { PyFloat(x) -> x  PyInt(n) -> float.of_int(n)  _ -> fail.stop("a number was expected") } }
+pub fn a_text(v: PyValue) -> String { match v { PyText(s) -> s  _ -> fail.stop("a text was expected") } }
+pub fn a_bool(v: PyValue) -> Bool { match v { PyBool(b) -> b  _ -> fail.stop("True or False was expected") } }
+pub fn a_tensor(v: PyValue) -> Tensor { match v { PyNumbers(t) -> t  PyFloat(x) -> tensor.number(x)  PyInt(n) -> tensor.number(float.of_int(n))  _ -> fail.stop("numbers were expected") } }
+pub fn floats(v: PyValue) -> Array(Float) { let xs = tensor.numbers(a_tensor(v))  array.build(frozen.length(xs), fn(i: Int) { frozen.get(xs, i) }) }
+pub fn ints(v: PyValue) -> Array(Int) { let xs = tensor.numbers(a_tensor(v))  array.build(frozen.length(xs), fn(i: Int) { float.round(frozen.get(xs, i)) }) }
+pub fn of_floats(xs: Array(Float)) -> PyValue { let n = array.length(xs)  PyNumbers(tensor.of_array(tensor.one(n), xs)) }
+pub fn of_ints(xs: Array(Int)) -> PyValue { let n = array.length(xs)  PyNumbers(tensor.of_array(tensor.one(n), array.build(n, fn(i: Int) { float.of_int(array.get(xs, i)) }))) }
+
+fn wanted(l: Link) / {IO} -> String { match net.hear(l, -1) { Got(s) -> s  _ -> { io.exit(0)  "" } } }
+// Every Int: gathered below 0, where there is one more.
+fn any_int(s: String) -> Int { if string.length(s) > 0 && string.byte_at(s, 0) == 45 { below_0(s, 1, 0) } else { 0 - below_0(s, 0, 0) } }
+fn below_0(s: String, i: Int, n: Int) -> Int { if i == string.length(s) { n } else { below_0(s, i + 1, n * 10 - (string.byte_at(s, i) - 48)) } }
+fn one_value(l: Link) / {IO} -> PyValue {
+  let k = wanted(l)
+  let s = wanted(l)
+  if k == "i" { PyInt(any_int(s)) } else { if k == "f" { PyFloat(float.parse(s)) } else { if k == "s" { PyText(s) } else { if k == "b" { PyBool(s == "1") } else {
+    let z = size_of(s, 0, 0, Size(1, 1, 1, 1))
+    match net.take_floats(l, tensor.count(z), -1) { GotFloats(xs) -> PyNumbers(tensor.of_array(z, xs))  GotNoFloats -> PyNothing }
+  } } } }
+}
+fn values(l: Link, n: Int) / {IO} -> PyValues { if n == 0 { PyEnd } else { let v = one_value(l)  PyAnd(v, values(l, n - 1)) } }
+fn back(l: Link, v: PyValue) / {IO} -> Unit {
+  let two = fn(k: String, s: String) { net.tell(l, k)  net.tell(l, s)  Unit }
+  match v {
+    PyInt(n) -> two("i", int.to_string(n))
+    PyFloat(x) -> two("f", float.to_string(x))
+    PyText(s) -> two("s", s)
+    PyBool(b) -> two("b", if b { "1" } else { "0" })
+    PyNothing -> two("n", "")
+    PyNumbers(t) -> { two("a", trimmed(t))  let xs = tensor.numbers(t)  let ys = array.build(frozen.length(xs), fn(i: Int) { frozen.get(xs, i) })  net.send_floats(l, ys)  Unit }
+  }
+}
+// Answers calls from `elya.py`, which started this program, until it goes.
+pub fn offer(f: fn(String, PyValues) / {IO | e} -> PyValue) / {IO | e} -> Unit {
+  match net.connect("127.0.0.1", net.whole(io.arg(0), 0, 0), 5000) { NoLink -> fail.stop("python.offer: elya.py starts this program")  Linked(l) -> { net.tell(l, c_getenv("ELYA_KEY"))  offered(l, f) } }
+}
+fn offered(l: Link, f: fn(String, PyValues) / {IO | e} -> PyValue) / {IO | e} -> Unit {
+  let name = wanted(l)
+  let n = net.whole(wanted(l), 0, 0)
+  back(l, f(name, values(l, n)))
+  offered(l, f)
+}

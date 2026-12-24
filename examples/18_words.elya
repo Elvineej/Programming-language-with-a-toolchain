@@ -1,0 +1,22 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// A photo of what you say (docs/guide/drawing.md):
+// `elya run examples/18_words.elya -- "a snowman beside two pines at night"`. With a key
+// in ANTHROPIC_API_KEY, Claude thinks of the scene; without one, a small reader here does.
+import elya/bytes / {IO}
+import elya/draw / {Draw}
+import elya/imagine / {IO, Draw}
+import elya/mesh / {Draw}
+import elya/scene
+import elya/trace
+
+fn thought_of(said: String) / {IO} -> Imagined {
+  match imagine.ask(said) { NotImagined(w) -> { io.println("(" <> w <> ": reading it here)")  imagine.simple(said) }  x -> x }
+}
+pub fn main() {
+  let said = if io.arg_count() > 0 { io.arg(0) } else { "a house beside three trees behind a lake, a snowman, and a lamp at dusk, mountains" }
+  match thought_of(said) {
+    NotImagined(w) -> io.println(w)
+    Imagined(s, c) -> { bytes.write_file("words.png", draw.png(trace.picture(s, c, trace.samples(64, trace.film(640, 400)))))  io.println("words.png") }
+  }
+}

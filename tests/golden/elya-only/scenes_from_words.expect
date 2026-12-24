@@ -1,0 +1,9 @@
+status 0 stdout 279 diagnostics 0
+one: -204976812893077103
+again: -204976812893077103
+another: 7149331044172326324
+many: -6951125476661766136
+nothing: no thing it knows is in these words
+json: 8929621965457055966
+wrong json: this is no JSON: a value was expected, at byte 12
+no things: it has no list of `things`

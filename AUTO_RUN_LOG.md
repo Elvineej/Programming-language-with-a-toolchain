@@ -1284,3 +1284,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-24: `elya/physics` (solid bodies); values of one constructor that are only passed through are not made (4 times as fast there).
 - 2026-12-24: `elya/trace`: photos of `elya/scene` scenes by following light, on every core or the card; sines in kernels.
 - 2026-12-24: arrays that are shared (`Frozen`); `elya/random`, `elya/tensor`, `elya/learn`, `elya/chance`, `elya/quantum`, `elya/json`, `elya/runs`; `string.of_code`.
+- 2026-12-24: `elya/net`, `elya/many`, `elya/python` and `elya.py`, `elya/imagine`, `elya notebook`; `matrix`'s own `triangle` renamed, as it clashed with `Draw`'s.

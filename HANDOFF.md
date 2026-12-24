@@ -68,8 +68,10 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   guide `physics.md`, example 15). **`elya/trace`** (spec
   2026-12-24-elya-trace, example 16): photos of scenes by following light. **`Frozen(a)`** (spec 2026-12-24-elya-frozen): an array that is shared; an
   array from Core on (`sized.erase`). With it **`elya/random`, `elya/tensor`, `elya/learn`** (spec -tensor),
-  **`elya/chance`** (-chance), **`elya/quantum`** (-quantum), **`elya/json`, `elya/runs`** (-runs). Next in phase 7:
-  the network, work on many machines, notebooks, Python, scenes from words.
+  **`elya/chance`** (-chance), **`elya/quantum`** (-quantum), **`elya/json`, `elya/runs`** (-runs). **`elya/net`** (-net,
+  `runtime/net.c`: also what `net.start` runs beside), **`elya/many`** (-many), **`elya/python` and `std/elya.py`** (-python),
+  **`elya/imagine`** (-imagine, example 18), **`elya notebook`** (-notebook: `std/notebook.elya` serves `notebook.html`, `elya/shown`
+  is what cells import). Next in phase 7: shaders on web pages, the last of it.
 - **Values passed through are not made** (`selfhost/flat.elya`, spec 2026-12-24-elya-flat-values): functions on
   vectors and such are written out where called.
 - **`elya/fail`** (spec 2026-12-24-elya-fail): `fail.stop`, `fail.unless`, for libraries too: say what was

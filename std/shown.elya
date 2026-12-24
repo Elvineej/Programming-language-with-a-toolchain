@@ -1,0 +1,34 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/shown: a value as a notebook shows it (spec 2026-12-24-elya-notebook). Give your
+// own types an instance of `Shown` to show them too.
+
+import elya/bytes / {IO}
+import elya/draw / {Draw}
+import elya/json
+import elya/matrix
+import elya/tensor
+
+// Nothing, a text, or a picture, which is kept as a file beside the notebook.
+type AsShown { ShowsNothing, Says(String), Pictured(Image) }
+pub class Shown(a) { fn shown(x: a) -> AsShown }
+instance Shown(Unit) { fn shown(x) { ShowsNothing } }
+instance Shown(Int) { fn shown(x) { Says(int.to_string(x)) } }
+instance Shown(Float) { fn shown(x) { Says(float.to_string(x)) } }
+instance Shown(Float32) { fn shown(x) { Says(float32.to_string(x)) } }
+instance Shown(String) { fn shown(x) { Says(x) } }
+instance Shown(Bool) { fn shown(x) { Says(if x { "True" } else { "False" }) } }
+instance Shown(Tensor) { fn shown(x) { Says(without_end(tensor.to_string(x))) } }
+instance Shown(Matrix) { fn shown(x) { Says(without_end(matrix.to_string(x))) } }
+instance Shown(Json) { fn shown(x) { Says(json.to_string(x)) } }
+instance Shown(Image) { fn shown(x) { Pictured(x) } }
+extern "getenv" fn c_getenv(name: String) -> String
+fn free_name(stem: String, n: Int) / {IO} -> String { let p = stem <> int.to_string(n) <> ".png"  if io.file_exists(p) && n < 1000 { free_name(stem, n + 1) } else { p } }
+pub fn picture(cell: Int, i: Image) / {IO} -> Unit {
+  let p = free_name(c_getenv("ELYA_NOTEBOOK") <> "-" <> int.to_string(cell) <> "-", 1)
+  bytes.write_file(p, draw.png(i))
+  io.println(string.of_code(30) <> "image " <> p)
+}
+pub fn show(cell: Int, x: a) / {IO} -> Unit where Shown(a) { match shown(x) { ShowsNothing -> Unit  Says(s) -> io.println(s)  Pictured(i) -> picture(cell, i) } }
+pub fn begins(cell: Int) / {IO} -> Unit { io.println(string.of_code(30) <> "cell " <> int.to_string(cell)) }
+fn without_end(s: String) -> String { let n = string.length(s)  if n > 0 && string.byte_at(s, n - 1) == 10 { without_end(string.slice(s, 0, n - 1)) } else { s } }

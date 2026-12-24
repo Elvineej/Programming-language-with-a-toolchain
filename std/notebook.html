@@ -1,0 +1,167 @@
+<!doctype html>
+<!-- Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+     SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+     The page of `elya notebook` (std/notebook.elya serves it). -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Elya notebook</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15171c);--ink:light-dark(#1c1e24,#e4e6ec);--soft:light-dark(#646a78,#9aa1b1);--line:light-dark(#dfe2ea,#2d313b);--code:light-dark(#f5f6fa,#1d2028);--act:light-dark(#3a3fc4,#a3a8ff);--on:light-dark(#fff,#15171c);--bad:light-dark(#b3261e,#ff9a92);--k:light-dark(#8a2bb8,#d59bf5);--t:light-dark(#0b6e6e,#6fd3cf);--s:light-dark(#2d7a2d,#97d68f);--n:light-dark(#a14a00,#f0b072);--f:light-dark(#2456b8,#8fb8ff)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif}
+header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px max(16px,calc(50vw - 430px))}
+header b{margin-right:auto;overflow-wrap:anywhere}
+#say{color:var(--soft);font-size:14px}
+button{font:inherit;font-size:14px;color:var(--ink);background:none;border:1px solid var(--line);border-radius:6px;padding:4px 12px;cursor:pointer}
+button:hover{border-color:var(--act)}button:disabled{opacity:.45;cursor:default}
+button.main{background:var(--act);color:var(--on);border-color:var(--act)}
+:focus-visible{outline:2px solid var(--act);outline-offset:1px}
+main{max-width:900px;margin:auto;padding:16px 20px 40vh}
+.cell{position:relative;margin:6px 0}
+.tools{position:absolute;right:6px;top:-12px;z-index:1;display:flex;gap:4px;opacity:0}
+.cell:hover .tools,.cell:focus-within .tools{opacity:1}
+.tools button{padding:0 8px;background:var(--bg)}
+.box{position:relative;background:var(--code);border:1px solid var(--line);border-radius:8px;padding-left:46px}
+.box:focus-within{border-color:var(--act)}
+.num{position:absolute;left:0;top:10px;width:46px;text-align:center;border:0;padding:0;color:var(--soft);font:13px/22px ui-monospace,Consolas,monospace}
+.box pre,.box textarea{margin:0;padding:10px 12px 10px 0;border:0;font:14px/22px ui-monospace,Consolas,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}
+.box pre{pointer-events:none;min-height:42px}
+.box textarea{position:absolute;inset:0 0 0 46px;width:calc(100% - 46px);height:100%;resize:none;overflow:hidden;background:none;color:transparent;caret-color:var(--ink);outline:0}
+textarea.text{width:100%;min-height:70px;font:15px/1.5 ui-monospace,Consolas,monospace;color:var(--ink);background:var(--code);border:1px solid var(--line);border-radius:8px;padding:10px 12px;resize:none;overflow:hidden}
+.out{margin:6px 0 14px 46px}
+.out pre{margin:0;overflow-x:auto;font:14px/20px ui-monospace,Consolas,Menlo,monospace}
+.out pre.bad{color:var(--bad)}.out img{display:block;max-width:100%;margin-top:6px;border-radius:4px;image-rendering:auto}
+.old .out{opacity:.45}
+.md{min-height:28px;border-radius:8px;padding:2px 0;cursor:text;overflow-wrap:anywhere}
+.md h1,.md h2,.md h3{line-height:1.25;margin:.7em 0 .3em}.md h1{font-size:30px}.md h2{font-size:23px}.md h3{font-size:18px}
+.md p,.md ul,.md ol{margin:.5em 0}.md pre{background:var(--code);padding:10px 12px;border-radius:8px;overflow-x:auto}.md a{color:var(--act)}
+.md code,.md pre{font:14px/1.5 ui-monospace,Consolas,monospace}
+.k{color:var(--k)}.t{color:var(--t)}.s{color:var(--s)}.n{color:var(--n)}.f{color:var(--f)}.c{color:var(--soft);font-style:italic}
+@media(hover:none){.tools{opacity:1}}
+</style></head><body>
+<header><b id="name"></b><span id="say" role="status"></span><button class="main" id="all">Run all</button><button id="stop" disabled>Stop</button><button id="code">+ Code</button><button id="text">+ Text</button></header>
+<main id="cells"></main>
+<script>{
+const $=i=>document.getElementById(i),make=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+let cells=[],ran=null,dirty=false,busy=false,timer=0,at=null
+const esc=s=>s.replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+const words=/(\/\/.*)|("(?:\\.|[^"\\\n])*"?)|\b(pub|fn|let|type|linear|effect|must|const|import|class|instance|where|borrow|forall|gives|if|else|match|handle|with|return|resume|multi|extern|unit)\b|\b(\d[\w.]*)|\b([A-Z]\w*)|\b([a-z_]\w*)(?=\s*\()/g
+const colour=s=>{let o='',i=0;for(const m of s.matchAll(words)){o+=esc(s.slice(i,m.index))+'<span class="'+'cskntf'[m.slice(1).findIndex(x=>x!=null)]+'">'+esc(m[0])+'</span>';i=m.index+m[0].length}return o+esc(s.slice(i))+'\n'}
+// Text as Markdown: headings, lists, code, emphasis, links to web pages.
+const inline=s=>s.split(/(`[^`]*`)/).map((p,i)=>i%2?'<code>'+esc(p.slice(1,-1))+'</code>':esc(p).replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\*(.+?)\*/g,'<em>$1</em>').replace(/\[([^\]]+)\]\((https?:[^\s)]+)\)/g,'<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')).join('')
+function markdown(s){
+  let o='',list='',para=[],fence=null
+  const end=()=>{if(para.length){o+='<p>'+inline(para.join('\n'))+'</p>';para=[]}if(list){o+='</'+list+'>';list=''}}
+  for(const l of s.split('\n')){
+    let m
+    if(fence){if(l.startsWith('```')){o+='<pre>'+esc(fence.join('\n'))+'</pre>';fence=null}else fence.push(l);continue}
+    if(l.startsWith('```')){end();fence=[]}
+    else if(m=l.match(/^(#{1,3})#* (.*)/)){end();const h='h'+m[1].length;o+=`<${h}>${inline(m[2])}</${h}>`}
+    else if(m=l.match(/^\s*(?:([-*])|\d+\.) (.*)/)){const k=m[1]?'ul':'ol';if(list!==k){end();o+='<'+k+'>';list=k}o+='<li>'+inline(m[2])+'</li>'}
+    else if(!l.trim())end()
+    else{if(list)end();para.push(l)}
+  }
+  if(fence)o+='<pre>'+esc(fence.join('\n'))+'</pre>'
+  end();return o
+}
+const say=(s)=>{$('say').textContent=s}
+const plain=()=>cells.map(c=>c.code!=null?{code:c.code,out:c.out,pics:c.pics}:{text:c.text}).filter(c=>c.code!=null||c.text.trim())
+async function ask(what,body){
+  try{const r=await fetch(what,body?{method:'POST',body:JSON.stringify(body)}:{});if(!r.ok)throw 0;return await r.json()}
+  catch{say('Elya has ended: start `elya notebook` again. Nothing more is saved here.');clearTimeout(timer);return null}
+}
+function changed(){dirty=true;clearTimeout(timer);timer=setTimeout(save,700);if(!busy)say('')}
+async function save(){if(busy||!dirty)return;dirty=false;const s=await ask('save',{cells:plain()});if(s&&!dirty)say('Saved')}
+function outputs(c){
+  const d=c.view.querySelector('.out');d.replaceChildren()
+  if(c.out)d.append(make('pre',/^(\[E\d|elya: )/m.test(c.out)?'bad':'',c.out))
+  for(const p of c.pics.split('\n').filter(Boolean)){const i=make('img');i.alt='A picture this cell made';i.src=encodeURIComponent(p)+'?'+c.stamp;d.append(i)}
+}
+function take(s){
+  $('name').textContent=s.name;document.title=s.name
+  busy=s.state!=='idle';$('stop').disabled=!busy;$('all').disabled=busy
+  document.querySelectorAll('.num').forEach(b=>b.disabled=busy)
+  if(ran){const got=s.cells.filter(c=>c.code!=null);ran.forEach((c,i)=>{const g=got[i];if(g&&(g.out!==c.out||g.pics!==c.pics)){c.out=g.out;c.pics=g.pics;c.stamp=Date.now();outputs(c)}})}
+}
+async function run(upto){
+  if(busy)return
+  clearTimeout(timer);dirty=false;busy=true
+  // What is empty is not sent, so it has no number.
+  cells=cells.filter(c=>c.code!=null||c.text.trim()||c===at);ran=cells.filter(c=>c.code!=null)
+  ran.forEach((c,i)=>c.view.classList.toggle('old',i<upto))
+  let s=await ask('run',{cells:plain(),upto});let last=''
+  while(s){
+    take(s)
+    if(s.state!==last){last=s.state;say(last==='building'?'Compiling…':last==='running'?'Running…':'')}
+    if(last!=='building')ran.forEach((c,i)=>{if(last==='idle'||c.out||c.pics)c.view.classList.remove('old')})
+    if(!busy)break
+    await new Promise(r=>setTimeout(r,120));s=await ask('now')
+  }
+  busy=false;if(s){say(dirty?'':'Saved');if(dirty)changed()}
+}
+const number=()=>{let n=0;for(const c of cells)if(c.code!=null)c.view.querySelector('.num').textContent=++n}
+const place=c=>cells.filter(x=>x.code!=null).indexOf(c)+1
+function add(kind,after,focus=true){
+  const c=kind==='code'?{code:'',out:'',pics:''}:{text:'',open:true}
+  const i=after?cells.indexOf(after)+1:cells.length;cells.splice(i,0,c);view(c)
+  $('cells').insertBefore(c.view,cells[i+1]?cells[i+1].view:null);c.fit&&c.fit();number();if(focus)c.focus();return c
+}
+function tools(c){
+  const t=make('div','tools'),b=(x,l,f)=>{const e=make('button','',x);e.title=l;e.setAttribute('aria-label',l);e.onclick=f;t.append(e)}
+  const move=d=>{if(busy)return;const i=cells.indexOf(c),j=i+d;if(j<0||j>=cells.length)return;cells.splice(i,1);cells.splice(j,0,c);$('cells').insertBefore(c.view,cells[j+1]?cells[j+1].view:null);number();changed()}
+  b('↑','Move up',()=>move(-1));b('↓','Move down',()=>move(1))
+  b('+ code','Code after this',()=>{if(!busy)add('code',c)});b('+ text','Text after this',()=>{if(!busy)add('text',c)})
+  b('×','Delete (Ctrl+Z here brings it back)',()=>{if(busy)return;gone.push([c,cells.indexOf(c)]);cells=cells.filter(x=>x!==c);c.view.remove();number();changed();say('Deleted. Ctrl+Z brings it back.')})
+  return t
+}
+const gone=[]
+addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key==='z'&&e.target.tagName!=='TEXTAREA'&&gone.length&&!busy){const[c,i]=gone.pop();cells.splice(i,0,c);$('cells').insertBefore(c.view,cells[i+1]?cells[i+1].view:null);number();changed()}
+})
+function keys(e,a){
+  if(e.key==='Tab'&&!e.shiftKey){e.preventDefault();document.execCommand('insertText',false,'  ')}
+  else if(e.key==='Enter'&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){
+    // The next line starts as far in as this one, and further after a bracket.
+    const l=a.value.slice(0,a.selectionStart).split('\n').pop(),open=/[({[]\s*$/.test(l);e.preventDefault()
+    document.execCommand('insertText',false,'\n'+l.match(/^\s*/)[0]+(open?'  ':''))
+  }
+}
+function view(c){
+  const v=c.view=make('div','cell');v.append(tools(c));c.stamp=1
+  if(c.code!=null){
+    const box=make('div','box'),n=make('button','num'),p=make('pre'),a=make('textarea')
+    n.title='Run to here (Shift+Enter)';n.setAttribute('aria-label','Run the cells to here');n.onclick=()=>run(place(c))
+    a.spellcheck=false;a.setAttribute('aria-label','Code');a.value=c.code;p.innerHTML=colour(c.code)
+    a.oninput=()=>{c.code=a.value;p.innerHTML=colour(c.code);v.classList.add('old');changed()}
+    a.onkeydown=e=>{
+      if(e.key==='Enter'&&(e.shiftKey||e.ctrlKey||e.metaKey)){e.preventDefault();if(busy)return;run(place(c));if(e.shiftKey){const next=cells[cells.indexOf(c)+1];if(!next)add('code',c);else if(next.code!=null)next.focus()}}
+      else keys(e,a)
+    }
+    a.onfocus=()=>at=c;c.focus=()=>a.focus()
+    box.append(p,a,n);v.append(box,make('div','out'));outputs(c)
+  }else{
+    const show=()=>{
+      v.querySelectorAll('.md,textarea').forEach(x=>x.remove())
+      if(c.open){
+        const a=make('textarea','text');a.value=c.text;a.placeholder='Text, in Markdown';a.setAttribute('aria-label','Text')
+        const fit=c.fit=()=>{a.style.height='auto';a.style.height=a.scrollHeight+2+'px'}
+        a.oninput=()=>{c.text=a.value;fit();changed()}
+        const done=()=>{if(c.open){c.open=false;show()}}
+        a.onblur=done;a.onkeydown=e=>{if(e.key==='Escape'||e.key==='Enter'&&(e.shiftKey||e.ctrlKey)){e.preventDefault();done()}}
+        a.onfocus=()=>at=c;v.append(a);fit();c.focus=()=>a.focus()
+      }else{
+        const d=make('div','md');d.tabIndex=0;d.title='Click to edit';d.innerHTML=markdown(c.text)||'<p class="c">Empty text: click to write</p>'
+        const open=()=>{c.open=true;show();c.focus()}
+        d.onclick=e=>{if(!e.target.closest('a'))open()};d.onkeydown=e=>{if(e.key==='Enter'&&e.target===d){e.preventDefault();open()}}
+        v.append(d);c.focus=()=>d.focus()
+      }
+    }
+    show()
+  }
+  return v
+}
+$('all').onclick=()=>run(cells.filter(c=>c.code!=null).length)
+$('stop').onclick=()=>ask('stop',{})
+$('code').onclick=()=>{if(!busy)add('code',at&&cells.includes(at)?at:null)};$('text').onclick=()=>{if(!busy)add('text',at&&cells.includes(at)?at:null)}
+addEventListener('beforeunload',e=>{if(dirty){save();e.preventDefault()}})
+ask('now').then(s=>{if(!s)return;cells=s.cells;$('cells').replaceChildren(...cells.map(view));number();take(s);if(!cells.length)add('code',null)})
+}</script></body></html>

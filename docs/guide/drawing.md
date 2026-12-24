@@ -178,6 +178,25 @@ let picture = trace.picture(all, camera, film)
   put a `scene.lamp` in it, which leaves much less grain.
 - The way to a lamp goes straight through glass, so glass has no shadow and gathers no bright spots.
 
+## A scene from words
+
+`elya/imagine` makes a scene of what you say:
+
+```
+elya run examples/18_words.elya -- "a red ball on a blue box beside a house, two pines, a small snowman beside a lamp in the snow at dusk"
+```
+
+![What the small reader makes of those words](words.png)
+
+`imagine.simple(words)` is a small reader that knows seventeen kinds of thing (balls, boxes, houses, trees, snowmen,
+lamps, mountains, a lake…), their colours, sizes and numbers, where each is to the one named next, and the time of day. It runs
+here and always gives the same scene.
+
+`imagine.ask(words)` has Claude think of the scene instead, for anything you can describe. For that, put a key from
+the [Claude Console](https://platform.claude.com) in `ANTHROPIC_API_KEY`; each scene costs what its words cost there, and
+what you say goes to Anthropic. What comes back is a list of shapes and is read as nothing else. Without a key it is
+`NotImagined(why)`, and the example then reads the words itself.
+
 ## Somewhere else
 
 As `Draw` is an effect, your own handler can send a drawing anywhere. This one draws only the sides of the

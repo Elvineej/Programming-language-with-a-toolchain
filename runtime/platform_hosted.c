@@ -710,6 +710,17 @@ __attribute__((noreturn)) static void elya_stack_unavailable(void) {
     exit(1);
 }
 
+/* A line is seen as it is printed, though not on a terminal (a notebook asks for it). */
+static void elya_lines(void) {
+    if (getenv("ELYA_LINES")) {
+#ifdef _WIN32
+        setvbuf(stdout, NULL, _IONBF, 0); /* its "line" buffering is none at all */
+#else
+        setvbuf(stdout, NULL, _IOLBF, BUFSIZ);
+#endif
+    }
+}
+
 /* D2: a whole number of MiB, 1 to ELYA_STACK_MAX_MIB, or the default when the
  * variable is unset. Anything else stops here, before the program runs. */
 static int64_t elya_stack_size_mib(void) {
@@ -754,6 +765,7 @@ static LONG CALLBACK elya_overflow_handler(PEXCEPTION_POINTERS e) {
 }
 
 int64_t elya_start(elya_entry_fn entry) {
+    elya_lines();
     elya_stack_mib = elya_stack_size_mib();
     elya_trace_init();
     elya_entry_ptr = entry;
@@ -822,6 +834,7 @@ static void *elya_program_thread(void *arg) {
 }
 
 int64_t elya_start(elya_entry_fn entry) {
+    elya_lines();
     elya_stack_mib = elya_stack_size_mib();
     elya_trace_init();
     elya_entry_ptr = entry;

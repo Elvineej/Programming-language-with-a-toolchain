@@ -169,14 +169,14 @@ pub fn inverse(borrow a: Matrix) -> Matrix {
 // The lower triangle L with L * its transpose = A, for an A that is the same
 // across its diagonal and positive definite; for others the program stops.
 pub fn cholesky(borrow a: Matrix) -> Matrix {
-  match a { Matrix(r, c, xs) -> Matrix(r, r, triangle(array.build(r * c + square("cholesky", r, c), fn(k: Int) { if k % c > k / c { 0.0 } else { array.get(xs, k) } }), r, 0, 0)) }
+  match a { Matrix(r, c, xs) -> Matrix(r, r, triangular(array.build(r * c + square("cholesky", r, c), fn(k: Int) { if k % c > k / c { 0.0 } else { array.get(xs, k) } }), r, 0, 0)) }
 }
-fn triangle(xs: Array(Float), n: Int, i: Int, j: Int) -> Array(Float) {
+fn triangular(xs: Array(Float), n: Int, i: Int, j: Int) -> Array(Float) {
   if i == n { xs } else {
     let t = array.get(xs, i * n + j) -. dot(xs, i * n, xs, j * n, j, 0.0, 0.0, 0.0, 0.0)
-    if i == j { triangle(array.set(xs, i * n + i + need(t >. 0.0, "matrix.cholesky: the matrix is not positive definite"), float.sqrt(t)), n, i + 1, 0) } else {
+    if i == j { triangular(array.set(xs, i * n + i + need(t >. 0.0, "matrix.cholesky: the matrix is not positive definite"), float.sqrt(t)), n, i + 1, 0) } else {
       let v = t /. array.get(xs, j * n + j)
-      triangle(array.set(xs, i * n + j, v), n, i, j + 1)
+      triangular(array.set(xs, i * n + j, v), n, i, j + 1)
     }
   }
 }

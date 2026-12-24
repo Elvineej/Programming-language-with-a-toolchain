@@ -1,0 +1,352 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/imagine: a scene from words (spec 2026-12-24-elya-imagine). `simple` reads plain
+// English about things it knows ("a red ball on a blue box beside two trees at night")
+// and needs nothing else. `ask` lets Claude think of the scene, when ANTHROPIC_API_KEY
+// has a key: the words go to Anthropic, and what comes back is only ever read as a list
+// of shapes, by `read`.
+
+import elya/draw / {Draw}
+import elya/geometry
+import elya/json
+import elya/math
+import elya/mesh / {Draw}
+import elya/net / {IO}
+import elya/scene
+
+type Imagined { Imagined(Scene, Camera), NotImagined(String) }
+extern "getenv" fn c_getenv(name: String) -> String
+
+// ---- Words ----
+
+type ImWords { ImEnd, ImWord(String, ImWords) }
+fn lower(c: Int) -> String { string.of_code(if c >= 65 && c <= 90 { c + 32 } else { c }) }
+// Letters and digits together; a comma or a full stop is a word.
+fn words(s: String, i: Int, now: String) -> ImWords {
+  let kept = fn(r: ImWords) { if now == "" { r } else { ImWord(now, r) } }
+  if i == string.length(s) { kept(ImEnd) } else {
+    let c = string.byte_at(s, i)
+    if c >= 97 && c <= 122 || c >= 65 && c <= 90 || c >= 48 && c <= 57 { words(s, i + 1, now <> lower(c)) } else {
+      if c == 44 || c == 46 || c == 59 { kept(ImWord(",", words(s, i + 1, ""))) } else { kept(words(s, i + 1, "")) }
+    }
+  }
+}
+// "|red|green|" has a word.
+fn among(all: String, w: String) -> Bool { find(all, "|" <> w <> "|", 0) }
+fn find(s: String, w: String, i: Int) -> Bool { i + string.length(w) <= string.length(s) && (same(s, w, i, 0) || find(s, w, i + 1)) }
+fn same(s: String, w: String, i: Int, k: Int) -> Bool { k == string.length(w) || string.byte_at(s, i + k) == string.byte_at(w, k) && same(s, w, i, k + 1) }
+
+type ImColour { ImNoColour, ImColour(Colour) }
+fn colour(w: String) -> ImColour {
+  match w {
+    "red" -> ImColour(Rgb(0.86, 0.22, 0.20))  "green" -> ImColour(Rgb(0.28, 0.62, 0.32))  "blue" -> ImColour(Rgb(0.20, 0.42, 0.84))  "yellow" -> ImColour(Rgb(0.97, 0.80, 0.22))
+    "orange" -> ImColour(Rgb(0.95, 0.52, 0.16))  "purple" -> ImColour(Rgb(0.52, 0.28, 0.72))  "violet" -> ImColour(Rgb(0.56, 0.36, 0.80))  "pink" -> ImColour(Rgb(0.95, 0.55, 0.68))
+    "brown" -> ImColour(Rgb(0.50, 0.33, 0.20))  "black" -> ImColour(Rgb(0.09, 0.09, 0.10))  "white" -> ImColour(Rgb(0.94, 0.94, 0.93))  "grey" -> ImColour(Rgb(0.52, 0.53, 0.55))  "gray" -> ImColour(Rgb(0.52, 0.53, 0.55))
+    "turquoise" -> ImColour(Rgb(0.18, 0.70, 0.70))  "teal" -> ImColour(Rgb(0.10, 0.50, 0.52))  "gold" -> ImColour(Rgb(0.98, 0.80, 0.42))  "golden" -> ImColour(Rgb(0.98, 0.80, 0.42))  "silver" -> ImColour(Rgb(0.93, 0.94, 0.95))
+    "copper" -> ImColour(Rgb(0.94, 0.62, 0.45))  "beige" -> ImColour(Rgb(0.86, 0.79, 0.66))  "cream" -> ImColour(Rgb(0.95, 0.91, 0.80))
+    _ -> ImNoColour
+  }
+}
+fn number(w: String) -> Int {
+  match w { "a" -> 1  "an" -> 1  "one" -> 1  "two" -> 2  "three" -> 3  "four" -> 4  "five" -> 5  "six" -> 6  "seven" -> 7  "eight" -> 8  "nine" -> 9  "ten" -> 10  "eleven" -> 11  "twelve" -> 12  "dozen" -> 12  "twenty" -> 20  "some" -> 3  "several" -> 5  "many" -> 9  "few" -> 3
+    _ -> { let n = net.whole(w, 0, 0)  if n > 60 { 60 } else { n } } }
+}
+// The thing a word names, also where there are more of them.
+fn kind(w: String) -> String {
+  if among("|ball|balls|sphere|spheres|marble|marbles|orb|orbs|", w) { "ball" } else {
+  if among("|box|boxes|cube|cubes|block|blocks|crate|crates|", w) { "box" } else {
+  if among("|cylinder|cylinders|pillar|pillars|column|columns|can|cans|post|posts|", w) { "pillar" } else {
+  if among("|cone|cones|pyramid|pyramids|", w) { "cone" } else {
+  if among("|ring|rings|donut|donuts|doughnut|doughnuts|torus|hoop|hoops|", w) { "ring" } else {
+  if among("|tree|trees|oak|oaks|", w) { "tree" } else {
+  if among("|pine|pines|fir|firs|", w) { "pine" } else {
+  if among("|house|houses|cottage|cottages|hut|huts|home|cabin|", w) { "house" } else {
+  if among("|tower|towers|castle|lighthouse|", w) { "tower" } else {
+  if among("|snowman|snowmen|", w) { "snowman" } else {
+  if among("|lamp|lamps|lantern|lanterns|streetlight|streetlights|light|lights|", w) { "lamp" } else {
+  if among("|table|tables|desk|desks|", w) { "table" } else {
+  if among("|mountain|mountains|hill|hills|", w) { "mountain" } else {
+  if among("|lake|lakes|pond|ponds|pool|pools|", w) { "lake" } else {
+  if among("|moon|", w) { "moon" } else { if among("|cloud|clouds|", w) { "cloud" } else {
+  if among("|rock|rocks|stone|stones|boulder|boulders|", w) { "rock" } else { "" } } } } } } } } } } } } } } } } }
+}
+// How a thing lies to the next: over, against its right, its left, its back, its front, above, round it.
+fn relation(w: String, more: ImWords) -> Int {
+  if among("|on|atop|onto|", w) { 1 } else {
+  if among("|beside|by|near|next|alongside|with|and|", w) { 2 } else {
+  if w == "left" { 3 } else { if w == "right" { 2 } else { if among("|behind|", w) { 4 } else {
+  if w == "front" { 5 } else { if among("|above|over|", w) { 6 } else { if among("|under|below|beneath|", w) { 7 } else { if among("|around|round|surrounding|", w) { 8 } else { 0 } } } } } } } } }
+}
+
+// ---- What is said ----
+
+// A thing: what, its colour, its look (-1: its own), how large, how high, how many.
+type ImThing { ImThing(String, ImColour, Int, Float, Float, Int) }
+// Things, and how each lies to the one after it (0: a new place).
+type ImSaid { ImSaidEnd, ImSaid(ImThing, Int, ImSaid) }
+type ImTime { ImTime(Int, Int) }
+type ImRead { ImRead(ImSaid, ImTime) }
+
+fn plain() -> ImThing { ImThing("", ImNoColour, -1, 1.0, 1.0, 1) }
+fn heard(ws: ImWords, t: ImThing, back: ImSaid, time: ImTime) -> ImRead {
+  match ws { ImEnd -> ImRead(back, time)  ImWord(w, r) -> match t { ImThing(k, c, l, size, high, n) -> match time { ImTime(hour, land) -> {
+    let next = kind(w)
+    let c2 = colour(w)
+    let l2 = if among("|shiny|glossy|polished|", w) { 1 } else { if among("|glowing|bright|lit|", w) { 2 } else { if among("|metal|metallic|steel|mirror|chrome|gold|golden|silver|copper|", w) { 3 } else { if among("|glass|transparent|crystal|", w) { 4 } else { if among("|matte|dull|", w) { 0 } else { -1 } } } } }
+    let by = if among("|big|large|great|", w) { 1.6 } else { if among("|huge|giant|enormous|", w) { 2.6 } else { if among("|small|little|", w) { 0.6 } else { if among("|tiny|", w) { 0.35 } else { 1.0 } } } }
+    let up = if among("|tall|high|", w) { 1.8 } else { if among("|short|low|flat|", w) { 0.5 } else { 1.0 } }
+    let hour2 = if among("|night|midnight|dark|stars|", w) { 1 } else { if among("|sunset|dusk|evening|sunrise|dawn|", w) { 2 } else { hour } }
+    let land2 = if among("|snow|snowy|winter|", w) { 1 } else { if among("|sand|desert|beach|", w) { 2 } else { if among("|sea|ocean|water|", w) { 3 } else { if among("|room|studio|", w) { 4 } else { if among("|grass|field|meadow|", w) { 0 } else { land } } } } }
+    let m = number(w)
+    if next != "" { heard(r, plain(), ImSaid(ImThing(next, c, l, size, high, if w == next <> "s" && n == 1 { 3 } else { n }), 0, back), ImTime(hour2, land2)) } else {
+      let q = relation(w, r)
+      // It ties the last thing named to the next, unless the sentence ended.
+      let back2 = if q > 0 { match back { ImSaid(a, old, more) -> if old == 0 || q != 2 { ImSaid(a, q, more) } else { back }  _ -> back } } else { if w == "," { match back { ImSaid(a, _, more) -> ImSaid(a, 0, more)  _ -> back } } else { back } }
+      heard(r, ImThing(k, match c2 { ImNoColour -> c  _ -> c2 }, if l2 >= 0 { l2 } else { l }, size *. by, high *. up, if m > 0 { m } else { n }), back2, ImTime(hour2, land2))
+    }
+  } } } }
+}
+
+// ---- The things ----
+
+// A scene of its own standing on y = 0, and half its width, its height, half its depth.
+type ImMade { ImMade(Scene, Float, Float, Float) }
+fn both3(a: Scene, b: Scene, c: Scene) -> Scene { scene.both(a, scene.both(b, c)) }
+fn looked(c: ImColour, l: Int, own: Colour, own_look: Int) -> Look {
+  let k = match c { ImColour(x) -> x  ImNoColour -> if l == 4 { Rgb(0.97, 0.99, 0.98) } else { if l == 3 { Rgb(0.93, 0.94, 0.95) } else { own } } }
+  match if l < 0 { own_look } else { l } { 1 -> scene.shiny(k)  2 -> scene.glowing(draw.shade(k, 1.6))  3 -> scene.metal(k, 0.04)  4 -> scene.glass(k)  _ -> scene.matte(k) }
+}
+fn leaves(c: ImColour, l: Int) -> Look { looked(c, l, Rgb(0.24, 0.50, 0.24), 0) }
+fn trunk() -> Look { scene.matte(Rgb(0.42, 0.29, 0.19)) }
+fn put(x: Float, y: Float, z: Float, sx: Float, sy: Float, sz: Float, s: Scene) -> Scene { scene.at(x, y, z, scene.sized(sx, sy, sz, s)) }
+fn made(k: String, c: ImColour, l: Int) -> ImMade {
+  match k {
+    "ball" -> ImMade(put(0.0, 0.5, 0.0, 0.5, 0.5, 0.5, scene.ball(looked(c, l, Rgb(0.86, 0.22, 0.20), 1))), 0.5, 1.0, 0.5)
+    "box" -> ImMade(put(0.0, 0.5, 0.0, 1.0, 1.0, 1.0, scene.box(looked(c, l, Rgb(0.80, 0.62, 0.40), 0))), 0.5, 1.0, 0.5)
+    "pillar" -> ImMade(put(0.0, 0.8, 0.0, 0.32, 0.8, 0.32, scene.cylinder(looked(c, l, Rgb(0.86, 0.83, 0.77), 0))), 0.32, 1.6, 0.32)
+    "cone" -> ImMade(put(0.0, 0.6, 0.0, 0.55, 0.6, 0.55, scene.cone(looked(c, l, Rgb(0.95, 0.52, 0.16), 0))), 0.55, 1.2, 0.55)
+    "ring" -> ImMade(put(0.0, 0.18, 0.0, 0.5, 0.5, 0.5, scene.ring(0.35, looked(c, l, Rgb(0.95, 0.75, 0.25), 1))), 0.68, 0.36, 0.68)
+    "tree" -> ImMade(scene.both(put(0.0, 0.5, 0.0, 0.11, 0.5, 0.11, scene.cylinder(trunk())), both3(put(0.0, 1.5, 0.0, 0.68, 0.72, 0.68, scene.ball(leaves(c, l))), put(-0.38, 1.18, 0.16, 0.42, 0.40, 0.42, scene.ball(leaves(c, l))), put(0.36, 1.24, -0.12, 0.44, 0.42, 0.44, scene.ball(leaves(c, l))))), 0.8, 2.2, 0.7)
+    "pine" -> ImMade(scene.both(put(0.0, 0.25, 0.0, 0.1, 0.25, 0.1, scene.cylinder(trunk())), both3(put(0.0, 0.85, 0.0, 0.62, 0.5, 0.62, scene.cone(leaves(c, l))), put(0.0, 1.35, 0.0, 0.48, 0.45, 0.48, scene.cone(leaves(c, l))), put(0.0, 1.8, 0.0, 0.33, 0.4, 0.33, scene.cone(leaves(c, l))))), 0.62, 2.2, 0.62)
+    "house" -> {
+      let roof = put(0.0, 1.35, 0.0, 1.18, 0.35, 1.18, scene.turned(Vec3(0.0, 1.0, 0.0), 0.7853981633974483, scene.shape(fn() { mesh.cone(0.0, 4) }, scene.matte(Rgb(0.62, 0.26, 0.20)))))
+      let door = put(0.0, 0.32, 0.71, 0.28, 0.64, 0.04, scene.box(scene.matte(Rgb(0.36, 0.22, 0.14))))
+      let pane = fn(x: Float) { put(x, 0.62, 0.71, 0.24, 0.24, 0.04, scene.box(scene.glowing(Rgb(1.0, 0.86, 0.55)))) }
+      ImMade(scene.both(put(0.0, 0.5, 0.0, 1.6, 1.0, 1.4, scene.box(looked(c, l, Rgb(0.90, 0.85, 0.74), 0))), scene.both(roof, both3(door, pane(-0.5), pane(0.5)))), 0.9, 1.7, 0.8)
+    }
+    "tower" -> ImMade(both3(put(0.0, 1.2, 0.0, 0.5, 1.2, 0.5, scene.cylinder(looked(c, l, Rgb(0.80, 0.77, 0.72), 0))), put(0.0, 2.8, 0.0, 0.68, 0.45, 0.68, scene.cone(scene.matte(Rgb(0.70, 0.27, 0.22)))), put(0.0, 1.8, 0.49, 0.16, 0.3, 0.06, scene.box(scene.glowing(Rgb(1.0, 0.86, 0.55))))), 0.68, 3.25, 0.68)
+    "snowman" -> {
+      let snow = looked(c, l, Rgb(0.95, 0.96, 0.98), 0)
+      let eye = fn(x: Float) { put(x, 1.52, 0.22, 0.03, 0.03, 0.03, scene.ball(scene.shiny(Rgb(0.05, 0.05, 0.06)))) }
+      let nose = scene.at(0.0, 1.44, 0.34, scene.turned(Vec3(1.0, 0.0, 0.0), 1.5707963267948966, scene.sized(0.045, 0.12, 0.045, scene.cone(scene.matte(Rgb(0.95, 0.50, 0.15))))))
+      ImMade(scene.both(both3(put(0.0, 0.45, 0.0, 0.5, 0.48, 0.5, scene.ball(snow)), put(0.0, 1.05, 0.0, 0.36, 0.35, 0.36, scene.ball(snow)), put(0.0, 1.46, 0.0, 0.25, 0.25, 0.25, scene.ball(snow))), both3(eye(-0.09), eye(0.09), nose)), 0.5, 1.7, 0.5)
+    }
+    "lamp" -> {
+      let k = match c { ImColour(x) -> x  _ -> Rgb(1.0, 0.80, 0.50) }
+      ImMade(both3(put(0.0, 0.8, 0.0, 0.05, 0.8, 0.05, scene.cylinder(scene.matte(Rgb(0.16, 0.17, 0.19)))), put(0.0, 1.72, 0.0, 0.15, 0.15, 0.15, scene.ball(scene.glowing(draw.shade(k, 1.7)))), scene.at(0.0, 1.72, 0.0, scene.lamp(draw.shade(k, 1.2), 1.7))), 0.15, 1.9, 0.15)
+    }
+    "table" -> {
+      let wood = looked(c, l, Rgb(0.56, 0.38, 0.24), 0)
+      let leg = fn(x: Float, z: Float) { put(x, 0.35, z, 0.09, 0.7, 0.09, scene.box(wood)) }
+      ImMade(scene.both(put(0.0, 0.74, 0.0, 1.8, 0.09, 1.1, scene.box(wood)), scene.both(scene.both(leg(-0.8, 0.45), leg(0.8, 0.45)), scene.both(leg(-0.8, -0.45), leg(0.8, -0.45)))), 0.9, 0.785, 0.55)
+    }
+    "mountain" -> ImMade(scene.both(put(0.0, 1.3, 0.0, 2.6, 1.3, 2.2, scene.shape(fn() { mesh.cone(0.0, 9) }, looked(c, l, Rgb(0.45, 0.46, 0.50), 0))), put(0.0, 2.24, 0.0, 0.754, 0.377, 0.638, scene.shape(fn() { mesh.cone(0.0, 9) }, scene.matte(Rgb(0.95, 0.96, 0.98))))), 2.6, 2.62, 2.2)
+    "lake" -> ImMade(put(0.0, 0.005, 0.0, 1.7, 0.01, 1.2, scene.cylinder(looked(c, l, Rgb(0.62, 0.78, 0.90), 3))), 1.7, 0.015, 1.2)
+    "moon" -> ImMade(put(0.0, 0.5, 0.0, 0.5, 0.5, 0.5, scene.ball(looked(c, l, Rgb(1.0, 0.97, 0.86), 2))), 0.5, 1.0, 0.5)
+    "cloud" -> { let w = looked(c, l, Rgb(0.97, 0.98, 1.0), 0)  ImMade(both3(put(0.0, 0.32, 0.0, 0.55, 0.32, 0.36, scene.ball(w)), put(-0.5, 0.24, 0.05, 0.38, 0.22, 0.28, scene.ball(w)), put(0.5, 0.26, -0.04, 0.42, 0.24, 0.3, scene.ball(w))), 0.9, 0.64, 0.36) }
+    _ -> ImMade(put(0.0, 0.26, 0.0, 0.46, 0.3, 0.38, scene.shape(fn() { mesh.sphere(7) }, looked(c, l, Rgb(0.50, 0.49, 0.47), 0))), 0.46, 0.56, 0.38)
+  }
+}
+fn scaled(m: ImMade, s: Float, h: Float) -> ImMade { match m { ImMade(x, w, y, d) -> ImMade(scene.sized(s, s *. h, s, x), w *. s, y *. s *. h, d *. s) } }
+// So many: beside one another, or in rows when they are more than five.
+fn several(m: ImMade, n: Int) -> ImMade {
+  if n < 2 { m } else { match m { ImMade(x, w, h, d) -> {
+    let across = if n <= 5 { n } else { if n <= 10 { (n + 1) / 2 } else { float.truncate(float.sqrt(float.of_int(n)) *. 1.3) + 1 } }
+    let rows = (n + across - 1) / across
+    let gx = w *. 2.5
+    let gz = d *. 2.7
+    let left = 0.0 -. gx *. float.of_int(across - 1) /. 2.0
+    let front = gz *. float.of_int(rows - 1) /. 2.0
+    ImMade(placed_all(x, 0, n, across, left, front, gx, gz), w +. gx *. float.of_int(across - 1) /. 2.0, h, d +. gz *. float.of_int(rows - 1) /. 2.0)
+  } } }
+}
+fn placed_all(x: Scene, i: Int, n: Int, across: Int, left: Float, front: Float, gx: Float, gz: Float) -> Scene {
+  if i == n { scene.nothing() } else {
+    let r = i / across
+    // A little out of line, as things are.
+    let off = if r > 0 && r % 2 == 1 { gx *. 0.3 } else { 0.0 }
+    scene.both(scene.at(left +. float.of_int(i % across) *. gx +. off, 0.0, front -. float.of_int(r) *. gz, x), placed_all(x, i + 1, n, across, left, front, gx, gz))
+  }
+}
+fn circled(x: Scene, i: Int, n: Int, r: Float) -> Scene { if i == n { scene.nothing() } else { let a = 6.283185307179586 *. float.of_int(i) /. float.of_int(n) +. 0.35  scene.both(scene.at(r *. math.sin(a), 0.0, r *. math.cos(a), x), circled(x, i + 1, n, r)) } }
+
+// Where a thing is: the middle of its foot, and its size as in ImMade.
+type ImSpot { ImSpot(Float, Float, Float, Float, Float, Float), ImNoSpot }
+type ImAll { ImAll(Scene, Float, Float, Float, ImSpot) }
+fn placed_said(s: ImSaid, all: ImAll) -> ImAll {
+  match s { ImSaidEnd -> all  ImSaid(ImThing(k, c, l, size, high, n), rel, more) -> match all { ImAll(sc, left, right, top, last) -> {
+    let alone = scaled(made(k, c, l), size, high)
+    // One ring goes round a thing by itself; others stand round it.
+    let hoop = rel == 8 && k == "ring" && n == 1
+    let n2 = if hoop { 1 } else { if rel == 8 && n < 4 { 7 } else { n } }
+    match if hoop { match last { ImSpot(_, _, _, pw, _, pd) -> scaled(alone, (math.fmax(pw, pd) +. 0.12) /. (0.325 *. size), 0.5)  ImNoSpot -> alone } } else { if rel == 8 { alone } else { several(alone, n2) } } { ImMade(x, w, h, d) -> {
+      let gap = 0.35
+      let free = if right <. left { 0.0 } else { right +. gap +. w }
+      let sky = k == "moon" || k == "cloud"
+      let far = k == "mountain" && rel != 5
+      let at = match last {
+        ImSpot(px, py, pz, pw, ph, pd) -> match rel {
+          1 -> ImSpot(px, py +. ph, pz, w, h, d)
+          2 -> ImSpot(px +. pw +. gap +. w, py, pz, w, h, d)
+          3 -> ImSpot(px -. pw -. gap -. w, py, pz, w, h, d)
+          4 -> ImSpot(px +. pw *. 0.4, py, pz -. pd -. gap -. d, w, h, d)
+          5 -> ImSpot(px -. pw *. 0.25, py, pz +. pd +. gap +. d, w, h, d)
+          6 -> ImSpot(px, py +. ph +. 0.6, pz, w, h, d)
+          7 -> ImSpot(px, 0.0, pz +. pd +. d, w, h, d)
+          8 -> if hoop { ImSpot(px, 0.0, pz, w, math.fmax(h, ph), d) } else { ImSpot(px, 0.0, pz, pw +. gap +. w *. 2.0, h, pd +. gap +. d *. 2.0) }
+          _ -> ImSpot(free, 0.0, 0.0, w, h, d)
+        }
+        ImNoSpot -> ImSpot(0.0, 0.0, 0.0, w, h, d)
+      }
+      let at = match at { ImSpot(px, py, pz, aw, ah, ad) -> if sky && rel != 1 && rel != 6 { ImSpot(px, math.fmax(top +. 0.8, 3.0), -3.0, aw, ah, ad) } else { if far { ImSpot(if right <. left { 0.0 } else { (left +. right) /. 2.0 }, 0.0, -5.5, aw, ah, ad) } else { ImSpot(px, py, pz, aw, ah, ad) } }  ImNoSpot -> ImNoSpot }
+      match at { ImSpot(px, py, pz, aw, ah, ad) -> {
+        let one = if rel == 8 && !hoop { circled(x, 0, n2, math.fmax(aw, ad) -. w) } else { x }
+        let wide = !(far || sky)
+        placed_said(more, ImAll(scene.both(sc, scene.at(px, py, pz, one)), if wide { math.fmin(left, px -. aw) } else { left }, if wide { math.fmax(right, px +. aw) } else { right }, math.fmax(top, py +. ah), if sky { last } else { at }))
+      }  ImNoSpot -> all }
+    } }
+  } } }
+}
+
+fn world(hour: Int, land: Int) -> Scene {
+  let ground = match land { 1 -> scene.matte(Rgb(0.93, 0.95, 0.98))  2 -> scene.matte(Rgb(0.86, 0.76, 0.56))  3 -> scene.metal(Rgb(0.42, 0.62, 0.72), 0.08)  4 -> scene.shiny(Rgb(0.78, 0.76, 0.73))  _ -> scene.matte(Rgb(0.46, 0.58, 0.36)) }
+  let light = match hour {
+    1 -> scene.both(scene.sky(Rgb(0.10, 0.13, 0.24)), scene.sun(Vec3(-0.7, 1.0, 0.8), Rgb(0.42, 0.48, 0.66)))
+    2 -> scene.both(scene.sky(Rgb(0.86, 0.60, 0.46)), scene.sun(Vec3(-1.6, 0.5, 0.6), Rgb(1.15, 0.80, 0.52)))
+    _ -> scene.both(scene.sky(Rgb(0.60, 0.77, 0.93)), scene.sun(Vec3(-0.9, 1.4, 1.0), Rgb(1.05, 1.0, 0.90)))
+  }
+  scene.both(light, scene.sized(800.0, 1.0, 800.0, scene.floor(ground)))
+}
+fn nothing_said(s: ImSaid) -> Bool { match s { ImSaidEnd -> True  _ -> False } }
+// How a thing lies to the one after it is kept with it, and they are heard last first, so
+// each finds the one it lies to already placed.
+pub fn simple(said: String) -> Imagined {
+  match heard(words(said, 0, ""), plain(), ImSaidEnd, ImTime(0, 0)) { ImRead(s, ImTime(hour, land)) ->
+    if nothing_said(s) { NotImagined("no thing it knows is in these words") } else {
+      match placed_said(s, ImAll(scene.nothing(), 0.0, -1.0, 0.0, ImNoSpot)) { ImAll(sc, left, right, top, _) -> {
+        let mid = Vec3((left +. right) /. 2.0, math.fmin(top, 3.4) *. 0.45, 0.0)
+        let r = math.fmax(1.3, math.fmax((right -. left) *. 0.42, math.fmin(top, 4.5) *. 0.75))
+        let eye = geometry.add(mid, geometry.scale(r *. 3.4, geometry.normalize(Vec3(0.28, 0.34, 1.0))))
+        Imagined(scene.both(world(hour, land), sc), mesh.lens(mesh.camera(eye, mid), 0.68))
+      } }
+    }
+  }
+}
+
+// ---- A scene as JSON ----
+
+fn three(j: Json, otherwise: Vec3) -> Vec3 {
+  match j { JsonList(_) -> Vec3(bounded(json.item(j, 0), 0.0), bounded(json.item(j, 1), 0.0), bounded(json.item(j, 2), 0.0))  JsonNumber(_) -> { let x = bounded(j, 1.0)  Vec3(x, x, x) }  _ -> otherwise }
+}
+fn bounded(j: Json, otherwise: Float) -> Float { let x = json.number(j, otherwise)  if x -. x != 0.0 { otherwise } else { math.fmax(-1000.0, math.fmin(1000.0, x)) } }
+fn hex(s: String, i: Int) -> Int { let c = string.byte_at(s, i)  if c >= 48 && c <= 57 { c - 48 } else { if c >= 97 && c <= 102 { c - 87 } else { if c >= 65 && c <= 70 { c - 55 } else { 0 } } } }
+fn json_colour(j: Json, otherwise: Colour) -> Colour {
+  match j {
+    JsonText(s) -> if string.length(s) == 7 && string.byte_at(s, 0) == 35 { let two = fn(i: Int) { float.of_int(hex(s, i) * 16 + hex(s, i + 1)) /. 255.0 }  Rgb(two(1), two(3), two(5)) } else { match colour(s) { ImColour(c) -> c  _ -> otherwise } }
+    JsonList(_) -> { let part = fn(i: Int) { math.fmax(0.0, math.fmin(4.0, bounded(json.item(j, i), 0.5))) }  Rgb(part(0), part(1), part(2)) }
+    _ -> otherwise
+  }
+}
+fn json_look(j: Json) -> Look {
+  let c = json_colour(json.at(j, "colour"), Rgb(0.8, 0.8, 0.8))
+  match json.text(json.at(j, "look"), "matte") { "shiny" -> scene.shiny(c)  "glowing" -> scene.glowing(c)  "metal" -> scene.metal(c, math.fmax(0.0, math.fmin(1.0, bounded(json.at(j, "rough"), 0.05))))  "glass" -> scene.glass(c)  _ -> scene.matte(c) }
+}
+type ImCount { ImCount(Scene, Int) }
+fn json_things(xs: Jsons, left: Int, got: Scene) -> ImCount { match xs { JsonsEnd -> ImCount(got, left)  JsonAnd(x, r) -> if left <= 0 { ImCount(got, 0) } else { match json_thing(x, left - 1) { ImCount(s, l) -> json_things(r, l, scene.both(got, s)) } } } }
+fn degrees(x: Float) -> Float { x *. 0.017453292519943295 }
+fn json_thing(j: Json, left: Int) -> ImCount {
+  let l = json_look(j)
+  let inner = match json.text(json.at(j, "kind"), "") {
+    "ball" -> ImCount(scene.ball(l), left)
+    "box" -> ImCount(scene.box(l), left)
+    "cylinder" -> ImCount(scene.cylinder(l), left)
+    "cone" -> ImCount(scene.cone(l), left)
+    "pyramid" -> ImCount(scene.shape(fn() { mesh.cone(0.0, 4) }, l), left)
+    "ring" -> ImCount(scene.ring(math.fmax(0.02, math.fmin(1.0, bounded(json.at(j, "tube"), 0.3))), l), left)
+    "floor" -> ImCount(scene.floor(l), left)
+    "lamp" -> ImCount(scene.lamp(json_colour(json.at(j, "colour"), Rgb(1.0, 0.9, 0.7)), math.fmax(0.05, bounded(json.at(j, "reach"), 2.0))), left)
+    "sun" -> ImCount(scene.sun(three(json.at(j, "toward"), Vec3(-1.0, 1.5, 1.0)), json_colour(json.at(j, "colour"), Rgb(1.0, 0.95, 0.85))), left)
+    "group" -> match json.at(j, "things") { JsonList(xs) -> json_things(xs, left, scene.nothing())  _ -> ImCount(scene.nothing(), left) }
+    _ -> ImCount(scene.nothing(), left)
+  }
+  match inner { ImCount(s, l2) -> match three(json.at(j, "size"), Vec3(1.0, 1.0, 1.0)) { Vec3(sx, sy, sz) -> match three(json.at(j, "turn"), Vec3(0.0, 0.0, 0.0)) { Vec3(tx, ty, tz) -> match three(json.at(j, "at"), Vec3(0.0, 0.0, 0.0)) { Vec3(x, y, z) -> {
+    let some = fn(v: Float) { if math.fabs(v) <. 0.0001 { 0.0001 } else { v } }
+    let q = geometry.turns(geometry.turn(Vec3(0.0, 1.0, 0.0), degrees(ty)), geometry.turns(geometry.turn(Vec3(1.0, 0.0, 0.0), degrees(tx)), geometry.turn(Vec3(0.0, 0.0, 1.0), degrees(tz))))
+    ImCount(scene.placed(geometry.mul(geometry.translation(Vec3(x, y, z)), geometry.mul(geometry.rotation(q), geometry.scaling(Vec3(some(sx), some(sy), some(sz))))), s), l2)
+  } } } } }
+}
+// A scene written as `how_to` says. What it does not know in it is left out.
+pub fn read(text: String) -> Imagined {
+  match json.read(text) {
+    JsonWrong(w, i) -> NotImagined("this is no JSON: " <> w <> ", at byte " <> int.to_string(i))
+    JsonRead(j) -> match json.at(j, "things") {
+      JsonList(xs) -> match json_things(xs, 2000, scene.sky(json_colour(json.at(j, "sky"), Rgb(0.6, 0.77, 0.93)))) { ImCount(s, _) -> {
+        let c = json.at(j, "camera")
+        let eye = three(json.at(c, "from"), Vec3(3.0, 3.0, 8.0))
+        let at = three(json.at(c, "at"), Vec3(0.0, 0.8, 0.0))
+        let eye2 = if geometry.distance(eye, at) <. 0.01 { geometry.add(at, Vec3(0.0, 1.0, 5.0)) } else { eye }
+        Imagined(s, mesh.lens(mesh.camera(eye2, at), degrees(math.fmax(5.0, math.fmin(120.0, bounded(json.at(c, "lens"), 40.0))))))
+      } }
+      _ -> NotImagined("it has no list of `things`")
+    }
+  }
+}
+pub fn how_to() -> String {
+"You turn a description into a 3D scene. Answer with one JSON object and nothing else:
+{\"sky\": COLOUR, \"camera\": {\"from\": [x,y,z], \"at\": [x,y,z], \"lens\": degrees from bottom to top}, \"things\": [THING, ...]}
+y is up, units are metres, the ground is at y = 0. A THING has \"kind\" and may have \"at\": [x,y,z] (its middle), \"size\": [x,y,z] or a number, \"turn\": [x,y,z] in degrees, \"colour\", \"look\". Kinds:
+ball (radius 1), box (1 along each side), cylinder and cone and pyramid (radius 1, from y = -1 to 1), ring (radius 1 around y, \"tube\" its thickness), floor (1 by 1, seen from above; make it large), group (\"things\": [...], moved as one), lamp (a point of light, \"reach\" in metres), sun (\"toward\": [x,y,z], the way to it).
+COLOUR is \"#rrggbb\" or [r,g,b] from 0 to 1. Looks: matte, shiny, glowing, metal (\"rough\" from 0 to 1), glass.
+Always have a floor and one sun, dim at night. A size scales the shape, so a ball of size 0.5 has radius 0.5 and stands on the ground at y = 0.5. Put a lamp inside each small glowing thing that should light others. Build things people know from many shapes, 20 to 150 in all, in good proportion, with the camera seeing all of them."
+}
+
+// ---- Asking Claude ----
+
+fn output(name: String) -> String { name <> ".tmp" }
+fn ran(b: Beside, tries: Int) / {IO} -> Int { let s = net.status(b)  if s >= 0 || tries == 0 { s } else { time.sleep_ms(100)  ran(b, tries - 1) } }
+fn removed(path: String) / {IO} -> Unit { if io.file_exists(path) { io.remove_file(path) } else { Unit } }
+type Answer { Answer(String), NoAnswer(String) }
+// What Claude says to `asked`, told `how` first. The key is in ANTHROPIC_API_KEY, the model in
+// ELYA_MODEL (else claude-sonnet-5-6). It uses `curl`.
+pub fn claude(how: String, asked: String) / {IO} -> Answer {
+  if c_getenv("ANTHROPIC_API_KEY") == "" { NoAnswer("ANTHROPIC_API_KEY has no key") } else {
+    let model = c_getenv("ELYA_MODEL")
+    let url = c_getenv("ELYA_CLAUDE_URL")
+    let to = if url == "" { "https://api.anthropic.com/v1/messages" } else { url }
+    let id = "elya-" <> net.secret()
+    let body = JsonObject(Field("model", JsonText(if model == "" { "claude-sonnet-5-6" } else { model }), Field("max_tokens", JsonNumber(16000.0), Field("system", JsonText(how), Field("messages", JsonList(JsonAnd(JsonObject(Field("role", JsonText("user"), Field("content", JsonText(asked), FieldsEnd))), JsonsEnd)), FieldsEnd)))))
+    io.write_file(id <> ".ask.tmp", json.to_string(body))
+    let windows = io.os() == "windows"
+    // The key is never an argument, which others on the computer could see.
+    if windows { io.write_file(id <> ".key.tmp", "x-api-key: " <> c_getenv("ANTHROPIC_API_KEY") <> "\n") } else { Unit }
+    let line = "curl -sS --max-time 300 -H @- -H 'content-type: application/json' -H 'anthropic-version: 2023-06-01' --data-binary @\"$1\" -- \"$2\""
+    let b = net.start_into(output(id), if windows {
+      Word("curl", Word("-sS", Word("--max-time", Word("300", Word("-H", Word("@" <> id <> ".key.tmp", Word("-H", Word("content-type: application/json", Word("-H", Word("anthropic-version: 2023-06-01", Word("--data-binary", Word("@" <> id <> ".ask.tmp", Word(to, WordsEnd)))))))))))))
+    } else { Word("sh", Word("-c", Word("printf 'x-api-key: %s\\n' \"$ANTHROPIC_API_KEY\" | " <> line, Word("sh", Word(id <> ".ask.tmp", Word(to, WordsEnd)))))) })
+    let s = ran(b, 3100)
+    let text = if io.file_exists(output(id)) { io.read_file(output(id)) } else { "" }
+    removed(id <> ".ask.tmp") removed(id <> ".key.tmp") removed(output(id))
+    if s != 0 { NoAnswer("curl could not ask: " <> text) } else { match json.read(text) {
+      JsonWrong(_, _) -> NoAnswer("the answer is no JSON")
+      JsonRead(j) -> match json.at(json.at(j, "error"), "message") { JsonText(m) -> NoAnswer(m)  _ -> { let t = texts(json.at(j, "content"), 0, "")  if t == "" { NoAnswer("the answer has no text") } else { Answer(t) } } }
+    } }
+  }
+}
+fn texts(j: Json, i: Int, got: String) -> String { if i >= json.count(j) { got } else { let x = json.item(j, i)  texts(j, i + 1, if json.text(json.at(x, "type"), "") == "text" { got <> json.text(json.at(x, "text"), "") } else { got }) } }
+// From the first `{` to the last `}`: an answer may have words around it.
+fn object(s: String) -> String { let a = forward(s, 0)  let b = backward(s, string.length(s) - 1)  if a < 0 || b < a { s } else { string.slice(s, a, b + 1) } }
+fn forward(s: String, i: Int) -> Int { if i == string.length(s) { -1 } else { if string.byte_at(s, i) == 123 { i } else { forward(s, i + 1) } } }
+fn backward(s: String, i: Int) -> Int { if i < 0 { -1 } else { if string.byte_at(s, i) == 125 { i } else { backward(s, i - 1) } } }
+// The scene Claude thinks of. Without a key, or when it cannot be asked, `NotImagined` says why:
+// `simple` still works.
+pub fn ask(said: String) / {IO} -> Imagined { match claude(how_to(), said) { NoAnswer(w) -> NotImagined(w)  Answer(t) -> read(object(t)) } }

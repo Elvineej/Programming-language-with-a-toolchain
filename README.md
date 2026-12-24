@@ -67,6 +67,7 @@ elya run prog.elya --quick               # compile faster, not optimised
 elya run prog.elya --jit                 # start soonest: compile each function when called
 elya build prog.elya --incremental       # a large program: recompile only what changed
 elya build prog.elya --target wasm32     # -> prog.wasm (docs/guide/webassembly.md)
+elya notebook notes.md                   # text and code that runs, in the browser (docs/guide/notebooks.md)
 elya build prog.elya --target cortex-m3  # -> an ELF for the board (docs/boards.md)
 elya run --record trace prog.elya        # record its effects; --replay trace replays them
 elya help

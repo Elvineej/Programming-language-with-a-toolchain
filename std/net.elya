@@ -1,0 +1,187 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/net: talking to other programs, here or on other computers (spec
+// 2026-12-24-elya-net): connections, a small web server, and starting programs
+// beside this one.
+//
+// Whoever can reach an open port can say anything to it. `listen` is for this computer
+// only; `listen_far` is for others too.
+
+import elya/fail
+
+extern "elya_net_listen" fn c_listen(port: Int, anywhere: Int) -> Int
+extern "elya_net_port" fn c_port(h: Int) -> Int
+extern "elya_net_accept" fn c_accept(h: Int, ms: Int) -> Int
+extern "elya_net_connect" fn c_connect(host: String, port: Int, ms: Int) -> Int
+extern "elya_net_close" fn c_close(h: Int)
+extern "elya_net_said" fn c_said() -> Int
+extern "elya_net_send" fn c_send(h: Int, s: String, n: Int) -> Int
+extern "elya_net_send_bytes" fn c_send_bytes(h: Int, borrow xs: Array(Int), n: Int) -> Int
+extern "elya_net_send_words" fn c_send_floats(h: Int, borrow xs: Array(Float), n: Int) -> Int
+extern "elya_net_line" fn c_line(h: Int, ms: Int) -> String
+extern "elya_net_take" fn c_take(h: Int, n: Int, ms: Int) -> String
+extern "elya_net_take_words" fn c_take_floats(xs: Array(Float), h: Int, n: Int, ms: Int) -> Array(Float)
+extern "elya_net_take_bytes" fn c_take_bytes(xs: Array(Int), h: Int, n: Int, ms: Int) -> Array(Int)
+extern "elya_net_which" fn c_which(borrow hs: Array(Int), n: Int, ms: Int) -> Int
+extern "elya_net_secret" fn c_secret() -> String
+extern "elya_beside_start" fn c_start(line: String, out: String) -> Int
+extern "elya_beside_status" fn c_status(h: Int) -> Int
+extern "elya_beside_stop" fn c_stop(h: Int)
+
+// A place where others connect; a connection.
+type Door { Door(Int) }
+type Link { Link(Int) }
+type Linked { NoLink, Linked(Link) }
+// What came: something; nothing in the time given; or the other side is gone.
+type Got(a) { Got(a), GotLate, GotEnd }
+
+// ---- Connecting ----
+
+// Port 0 takes any that is free: `port` says which.
+pub fn listen(port: Int) / {IO} -> Door { door(c_listen(port, 0), port) }
+// For other computers too.
+pub fn listen_far(port: Int) / {IO} -> Door { door(c_listen(port, 1), port) }
+fn door(h: Int, port: Int) -> Door { if h < 0 { fail.stop("net.listen: port " <> int.to_string(port) <> " is taken, or not allowed") } else { Door(h) } }
+pub fn port(d: Door) / {IO} -> Int { match d { Door(h) -> c_port(h) } }
+// The next to connect, within so many thousandths of a second (below 0: whenever).
+pub fn accept(d: Door, ms: Int) / {IO} -> Linked { match d { Door(h) -> { let l = c_accept(h, ms)  if l < 0 { NoLink } else { Linked(Link(l)) } } } }
+pub fn connect(host: String, port: Int, ms: Int) / {IO} -> Linked { let l = c_connect(host, port, ms)  if l < 0 { NoLink } else { Linked(Link(l)) } }
+pub fn close(l: Link) / {IO} -> Unit { match l { Link(h) -> c_close(h) } }
+pub fn shut(d: Door) / {IO} -> Unit { match d { Door(h) -> c_close(h) } }
+
+// ---- Saying and hearing ----
+
+// False when the other side is gone.
+pub fn send(l: Link, s: String) / {IO} -> Bool { match l { Link(h) -> c_send(h, s, string.length(s)) == 1 } }
+pub fn send_bytes(l: Link, borrow xs: Array(Int)) / {IO} -> Bool { match l { Link(h) -> c_send_bytes(h, xs, array.length(xs)) == 1 } }
+pub fn send_floats(l: Link, borrow xs: Array(Float)) / {IO} -> Bool { match l { Link(h) -> c_send_floats(h, xs, array.length(xs)) == 1 } }
+fn got(x: a) / {IO} -> Got(a) { let s = c_said()  if s == 0 { Got(x) } else { if s == 2 { GotLate } else { GotEnd } } }
+// A line, without its end.
+pub fn next_line(l: Link, ms: Int) / {IO} -> Got(String) { match l { Link(h) -> { let s = c_line(h, ms)  got(s) } } }
+// So many bytes, as text. One that has a byte 0 is no text and counts as the end.
+pub fn take(l: Link, n: Int, ms: Int) / {IO} -> Got(String) { match l { Link(h) -> { let s = c_take(h, n, ms)  got(s) } } }
+type GotFloats { GotFloats(Array(Float)), GotNoFloats }
+pub fn take_floats(l: Link, n: Int, ms: Int) / {IO} -> GotFloats {
+  match l { Link(h) -> { let xs = c_take_floats(array.build(n, fn(i: Int) { 0.0 }), h, n, ms)  if c_said() == 0 { GotFloats(xs) } else { GotNoFloats } } }
+}
+// A message of any length: its size on a line, then it.
+pub fn tell(l: Link, s: String) / {IO} -> Bool { send(l, int.to_string(string.length(s)) <> "\n" <> s) }
+pub fn hear(l: Link, ms: Int) / {IO} -> Got(String) {
+  match next_line(l, ms) { Got(n) -> { let k = whole(n, 0, 0)  if k < 0 { GotEnd } else { take(l, k, ms) } }  GotLate -> GotLate  GotEnd -> GotEnd }
+}
+// A whole number, or -1.
+pub fn whole(s: String, i: Int, n: Int) -> Int { if i == string.length(s) { if i == 0 { -1 } else { n } } else { let c = string.byte_at(s, i)  if c < 48 || c > 57 || n > 100000000000000 { -1 } else { whole(s, i + 1, n * 10 + c - 48) } } }
+
+// The door or connection of a list that has something to hear, as its place there; -1 when
+// none has in time. Numbers below 0 in the list are passed over.
+pub fn which(borrow hs: Array(Int), ms: Int) / {IO} -> Int { c_which(hs, array.length(hs), ms) }
+pub fn door_number(d: Door) -> Int { match d { Door(h) -> h } }
+pub fn number(l: Link) -> Int { match l { Link(h) -> h } }
+pub fn numbered(h: Int) -> Link { Link(h) }
+
+// 32 letters nobody can guess, to know one another by.
+pub fn secret() / {IO} -> String { c_secret() }
+
+// ---- Programs beside this one ----
+
+type Beside { Beside(Int), NotBeside }
+type Words { WordsEnd, Word(String, Words) }
+fn between(ws: Words) -> String { match ws { WordsEnd -> ""  Word(w, WordsEnd) -> w  Word(w, r) -> w <> string.of_code(31) <> between(r) } }
+// Starts a program and goes on; what it prints goes where this one's does.
+pub fn start(words: Words) / {IO} -> Beside { started(words, "") }
+// The same with what it prints in a file.
+pub fn start_into(file: String, words: Words) / {IO} -> Beside { started(words, file) }
+fn started(ws: Words, out: String) / {IO} -> Beside { let h = c_start(between(ws), out)  if h < 0 { NotBeside } else { Beside(h) } }
+// Its status when it has ended, -1 while it runs.
+pub fn status(b: Beside) / {IO} -> Int { match b { NotBeside -> 127  Beside(h) -> c_status(h) } }
+pub fn stop(b: Beside) / {IO} -> Unit { match b { NotBeside -> Unit  Beside(h) -> c_stop(h) } }
+
+// ---- A small web server ----
+
+// What was asked: how, where, and what came with it.
+type Request { Request(String, String, String) }
+// The answer: its number (200 is right), its kind, itself; or bytes; or no more after it.
+type Reply { Reply(Int, String, String), ReplyBytes(Int, String, Frozen(Int)), Last(Reply) }
+fn reason(n: Int) -> String { if n == 200 { "OK" } else { if n == 404 { "Not Found" } else { if n == 403 { "Forbidden" } else { if n == 400 { "Bad Request" } else { "Answer" } } } } }
+fn head(n: Int, kind: String, size: Int) -> String {
+  "HTTP/1.1 " <> int.to_string(n) <> " " <> reason(n) <> "\r\nContent-Type: " <> kind <> "\r\nContent-Length: " <> int.to_string(size) <> "\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
+}
+fn answered(l: Link, r: Reply) / {IO} -> Bool {
+  match r {
+    Reply(n, kind, s) -> { send(l, head(n, kind, string.length(s)) <> s)  True }
+    ReplyBytes(n, kind, xs) -> { send(l, head(n, kind, frozen.length(xs)))  let ys = array.build(frozen.length(xs), fn(i: Int) { frozen.get(xs, i) })  send_bytes(l, ys)  True }
+    Last(r) -> { answered(l, r)  False }
+  }
+}
+fn lower(s: String, i: Int, b: Buffer) -> String { if i == string.length(s) { buffer.finish(b) } else { let c = string.byte_at(s, i)  if c >= 65 && c <= 90 { lower(s, i + 1, buffer.push(b, string.slice("abcdefghijklmnopqrstuvwxyz", c - 65, c - 64))) } else { if c >= 128 { "" } else { lower(s, i + 1, buffer.push(b, string.slice(s, i, i + 1))) } } } }
+// Byte by byte: a slice may not end within a letter.
+fn starts(s: String, p: String) -> Bool { string.length(s) >= string.length(p) && starts_from(s, p, 0) }
+fn starts_from(s: String, p: String, i: Int) -> Bool { i == string.length(p) || string.byte_at(s, i) == string.byte_at(p, i) && starts_from(s, p, i + 1) }
+fn trimmed(s: String) -> String { if string.length(s) > 0 && string.byte_at(s, 0) == 32 { trimmed(string.slice(s, 1, string.length(s))) } else { s } }
+type NetHeads { NetHeads(Int, String), NetHeadsBad }
+// The size of what comes with it, and the name it was called by.
+fn heads(l: Link, size: Int, host: String, n: Int) / {IO} -> NetHeads {
+  match next_line(l, 5000) {
+    Got("") -> NetHeads(size, host)
+    Got(s) -> if n > 200 { NetHeadsBad } else {
+      let low = lower(s, 0, buffer.new())
+      heads(l, if starts(low, "content-length:") { whole(trimmed(string.slice(low, 15, string.length(low))), 0, 0) } else { size }, if starts(low, "host:") { trimmed(string.slice(low, 5, string.length(low))) } else { host }, n + 1)
+    }
+    _ -> NetHeadsBad
+  }
+}
+fn space(s: String, i: Int) -> Int { if i >= string.length(s) || string.byte_at(s, i) == 32 { i } else { space(s, i + 1) } }
+// Asked for by this computer's own names: not by a page elsewhere that made a name of its
+// own point here.
+fn here(host: String) -> Bool { starts(host, "localhost") || starts(host, "127.0.0.1") || starts(host, "[::1]") }
+type NetAsked { NetAsked(Request), NetNot }
+// What is asked on a connection; what is wrong with it is answered at once.
+fn asked_on(l: Link, far: Bool) / {IO} -> NetAsked {
+  match next_line(l, 5000) {
+    Got(s) -> {
+      let a = space(s, 0)
+      let b = if a < string.length(s) { space(s, a + 1) } else { a }
+      if b <= a { NetNot } else { match heads(l, 0, "", 0) {
+        NetHeadsBad -> NetNot
+        NetHeads(size, host) -> if size < 0 || size > 100000000 { answered(l, Reply(400, "text/plain", "what came with it is too large"))  NetNot } else {
+          if !far && !here(host) { answered(l, Reply(403, "text/plain", "for this computer only"))  NetNot } else {
+            match if size == 0 { Got("") } else { take(l, size, 10000) } {
+              Got(body) -> NetAsked(Request(string.slice(s, 0, a), string.slice(s, a + 1, b), body))
+              _ -> { answered(l, Reply(400, "text/plain", "this is no text"))  NetNot }
+            }
+          }
+        }
+      } }
+    }
+    _ -> NetNot
+  }
+}
+fn one(l: Link, far: Bool, f: fn(Request) / {IO | e} -> Reply) / {IO | e} -> Bool { match asked_on(l, far) { NetAsked(r) -> answered(l, f(r))  NetNot -> True } }
+// Answers whoever asks, one after another, until an answer is `Last`.
+pub fn serve(d: Door, f: fn(Request) / {IO | e} -> Reply) / {IO | e} -> Unit { serve_on(d, False, f) }
+pub fn serve_far(d: Door, f: fn(Request) / {IO | e} -> Reply) / {IO | e} -> Unit { serve_on(d, True, f) }
+fn serve_on(d: Door, far: Bool, f: fn(Request) / {IO | e} -> Reply) / {IO | e} -> Unit {
+  match accept(d, -1) {
+    NoLink -> serve_on(d, far, f)
+    Linked(l) -> { let more = one(l, far, f)  close(l)  if more { serve_on(d, far, f) } else { Unit } }
+  }
+}
+// The same with something kept from one answer to the next.
+type Served(s) { Served(s, Reply) }
+pub fn serve_from(d: Door, s: s, f: fn(s, Request) / {IO | e} -> Served(s)) / {IO | e} -> s {
+  match accept(d, -1) { NoLink -> serve_from(d, s, f)  Linked(l) -> {
+    match asked_on(l, False) {
+      NetAsked(r) -> match f(s, r) { Served(s2, a) -> { let more = answered(l, a)  close(l)  if more { serve_from(d, s2, f) } else { s2 } } }
+      NetNot -> { close(l)  serve_from(d, s, f) }
+    }
+  } }
+}
+// Asks a web server of the plain kind (`http`): the answer's text.
+pub fn get(host: String, port: Int, path: String, ms: Int) / {IO} -> Got(String) {
+  match connect(host, port, ms) { NoLink -> GotEnd  Linked(l) -> {
+    send(l, "GET " <> path <> " HTTP/1.1\r\nHost: " <> host <> "\r\nConnection: close\r\n\r\n")
+    let r = match next_line(l, ms) { Got(_) -> match heads(l, -1, "", 0) { NetHeads(n, _) -> if n < 0 { GotEnd } else { take(l, n, ms) }  _ -> GotEnd }  GotLate -> GotLate  GotEnd -> GotEnd }
+    close(l)
+    r
+  } }
+}

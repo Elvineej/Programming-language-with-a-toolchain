@@ -1,0 +1,13 @@
+status 0 stdout 183 stderr 0
+hello from Python
+1.5 2.5 3.5
+
+néné
+1.4142135623730951
+{"x": [1, null, true], "y": "z"}
+7
+1
+12.0 4611686018427387899 hello Zoë! 6.5 [2, 4, -6]
+error: elya: division by zero
+3
+True

@@ -1,0 +1,22 @@
+// elya/imagine without Claude (spec 2026-12-24-elya-imagine): plain words, and the
+// list of shapes Claude would give, both as pictures drawn without light's paths.
+import elya/draw / {Draw}
+import elya/imagine / {IO, Draw}
+import elya/scene
+fn hash(borrow xs: Array(Int), i: Int, h: Int) -> Int { if i == array.length(xs) { h } else { hash(xs, i + 1, int.wrapping_mul(int.xor(h, array.get(xs, i)), 1099511628211)) } }
+fn seen(what: String, x: Imagined) / {IO} -> Unit {
+  match x {
+    NotImagined(w) -> io.println(what <> ": " <> w)
+    Imagined(s, c) -> { let bytes = draw.png(scene.render(s, c, 64, 40))  io.println(what <> ": " <> int.to_string(hash(bytes, 0, -3750763034362895579))) }
+  }
+}
+pub fn main() {
+  seen("one", imagine.simple("a red ball"))
+  seen("again", imagine.simple("A red  BALL."))
+  seen("another", imagine.simple("a blue ball"))
+  seen("many", imagine.simple("a house beside three trees at night, and a snowman"))
+  seen("nothing", imagine.simple("the square root of two"))
+  seen("json", imagine.read("{\"things\": [{\"kind\": \"ball\", \"at\": [0, 1, 0], \"size\": [1, 1, 1], \"colour\": [1, 0.5, 0]}, {\"kind\": \"dragon\"}]}"))
+  seen("wrong json", imagine.read("{\"things\": ["))
+  seen("no things", imagine.read("[]"))
+}
