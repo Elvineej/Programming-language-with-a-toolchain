@@ -1164,7 +1164,7 @@ fn arms_ask(xs: List(CArm)) -> Bool { match xs { Nil -> False  Cons(CArm(_, b), 
 fn clauses_ask(xs: List(CClause)) -> Bool { match xs { Nil -> False  Cons(CClause(_, _, _, b), r) -> asks(b) || clauses_ask(r) } }
 fn any_shader(fs: List(CFn)) -> Bool { match fs { Nil -> False  Cons(CFn(_, _, b), r) -> asks(b) || any_shader(r) } }
 // The module with each `gpu.shader` made. Before small functions are written out, so that
-// `elya/math`'s are still called by their names.
+// `elya/math`'s are still called by their names.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn shaders(m: CModule) -> Kernels {
   match m { CModule(ts, gs, fs) -> if !any_shader(fs) { Kernels(m, "") } else { match k_fns(KnM(ts, gs, by_name(fs, names.empty()), 2), fs, KnN(Nil, Nil, 0, ""), Nil) {
     KnFs(out, KnN(_, _, _, bad)) -> if bad != "" { NoKernels(bad) } else { Kernels(CModule(ts, gs, out), "") }

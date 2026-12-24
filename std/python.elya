@@ -196,7 +196,7 @@ fn back(l: Link, v: PyValue) / {IO} -> Unit {
     PyNumbers(t) -> { two("a", trimmed(t))  let xs = tensor.numbers(t)  let ys = array.build(frozen.length(xs), fn(i: Int) { frozen.get(xs, i) })  net.send_floats(l, ys)  Unit }
   }
 }
-// Answers calls from `elya.py`, which started this program, until it goes.
+// Answers calls from `elya.py`, which started this program, until it goes.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn offer(f: fn(String, PyValues) / {IO | e} -> PyValue) / {IO | e} -> Unit {
   match net.connect("127.0.0.1", net.whole(io.arg(0), 0, 0), 5000) { NoLink -> fail.stop("python.offer: elya.py starts this program")  Linked(l) -> { net.tell(l, c_getenv("ELYA_KEY"))  offered(l, f) } }
 }

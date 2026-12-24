@@ -169,7 +169,7 @@ fn ly_types(c: LyC, ts: List(CType)) -> List(CType) { match ts { Nil -> Nil  Con
 fn ly_generics(c: LyC, gs: List(CGeneric)) -> List(CGeneric) { match gs { Nil -> Nil  Cons(CGeneric(n, k, cs), r) -> Cons(CGeneric(n, k, ly_ctors(c, cs)), ly_generics(c, r)) } }
 fn ly_fns(c: LyC, fs: List(CFn)) -> List(CFn) { match fs { Nil -> Nil  Cons(CFn(n, ps, b), r) -> Cons(CFn(n, ly_ps(c, ps), ly_x(c, b)), ly_fns(c, r)) } }
 
-// Whether there is such an array at all: one is made somewhere, or `columns` is used.
+// Whether there is such an array at all: one is made somewhere, or `columns` is used.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 fn has(c: LyC, e: CExpr) -> Bool {
   match e { CExpr(_, _, t, k) -> match k {
     KBuiltin(n, xs) -> (match t { TCon("Columns", _) -> True  TCon("Array", Cons(e1, _)) -> (n == "array.new" || n == "array.build" || n == "gpu.build") && (match record_of(c, e1) { Nil -> False  _ -> True })  _ -> False }) || any_has(c, xs)

@@ -289,7 +289,7 @@ pub fn parse(s: String) -> BigFloat {
 // The nearest Float.
 pub fn to_float(a: BigFloat) -> Float { float.parse(to_string(a)) }
 // Exactly the number a Float is; infinities and NaN are none, and stop the
-// program.
+// program.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn of_float(x: Float) -> BigFloat {
   let b = float.to_bits(x)
   let e = int.and(int.ushr(b, 52), 2047)

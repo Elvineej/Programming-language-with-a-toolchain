@@ -458,7 +458,7 @@ fn t_onto(xs: List(CType), ys: List(CType)) -> List(CType) { match xs { Nil -> y
 fn d_generics(c: DvC, gs: List(CGeneric), k: Int) -> List(CGeneric) { if k == 0 { Nil } else { let more = d_generics_1(c, gs)  g_onto(more, d_generics(c, more, k - 1)) } }
 fn d_generics_1(c: DvC, gs: List(CGeneric)) -> List(CGeneric) { match gs { Nil -> Nil  Cons(CGeneric(n, k, cs), rest) -> if fl(c, n) { Cons(CGeneric(n <> "$d", k, d_ctors(c, cs)), d_generics_1(c, rest)) } else { d_generics_1(c, rest) } } }
 fn g_onto(xs: List(CGeneric), ys: List(CGeneric)) -> List(CGeneric) { match xs { Nil -> ys  Cons(x, rest) -> Cons(x, g_onto(rest, ys)) } }
-// How deep the copies went: the most `$d` a made function's name ends in.
+// How deep the copies went: the most `$d` a made function's name ends in.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 fn depth(n: String) -> Int { if a_copy(n) { 1 + depth(string.slice(n, 0, string.length(n) - 2)) } else { 0 } }
 fn deepest(fs: List(CFn), k: Int) -> Int { match fs { Nil -> k  Cons(CFn(n, _, _), rest) -> { let j = depth(n)  deepest(rest, if j > k { j } else { k }) } } }
 

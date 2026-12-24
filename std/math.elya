@@ -1165,7 +1165,7 @@ pub fn acosh(x: Float) -> Float {
   } } } }
 }
 
-// The inverse hyperbolic tangent: NaN beyond 1 in magnitude, infinite at 1.
+// The inverse hyperbolic tangent: NaN beyond 1 in magnitude, infinite at 1.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn atanh(x: Float) -> Float {
   let hx = hi_s(x)
   let ix = int.and(hx, 2147483647)

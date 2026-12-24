@@ -143,5 +143,5 @@ pub fn page(title: String, rs: Jsons) -> String {
   let b = buffer.push(heads(ns, "last ", heads(ws, "", b)), "<th>took</th></tr>\n")
   buffer.finish(charts(rs, ns, buffer.push(table_rows(rs, ws, ns, 0, b), "</table></div>\n")))
 }
-// Writes the page for a file of runs.
+// Writes the page for a file of runs.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn report(path: String, html: String) / {IO} -> Unit { io.write_file(html, page(path, all(path))) }

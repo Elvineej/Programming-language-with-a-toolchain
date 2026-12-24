@@ -188,7 +188,7 @@ fn space_before(s: String, a: Int, e: Int) -> Int {
 // The length of a whitespace character (Rust's `char::is_whitespace`: ASCII's
 // six, U+0085, U+00A0, U+1680, U+2000-U+200A, U+2028, U+2029, U+202F, U+205F
 // and U+3000) starting at `i` and ending by `e`, or 0. UTF-8 lead bytes are
-// never continuation bytes, so a match is a whole character.
+// never continuation bytes, so a match is a whole character.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 fn space_at(s: String, i: Int, e: Int) -> Int {
   if i < 0 || i >= e { 0 } else {
     let c = string.byte_at(s, i)

@@ -85,7 +85,7 @@ fn changed(borrow d: Disk(a), f: fn(Int, Array(a)) / {| e} -> Array(a), at: Int)
     changed(d, f, at + array.length(xs))
   }
 }
-// A value taken through every part, in order.
+// A value taken through every part, in order.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn fold(borrow d: Disk(a), start: b, f: fn(b, Array(a)) / {| e} -> b) / {IO | e} -> b { folded(d, start, f, 0) }
 fn folded(borrow d: Disk(a), acc: b, f: fn(b, Array(a)) / {| e} -> b, at: Int) / {IO | e} -> b {
   if at >= length(d) { acc } else {

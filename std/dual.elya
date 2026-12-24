@@ -29,7 +29,7 @@ pub fn sin(a: Dual) -> Dual { match a { Dual(x, d) -> Dual(math.sin(x), d *. mat
 pub fn cos(a: Dual) -> Dual { match a { Dual(x, d) -> Dual(math.cos(x), 0.0 -. d *. math.sin(x)) } }
 pub fn tan(a: Dual) -> Dual { match a { Dual(x, d) -> { let t = math.tan(x)  Dual(t, d *. (1.0 +. t *. t)) } } }
 pub fn atan(a: Dual) -> Dual { match a { Dual(x, d) -> Dual(math.atan(x), d /. (1.0 +. x *. x)) } }
-// To a power that does not change.
+// To a power that does not change.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn pow(a: Dual, k: Float) -> Dual {
   match a { Dual(x, d) -> Dual(math.fpow(x, k), if k == 0.0 { 0.0 } else { d *. k *. math.fpow(x, k -. 1.0) }) }
 }

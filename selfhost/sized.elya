@@ -69,7 +69,7 @@ fn sz_fns(z: Names2(List(Bool)), fs: List(CFn)) -> List(CFn) { match fs { Nil ->
 pub fn erase(sizes: Names2(List(Bool)), m: CModule) -> CModule {
   match m { CModule(_, _, fs) -> match sizes { NmTip -> if fz_fns(fs) { erased(sizes, m) } else { m }  _ -> erased(sizes, m) } }
 }
-// Whether an array is frozen anywhere: without one there is none to read.
+// Whether an array is frozen anywhere: without one there is none to read.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 fn fz_fns(fs: List(CFn)) -> Bool { match fs { Nil -> False  Cons(CFn(_, _, b), rest) -> fz(b) || fz_fns(rest) } }
 fn fz(e: CExpr) -> Bool {
   match e { CExpr(_, _, _, k) -> match k {

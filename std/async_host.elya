@@ -8,7 +8,7 @@
 
 import elya/async
 
-// `body`'s tasks run on the host's clock: `async_sleep` really waits.
+// `body`'s tasks run on the host's clock: `async_sleep` really waits.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn timed(body) {
   async.schedule(body, fn(t: Int) { time.now_ms() }, fn(t: Int, d: Int) {
     time.sleep_ms(d - time.now_ms())

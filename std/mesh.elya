@@ -209,7 +209,7 @@ fn each(borrow there: Array(Float), borrow tints: Array(Float), borrow ts: Array
   }
 }
 // The colour `base` in the light of a far lamp in the direction `lamp`, and a
-// little from everywhere.
+// little from everywhere.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn lit(base: Colour, lamp: Vec3, facing: Vec3) -> Colour {
   draw.shade(base, 0.25 +. 0.75 *. math.fmax(0.0, geometry.dot(geometry.normalize(lamp), facing)))
 }

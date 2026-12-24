@@ -3496,7 +3496,7 @@ fn r_field_words(all: List(RNode), fs: List(Ty), ws: List(Int)) -> List(Int) {
   match fs { Nil -> ws  Cons(f, rest) -> r_field_words(all, rest, Cons(r_offset(all, r_key(f)), ws)) }
 }
 // `f(as)` once `f` is a constructor `C(ys)`: `C(ys, as)` (spec
-// 2026-12-19-elya-higher-kinds K5).
+// 2026-12-19-elya-higher-kinds K5).⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 fn app_norm(t: Ty) -> Ty {
   match t {
     TCon("$app", Cons(TCon(n, ys), args)) -> if n == "$app" { t } else { app_norm(TCon(n, app_cat(ys, args))) }

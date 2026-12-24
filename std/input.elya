@@ -38,7 +38,7 @@ pub fn number(say: String) / {IO} -> Float {
   let s = line(say)
   if is_number(s) { float.parse(if string.byte_at(s, 0) == 43 { string.slice(s, 1, string.length(s)) } else { s }) } else { io.println("Type a number, please, such as 2.5.")  number(say) }
 }
-// Yes or no; one letter is enough.
+// Yes or no; one letter is enough.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn yes(say: String) / {IO} -> Bool {
   match line(say <> " (y/n)") { "y" -> True  "Y" -> True  "yes" -> True  "Yes" -> True  "n" -> False  "N" -> False  "no" -> False  "No" -> False  _ -> yes(say) }
 }

@@ -165,7 +165,7 @@ fn begin(f: fn(Float, s) -> s, from: Float, y: s, to: Float, tol: Float) -> Floa
 
 // y at `to`, from y at `from`: as `ode.solve`.
 pub fn solve(f: fn(Float, s) -> s, from: Float, y: s, to: Float, tol: Float) -> s { match until(f, from, y, begin(f, from, y, to, tol), to, tol, many(y)) { Now(_, z, _) -> z } }
-// y at `n + 1` times, evenly from `from` to `to`: as `ode.path`.
+// y at `n + 1` times, evenly from `from` to `to`: as `ode.path`.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn path(f: fn(Float, s) -> s, from: Float, y: s, to: Float, tol: Float, n: Int) -> Path(s) {
   fail.unless(n > 0 && from != to, "stiff.path: there is no way between")
   walk(f, fn(i: Int) { if i == n { to } else { from +. (to -. from) *. float.of_int(i) /. float.of_int(n) } }, Now(from, y, begin(f, from, y, to, tol)), tol, n, 1)

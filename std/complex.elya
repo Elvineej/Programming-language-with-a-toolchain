@@ -70,7 +70,7 @@ pub fn sin(z: Complex) -> Complex { match z { Complex(a, b) -> Complex(math.sin(
 pub fn cos(z: Complex) -> Complex { match z { Complex(a, b) -> Complex(math.cos(a) *. math.cosh(b), 0.0 -. math.sin(a) *. math.sinh(b)) } }
 pub fn tan(z: Complex) -> Complex { div(sin(z), cos(z)) }
 
-// `1.0+2.0i`, `1.0-2.0i`.
+// `1.0+2.0i`, `1.0-2.0i`.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn to_string(z: Complex) -> String {
   match z { Complex(a, b) -> float.to_string(a) <> (if float.to_bits(b) < 0 { "-" } else { "+" }) <> float.to_string(math.fabs(b)) <> "i" }
 }

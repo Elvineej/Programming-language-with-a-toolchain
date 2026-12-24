@@ -340,7 +340,7 @@ pub fn lex_dump(src: String) -> String {
 pub fn main() {
   let text = if io.arg_count() > 0 { io.read_file(io.arg(0)) } else { "pub fn main() { 1e19 + 2 }\n" }
   let dump = lex_dump(text)
-  // println adds one LF; the dump already ends in LF (and may be empty).
+  // println adds one LF; the dump already ends in LF (and may be empty).⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
   if string.length(dump) == 0 { Unit } else {
     io.println(string.slice(dump, 0, string.length(dump) - 1))
   }

@@ -158,7 +158,7 @@ void elya_disk_store(const void *xs, int64_t h, int64_t at, int64_t n) {
     }
 }
 
-/* ---- A file's bytes, one to an element (std/bytes.elya) ---- */
+/* ---- A file's bytes, one to an element (std/bytes.elya) ----⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠ */
 
 static _Noreturn void bytes_fail(const char *what, const char *path) {
     elya_platform_flush();

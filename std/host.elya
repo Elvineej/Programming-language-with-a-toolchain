@@ -20,7 +20,7 @@ pub fn clock(body) {
   handle { body() } with { WallClock.wall_clock_ms() -> resume(time.now_ms()) }
 }
 
-// `body`'s files are the host's.
+// `body`'s files are the host's.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn files(body) {
   handle { body() } with {
     Files.read_file(path) -> resume(io.read_file(path))

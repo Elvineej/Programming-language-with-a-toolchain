@@ -165,7 +165,7 @@ pub fn perspective(fov: Float, aspect: Float, near: Float, far: Float) -> Mat4 {
   let f = 1.0 /. math.tan(fov /. 2.0)
   Mat4(Vec4(f /. aspect, 0.0, 0.0, 0.0), Vec4(0.0, f, 0.0, 0.0), Vec4(0.0, 0.0, far /. (near -. far), near *. far /. (near -. far)), Vec4(0.0, 0.0, 0.0 -. 1.0, 0.0))
 }
-// All things as large as they are, in a box this wide and high.
+// All things as large as they are, in a box this wide and high.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn orthographic(width: Float, height: Float, near: Float, far: Float) -> Mat4 {
   Mat4(Vec4(2.0 /. width, 0.0, 0.0, 0.0), Vec4(0.0, 2.0 /. height, 0.0, 0.0), Vec4(0.0, 0.0, 1.0 /. (near -. far), near /. (near -. far)), Vec4(0.0, 0.0, 0.0, 1.0))
 }

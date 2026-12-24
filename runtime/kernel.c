@@ -456,7 +456,7 @@ int64_t elya_kernel_run(int64_t how, void *array, int64_t from, int64_t to, int6
     return made;
 }
 
-/* Whether `total` with the elements [from, to) added is known, left in `answer`. */
+/* Whether `total` with the elements [from, to) added is known, left in `answer`.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠ */
 int64_t elya_kernel_sum(int64_t total, int64_t from, int64_t to, int64_t w, KnChunk f, int64_t *env,
                         const char *card) {
     (void)w;

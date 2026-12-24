@@ -7393,5 +7393,5 @@ fn dep_same(s: St, a: Ty, b: Ty, env: List(Entry), start: Int, end: Int) -> R(Li
 fn dep_more(s: St, a: Ty, env: List(Entry), start: Int, end: Int) -> R(List(Entry)) {
   match a { TNone -> R(env, s)  _ -> match fresh(s) { R(p, s2) -> dep_same(match p { TVar(v) -> gd_make_rigid(s2, Cons(v, Nil))  _ -> s2 }, a, TCon("$n", Cons(TCon("1", Nil), Cons(p, Nil))), env, start, end) } }
 }
-// The branch is over; `env` as it was tells that nothing was learned.
+// The branch is over; `env` as it was tells that nothing was learned.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 fn dep_done(s: St, inner: List(Entry), env: List(Entry), start: Int, end: Int) -> St { match inner { Cons(Entry("$eq", _), _) -> gd_undo(s, inner, start, end)  _ -> s } }

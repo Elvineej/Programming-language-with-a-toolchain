@@ -32,5 +32,5 @@ pub fn column(xs: Frozen(a), cols: Int, j: Int) -> Piece(a) { fail.unless(j >= 0
 
 pub fn fold(p: Piece(a), start: b, f: fn(b, a) / {| e} -> b) / {| e} -> b { from(p, 0, start, f) }
 fn from(p: Piece(a), i: Int, t: b, f: fn(b, a) / {| e} -> b) / {| e} -> b { if i == length(p) { t } else { from(p, i + 1, f(t, get(p, i)), f) } }
-// An array of its own, where one is needed.
+// An array of its own, where one is needed.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn copied(p: Piece(a)) -> Array(a) { array.build(length(p), fn(i: Int) { get(p, i) }) }

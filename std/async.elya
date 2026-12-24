@@ -277,7 +277,7 @@ pub fn schedule(body: fn() / {Async(a, e) | e} -> a, now_of: fn(Int) -> Int, wai
 }
 
 // The scope on a clock of its own: time moves only when every task sleeps,
-// to the earliest deadline. Deterministic.
+// to the earliest deadline. Deterministic.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn scope(body: fn() / {Async(a, e) | e} -> a) / {e} -> AsyncEnded(a) {
   schedule(body, fn(t: Int) { t }, fn(t: Int, d: Int) { if d > t { d } else { t } })
 }

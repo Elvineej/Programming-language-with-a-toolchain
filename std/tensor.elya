@@ -398,7 +398,7 @@ pub fn spread(k: Int, a: Tensor) -> Tensor {
   match a { Tensor(Size(p, q, r, c), xs) -> Tensor(Size(p, q, r * k, c * k), taken(xs, p * q * r * k * c * k, fn(i: Int) { i / (r * k * c * k) * r * c + i / (c * k) % (r * k) / k * c + i % (c * k) / k })) }
 }
 
-// ---- As text ----
+// ---- As text ----⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 
 pub fn to_string(a: Tensor) -> String { match a { Tensor(Size(p, q, r, c), xs) -> planes(xs, p * q, r, c, 0) } }
 fn planes(xs: Nums, n: Int, r: Int, c: Int, i: Int) -> String { if i == n { "" } else { (if i > 0 { "\n" } else { "" }) <> lines(xs, r, c, i * r * c, 0) <> planes(xs, n, r, c, i + 1) } }

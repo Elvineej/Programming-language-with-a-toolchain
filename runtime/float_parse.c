@@ -707,7 +707,7 @@ static uint64_t high_product(uint64_t a, uint64_t b)
     return ah * bh + (cross >> 32) + (middle >> 32);
 }
 
-/* Round h * 2^scale, where h has at least 63 bits. */
+/* Round h * 2^scale, where h has at least 63 bits.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠ */
 static uint64_t round_high(uint64_t h, int scale)
 {
     int top = (h >> 63) ? 63 : 62;

@@ -303,7 +303,7 @@ fn in_fns(borrow ls: Array(Int), cx: DbCx, s: DbS, fs: List(CFn), acc: List(CFn)
   }
 }
 
-// ---- The module ----
+// ---- The module ----⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 
 fn files_of(fs: RvFiles, std: String, i: Int, base: Int) -> DbFiles {
   match fs { RvFEnd -> DbFEnd  RvF(n, t, r) -> DbF(i, base, base + string.length(t), !starts_at(n, 0, std <> "/"), files_of(r, std, i + 1, base + string.length(t) + 1)) }

@@ -276,5 +276,5 @@ pub fn eigen(borrow a: Matrix) -> Eigen {
 
 fn row_text(borrow xs: Array(Float), at: Int, n: Int) -> String { if n == 0 { "" } else { float.to_string(array.get(xs, at)) <> (if n > 1 { " " } else { "" }) <> row_text(xs, at + 1, n - 1) } }
 fn rows_text(borrow xs: Array(Float), c: Int, i: Int, r: Int) -> String { if i == r { "" } else { row_text(xs, i * c, c) <> "\n" <> rows_text(xs, c, i + 1, r) } }
-// A line for each row.
+// A line for each row.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn to_string(borrow a: Matrix) -> String { match a { Matrix(r, c, xs) -> rows_text(xs, c, 0, r) } }

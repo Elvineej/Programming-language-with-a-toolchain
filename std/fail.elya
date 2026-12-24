@@ -8,5 +8,5 @@
 // Prints `elya: ` and the message on standard error and ends the program with
 // status 1. It never comes back, so it can stand where any type is wanted.
 pub fn stop(message: String) -> a where gives 0 == 1 { if string.fail(message) == 0 { stop(message) } else { stop(message) } }
-// The same, unless the condition holds.
+// The same, unless the condition holds.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn unless(ok: Bool, message: String) -> Unit where gives ok { if ok { Unit } else { stop(message) } }

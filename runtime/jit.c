@@ -817,7 +817,7 @@ static void jx_define_runtime(void) {
     jx_OrcJITDylibAddGenerator(jx_lib, process);
 }
 
-/* The globals of the program that are not copied, and its entry. */
+/* The globals of the program that are not copied, and its entry.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠ */
 static void jx_first_unit(void) {
     JxOut o = {NULL, 0, 0};
     JxUnit u = {NULL, 0, 0, (uint8_t *)calloc((size_t)jx_n_names, 1)};

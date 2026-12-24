@@ -372,7 +372,7 @@ fn cleaned(fs: List(PvF), acc: List(PvF)) -> List(PvF) {
 pub fn follows(facts: List(PvF), goal: PvF) -> Bool {
   match goal {
     PvTrue -> True
-    // Each part by itself, so that a hard one does not lose an easy one.
+    // Each part by itself, so that a hard one does not lose an easy one.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
     PvAnd(a, b) -> follows(facts, a) && follows(facts, b)
     _ -> match never(Cons(not(goal), relevant_all(facts, Nil, unknowns(goal, Nil))), Nil, Nil, 4000) { PvU(x, _) -> x }
   }

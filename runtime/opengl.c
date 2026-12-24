@@ -345,7 +345,7 @@ void elya_window_list(const float *xs, const int64_t *runs, int64_t n) {
     }
     gx_swap();
 }
-/* The program's own picture, once the window is the card's. */
+/* The program's own picture, once the window is the card's.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠ */
 static void gx_put(void) {
     gx_fit();
     gx_Viewport(0, 0, (int)wn.shown_w, (int)wn.shown_h);

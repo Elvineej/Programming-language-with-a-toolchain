@@ -80,7 +80,7 @@ pub fn read_only(body) {
 
 // `body`'s paths are `prefix` and the path, outside. The prefix is put in
 // front as text: a path holding `..` can leave it, so this names a place, it
-// does not guard one.
+// does not guard one.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn under(prefix: String, body) {
   handle { body() } with {
     Files.read_file(path) -> resume(read_file(prefix <> path))

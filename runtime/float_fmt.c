@@ -514,7 +514,7 @@ static size_t fmt_shortest(uint64_t sig, int e, bool tight, char *out, size_t po
     int d = lognum >= 0 ? lognum / 1048576 : -1 - ((-1 - lognum) / 1048576);
     if (d % 2) --d;
     int k = -d;
-    /* floor(k*log2(10)) uses a finer approximation for this range. */
+    /* floor(k*log2(10)) uses a finer approximation for this range.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠ */
     int logpower = floor_fixed(k * 217706);
     unsigned shift = (unsigned)(63 - logpower - e);
     wide power = powers[(k + 290) / 2];

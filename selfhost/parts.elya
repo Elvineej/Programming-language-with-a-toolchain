@@ -169,7 +169,7 @@ fn each(k: Int, of: Int, shared: List(String), fs: List(PtFn), gs: Names2(PtG), 
 // a part is about a megabyte.
 fn many(bytes: Int, k: Int) -> Int { if k >= 64 || bytes <= k * 1500000 { k } else { many(bytes, k * 2) } }
 
-// The parts of `ir`, each a module; the first has the entry and the tables.
+// The parts of `ir`, each a module; the first has the entry and the tables.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn split(ir: String) -> List(String) {
   match read(ir, 0, strings(ir, 0, names.empty()), PtIn(Nil, Nil, Nil, names.empty(), Nil)) { PtIn(sh, fs, ms, gs, ts) -> {
     let shared = pt_rev(sh, Nil)

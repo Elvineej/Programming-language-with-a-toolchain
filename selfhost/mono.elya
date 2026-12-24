@@ -529,7 +529,7 @@ fn local_clones(st: MState, ss: List(MSub), locals: List(String), a: Int, b: Int
 }
 fn count_uses(us: MUse, k: Int) -> Int { match us { MUseEnd -> k  MUse(_, _, rest) -> count_uses(rest, k + 1) } }
 // The `let`'s offset keeps one `let`'s clones apart from an inner one's of
-// the same name (an inner clone would capture an outer use otherwise).
+// the same name (an inner clone would capture an outer use otherwise).⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 fn local_name(n: String, at: Int, i: Int) -> String { n <> ".mono.local." <> int.to_string(at) <> "." <> int.to_string(i) }
 fn rename_all(n: String, at: Int, us: MUse, i: Int, e: CExpr) -> CExpr {
   match us { MUseEnd -> e  MUse(k, _, rest) -> rename_all(n, at, rest, i - 1, rename(n, k, local_name(n, at, i), e)) }

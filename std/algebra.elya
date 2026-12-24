@@ -324,7 +324,7 @@ fn floats(f: Co, by: BigInt) -> Fls { match f { CoEnd -> FlsEnd  Co(c, r) -> Fls
 fn at(f: Fls, x: Float) -> Float { match f { FlsEnd -> 0.0  FlsAnd(c, r) -> c +. x *. at(r, x) } }
 fn slopes_of(f: Fls, k: Int) -> Fls { match f { FlsEnd -> FlsEnd  FlsAnd(c, r) -> if k == 0 { slopes_of(r, 1) } else { FlsAnd(float.of_int(k) *. c, slopes_of(r, k + 1)) } } }
 fn largest(f: Fls, t: Float) -> Float { match f { FlsEnd -> t  FlsAnd(c, r) -> largest(r, math.fmax(t, math.fabs(c))) } }
-// Those of f are each alone between two neighbours where its slope is 0. `f`'s last is 1.
+// Those of f are each alone between two neighbours where its slope is 0. `f`'s last is 1.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 fn real(f: Fls, n: Int) -> Fls {
   match f { FlsAnd(c, FlsAnd(b, FlsEnd)) -> FlsAnd(0.0 -. c /. b, FlsEnd)  _ -> {
     let far = 2.0 +. largest(f, 0.0) /. math.fabs(at_end(f))

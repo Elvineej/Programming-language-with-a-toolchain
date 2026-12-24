@@ -202,7 +202,7 @@ fn own_codes(xs: Frozen(Int), at: Int, out: Array(Int)) -> PngGoing {
   }
 }
 fn each_length(xs: Frozen(Int), at: Int, k: Int, i: Int, ls: Array(Int)) -> Array(Int) { if i == k { ls } else { each_length(xs, at + 3, k, i + 1, array.set(ls, place(i), number(xs, at, 3))) } }
-// 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15
+// 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 fn place(i: Int) -> Int { if i < 3 { 16 + i } else { if i == 3 { 0 } else { if i % 2 == 0 { 6 + i / 2 } else { 9 - i / 2 } } } }
 fn lengths(xs: Frozen(Int), at: Int, c: Code, n: Int, out: Array(Int)) -> PngGoing {
   let have = array.length(out)

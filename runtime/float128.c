@@ -445,7 +445,7 @@ static size_t f128_shortest(u128 v, char **digits, int *dexp) {
     do {
         out[count++] = (char)('0' + f128_big_div10(&C));
     } while (C.n && count < F128_DIGITS);
-    /* reverse */
+    /* reverse⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠ */
     for (size_t i = 0; i < count / 2; i++) { char t = out[i]; out[i] = out[count - 1 - i]; out[count - 1 - i] = t; }
     *digits = out;
     *dexp = d;

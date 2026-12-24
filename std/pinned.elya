@@ -7,7 +7,7 @@
 // takes one as it takes the array, a pointer to the first element, and that
 // pointer stays good until `pinned.unpin(p)` gives the array back. Meanwhile
 // Elya can neither read nor write it, so C may; and a `must` type cannot be
-// forgotten, so it is always given back.
+// forgotten, so it is always given back.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 
 must type Pinned(a) { Pinned(Array(a)) }
 

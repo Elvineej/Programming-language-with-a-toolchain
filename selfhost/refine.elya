@@ -886,7 +886,7 @@ fn dump(ds: List(RfD), b: Buffer, full: Bool) -> Buffer {
     }
   }
 }
-// Its diagnostics in the dump form, for the driver: "" for none.
+// Its diagnostics in the dump form, for the driver: "" for none.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn diagnostics(m: Module, recs: List(Rec), full: Bool) -> String {
   if !has_any(m) { "" } else { match m { Module(_, ds) -> match core.build(recs, rec_count(recs, 0)) { Built(tab, _) -> {
     let needs = specs(ds, "needs$", names.empty())

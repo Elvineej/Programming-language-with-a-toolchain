@@ -708,7 +708,7 @@ fn push_lit(l: CLit, b: Buffer) -> Buffer {
     LUnit -> buffer.push(b, "Unit")
     LNegZero -> buffer.push(b, "-0.0")
     // Rust's `literal::float_text`, which is `float.to_string`'s text
-    // (spec 2026-11-28-elya-float-in-elya D3).
+    // (spec 2026-11-28-elya-float-in-elya D3).⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
     LFloat(n) -> buffer.push(b, float.to_string(float.of_bits(n)))
   }
 }

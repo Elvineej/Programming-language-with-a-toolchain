@@ -189,7 +189,7 @@ fn rk_in_clauses(n: String, cs: List(CClause)) -> Bool { match cs { Nil -> False
 // ---- A copy's types ------------------------------------------------------------
 
 // `$s.12.a`, which a `fn` was checked at, is a variable; an effect variable
-// of the parameter's type is the effects given at the call (`RE`).
+// of the parameter's type is the effects given at the call (`RE`).⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 fn rk_row(es: List(RE), r: Row) -> Row {
   match r { Row(ls, ROpen(v)) -> match rk_effs(es, v) { No -> r  Yes(more) -> Row(rk_more(more, ls), RClosed) }  _ -> r }
 }

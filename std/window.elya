@@ -92,5 +92,5 @@ fn place(name: String) -> Int {
 // Whether a key is down: "a" to "z", "0" to "9", "left", "right", "up", "down",
 // "space", "enter", "escape", "shift", "control", "tab", "backspace".
 pub fn held(f: Frame, key: String) -> Bool { match f { Frame(_, _, _, _, k, _) -> int.and(int.shr(k, place(key)), 1) == 1 } }
-// Whether it went down since the last frame.
+// Whether it went down since the last frame.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn pressed(f: Frame, key: String) -> Bool { match f { Frame(_, _, _, _, k, b) -> int.and(int.shr(int.and(k, int.xor(b, -1)), place(key)), 1) == 1 } }

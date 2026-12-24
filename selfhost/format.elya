@@ -142,7 +142,7 @@ fn balanced(borrow ps: Array(FmPiece), i: Int, o: FmKinds) -> Bool {
 }
 // The line ends are those of the first line.
 fn has_cr(s: String, i: Int) -> Bool { i < string.length(s) && (if string.byte_at(s, i) == 10 { i > 0 && string.byte_at(s, i - 1) == 13 } else { has_cr(s, i + 1) }) }
-// The program in its regular form; or why it is left as it is.
+// The program in its regular form; or why it is left as it is.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 type Formatted { Formatted(String), NotFormatted(String) }
 pub fn format(s: String) -> Formatted {
   match pieces(s) { FmRead(ps, good) ->

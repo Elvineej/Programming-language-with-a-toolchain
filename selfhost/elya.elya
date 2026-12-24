@@ -786,5 +786,5 @@ fn traced() -> Int {
 }
 fn starts_flag(s: String) -> Bool { string.length(s) >= 2 && string.byte_at(s, 0) == 45 && string.byte_at(s, 1) == 45 }
 // `--board-io semihosting|uart` (spec 2026-12-12-elya-bare-metal B1): where a
-// board program's output goes.
+// board program's output goes.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 fn board_io() -> String { flag_value(2, "--board-io", "semihosting") }

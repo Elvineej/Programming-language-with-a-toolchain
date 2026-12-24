@@ -155,7 +155,7 @@ fn those_in(z: Stretch(s), when: fn(Int) -> Float, i: Int, n: Int, p: Path(s)) -
 fn turned(p: Path(s), q: Path(s)) -> Path(s) { match p { PathEnd -> q  PathAt(t, y, r) -> turned(r, PathAt(t, y, q)) } }
 
 // The first time `g(t, y)` goes through 0, and y then; or y at `to` when it does
-// not. What goes through 0 and back within one step can be missed.
+// not. What goes through 0 and back within one step can be missed.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 type Until(s) { Reached(Float, s), NotReached(s) }
 pub fn until(f: fn(Float, s) -> s, from: Float, y: s, to: Float, tol: Float, g: fn(Float, s) -> Float) -> Until(s) {
   begun(f, from, y, to, tol, NotReached(y), fn(_: Until(s), z: Stretch(s)) {

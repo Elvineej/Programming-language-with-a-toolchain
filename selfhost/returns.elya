@@ -333,7 +333,7 @@ fn both(cs: List(Cand), made: Names2(CFn), t: Names2(Bool), acc: Names2(Bool)) -
   match cs { Nil -> acc  Cons(Cand(n, _, _), rest) -> both(rest, made, t, if names.has(made, n <> "$r") && names.has(t, n) { names.put(acc, n, True) } else { acc }) }
 }
 
-// `cps`: the functions that take a continuation, which end by calling it.
+// `cps`: the functions that take a continuation, which end by calling it.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn run(m: CModule, cps: List(String)) -> CModule {
   match m { CModule(ts, gs, fs) -> match of_generics(gs, of_types(ts, RtT(names.empty(), names.empty()))) { RtT(ix, tt) -> {
     let table = fn_table(fs, names.empty())

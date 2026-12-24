@@ -671,7 +671,7 @@ void elya_debug_wait(void) {
     dbg_stopped(why, "");
 }
 
-/* A failure: the last words, then a stop where it happened. */
+/* A failure: the last words, then a stop where it happened.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠ */
 static void dbg_hears(const char *s, size_t n) {
     size_t k = strlen(dbg_said);
     if (k && dbg_said[k - 1] == '\n') {

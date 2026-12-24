@@ -6,7 +6,7 @@
 // own, then copies `f`'s result out and gives the whole arena back at once:
 // what `f` made and dropped never waits for a collection. `f` must be pure
 // (`/ {}`): nothing it made can be kept anywhere but in its result. Arenas
-// nest.
+// nest.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 
 pub fn run(f: fn() / {} -> a) / {} -> a {
   let t = region.begin()

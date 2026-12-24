@@ -50,7 +50,7 @@ pub fn counted(body) {
 }
 
 // `body`'s lines are kept, not written: `ConsoleCaptured(value, text)`, each line
-// ended by a newline.
+// ended by a newline.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn captured(body) {
   handle { body() } with {
     Console.console_line(text) -> match resume(Unit) { ConsoleCaptured(x, rest) -> ConsoleCaptured(x, text <> "\n" <> rest) }

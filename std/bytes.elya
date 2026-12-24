@@ -20,7 +20,7 @@ pub fn read_file(path: String) / {IO} -> Array(Int) {
   c_read(array.build(n, fn(i: Int) { 0 }), path, n)
 }
 
-// As a text of letters, digits, + and /, six bits each, and back; what is none of them is left out.
+// As a text of letters, digits, + and /, six bits each, and back; what is none of them is left out.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn to_base64(xs: Frozen(Int)) -> String { letters(xs, 0, buffer.new()) }
 fn letters(xs: Frozen(Int), i: Int, b: Buffer) -> String {
   let n = frozen.length(xs)

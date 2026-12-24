@@ -1172,7 +1172,7 @@ fn sort_by_insert(xs: List(a), acc: List(a), ins: fn(List(a), a) -> List(a)) -> 
 // checker's lookup of every binding (spec 2026-12-12-elya-faster-roots R3).
 type MeT { MeTip, MeBin(MeT, ME, MeT) }
 type MeBuilt { MeBuilt(MeT, List(ME)) }
-// The first `n` of an ascending list as a balanced tree, and the rest.
+// The first `n` of an ascending list as a balanced tree, and the rest.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 fn me_build(xs: List(ME), n: Int) -> MeBuilt {
   if n == 0 { MeBuilt(MeTip, xs) } else {
     let nl = (n - 1) / 2

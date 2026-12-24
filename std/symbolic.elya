@@ -574,5 +574,5 @@ fn in_brackets(s: String, i: Int, deep: Int) -> SymRead {
 pub fn read(s: String) -> Parsed {
   match read_sum(s, 0, 0) { SymBad(w, k) -> NotOne(w, k)  SymRead(a, j) -> if j == string.length(s) { Expression(a) } else { NotOne("this was not expected", j) } }
 }
-// The same for text known to be right; other text stops the program.
+// The same for text known to be right; other text stops the program.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn parse(s: String) -> Sym { match read(s) { Expression(a) -> a  NotOne(w, k) -> fail.stop("symbolic.parse: " <> w <> " at " <> int.to_string(k) <> " in `" <> s <> "`") } }

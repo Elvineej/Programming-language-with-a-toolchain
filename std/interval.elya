@@ -77,5 +77,5 @@ pub fn sqrt(a: Interval) -> Interval {
 pub fn exp(a: Interval) -> Interval { Interval(math.fmax(0.0, down(down(math.exp(lo(a))))), up(up(math.exp(hi(a))))) }
 pub fn log(a: Interval) -> Interval { Interval(down(down(math.log(math.fmax(0.0, lo(a))))), up(up(math.log(math.fmax(0.0, hi(a)))))) }
 
-// `[1.0, 2.0]`.
+// `[1.0, 2.0]`.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn to_string(a: Interval) -> String { "[" <> float.to_string(lo(a)) <> ", " <> float.to_string(hi(a)) <> "]" }

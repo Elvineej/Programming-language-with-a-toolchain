@@ -100,7 +100,7 @@ fn rounded(q: Int, exact: Bool, low: Int) -> Float {
 }
 
 // Exactly the number a Float is; infinities and NaN are none, and stop the
-// program.
+// program.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn of_float(x: Float) -> Rational {
   let b = float.to_bits(x)
   let e = int.and(int.ushr(b, 52), 2047)

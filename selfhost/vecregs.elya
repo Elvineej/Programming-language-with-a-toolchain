@@ -116,7 +116,7 @@ fn vr_firsts(ps: List(CParam)) -> List(Bool) { match ps { Nil -> Nil  Cons(CPara
 pub fn any(bs: List(Bool)) -> Bool { match bs { Nil -> False  Cons(b, rest) -> b || any(rest) } }
 fn vr_pnames(ps: List(CParam)) -> List(String) { match ps { Nil -> Nil  Cons(CParam(n, _), rest) -> Cons(n, vr_pnames(rest)) } }
 // The functions with such a parameter; `skip` those in CPS, whose calls pass
-// words.
+// words.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 fn vr_cands(fs: List(CFn), skip: List(String)) -> List(CFn) {
   match fs { Nil -> Nil  Cons(CFn(n, ps, b), rest) -> if any(vr_firsts(ps)) && !vr_has(skip, n) { Cons(CFn(n, ps, b), vr_cands(rest, skip)) } else { vr_cands(rest, skip) } }
 }

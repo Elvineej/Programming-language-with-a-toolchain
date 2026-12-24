@@ -251,7 +251,7 @@ fn packed_words(xs: BArgs, n: Int, j: Int, used: Int) -> String {
 fn sep(used: Int) -> String { if used == 12 { "" } else { ", " } }
 fn poison_words(used: Int) -> String { if used >= 12 { "" } else { "i32 poison" <> sep(used + 1) <> poison_words(used + 1) } }
 
-// A `ret` in a RISC-V function: its result as the one `i64` word.
+// A `ret` in a RISC-V function: its result as the one `i64` word.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 fn ret_line(l: String, n: Int, mts: BStrs) -> String {
   let a = arg_of(string.slice(l, 6, string.length(l)))
   match a { BArg(t, v) ->

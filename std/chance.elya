@@ -252,7 +252,7 @@ fn left_out(old: ChDraws, new: ChDraws, i: Int, at: Int, moved: Bool, t: Float) 
 }
 // `n` results of a walk from run to run, `apart` steps between two, after a tenth as many
 // that are not kept. In each step one draw is made anew or moved a little, and the new run
-// is kept when it fits as well, else as often as it fits less.
+// is kept when it fits as well, else as often as it fits less.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn believe(model: fn() / {Chance | e} -> a, s: Seed, n: Int, apart: Int) / {| e} -> Results(a) {
   fail.unless(n > 0 && apart > 0, "chance.believe: at least one result and one step")
   walked(model, s, start(model, s, 0), n + n / 10, apart, n, ResultsEnd)

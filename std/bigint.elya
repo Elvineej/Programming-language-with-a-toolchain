@@ -319,7 +319,7 @@ pub fn to_float(a: BigInt) -> Float { float.parse(to_string(a)) }
 
 fn halves(x: Int, n: Int) -> BigInt { if n >= 0 { mul(of_int(x), pow(of_int(2), n)) } else { div(of_int(x), pow(of_int(2), 0 - n)) } }
 // A Float's whole part, exactly; infinities and NaN have none, and stop the
-// program.
+// program.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn of_float(x: Float) -> BigInt {
   let bits = float.to_bits(x)
   let e = int.and(int.ushr(bits, 52), 2047)

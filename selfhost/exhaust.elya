@@ -512,7 +512,7 @@ pub fn diagnostics_full(m: Module, full: Bool) -> Exhausted {
   Exhausted(buffer.finish(dump_with(ds, buffer.new(), full)), any_err(ds))
 }
 
-// A first argument `--full` prints each diagnostic's label too.
+// A first argument `--full` prints each diagnostic's label too.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn main() / {IO} {
   let full = io.arg_count() > 1 && io.arg(0) == "--full"
   let text = io.read_file(io.arg(if full { 1 } else { 0 }))

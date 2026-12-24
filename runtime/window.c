@@ -346,7 +346,7 @@ void elya_window_close(void) {
     }
     wn.open = 0;
 }
-/* What a page runs after `main` (runtime/boards/wasm32). */
+/* What a page runs after `main` (runtime/boards/wasm32).⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠ */
 void elya_time_later(void *f, void (*call)(void *)) {
     (void)f;
     (void)call;

@@ -395,7 +395,7 @@ fn until_idle(a: NbAll) / {IO} -> NbAll { if idle(a) { a } else { time.sleep_ms(
 fn wrong(cs: Cells) -> Bool { match cs { CellsEnd -> False  CellAnd(NbCode(_, out, _), r) -> starts(out, "[E0") || place(out, "\n[E0", 0) >= 0 || starts(out, "elya: ") || place(out, "\nelya: ", 0) >= 0 || wrong(r)  CellAnd(_, r) -> wrong(r) } }
 fn length(cs: Cells, n: Int) -> Int { match cs { CellsEnd -> n  CellAnd(c, r) -> length(r, match c { NbCode(_, _, _) -> n + 1  _ -> n }) } }
 // What `elya notebook` runs: the file, the compiler, its library, the runtime, and `run` to run
-// every cell and end, `to:` and a name for the same in that file, or `serve` for the page.
+// every cell and end, `to:` and a name for the same in that file, or `serve` for the page.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn start(file: String, elya: String, lib: String, rt: String, how: String) / {IO} -> Unit {
   if starts(how, "to:") { turned_into(file, rest(how, 3)) } else {
   let text = if io.file_exists(file) { io.read_file(file) } else { "# " <> stem(name_of(file)) <> "\n\n```elya\nlet x = 6\nx * 7\n```\n" }

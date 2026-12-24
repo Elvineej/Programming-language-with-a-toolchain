@@ -2166,7 +2166,7 @@ static int64_t gc_region_site = 0, gc_region_wrote = 0;
 static Page *gc_region_page = NULL;
 static int64_t gc_regions = 0, gc_region_from = 0;
 static uint32_t gc_region_asked = 0;
-/* ELYA_REGIONS=1: every one, for tests. */
+/* ELYA_REGIONS=1: every one, for tests.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠ */
 static int gc_region_always = 0;
 
 int64_t elya_region_open(int64_t site) {

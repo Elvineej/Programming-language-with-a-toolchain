@@ -784,7 +784,7 @@ fn header_at(t: String, i: Int) -> Int {
 }
 
 // The diagnostics' `--dump-full` form, then each file's name as shown and
-// path: each diagnostic rendered (or `fallback`), then `-- end --`.
+// path: each diagnostic rendered (or `fallback`), then `-- end --`.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn main() / {IO} {
   let ds = read_dump(io.read_file(io.arg(0)))
   let out = buffer.finish(render_all(ds, read_srcs(1, 0, ds), widths(), buffer.new()))

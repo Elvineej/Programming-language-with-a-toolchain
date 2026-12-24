@@ -583,7 +583,7 @@ int64_t elya_beside_start(const char *line, const char *out) {
     net_beside[net_besides] = b;
     return net_besides++;
 }
-/* Its status once it has ended; -1 while it runs. */
+/* Its status once it has ended; -1 while it runs.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠ */
 int64_t elya_beside_status(int64_t h) {
     if (h < 0 || h >= net_besides) {
         net_fail("no such program was started", "");

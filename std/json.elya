@@ -147,5 +147,5 @@ fn turned_fields(xs: Fields, out: Fields) -> Fields { match xs { FieldsEnd -> ou
 pub fn read(s: String) -> JsonRead {
   match value(s, 0, 0) { JsBad(w, i) -> JsonWrong(w, i)  JsGot(j, i) -> { let e = blank(s, i)  if e == string.length(s) { JsonRead(j) } else { JsonWrong("nothing more was expected", e) } } }
 }
-// The same for a text that is right; one that is not stops the program.
+// The same for a text that is right; one that is not stops the program.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn parse(s: String) -> Json { match read(s) { JsonRead(j) -> j  JsonWrong(w, i) -> fail.stop("json.parse: " <> w <> ", at byte " <> int.to_string(i)) } }

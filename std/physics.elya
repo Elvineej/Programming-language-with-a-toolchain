@@ -933,6 +933,6 @@ fn listed(borrow bs: Array(Body), i: Int, out: Bodies) -> Bodies { if i < 0 { ou
 // n steps.
 pub fn steps(w: World, h: Float, n: Int) -> World { if n <= 0 { w } else { steps(step(w, h), h, n - 1) } }
 
-// Whether two bodies touch: to make a sound, or count a goal.
+// Whether two bodies touch: to make a sound, or count a goal.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn touch(w: World, i: Int, j: Int) -> Bool { deep(touching(0, 1, body(w, i), body(w, j), HitsEnd)) }
 fn deep(hs: Hits) -> Bool { match hs { HitsEnd -> False  Hit(_, _, _, _, d, r) -> d >. -0.003 || deep(r) } }

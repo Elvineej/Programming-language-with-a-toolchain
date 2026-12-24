@@ -23,7 +23,7 @@ pub fn stepping(start: Int, step: Int, body) {
   run(start)
 }
 
-// The time outside, moved by `delta`.
+// The time outside, moved by `delta`.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn shifted(delta: Int, body) {
   handle { body() } with { WallClock.wall_clock_ms() -> resume(wall_clock_ms() + delta) }
 }

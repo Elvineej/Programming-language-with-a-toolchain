@@ -1472,7 +1472,7 @@ pub fn resolved_full(file: String, std: String, full: Bool) -> Resolved {
 // `--tables`: the builtin tables, one a line, for their Rust twins' test.
 // The builtins Rust's resolver has too: the ones only this compiler has
 // (Float32 and the small floats, spec 2026-12-12-elya-float32) are left out
-// of the tables compared with Rust's, which is frozen.
+// of the tables compared with Rust's, which is frozen.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 fn rust_twins(xs: List(String)) -> List(String) {
   match xs {
     Nil -> Nil

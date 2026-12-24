@@ -328,7 +328,7 @@ fn squeezed(borrow xs: Array(Int), i: Int, s: DrawBits) -> DrawBits {
     if n >= 3 { squeezed(xs, i + n, again(s, n)) } else { squeezed(xs, i + 1, symbol(s, v)) }
   }
 }
-// The image as a PNG file's bytes, for `bytes.write_file`.
+// The image as a PNG file's bytes, for `bytes.write_file`.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn png(borrow s: Image) -> Array(Int) {
   match s { Image(w, h, px, _) -> {
     let table = array.build(256, fn(i: Int) { crc_step(i, 8) })

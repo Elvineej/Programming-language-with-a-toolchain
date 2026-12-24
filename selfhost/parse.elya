@@ -2902,7 +2902,7 @@ pub fn parse_tree(src: String) -> Parsed(Module) {
   } }
 }
 // The tree and every diagnostic, and the tree's dump: what the resolver in
-// Elya (selfhost/resolve.elya, part 4c) reads and prints for each file.
+// Elya (selfhost/resolve.elya, part 4c) reads and prints for each file.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn parse_full(src: String) -> ParsedSource { parse_source(src) }
 pub fn dump_tree(m: Module, src: String) -> String { dump_module(m, src) }
 pub fn main() / {IO} {

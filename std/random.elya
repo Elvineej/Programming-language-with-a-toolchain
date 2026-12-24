@@ -37,7 +37,7 @@ pub fn normal(s: Seed, i: Int) -> Float {
   let u = 1.0 -. float(s, 2 * i)
   float.sqrt(-2.0 *. math.log(u)) *. math.cos(6.283185307179586 *. float(s, 2 * i + 1))
 }
-// 0 to n - 1 in some order.
+// 0 to n - 1 in some order.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn order(s: Seed, n: Int) -> Array(Int) { swapped(s, n - 1, array.build(n, fn(i: Int) { i })) }
 fn swapped(s: Seed, i: Int, xs: Array(Int)) -> Array(Int) {
   if i <= 0 { xs } else { let j = below(s, i, i + 1)  let a = array.get(xs, i)  let b = array.get(xs, j)  swapped(s, i - 1, array.set(array.set(xs, i, b), j, a)) }

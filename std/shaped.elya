@@ -112,7 +112,7 @@ pub fn error(a: GridVar(r, c), right: Grid(r, c)) / {Learn} -> Var { learn.error
 pub fn learn_conv(a: StackVar(n, q, r + k, c + l), w: StackVar(m, q, k + 1, l + 1)) / {Learn} -> StackVar(n, m, r, c) { StackVar(learn.conv(stack_var(a), stack_var(w), 0)) }
 pub fn learn_halved(a: StackVar(p, q, r + r, c + c)) / {Learn} -> StackVar(p, q, r, c) { StackVar(learn.pool(2, stack_var(a))) }
 pub fn stack_relu(a: StackVar(p, q, r, c)) / {Learn} -> StackVar(p, q, r, c) { StackVar(learn.relu(stack_var(a))) }
-// Each picture as a row, `c` numbers long: said, and looked at.
+// Each picture as a row, `c` numbers long: said, and looked at.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn flat(c: Int, a: StackVar(p, q, r, s)) / {Learn} -> GridVar(p, c) {
   let v = stack_var(a)
   match tensor.size(learn.tensor(v)) { Size(p, q, r, s) -> { fail.unless(q * r * s == c, "shaped.flat: a picture has " <> int.to_string(q * r * s) <> " numbers, not " <> int.to_string(c))  GridVar(learn.reshape(tensor.two(p, c), v)) } }

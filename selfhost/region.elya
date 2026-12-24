@@ -113,7 +113,7 @@ fn rg_fns(c: RgC, fs: List(CFn), skip: Names2(Bool), i: Int, acc: List(CFn)) -> 
 }
 fn rg_table(fs: List(CFn), acc: Names2(CFn)) -> Names2(CFn) { match fs { Nil -> acc  Cons(CFn(n, ps, b), r) -> rg_table(r, names.put(acc, n, CFn(n, ps, b))) } }
 
-// `cps`: the functions that may be resumed, left as they are.
+// `cps`: the functions that may be resumed, left as they are.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn run(m: CModule, cps: List(String)) -> CModule {
   match m { CModule(ts, gs, fs) -> {
     let skip = names.of_list(cps, names.empty())

@@ -789,7 +789,7 @@ fn adapt_upcasts(m: CModule) -> ZSpecialized {
   }
 }
 // `f(as)` once `f` is a constructor `C(ys)`: `C(ys, as)` (spec
-// 2026-12-19-elya-higher-kinds K5).
+// 2026-12-19-elya-higher-kinds K5).⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 fn app_norm(t: Ty) -> Ty {
   match t {
     TCon("$app", Cons(TCon(n, ys), args)) -> if n == "$app" { t } else { app_norm(TCon(n, app_cat(ys, args))) }

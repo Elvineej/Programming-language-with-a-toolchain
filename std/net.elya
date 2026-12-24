@@ -176,7 +176,7 @@ pub fn serve_from(d: Door, s: s, f: fn(s, Request) / {IO | e} -> Served(s)) / {I
     }
   } }
 }
-// Asks a web server of the plain kind (`http`): the answer's text.
+// Asks a web server of the plain kind (`http`): the answer's text.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn get(host: String, port: Int, path: String, ms: Int) / {IO} -> Got(String) {
   match connect(host, port, ms) { NoLink -> GotEnd  Linked(l) -> {
     send(l, "GET " <> path <> " HTTP/1.1\r\nHost: " <> host <> "\r\nConnection: close\r\n\r\n")

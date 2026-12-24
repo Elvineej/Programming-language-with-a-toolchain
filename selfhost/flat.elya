@@ -367,7 +367,7 @@ pub fn lent(m: CModule) -> CModule {
     let t = all_lenders(fs, names.empty(), 0)
     if fl_len(names.keys(t, Nil), 0) == 0 { m } else { 
       let out = with_lent(FlC(t, all_tops(fs, names.empty()), names.empty(), 0, True), t, fs, Nil)
-      // One that is still named, as a value say, stays, and is refused if it is no kernel.
+      // One that is still named, as a value say, stays, and is refused if it is no kernel.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
       CModule(ts, gs, if some_name(t, out) { only_lent(t, fs, out) } else { out })
     }
   } }

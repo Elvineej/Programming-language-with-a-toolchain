@@ -48,5 +48,5 @@ fn shared(xs: Frozen(Frozen(Int)), i: Int) / {IO} -> Unit { if i == frozen.lengt
 pub fn picture(width: Int, height: Int, p: Shader) -> Image {
   match p { Shader(_, _, _, here) -> Image(width, height, here(width, height), array.build(width * height, fn(i: Int) { 1.0 })) }
 }
-// The card's text, for a page or a tool of your own: GLSL without its first lines.
+// The card's text, for a page or a tool of your own: GLSL without its first lines.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn text(p: Shader) -> String { match p { Shader(t, _, _, _) -> t } }

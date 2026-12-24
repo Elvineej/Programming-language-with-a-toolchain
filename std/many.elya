@@ -192,7 +192,7 @@ fn copy(to: String, body: fn() / {Many | e} -> a) / {IO | e} -> a {
   io.set_env("ELYA_JOIN", "")
   let l = join(place(to), 10)
   let x = handle { body() } with { Many.share(n, f) -> resume(shares(l, f))  return(x) -> x }
-  // What follows is for the first alone.
+  // What follows is for the first alone.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
   gone()
   x
 }

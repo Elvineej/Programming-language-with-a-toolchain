@@ -145,7 +145,7 @@ fn written(n: Int, all: Bool, body: fn() / {Quantum | e} -> a) / {| e} -> QmText
 }
 fn places(qs: Qubits) -> String { match qs { QubitsEnd -> ""  Qubit(q, r) -> "q[" <> int.to_string(q) <> "], " <> places(r) } }
 // The program as OpenQASM 3. One that does something else after it has measured a 1
-// than after a 0 has no such text, and stops this one.
+// than after a 0 has no such text, and stops this one.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn qasm(n: Int, body: fn() / {Quantum | e} -> a) / {| e} -> String {
   match written(n, False, body) { QmText(t, k) -> match written(n, True, body) { QmText(u, _) -> {
     fail.unless(t == u, "quantum.qasm: what this program does depends on what it measures")

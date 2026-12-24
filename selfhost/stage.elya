@@ -257,7 +257,7 @@ type SgF { SgF(List(CFn), SgS) }
 fn put_fns(x: SgX, fs: List(CFn), s: SgS, acc: List(CFn)) -> SgF {
   match fs { Nil -> SgF(sg_rev(acc, Nil), s)  Cons(CFn(n, ps, b), r) -> if params_code(ps) || has_code(sg_ty(b)) { put_fns(x, r, s, acc) } else { match put(x, b, s) { SgQ(c, s1) -> put_fns(x, r, s1, Cons(CFn(n, ps, c), acc)) } } }
 }
-// Those that give or take code are gone: only a `code.splice` called them.
+// Those that give or take code are gone: only a `code.splice` called them.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn run(m: CModule) -> Staged {
   match m { CModule(ts, gs, fs) -> if !fns_use(fs, False) { Staged(m) } else {
     match put_fns(SgX(ts, gs, sg_table(fs, names.empty())), fs, SgS(100000000, 0, ""), Nil) { SgF(out, SgS(_, _, w)) -> if w != "" { NotStaged(w) } else {

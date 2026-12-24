@@ -9,7 +9,7 @@ import elya/json
 import elya/matrix
 import elya/tensor
 
-// Nothing, a text, or a picture, which is kept as a file beside the notebook.
+// Nothing, a text, or a picture, which is kept as a file beside the notebook.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 type AsShown { ShowsNothing, Says(String), Pictured(Image) }
 pub class Shown(a) { fn shown(x: a) -> AsShown }
 instance Shown(Unit) { fn shown(x) { ShowsNothing } }

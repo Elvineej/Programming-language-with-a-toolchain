@@ -153,6 +153,6 @@ pub fn better(rate: Float, a: Adam, slopes: Tensors) -> Adam {
     Adam(down(rate, ts, by), m1, v1, n + 1)
   } }
 }
-// Weights for a layer of so many in and out, as large as keeps its numbers' size.
+// Weights for a layer of so many in and out, as large as keeps its numbers' size.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn weights(from: Int, to: Int, s: Seed) -> Tensor { tensor.scale(float.sqrt(2.0 /. float.of_int(from + to)), 0.0, tensor.normal(tensor.two(from, to), s)) }
 pub fn layer(x: Var, w: Var, more: Var) / {Learn} -> Var { add(dot(x, w), more) }

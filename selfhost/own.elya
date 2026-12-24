@@ -390,7 +390,7 @@ fn ow_sizes(xs: List(CExpr), n: Int) -> Int { match xs { Nil -> n  Cons(x, r) ->
 fn ow_size_arms(xs: List(CArm), n: Int) -> Int { match xs { Nil -> n  Cons(CArm(_, x), r) -> ow_size_arms(r, ow_size(x, n)) } }
 fn small_ones(fs: List(CFn), acc: Names2(Bool)) -> Names2(Bool) { match fs { Nil -> acc  Cons(CFn(n, _, b), r) -> small_ones(r, if ow_size(b, 0) <= 70 { names.put(acc, n, True) } else { acc }) } }
 
-// `cps`: the functions that may be resumed.
+// `cps`: the functions that may be resumed.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn run(m: CModule, cps: List(String)) -> CModule {
   match m { CModule(ts, gs, fs) -> {
     let table = ow_table(fs, names.empty())

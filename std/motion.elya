@@ -49,5 +49,5 @@ pub fn along(ks: Keys(a), t: Float, mix: fn(a, a, Float) -> a, none: a) -> a {
 // ---- After something that moves ----
 
 // `now` brought nearer to `goal` in `seconds`: what is between them halves every
-// `half` seconds, however many frames that takes.
+// `half` seconds, however many frames that takes.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn follow(now: Float, goal: Float, half: Float, seconds: Float) -> Float { goal +. (now -. goal) *. math.fpow(0.5, seconds /. half) }

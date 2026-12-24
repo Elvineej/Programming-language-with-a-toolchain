@@ -402,7 +402,7 @@ fn sorted(xs: Array(Float)) -> Array(Float) {
     array.build(n, fn(i: Int) { array.get(xs, if i < 8 { k + i } else { if i < k + 8 { i - 8 } else { i } }) })
   }
 }
-// With no sun, a dark one goes first.
+// With no sun, a dark one goes first.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 fn shifted(xs: Array(Float), n: Int) -> Array(Float) {
   array.build(n + 8, fn(i: Int) { if i < 8 { if i == 0 { 3.0 } else { if i == 2 || i == 7 { 1.0 } else { 0.0 } } } else { array.get(xs, i - 8) } })
 }

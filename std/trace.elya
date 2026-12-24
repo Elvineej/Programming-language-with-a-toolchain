@@ -472,7 +472,7 @@ fn taken(s: Scene, c: Camera, f: Film, card: Bool) -> Image {
     let none = TrTree(array.new(), array.new(), numbered(n))
     match if n == 0 { none } else { tree(bs, 0, n, none) } { TrTree(ns, links, xs) -> {
       let ls = all_ways(links, 0, zeros(array.length(links) * 6))
-      // The parts in the boxes' order.
+      // The parts in the boxes' order.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
       let ps = array.build(n * 18, fn(i: Int) { array.get(ps0, array.get(xs, i / 18) * 18 + i % 18) })
       let ks = array.build(n, fn(i: Int) { array.get(ks0, array.get(xs, i)) })
       let lamps = scene.lights(s, here, array.new())

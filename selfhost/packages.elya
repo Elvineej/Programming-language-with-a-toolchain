@@ -468,7 +468,7 @@ fn updated(root: String, text: String, ws: List(Want), name: String) -> Pk(Strin
     } }
   }
 }
-// A new project: a program, or with `lib` a package for others.
+// A new project: a program, or with `lib` a package for others.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 pub fn new(name: String, lib: Bool) -> Int {
   if name_wrong(name) != "" { wrong(name_wrong(name)) } else {
     if c_folder(name) == 1 || io.file_exists(name) { wrong("there is a `" <> name <> "` already") } else {

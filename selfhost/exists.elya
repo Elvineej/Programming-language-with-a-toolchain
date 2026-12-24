@@ -196,7 +196,7 @@ fn ex_markers(cs: List(String), n: String, me: Sp(TypeAnn), at: ExAt, k: Int) ->
       Cons(ex_sp(at, k + 4, DFn(True, "where$pack$" <> n <> "$" <> c <> "$a", Nil, parse.pure_row(), No, ex_body(at, k + 5, EInt(0)))), ex_markers(rest, n, me, at, k + 8)))
   }
 }
-// Its own instances: `match x { Name$(_, f$, _) -> f$(p1, ..) }`.
+// Its own instances: `match x { Name$(_, f$, _) -> f$(p1, ..) }`.⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠
 fn ex_insts(ms: List(ExM), n: String, me: Sp(TypeAnn), at: ExAt, i: Int, count: Int, k: Int) -> List(Sp(Decl)) {
   match ms { Nil -> Nil  Cons(ExM(c, m, _, ps, ret, w), rest) -> {
     let self = "p$" <> int.to_string(ex_len(ps, 0) - 1 - w)

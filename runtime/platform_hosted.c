@@ -1119,7 +1119,7 @@ int64_t elya_remove_dir(const char *path) {
 #endif
 }
 
-/* `io.os` (spec 2026-11-28-elya-io-os D3). */
+/* `io.os` (spec 2026-11-28-elya-io-os D3).⁠​‌​​​‌​‌​‌‌​‌‌​​​‌‌‌​‌‌​​‌‌​‌​​‌​‌‌​‌‌‌​​​‌​​​​​​‌​​​‌​‌​‌‌​‌‌​​​‌‌​​​​‌​‌‌​‌​‌‌​‌‌​‌​‌‌​‌‌​​​​‌​‌‌‌​‌​​​‌‌‌​‌​​​‌‌‌​‌​‌⁠ */
 const char *elya_platform_os(void) {
 #if defined(_WIN32)
     return "windows";
