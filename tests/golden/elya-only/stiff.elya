@@ -1,0 +1,36 @@
+// `elya/stiff` (spec 2026-12-24-elya-stiff), against what is known.
+import elya/geometry
+import elya/math
+import elya/ode
+import elya/stiff
+fn short(x: Float, d: Float) -> String { float.to_string(float.of_int(float.round(x *. d)) /. d) }
+// Three chemicals, one gone in a moment (Robertson).
+fn robertson(_: Float, y: Vec3) -> Vec3 {
+  match y { Vec3(a, b, c) -> {
+    let p = 0.04 *. a
+    let q = 10000.0 *. b *. c
+    let r = 30000000.0 *. b *. b
+    Vec3(q -. p, p -. q -. r, r)
+  } }
+}
+fn van_der_pol(_: Float, y: Vec2) -> Vec2 { match y { Vec2(x, v) -> Vec2(v, 1000.0 *. (1.0 -. x *. x) *. v -. x) } }
+// A warm rod of 40 pieces between two cold ends.
+fn rod(_: Float, y: Row) -> Row {
+  let n = 40
+  let u = fn(i: Int) { if i < 0 || i >= n { 0.0 } else { stiff.at(y, i) } }
+  stiff.row(n, fn(i: Int) { 1681.0 *. (u(i - 1) -. 2.0 *. u(i) +. u(i + 1)) })
+}
+fn show(p: Path(Float)) -> String { match p { PathEnd -> ""  PathAt(t, y, r) -> short(t, 100.0) <> ": " <> short(y, 100000.0) <> "  " <> show(r) } }
+pub fn main() / {IO} {
+  match stiff.solve(robertson, 0.0, Vec3(1.0, 0.0, 0.0), 40.0, 0.00000001) { Vec3(a, b, c) -> io.println(short(a, 1000000.0) <> " " <> short(b *. 100000.0, 1000.0) <> " " <> short(c, 1000000.0)) }
+  match stiff.solve(van_der_pol, 0.0, Vec2(2.0, 0.0), 3000.0, 0.0000001) { Vec2(x, v) -> io.println(short(x, 10000.0) <> " " <> short(v, 1000000.0)) }
+  // y' = -10^6 (y - cos t) - sin t is cos t once it has settled.
+  let settles = fn(t: Float, y: Float) { -1000000.0 *. (y -. math.cos(t)) -. math.sin(t) }
+  io.println(show(stiff.path(settles, 0.0, 0.0, 2.0, 0.000001, 4)) <> short(math.cos(2.0), 100000.0))
+  let pi = 3.141592653589793
+  let hot = stiff.row(40, fn(i: Int) { math.sin(pi *. float.of_int(i + 1) /. 41.0) })
+  let k = 1681.0 *. (2.0 -. 2.0 *. math.cos(pi /. 41.0))
+  io.println(short(stiff.at(stiff.solve(rod, 0.0, hot, 0.1, 0.0000001), 19), 1000000.0) <> " " <> short(stiff.at(hot, 19) *. math.exp(-0.1 *. k), 1000000.0))
+  match stiff.solve(fn(_: Float, y: Both(Float, Vec2)) { match y { Both(a, Vec2(b, c)) -> Both(0.0 -. a, Vec2(c, 0.0 -. b)) } }, 0.0, Both(1.0, Vec2(0.0, 1.0)), 1.0, 0.0000001) {
+    Both(a, Vec2(b, _)) -> io.println(short(a, 1000000.0) <> " " <> short(b, 1000000.0) <> " " <> short(math.exp(-1.0), 1000000.0) <> " " <> short(math.sin(1.0), 1000000.0)) }
+}

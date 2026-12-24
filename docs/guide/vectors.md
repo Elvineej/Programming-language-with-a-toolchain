@@ -27,7 +27,7 @@ pub fn main() / {IO} {
 | `vector.where_equal(a, b, x, y)` | the same where they are equal (a NaN never is) |
 | `vector.get(v, i)`, `vector.set(v, i, x)` | one element; a vector with it changed |
 | `vector.sum(v)` | the elements' sum |
-| `vector.load(xs, i)` | elements `i`, `i + 1`, … of an array |
+| `vector.load(xs, i)` | elements `i`, `i + 1`, … of an array, or of a `Frozen` one |
 | `vector.store(xs, i, v)` | the array with them replaced, in place |
 
 An index out of range stops the program by name, as an array's does.

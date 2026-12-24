@@ -309,32 +309,52 @@ pub fn run(m: CModule) -> CModule {
 fn takes_fn(ps: List(CParam)) -> Bool { match ps { Nil -> False  Cons(CParam(_, TFn(_, _, _)), _) -> True  Cons(_, r) -> takes_fn(r) } }
 fn own_fn(ps: List(CParam), n: String) -> Bool { match ps { Nil -> False  Cons(CParam(m, TFn(_, _, _)), r) -> m == n || own_fn(r, n)  Cons(_, r) -> own_fn(r, n) } }
 // Whether `e` calls one of `fs` or, inside such a call or a `gpu` builtin's, names one of `ps`.
-fn hands(ps: List(CParam), fs: Names2(FlF), e: CExpr, inside: Bool) -> Bool {
+// `few`: `e` is short, so that `array.build` counts too, and has a kernel where it is called.
+fn hands(ps: List(CParam), fs: Names2(FlF), few: Bool, e: CExpr, inside: Bool) -> Bool {
   match e { CExpr(_, _, _, k) -> match k {
     KVar(n) -> inside && own_fn(ps, n)
-    KApp(CExpr(_, _, _, KVar(g)), xs) -> inside && own_fn(ps, g) || any_hands(ps, fs, xs, inside || names.has(fs, g))
-    KApp(f, xs) -> hands(ps, fs, f, inside) || any_hands(ps, fs, xs, inside)
-    KBuiltin(n, xs) -> any_hands(ps, fs, xs, inside || n == "gpu.build" || n == "gpu.shader")
-    KCtor(_, xs) -> any_hands(ps, fs, xs, inside)
-    KPrim(_, xs) -> any_hands(ps, fs, xs, inside)
-    KPerform(_, _, _, xs) -> any_hands(ps, fs, xs, inside)
-    KLambda(_, b) -> hands(ps, fs, b, inside)
-    KLet(_, v, b) -> hands(ps, fs, v, inside) || hands(ps, fs, b, inside)
-    KIf(x, y, z) -> hands(ps, fs, x, inside) || hands(ps, fs, y, inside) || hands(ps, fs, z, inside)
-    KMatch(x, arms) -> hands(ps, fs, x, inside) || arms_hand(ps, fs, arms, inside)
-    KResume(v) -> hands(ps, fs, v, inside)
-    KHandle(b, _, cls, ret) -> hands(ps, fs, b, inside) || clauses_hand(ps, fs, cls, inside) || (match ret { Yes(CRet(_, x)) -> hands(ps, fs, x, inside)  No -> False })
+    KApp(CExpr(_, _, _, KVar(g)), xs) -> inside && own_fn(ps, g) || any_hands(ps, fs, few, xs, inside || names.has(fs, g))
+    KApp(f, xs) -> hands(ps, fs, few, f, inside) || any_hands(ps, fs, few, xs, inside)
+    KBuiltin(n, xs) -> any_hands(ps, fs, few, xs, inside || n == "gpu.build" || n == "gpu.shader" || few && n == "array.build")
+    KCtor(_, xs) -> any_hands(ps, fs, few, xs, inside)
+    KPrim(_, xs) -> any_hands(ps, fs, few, xs, inside)
+    KPerform(_, _, _, xs) -> any_hands(ps, fs, few, xs, inside)
+    KLambda(_, b) -> hands(ps, fs, few, b, inside)
+    KLet(_, v, b) -> hands(ps, fs, few, v, inside) || hands(ps, fs, few, b, inside)
+    KIf(x, y, z) -> hands(ps, fs, few, x, inside) || hands(ps, fs, few, y, inside) || hands(ps, fs, few, z, inside)
+    KMatch(x, arms) -> hands(ps, fs, few, x, inside) || arms_hand(ps, fs, few, arms, inside)
+    KResume(v) -> hands(ps, fs, few, v, inside)
+    KHandle(b, _, cls, ret) -> hands(ps, fs, few, b, inside) || clauses_hand(ps, fs, few, cls, inside) || (match ret { Yes(CRet(_, x)) -> hands(ps, fs, few, x, inside)  No -> False })
     _ -> False
   } }
 }
-fn any_hands(ps: List(CParam), fs: Names2(FlF), xs: List(CExpr), inside: Bool) -> Bool { match xs { Nil -> False  Cons(x, r) -> hands(ps, fs, x, inside) || any_hands(ps, fs, r, inside) } }
-fn arms_hand(ps: List(CParam), fs: Names2(FlF), xs: List(CArm), inside: Bool) -> Bool { match xs { Nil -> False  Cons(CArm(_, b), r) -> hands(ps, fs, b, inside) || arms_hand(ps, fs, r, inside) } }
-fn clauses_hand(ps: List(CParam), fs: Names2(FlF), xs: List(CClause), inside: Bool) -> Bool { match xs { Nil -> False  Cons(CClause(_, _, _, b), r) -> hands(ps, fs, b, inside) || clauses_hand(ps, fs, r, inside) } }
+fn any_hands(ps: List(CParam), fs: Names2(FlF), few: Bool, xs: List(CExpr), inside: Bool) -> Bool { match xs { Nil -> False  Cons(x, r) -> hands(ps, fs, few, x, inside) || any_hands(ps, fs, few, r, inside) } }
+fn arms_hand(ps: List(CParam), fs: Names2(FlF), few: Bool, xs: List(CArm), inside: Bool) -> Bool { match xs { Nil -> False  Cons(CArm(_, b), r) -> hands(ps, fs, few, b, inside) || arms_hand(ps, fs, few, r, inside) } }
+fn clauses_hand(ps: List(CParam), fs: Names2(FlF), few: Bool, xs: List(CClause), inside: Bool) -> Bool { match xs { Nil -> False  Cons(CClause(_, _, _, b), r) -> hands(ps, fs, few, b, inside) || clauses_hand(ps, fs, few, r, inside) } }
 // Whether `e` names one of `fs` at all.
 fn names_one(fs: Names2(FlF), e: CExpr) -> Bool { match pr(e, names.empty()) { PrR(_, used) -> any_used(names.keys(fs, Nil), used) } }
 fn any_used(ns: List(String), used: Names2(Bool)) -> Bool { match ns { Nil -> False  Cons(n, r) -> names.has(used, n) || any_used(r, used) } }
+// `left` less one for each part of `e`; 0 when there are more.
+fn weight(e: CExpr, left: Int) -> Int {
+  if left <= 1 { 0 } else { let n = left - 1  match e { CExpr(_, _, _, k) -> match k {
+    KApp(f, xs) -> weights(xs, weight(f, n))
+    KBuiltin(_, xs) -> weights(xs, n)
+    KCtor(_, xs) -> weights(xs, n)
+    KPrim(_, xs) -> weights(xs, n)
+    KPerform(_, _, _, xs) -> weights(xs, n)
+    KLambda(_, b) -> weight(b, n)
+    KLet(_, v, b) -> weight(b, weight(v, n))
+    KIf(x, y, z) -> weight(z, weight(y, weight(x, n)))
+    KMatch(x, arms) -> weight_arms(arms, weight(x, n))
+    KResume(v) -> weight(v, n)
+    KHandle(_, _, _, _) -> 0
+    _ -> n
+  } } }
+}
+fn weights(xs: List(CExpr), left: Int) -> Int { match xs { Nil -> left  Cons(x, r) -> weights(r, weight(x, left)) } }
+fn weight_arms(xs: List(CArm), left: Int) -> Int { match xs { Nil -> left  Cons(CArm(_, b), r) -> weight_arms(r, weight(b, left)) } }
 fn lenders(fs: List(CFn), t: Names2(FlF)) -> Names2(FlF) {
-  match fs { Nil -> t  Cons(CFn(n, ps, b), r) -> lenders(r, if n != "main" && !names.has(t, n) && takes_fn(ps) && hands(ps, t, b, False) { names.put(t, n, FlF(ps, b, 1)) } else { t }) }
+  match fs { Nil -> t  Cons(CFn(n, ps, b), r) -> lenders(r, if n != "main" && !names.has(t, n) && takes_fn(ps) && hands(ps, t, weight(b, 90) > 0, b, False) { names.put(t, n, FlF(ps, b, 1)) } else { t }) }
 }
 fn all_lenders(fs: List(CFn), t: Names2(FlF), n: Int) -> Names2(FlF) { let u = lenders(fs, t)  let m = fl_len(names.keys(u, Nil), 0)  if m == n { t } else { all_lenders(fs, u, m) } }
 fn with_lent(c: FlC, lent: Names2(FlF), fs: List(CFn), acc: List(CFn)) -> List(CFn) {

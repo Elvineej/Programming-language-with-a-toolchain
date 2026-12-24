@@ -18,7 +18,7 @@ case "$elya" in /*|?:*) ;; *) elya="$(pwd)/$elya" ;; esac
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
 agree=0 differ=0 device=0
-for t in array_build gpu_build kernel_that_stops loops_on_every_core kernel_own_values trace_photo; do
+for t in array_build gpu_build kernel_that_stops loops_on_every_core kernel_own_values trace_photo record_arrays array_pieces tensor_singles; do
     "$elya" build "$root/tests/golden/elya-only/$t.elya" -o "$work/$t" "$@" > "$work/built" 2>&1 || { cat "$work/built"; differ=$((differ + 1)); continue; }
     ELYA_KERNELS=0 "$work/$t" > "$work/want" 2> "$work/want.err"; status=$?
     for how in ELYA_THREADS=1 ELYA_THREADS=8 ELYA_GPU=any; do

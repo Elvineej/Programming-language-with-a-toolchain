@@ -1,0 +1,53 @@
+// Tensors of 32 bits (spec 2026-12-24-elya-tensor-singles): every operation beside the
+// same in 64, which may differ in the seventh digit; and a network that learns in 32.
+import elya/learn / {Learn}
+import elya/math
+import elya/random
+import elya/tensor
+fn yes(b: Bool) -> String { if b { "ok" } else { "NO" } }
+fn near(n: String, a: Tensor, b: Tensor) / {IO} {
+  let off = tensor.value(tensor.sum(tensor.abs(tensor.sub(tensor.double(a), b)))) /. (0.001 +. tensor.value(tensor.sum(tensor.abs(b))))
+  io.println(n <> " " <> yes(tensor.is_single(a) && !tensor.is_single(b) && tensor.same_size(tensor.size(a), tensor.size(b)) && off <. 0.000002))
+}
+fn net(x: Tensor, ws: Vars) / {Learn} -> Var { match ws { VarAnd(w1, VarAnd(b1, VarAnd(w2, VarAnd(b2, _)))) -> learn.layer(learn.tanh(learn.layer(learn.given(x), w1, b1)), w2, b2)  _ -> learn.given(x) } }
+fn single_all(ts: Tensors) -> Tensors { match ts { TensorsEnd -> TensorsEnd  TensorAnd(t, r) -> TensorAnd(tensor.single(t), single_all(r)) } }
+fn steps(x: Tensor, y: Tensor, ws: Tensors, n: Int) -> Tensors { if n == 0 { ws } else { match learn.slopes(ws, fn(vs: Vars) { learn.error(net(x, vs), y) }) { Learned(_, g) -> steps(x, y, learn.down(0.3, ws, g), n - 1) } } }
+fn first(ts: Tensors) -> Tensor { match ts { TensorAnd(t, _) -> t  _ -> tensor.number(0.0) } }
+pub fn main() / {IO} {
+  let a = tensor.normal(tensor.two(37, 21), random.seed(1))
+  let b = tensor.normal(tensor.two(21, 50), random.seed(2))
+  let c = tensor.normal(tensor.two(1, 21), random.seed(3))
+  let sa = tensor.single(a)
+  let sb = tensor.single(b)
+  near("dot", tensor.dot(sa, sb), tensor.dot(a, b))
+  near("mixed", tensor.dot(sa, b), tensor.dot(a, b))
+  near("add", tensor.add(sa, c), tensor.add(a, c))
+  near("div", tensor.div(sa, tensor.scale(1.0, 9.0, tensor.single(c))), tensor.div(a, tensor.scale(1.0, 9.0, c)))
+  near("softmax", tensor.softmax(sa), tensor.softmax(a))
+  near("sigmoid", tensor.sigmoid(sa), tensor.sigmoid(a))
+  near("most", tensor.most_along(2, sa), tensor.most_along(2, a))
+  near("sum", tensor.sum_along(3, sa), tensor.sum_along(3, a))
+  near("mean", tensor.mean(sa), tensor.mean(a))
+  near("rows", tensor.rows(3, 5, sa), tensor.rows(3, 5, a))
+  near("cols", tensor.cols(3, 5, sa), tensor.cols(3, 5, a))
+  near("under", tensor.under(sa, c), tensor.under(a, c))
+  near("map", tensor.map(fn(x: Float) { x *. x +. 1.0 }, sa), tensor.map(fn(x: Float) { x *. x +. 1.0 }, a))
+  let p = tensor.normal(tensor.four(2, 3, 12, 10), random.seed(4))
+  let f = tensor.normal(tensor.four(4, 3, 3, 3), random.seed(5))
+  let q = tensor.conv(p, f, 1)
+  let sq = tensor.conv(tensor.single(p), f, 1)
+  near("conv", sq, q)
+  near("back", tensor.conv_back(sq, f, 1, tensor.size(p)), tensor.conv_back(q, f, 1, tensor.size(p)))
+  near("filters", tensor.conv_filters(sq, p, 1, tensor.size(f)), tensor.conv_filters(q, p, 1, tensor.size(f)))
+  near("pool", tensor.pool(2, tensor.single(p)), tensor.pool(2, p))
+  near("spread", tensor.spread(2, tensor.single(p)), tensor.spread(2, p))
+  // Enough for a card.
+  let l = tensor.normal(tensor.two(256, 256), random.seed(6))
+  near("large", tensor.dot(tensor.single(l), l), tensor.dot(l, l))
+  io.println(tensor.to_string(tensor.single(tensor.matrix(2, 2, fn(i: Int, j: Int) { float.of_int(i + j) /. 10.0 }))))
+  let x = tensor.normal(tensor.two(40, 2), random.seed(7))
+  let y = tensor.build(tensor.two(40, 1), fn(i: Int) { let xs = tensor.numbers(x)  if frozen.get(xs, 2 * i) *. frozen.get(xs, 2 * i + 1) >. 0.0 { 1.0 } else { -1.0 } })
+  let ws = TensorAnd(learn.weights(2, 12, random.seed(8)), TensorAnd(tensor.full(tensor.one(12), 0.0), TensorAnd(learn.weights(12, 1, random.seed(9)), TensorAnd(tensor.full(tensor.one(1), 0.0), TensorsEnd))))
+  let after = steps(tensor.single(x), tensor.single(y), single_all(ws), 300)
+  match learn.slopes(after, fn(vs: Vars) { learn.error(net(tensor.single(x), vs), y) }) { Learned(e, _) -> io.println(yes(e <. 0.2 && tensor.is_single(first(after)))) }
+}

@@ -1,0 +1,349 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/algebra: polynomials with fractions in front, taken apart into factors and
+// solved (spec 2026-12-24-elya-algebra). The expressions are `elya/symbolic`'s.
+
+import elya/bigint
+import elya/fail
+import elya/math
+import elya/rational
+import elya/symbolic
+
+// Whole numbers in front of x^0, x^1 and on; the last is not 0.
+type Co { CoEnd, Co(BigInt, Co) }
+type Cos { CosEnd, CosAnd(Co, Cos) }
+// Factors and how often each is there.
+type CoPowers { CoPowersEnd, CoPower(Co, Int, CoPowers) }
+
+fn big(n: Int) -> BigInt { bigint.of_int(n) }
+fn onto(xs: Co, ys: Co) -> Co { match xs { CoEnd -> ys  Co(x, r) -> onto(r, Co(x, ys)) } }
+fn turned(xs: Co) -> Co { onto(xs, CoEnd) }
+// Without the zeros a list that is turned round begins with.
+fn no_zeros(xs: Co) -> Co { match xs { CoEnd -> CoEnd  Co(x, r) -> if bigint.is_zero(x) { no_zeros(r) } else { xs } } }
+fn trim(xs: Co) -> Co { turned(no_zeros(turned(xs))) }
+fn count(xs: Co, n: Int) -> Int { match xs { CoEnd -> n  Co(_, r) -> count(r, n + 1) } }
+fn degree(f: Co) -> Int { count(f, 0) - 1 }
+fn last(f: Co) -> BigInt { match f { CoEnd -> bigint.zero()  Co(x, CoEnd) -> x  Co(_, r) -> last(r) } }
+fn over(f: Co, k: BigInt) -> Co { match f { CoEnd -> CoEnd  Co(x, r) -> Co(bigint.div(x, k), over(r, k)) } }
+fn slopes(f: Co, k: Int) -> Co { match f { CoEnd -> CoEnd  Co(x, r) -> if k == 0 { slopes(r, 1) } else { Co(bigint.mul(big(k), x), slopes(r, k + 1)) } } }
+fn content(f: Co, g: BigInt) -> BigInt { match f { CoEnd -> g  Co(x, r) -> content(r, bigint.gcd(g, x)) } }
+// Divided by what all have in common; the last above 0.
+fn primitive(f: Co) -> Co { match f { CoEnd -> f  _ -> { let g = content(f, bigint.zero())  over(f, if bigint.sign(last(f)) < 0 { bigint.neg(g) } else { g }) } } }
+
+// ---- Over the whole numbers ----
+
+type CoShare { CoShare(Co, Co), NotWhole }
+// `f` over `g`, both from the highest power down: what comes out, and what is left. `lift`:
+// `f` is multiplied by what makes each step whole.
+fn shared(f: Co, g: Co, more: Int, lift: Bool, q: Co) -> CoShare {
+  if more < 0 { CoShare(q, turned(no_zeros(f))) } else {
+    match f { CoEnd -> CoShare(q, CoEnd)  Co(a, r) -> match g { CoEnd -> fail.stop("algebra: division by zero")  Co(b, s) ->
+      if lift { let d = bigint.gcd(a, b)  shared(less(r, bigint.div(b, d), bigint.div(a, d), s), g, more - 1, lift, q) } else {
+        match bigint.div_rem(a, b) { BigDivision(k, left) -> if bigint.is_zero(left) { shared(less(r, bigint.one(), k, s), g, more - 1, lift, Co(k, q)) } else { NotWhole } }
+      } } }
+  }
+}
+// m r - k s, `s` ending first.
+fn less(r: Co, m: BigInt, k: BigInt, s: Co) -> Co {
+  match r { CoEnd -> CoEnd  Co(x, rs) -> match s { CoEnd -> Co(bigint.mul(m, x), less(rs, m, k, CoEnd))  Co(y, ss) -> Co(bigint.sub(bigint.mul(m, x), bigint.mul(k, y)), less(rs, m, k, ss)) } }
+}
+fn share(f: Co, g: Co, lift: Bool) -> CoShare { shared(turned(f), turned(g), degree(f) - degree(g), lift, CoEnd) }
+fn exactly_over(f: Co, g: Co) -> Co { match share(f, g, False) { CoShare(q, _) -> q  NotWhole -> fail.stop("algebra: a division that should be whole is not") } }
+fn common(f: Co, g: Co) -> Co { match g { CoEnd -> primitive(f)  _ -> match share(f, g, True) { CoShare(_, r) -> common(g, primitive(r))  NotWhole -> f } } }
+
+// Those that are there once, twice .. (Yun's way).
+fn square_free(w: Co, c: Co, i: Int) -> CoPowers {
+  if degree(w) < 1 { CoPowersEnd } else {
+    let y = common(w, c)
+    let z = primitive(exactly_over(w, y))
+    let more = square_free(y, exactly_over(c, y), i + 1)
+    if degree(z) < 1 { more } else { CoPower(z, i, more) }
+  }
+}
+
+// ---- By a large prime ----
+//
+// The factors are found among numbers up to a prime larger than twice any number a true
+// factor can have, so that each true one is a product of some of those.
+
+fn low(x: BigInt, p: BigInt) -> BigInt { let r = bigint.rem(x, p)  if bigint.sign(r) < 0 { bigint.add(r, p) } else { r } }
+fn all_low(f: Co, p: BigInt) -> Co { match f { CoEnd -> CoEnd  Co(x, r) -> Co(low(x, p), all_low(r, p)) } }
+fn times_p(k: BigInt, f: Co, p: BigInt) -> Co { match f { CoEnd -> CoEnd  Co(x, r) -> Co(low(bigint.mul(k, x), p), times_p(k, r, p)) } }
+fn add_p(f: Co, g: Co, p: BigInt) -> Co { match f { CoEnd -> g  Co(x, r) -> match g { CoEnd -> f  Co(y, s) -> { let t = bigint.add(x, y)  Co(if bigint.compare(t, p) >= 0 { bigint.sub(t, p) } else { t }, add_p(r, s, p)) } } } }
+fn mul_p(f: Co, g: Co, p: BigInt) -> Co { match f { CoEnd -> CoEnd  Co(x, r) -> add_p(times_p(x, g, p), Co(bigint.zero(), mul_p(r, g, p)), p) } }
+fn monic(f: Co, p: BigInt) -> Co { let t = trim(f)  let k = last(t)  if bigint.equal(k, bigint.one()) || bigint.is_zero(k) { t } else { times_p(bigint.pow_mod(k, bigint.sub(p, big(2)), p), t, p) } }
+// Over a `g` whose last is 1.
+fn share_p(f: Co, g: Co, p: BigInt) -> CoShare { match turned(g) { CoEnd -> fail.stop("algebra: division by zero")  Co(_, s) -> shared_p(turned(f), s, degree(f) - degree(g), p, CoEnd) } }
+fn shared_p(f: Co, s: Co, more: Int, p: BigInt, q: Co) -> CoShare { if more < 0 { CoShare(q, turned(no_zeros(f))) } else { match f { CoEnd -> CoShare(q, CoEnd)  Co(a, r) -> shared_p(if bigint.is_zero(a) { r } else { less_p(r, a, s, p) }, s, more - 1, p, Co(a, q)) } } }
+fn less_p(r: Co, k: BigInt, s: Co, p: BigInt) -> Co { match r { CoEnd -> CoEnd  Co(x, rs) -> match s { CoEnd -> r  Co(y, ss) -> Co(low(bigint.sub(x, bigint.mul(k, y)), p), less_p(rs, k, ss, p)) } } }
+fn rem_p(f: Co, g: Co, p: BigInt) -> Co { match share_p(f, g, p) { CoShare(_, r) -> r  _ -> f } }
+fn over_p(f: Co, g: Co, p: BigInt) -> Co { match share_p(f, g, p) { CoShare(q, _) -> q  _ -> f } }
+fn common_p(f: Co, g: Co, p: BigInt) -> Co { match g { CoEnd -> monic(f, p)  _ -> { let h = monic(g, p)  common_p(h, rem_p(f, h, p), p) } } }
+fn power_p(b: Co, n: BigInt, f: Co, p: BigInt) -> Co {
+  if bigint.is_zero(n) { Co(bigint.one(), CoEnd) } else {
+    match bigint.div_rem(n, big(2)) { BigDivision(half, odd) -> {
+      let h = power_p(b, half, f, p)
+      let s = rem_p(mul_p(h, h, p), f, p)
+      if bigint.is_zero(odd) { s } else { rem_p(mul_p(s, b, p), f, p) }
+    } }
+  }
+}
+fn less_x(f: Co, p: BigInt) -> Co { trim(add_p(f, Co(bigint.zero(), Co(bigint.sub(p, bigint.one()), CoEnd)), p)) }
+fn less_one(f: Co, p: BigInt) -> Co { trim(add_p(f, Co(bigint.sub(p, bigint.one()), CoEnd), p)) }
+// The factors of one with none twice: those of degree d are what x^(p^d) - x has in
+// common with it; two of the same degree are told apart by which x + k is a square there.
+fn by_degree(f: Co, h: Co, d: Int, p: BigInt, got: Cos) -> Cos {
+  if degree(f) < 1 { got } else { if 2 * d > degree(f) { CosAnd(f, got) } else {
+    let h1 = power_p(h, p, f, p)
+    let g = common_p(f, less_x(h1, p), p)
+    if degree(g) < 1 { by_degree(f, h1, d + 1, p, got) } else {
+      let left = over_p(f, g, p)
+      by_degree(left, if degree(left) < 1 { h1 } else { rem_p(h1, left, p) }, d + 1, p, told_apart(g, d, bigint.div(bigint.sub(bigint.pow(p, d), bigint.one()), big(2)), 1, p, got))
+    }
+  } }
+}
+fn told_apart(g: Co, d: Int, half: BigInt, k: Int, p: BigInt, got: Cos) -> Cos {
+  if degree(g) <= d { CosAnd(g, got) } else {
+    let r = power_p(Co(big(k), Co(bigint.one(), CoEnd)), half, g, p)
+    let t = common_p(g, less_one(r, p), p)
+    if degree(t) < 1 || degree(t) == degree(g) { told_apart(g, d, half, k + 1, p, got) } else { told_apart(over_p(g, t, p), d, half, k + 1, p, told_apart(t, d, half, k + 1, p, got)) }
+  }
+}
+// Miller and Rabin's test, by the first numbers: a number that only looks like a prime to
+// Fermat's, such as 1729, does not pass.
+fn seems_prime(p: BigInt) -> Bool { let d = bigint.sub(p, bigint.one())  let half = halves(d)  passes(2, p, d, half) && passes(3, p, d, half) && passes(5, p, d, half) && passes(7, p, d, half) && passes(11, p, d, half) && passes(13, p, d, half) }
+fn halves(d: BigInt) -> BigInt { match bigint.div_rem(d, big(2)) { BigDivision(h, odd) -> if bigint.is_zero(odd) { halves(h) } else { d } } }
+fn passes(b: Int, p: BigInt, d: BigInt, odd: BigInt) -> Bool {
+  if bigint.compare(p, big(b)) == 0 { True } else { let x = bigint.pow_mod(big(b), odd, p)  bigint.equal(x, bigint.one()) || squares(x, odd, p, d) }
+}
+fn squares(x: BigInt, e: BigInt, p: BigInt, d: BigInt) -> Bool { if bigint.equal(x, d) { True } else { let f = bigint.mul(e, big(2))  if bigint.compare(f, d) >= 0 { False } else { squares(low(bigint.mul(x, x), p), f, p, d) } } }
+fn a_prime(p: BigInt) -> BigInt { if seems_prime(p) { p } else { a_prime(bigint.add(p, big(2))) } }
+fn sizes(f: Co, t: BigInt) -> BigInt { match f { CoEnd -> t  Co(x, r) -> sizes(r, bigint.add(t, bigint.abs(x))) } }
+// Those of a primitive one with none twice.
+fn irreducible(f: Co) -> Cos {
+  if degree(f) < 2 { CosAnd(f, CosEnd) } else {
+    let bound = bigint.mul(bigint.mul(bigint.pow(big(2), degree(f) + 1), sizes(f, bigint.zero())), last(f))
+    split_by(f, a_prime(bigint.add(bigint.mul(bound, big(2)), bigint.one())))
+  }
+}
+fn split_by(f: Co, p: BigInt) -> Cos {
+  let g = monic(all_low(f, p), p)
+  if degree(common_p(g, all_low(slopes(f, 0), p), p)) > 0 { split_by(f, a_prime(bigint.add(p, big(2)))) } else {
+    let us = by_degree(g, Co(bigint.zero(), Co(bigint.one(), CoEnd)), 1, p, CosEnd)
+    together(f, us, how_many(us, 0), 1, p, CosEnd)
+  }
+}
+fn how_many(us: Cos, n: Int) -> Int { match us { CosEnd -> n  CosAnd(_, r) -> how_many(r, n + 1) } }
+type CoFound { CoFound(Co, Co, Cos), CoNone }
+// The true factors made of 1 of them, then of 2 ..
+fn together(f: Co, us: Cos, n: Int, k: Int, p: BigInt, got: Cos) -> Cos {
+  if 2 * k > n { if degree(f) < 1 { got } else { CosAnd(f, got) } } else {
+    match some(f, us, CosEnd, k, Co(last(f), CoEnd), p) {
+      CoNone -> together(f, us, n, k + 1, p, got)
+      CoFound(g, left, others) -> together(left, others, n - k, k, p, CosAnd(g, got))
+    }
+  }
+}
+fn some(f: Co, us: Cos, not: Cos, k: Int, made: Co, p: BigInt) -> CoFound {
+  if k == 0 {
+    let g = primitive(trim(middle(made, p)))
+    match share(f, g, False) { NotWhole -> CoNone  CoShare(q, CoEnd) -> CoFound(g, q, joined(not, us))  _ -> CoNone }
+  } else {
+    match us { CosEnd -> CoNone  CosAnd(u, r) -> match some(f, r, not, k - 1, mul_p(made, u, p), p) { CoNone -> some(f, r, CosAnd(u, not), k, made, p)  found -> found } }
+  }
+}
+fn joined(a: Cos, b: Cos) -> Cos { match a { CosEnd -> b  CosAnd(x, r) -> joined(r, CosAnd(x, b)) } }
+fn middle(f: Co, p: BigInt) -> Co { match f { CoEnd -> CoEnd  Co(x, r) -> Co(if bigint.compare(bigint.mul(x, big(2)), p) > 0 { bigint.sub(x, p) } else { x }, middle(r, p)) } }
+
+// ---- Of expressions ----
+
+type CoOf { CoOf(Rational, Co), CoNot }
+// `a` as a number times whole numbers in front of powers of `x`.
+fn of_expression(a: Sym, x: String) -> CoOf {
+  let ps = symbolic.polynomial(a, x)
+  match lowest(ps, bigint.one()) { CoNot -> CoNot  CoOf(_, Co(d, _)) -> {
+    let whole = trim(whole_of(ps, rational.of_bigint(d)))
+    match whole { CoEnd -> CoNot  _ -> {
+      let f = primitive(whole)
+      CoOf(rational.of(last(whole), bigint.mul(d, last(f))), f)
+    } }
+  }  _ -> CoNot }
+}
+fn lowest(ps: SymPoly, d: BigInt) -> CoOf {
+  match ps { NoPoly -> CoNot  PolyEnd -> CoOf(rational.of_int(1), Co(d, CoEnd))  Poly(SymNum(q), r) -> { let e = rational.denominator(q)  lowest(r, bigint.mul(d, bigint.div(e, bigint.gcd(d, e)))) }  _ -> CoNot }
+}
+fn whole_of(ps: SymPoly, d: Rational) -> Co { match ps { Poly(SymNum(q), r) -> Co(rational.numerator(rational.mul(q, d)), whole_of(r, d))  _ -> CoEnd } }
+fn expression(f: Co, x: Sym, k: Int, t: Sym) -> Sym { match f { CoEnd -> t  Co(c, r) -> expression(r, x, k + 1, symbolic.add(t, symbolic.mul(symbolic.exactly(rational.of_bigint(c)), symbolic.pow(x, symbolic.number(k))))) } }
+
+fn powers(f: Co) -> CoPowers { let c = common(f, slopes(f, 0))  square_free(exactly_over(f, c), c, 1) }
+// Without x as a factor, and how often it is one.
+type CoX { CoX(Int, Co) }
+fn x_out(f: Co, n: Int) -> CoX { match f { Co(c, r) -> if bigint.is_zero(c) { x_out(r, n + 1) } else { CoX(n, f) }  CoEnd -> CoX(n, f) } }
+
+// `a` as a product of what cannot be taken further apart with fractions: `x^4 - 1` is
+// `(x - 1)*(x + 1)*(x^2 + 1)`. One that is no polynomial in `x` with numbers in
+// front is given back as it was.
+pub fn factor(a: Sym, x: String) -> Sym {
+  match of_expression(a, x) { CoNot -> a  CoOf(q, f) -> match x_out(f, 0) { CoX(n, g) ->
+    symbolic.mul(symbolic.mul(symbolic.exactly(q), symbolic.pow(symbolic.name(x), symbolic.number(n))), if degree(g) < 1 { symbolic.number(1) } else { product(powers(g), symbolic.name(x), symbolic.number(1)) })
+  } }
+}
+fn product(ps: CoPowers, x: Sym, t: Sym) -> Sym { match ps { CoPowersEnd -> t  CoPower(f, n, r) -> product(r, x, all_of(irreducible(f), n, x, t)) } }
+fn all_of(fs: Cos, n: Int, x: Sym, t: Sym) -> Sym { match fs { CosEnd -> t  CosAnd(f, r) -> all_of(r, n, x, symbolic.mul(t, symbolic.pow(expression(f, x, 0, symbolic.number(0)), symbolic.number(n)))) } }
+
+// ---- Where it is 0 ----
+
+// Each real number where `a` is 0, once, the least first: in roots where there is a way to
+// write it, else as near as a Float can be. `NotAPolynomial` in `x`, with
+// numbers in front; `Everywhere`, when it is 0 for all.
+type Zero { Exact(Sym), Near(Float) }
+type Zeros { ZerosEnd, ZeroAnd(Zero, Zeros), NotAPolynomial, Everywhere }
+pub fn size(z: Zero) -> Float { match z { Exact(a) -> symbolic.value(a, fn(s: String) { fail.stop("algebra.size: `" <> s <> "`") })  Near(v) -> v } }
+pub fn zeros(a: Sym, x: String) -> Zeros {
+  match of_expression(a, x) {
+    CoNot -> match symbolic.polynomial(a, x) { PolyEnd -> Everywhere  Poly(c, PolyEnd) -> if symbolic.equal(c, symbolic.number(0)) { Everywhere } else { NotAPolynomial }  _ -> NotAPolynomial }
+    CoOf(_, f) -> match x_out(f, 0) { CoX(n, g) -> { let zs = if degree(g) < 1 { ZerosEnd } else { of_powers(powers(g), ZerosEnd) }  if n > 0 { placed(Exact(symbolic.number(0)), zs) } else { zs } } }
+  }
+}
+fn placed(z: Zero, zs: Zeros) -> Zeros { match zs { ZeroAnd(y, r) -> if size(z) <=. size(y) { ZeroAnd(z, zs) } else { ZeroAnd(y, placed(z, r)) }  _ -> ZeroAnd(z, zs) } }
+fn of_powers(ps: CoPowers, zs: Zeros) -> Zeros { match ps { CoPowersEnd -> zs  CoPower(f, _, r) -> of_powers(r, of_each(irreducible(f), zs)) } }
+fn of_each(fs: Cos, zs: Zeros) -> Zeros { match fs { CosEnd -> zs  CosAnd(f, r) -> of_each(r, of_one(f, zs)) } }
+
+fn sq(c: BigInt) -> Rational { rational.of_bigint(c) }
+fn q_sym(q: Rational) -> Sym { symbolic.exactly(q) }
+// Of one that cannot be taken apart.
+fn of_one(f: Co, zs: Zeros) -> Zeros {
+  match f {
+    Co(c, Co(b, CoEnd)) -> placed(Exact(q_sym(rational.neg(rational.div(sq(c), sq(b))))), zs)
+    Co(c, Co(b, Co(a, CoEnd))) -> {
+      let d = bigint.sub(bigint.mul(b, b), bigint.mul(big(4), bigint.mul(a, c)))
+      if bigint.sign(d) < 0 { zs } else {
+        let r = symbolic.sqrt(q_sym(sq(d)))
+        let half = q_sym(rational.div(rational.of_int(1), sq(bigint.mul(big(2), a))))
+        let m = q_sym(rational.neg(sq(b)))
+        placed(Exact(symbolic.expand(symbolic.mul(symbolic.sub(m, r), half))), placed(Exact(symbolic.expand(symbolic.mul(symbolic.add(m, r), half))), zs))
+      }
+    }
+    _ -> {
+      // In x^k only: the k-th roots of where it is 0 in that.
+      let k = step(f, 0, 0)
+      if k > 1 { roots_of(of_one(every(f, k, 0), ZerosEnd), k, zs) } else {
+        match f {
+          Co(d, Co(c, Co(b, Co(a, CoEnd)))) -> cubic(rational.div(sq(b), sq(a)), rational.div(sq(c), sq(a)), rational.div(sq(d), sq(a)), zs)
+          Co(e, Co(d, Co(c, Co(b, Co(a, CoEnd))))) -> match quartic(rational.div(sq(b), sq(a)), rational.div(sq(c), sq(a)), rational.div(sq(d), sq(a)), rational.div(sq(e), sq(a))) { Two4(p, q) -> of_square(p, of_square(q, zs))  No4 -> nearby(f, zs) }
+          _ -> nearby(f, zs)
+        }
+      }
+    }
+  }
+}
+fn step(f: Co, i: Int, k: Int) -> Int { match f { CoEnd -> k  Co(c, r) -> step(r, i + 1, if bigint.is_zero(c) { k } else { gcd(k, i) }) } }
+fn gcd(a: Int, b: Int) -> Int { if b == 0 { a } else { gcd(b, a % b) } }
+fn every(f: Co, k: Int, i: Int) -> Co { match f { CoEnd -> CoEnd  Co(c, r) -> if i % k == 0 { Co(c, every(r, k, i + 1)) } else { every(r, k, i + 1) } } }
+fn roots_of(ys: Zeros, k: Int, zs: Zeros) -> Zeros {
+  match ys { ZeroAnd(y, r) -> {
+    let up = size(y) >. 0.0
+    let odd = k % 2 == 1
+    if !up && !odd { roots_of(r, k, zs) } else {
+      let root = match y { Exact(a) -> { let s = symbolic.pow(if up { a } else { symbolic.neg(a) }, symbolic.fraction(1, k))  Exact(if up { s } else { symbolic.neg(s) }) }  Near(v) -> { let s = math.fpow(math.fabs(v), 1.0 /. float.of_int(k))  Near(if up { s } else { 0.0 -. s }) } }
+      let more = if odd { zs } else { placed(match root { Exact(a) -> Exact(symbolic.neg(a))  Near(v) -> Near(0.0 -. v) }, zs) }
+      roots_of(r, k, placed(root, more))
+    }
+  }  _ -> zs }
+}
+
+// x^3 + b x^2 + c x + d (Cardano's way): one, in cube roots; or three, by angles.
+fn cubic(b: Rational, c: Rational, d: Rational, zs: Zeros) -> Zeros {
+  let third = rational.of_ints(1, 3)
+  let p = rational.sub(c, rational.mul(third, rational.mul(b, b)))
+  let q = rational.add(rational.sub(rational.mul(rational.of_ints(2, 27), rational.pow(b, 3)), rational.mul(third, rational.mul(b, c))), d)
+  let off = q_sym(rational.neg(rational.mul(third, b)))
+  let inside = rational.add(rational.div(rational.mul(q, q), rational.of_int(4)), rational.div(rational.pow(p, 3), rational.of_int(27)))
+  if rational.sign(inside) >= 0 {
+    let r = symbolic.sqrt(q_sym(inside))
+    let h = q_sym(rational.div(q, rational.of_int(-2)))
+    placed(Exact(symbolic.add(off, symbolic.add(cube_root(symbolic.add(h, r)), cube_root(symbolic.sub(h, r))))), zs)
+  } else {
+    // cos(acos(u)/3 - 2 pi k/3), acos(u) as 2 atan(sqrt((1 - u)/(1 + u))) and pi as 4 atan(1).
+    let m = symbolic.mul(symbolic.number(2), symbolic.sqrt(q_sym(rational.neg(rational.mul(third, p)))))
+    let u = symbolic.mul(q_sym(rational.div(rational.mul(rational.of_int(3), q), p)), symbolic.pow(m, symbolic.number(-1)))
+    let angle = symbolic.mul(symbolic.fraction(2, 3), symbolic.atan(symbolic.sqrt(symbolic.div(symbolic.sub(symbolic.number(1), u), symbolic.add(symbolic.number(1), u)))))
+    let at = fn(k: Int) { Exact(symbolic.add(off, symbolic.mul(m, symbolic.cos(symbolic.sub(angle, symbolic.mul(symbolic.fraction(8 * k, 3), symbolic.atan(symbolic.number(1)))))))) }
+    placed(at(0), placed(at(1), placed(at(2), zs)))
+  }
+}
+fn cube_root(a: Sym) -> Sym { let v = size(Exact(a))  if v >=. 0.0 { symbolic.pow(a, symbolic.fraction(1, 3)) } else { symbolic.neg(symbolic.pow(symbolic.neg(a), symbolic.fraction(1, 3))) } }
+
+// x^4 + b x^3 + c x^2 + d x + e (Ferrari's way), where the cubic it comes to has a fraction for a root m: two
+// quadratics x^2 + (b/2 +- r) x + (m/2 +- s).
+type Square { Square(Sym, Sym) }
+type Two4 { Two4(Square, Square), No4 }
+fn quartic(b: Rational, c: Rational, d: Rational, e: Rational) -> Two4 {
+  let four = rational.of_int(4)
+  let be = rational.mul(b, e)
+  // m^3 - c m^2 + (b d - 4 e) m - (b^2 e - 4 c e + d^2)
+  let x = symbolic.name("m")
+  let cube = symbolic.add(symbolic.add(symbolic.pow(x, symbolic.number(3)), symbolic.mul(q_sym(rational.neg(c)), symbolic.pow(x, symbolic.number(2)))),
+    symbolic.add(symbolic.mul(q_sym(rational.sub(rational.mul(b, d), rational.mul(four, e))), x), q_sym(rational.neg(rational.add(rational.sub(rational.mul(b, be), rational.mul(four, rational.mul(c, e))), rational.mul(d, d))))))
+  let with_m = fn(m: Rational) {
+    let r2 = rational.add(rational.sub(rational.div(rational.mul(b, b), four), c), m)
+    let s2 = rational.sub(rational.div(rational.mul(m, m), four), e)
+    if rational.sign(r2) < 0 || rational.sign(s2) < 0 { No4 } else {
+      let r = symbolic.sqrt(q_sym(r2))
+      // r s = (b m / 2 - d) / 2: the signs of the two go together.
+      let rs = rational.sub(rational.div(rational.mul(b, m), rational.of_int(2)), d)
+      let s = if rational.sign(rs) < 0 { symbolic.neg(symbolic.sqrt(q_sym(s2))) } else { symbolic.sqrt(q_sym(s2)) }
+      let hb = q_sym(rational.div(b, rational.of_int(2)))
+      let hm = q_sym(rational.div(m, rational.of_int(2)))
+      Two4(Square(symbolic.add(hb, r), symbolic.add(hm, s)), Square(symbolic.sub(hb, r), symbolic.sub(hm, s)))
+    }
+  }
+  match of_expression(cube, "m") { CoNot -> No4  CoOf(_, f) -> match x_out(f, 0) { CoX(n, g) -> {
+    let none = if n > 0 { with_m(rational.of_int(0)) } else { No4 }
+    match none { No4 -> if degree(g) < 1 { No4 } else { first_m(powers(g), with_m) }  two -> two }
+  } } }
+}
+fn first_m(ps: CoPowers, f: fn(Rational) -> Two4) -> Two4 { match ps { CoPowersEnd -> No4  CoPower(g, _, r) -> match one_m(irreducible(g), f) { No4 -> first_m(r, f)  two -> two } } }
+fn one_m(fs: Cos, f: fn(Rational) -> Two4) -> Two4 { match fs { CosEnd -> No4  CosAnd(Co(c, Co(b, CoEnd)), r) -> match f(rational.neg(rational.div(sq(c), sq(b)))) { No4 -> one_m(r, f)  two -> two }  CosAnd(_, r) -> one_m(r, f) } }
+// Where x^2 + p x + q is 0.
+fn of_square(s: Square, zs: Zeros) -> Zeros {
+  match s { Square(p, q) -> {
+    let d = symbolic.expand(symbolic.sub(symbolic.mul(symbolic.fraction(1, 4), symbolic.pow(p, symbolic.number(2))), q))
+    if size(Exact(d)) <. 0.0 { zs } else {
+      let r = symbolic.sqrt(d)
+      let m = symbolic.mul(symbolic.fraction(-1, 2), p)
+      placed(Exact(symbolic.sub(m, r)), placed(Exact(symbolic.add(m, r)), zs))
+    }
+  } }
+}
+
+// ---- In Floats ----
+
+type Fls { FlsEnd, FlsAnd(Float, Fls) }
+fn floats(f: Co, by: BigInt) -> Fls { match f { CoEnd -> FlsEnd  Co(c, r) -> FlsAnd(rational.to_float(rational.of(c, by)), floats(r, by)) } }
+fn at(f: Fls, x: Float) -> Float { match f { FlsEnd -> 0.0  FlsAnd(c, r) -> c +. x *. at(r, x) } }
+fn slopes_of(f: Fls, k: Int) -> Fls { match f { FlsEnd -> FlsEnd  FlsAnd(c, r) -> if k == 0 { slopes_of(r, 1) } else { FlsAnd(float.of_int(k) *. c, slopes_of(r, k + 1)) } } }
+fn largest(f: Fls, t: Float) -> Float { match f { FlsEnd -> t  FlsAnd(c, r) -> largest(r, math.fmax(t, math.fabs(c))) } }
+// Those of f are each alone between two neighbours where its slope is 0. `f`'s last is 1.
+fn real(f: Fls, n: Int) -> Fls {
+  match f { FlsAnd(c, FlsAnd(b, FlsEnd)) -> FlsAnd(0.0 -. c /. b, FlsEnd)  _ -> {
+    let far = 2.0 +. largest(f, 0.0) /. math.fabs(at_end(f))
+    between(f, 0.0 -. far, FlsEnd, real(slopes_of(f, 0), n - 1), far)
+  } }
+}
+fn at_end(f: Fls) -> Float { match f { FlsEnd -> 1.0  FlsAnd(c, FlsEnd) -> c  FlsAnd(_, r) -> at_end(r) } }
+fn between(f: Fls, from: Float, got: Fls, stops: Fls, far: Float) -> Fls {
+  let to = match stops { FlsAnd(s, _) -> s  FlsEnd -> far }
+  let a = at(f, from)
+  let b = at(f, to)
+  let found = if a == 0.0 { got } else { if b == 0.0 || (a <. 0.0) != (b <. 0.0) { FlsAnd(if b == 0.0 { to } else { halved(f, from, to, a <. 0.0, 0) }, got) } else { got } }
+  match stops { FlsAnd(_, r) -> between(f, to, found, r, far)  FlsEnd -> back(found, FlsEnd) }
+}
+fn back(xs: Fls, ys: Fls) -> Fls { match xs { FlsEnd -> ys  FlsAnd(x, r) -> back(r, FlsAnd(x, ys)) } }
+fn halved(f: Fls, from: Float, to: Float, below: Bool, n: Int) -> Float {
+  let m = from +. (to -. from) /. 2.0
+  if m == from || m == to || n > 2000 { m } else { let v = at(f, m)  if v == 0.0 { m } else { if (v <. 0.0) == below { halved(f, m, to, below, n + 1) } else { halved(f, from, m, below, n + 1) } } }
+}
+fn nearby(f: Co, zs: Zeros) -> Zeros { all_near(real(floats(f, last(f)), degree(f)), zs) }
+fn all_near(xs: Fls, zs: Zeros) -> Zeros { match xs { FlsEnd -> zs  FlsAnd(x, r) -> all_near(r, placed(Near(x), zs)) } }
+pub fn to_string(z: Zero) -> String { match z { Exact(a) -> symbolic.to_string(a)  Near(v) -> "about " <> float.to_string(v) } }

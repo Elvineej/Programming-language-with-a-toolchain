@@ -21,7 +21,7 @@ Date: 2026-12-23. Status: done, forward mode (compiler-level differentiation).
 - **D5, refused by name** when it is built: a function value, bits, small
   floats, vectors, C, `==` on values with Floats.
 
-Not yet: reverse mode (many variables at the cost of one), refusals from
+Reverse mode is `float.gradient` (spec 2026-12-24-elya-gradients). Not yet: refusals from
 `elya check`, small floats and vectors.
 
 ## Checks

@@ -3430,14 +3430,16 @@ fn columns_call(s: St, n: String, args: List(Sp(Expr)), cs: Int, ce: Int, start:
 // `vector.*` (spec 2026-12-23-elya-vectors), pure: on `Vector(a, n)`;
 // `vector.of` takes the elements, as many as the size.
 fn ty_copies(t: Ty, n: Int) -> List(Ty) { if n == 0 { Nil } else { Cons(t, ty_copies(t, n - 1)) } }
+fn is_shared(s: St, n: String, ts: List(Ty)) -> R(Bool) { match ts { Cons(t, _) -> if n != "load" { R(False, s) } else { match resolve(s, t) { R(TCon("Frozen", _), s1) -> R(True, s1)  R(_, s1) -> R(False, s1) } }  _ -> R(False, s) } }
 fn vector_call(s: St, n: String, args: List(Sp(Expr)), cs: Int, ce: Int, start: Int, end: Int, env: List(Entry), amb: Int) -> R(Ty) {
   match infer_args(s, args, env, Nil, amb) {
     R(ts, s1) -> match fresh(s1) {
       R(a, s2) -> match fresh(s2) {
-        R(k, s3) -> {
+        R(k, s30) -> match is_shared(s30, n, ts) { R(shared, s3) -> {
           let count = count_tys(ts, 0)
           let v = TCon("Vector", Cons(a, Cons(if n == "of" { TCon(int.to_string(count), Nil) } else { k }, Nil)))
-          let xs = TCon("Array", Cons(a, Nil))
+          // A shared array may be read from too.
+          let xs = TCon(if shared { "Frozen" } else { "Array" }, Cons(a, Nil))
           let params = if n == "of" { ty_copies(a, count) } else { if n == "splat" { Cons(a, Nil) } else { if n == "get" { Cons(v, Cons(TB(0), Nil)) } else { if n == "set" { Cons(v, Cons(TB(0), Cons(a, Nil))) } else {
             if n == "load" { Cons(xs, Cons(TB(0), Nil)) } else { if n == "store" { Cons(xs, Cons(TB(0), Cons(v, Nil))) } else { if n == "neg" || n == "sum" || n == "sqrt" || n == "abs" { Cons(v, Nil) } else { if n == "where_less" || n == "where_equal" { Cons(v, Cons(v, Cons(v, Cons(v, Nil)))) } else { Cons(v, Cons(v, Nil)) } } } } } } } }
           let ret = if n == "get" || n == "sum" { a } else { if n == "store" { xs } else { v } }
@@ -3447,7 +3449,7 @@ fn vector_call(s: St, n: String, args: List(Sp(Expr)), cs: Int, ce: Int, start: 
           let s5 = if n == "sqrt" { match resolve(s5, a) { R(ra, s5) -> if is_int_ty(ra) { diag_l(s5, "E0400", "`vector.sqrt` works on `Float` and `Float32`", start, end, "this is a vector of `Int`") } else { s5 } } } else { s5 }
           let s6 = if n == "of" && (count == 0 || count > 64) { diag_l(s5, "E0400", vec_size_text(), start, end, "this has " <> int.to_string(count)) } else { s5 }
           R(ret, record(s6, cs, ce, want))
-        }
+        } }
       }
     }
   }
@@ -3565,6 +3567,14 @@ fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: In
         let want = TFn(Cons(TFn(Cons(TB(1), Nil), pure_row(), TB(1)), Cons(TB(1), Nil)), pure_row(), TB(1))
         R(TB(1), record(unify(s2, want, TFn(ts, pure_row(), TB(1)), start, end), cs, ce, want))
       }
+    }
+    // Its slopes by every Float in a value, in a value of that shape (spec
+    // 2026-12-24-elya-gradients).
+    Sp(EQualified("float", "gradient"), cs, ce) -> match infer_args(s, args, env, Nil, amb) {
+      R(ts, s1) -> match fresh(s1) { R(t, s2) -> {
+        let want = TFn(Cons(TFn(Cons(t, Nil), pure_row(), TB(1)), Cons(t, Nil)), pure_row(), t)
+        R(t, require_dup(record(unify(s2, want, TFn(ts, pure_row(), t), start, end), cs, ce, want), t, Mark("float.gradient", start, end, KElement, 0 - 1, 0 - 1), Nil))
+      } }
     }
     Sp(EQualified("vector", n), cs, ce) -> vector_call(s, n, args, cs, ce, start, end, env, amb)
     Sp(EQualified("int", "of_size"), cs, ce) -> match args {

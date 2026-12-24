@@ -18,13 +18,19 @@ io.println(tensor.to_string(c))
   of their sizes is the same or 1; what is 1 is used again for each of the other's.
 - **Making**: `of_array(size, xs)`, `matrix(rows, cols, f)`, `build(size, f)`, `full(size, x)`, `number(x)`, `normal(size, seed)`.
 - **Number by number**: `add`, `sub`, `mul`, `div`, `least`, `most`, `above`; `exp`, `log`, `tanh`, `sigmoid`, `relu`, `sqrt`, `square`,
-  `abs`, `sin`, `cos`, `scale(k, more, a)`; `map(f, a)` for any function, on one core.
+  `abs`, `sin`, `cos`, `scale(k, more, a)`; `map(f, a)` for any function.
 - **Fewer**: `sum`, `mean`; `sum_along(part, a)` and `most_along(part, a)`, where part 2 is the rows and 3 the columns; `best(a)`, each row's
   column with the largest number; `softmax`.
 - **Matrices and pictures**: `dot`, `transpose`, `reshape`, `rows`, `cols`, `pick`, `under`; `conv(pictures, filters, edge)`, `pool(k, a)`.
 - **Reading**: `get(a, row, col)`, `at(a, i, j, row, col)`, `value(a)` for one of a single number, `numbers(a)`.
 
-A mistake with sizes stops the program and says both sizes.
+A mistake with sizes stops the program and says both sizes. [`elya/shaped`](#elyashaped-sizes-the-compiler-checks) finds it before.
+
+### Faster, with fewer digits
+
+A tensor has numbers of 64 bits. `tensor.single(t)` gives one of 32: seven digits, half the memory and about twice the speed. Whatever
+is made from it has 32 bits too, so it is enough to do it to a model's weights and what it learns from. Large products and
+filters of such tensors are worked out on the graphics card when there is one that can. `tensor.double(t)` goes back.
 
 ## `elya/learn`
 

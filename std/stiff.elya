@@ -1,0 +1,175 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/stiff: `elya/ode` for equations with a part that settles much faster than the
+// rest changes (spec 2026-12-24-elya-stiff). There a step of `ode.solve` can never be
+// longer than the fast part allows, though it has long settled; a step here finds y at its
+// end by solving for it (Radau's method of order 5), and can be as long as the rest allows.
+
+import elya/fail
+import elya/geometry
+import elya/math
+import elya/matrix
+import elya/ode
+
+// What y must be able to do: be taken as its numbers, and be made of others.
+pub class Parts(s) {
+  fn many(a: s) -> Int
+  fn part(a: s, i: Int) -> Float
+  fn made(a: s, f: fn(Int) -> Float) -> s
+}
+instance Parts(Float) {
+  fn many(a) { 1 }
+  fn part(a, i) { a }
+  fn made(a, f) { f(0) }
+}
+instance Parts(Vec2) {
+  fn many(a) { 2 }
+  fn part(a, i) { match a { Vec2(x, y) -> if i == 0 { x } else { y } } }
+  fn made(a, f) { Vec2(f(0), f(1)) }
+}
+instance Parts(Vec3) {
+  fn many(a) { 3 }
+  fn part(a, i) { match a { Vec3(x, y, z) -> if i == 0 { x } else { if i == 1 { y } else { z } } } }
+  fn made(a, f) { Vec3(f(0), f(1), f(2)) }
+}
+instance Parts(Vec4) {
+  fn many(a) { 4 }
+  fn part(a, i) { match a { Vec4(x, y, z, w) -> if i == 0 { x } else { if i == 1 { y } else { if i == 2 { z } else { w } } } } }
+  fn made(a, f) { Vec4(f(0), f(1), f(2), f(3)) }
+}
+instance Parts(Both(a, b)) {
+  fn many(x) { match x { Both(a, b) -> many(a) + many(b) } }
+  fn part(x, i) { match x { Both(a, b) -> { let n = many(a)  if i < n { part(a, i) } else { part(b, i - n) } } } }
+  fn made(x, f) { match x { Both(a, b) -> { let n = many(a)  Both(made(a, f), made(b, fn(i: Int) { f(n + i) })) } } }
+}
+// Any number of them, for a rod cut in a hundred pieces: `stiff.row(100, fn(i) { .. })`.
+type Row { Row(Frozen(Float)) }
+pub fn row(n: Int, f: fn(Int) -> Float) -> Row { Row(array.freeze(array.build(n, f))) }
+pub fn at(r: Row, i: Int) -> Float { match r { Row(xs) -> frozen.get(xs, i) } }
+instance Parts(Row) {
+  fn many(a) { match a { Row(xs) -> frozen.length(xs) } }
+  fn part(a, i) { at(a, i) }
+  fn made(a, f) { row(many(a), f) }
+}
+
+// The rates as numbers, `y` with `d` added.
+fn rates(f: fn(Float, s) -> s, t: Float, y: s, n: Int, d: fn(Int) -> Float) -> Frozen(Float) {
+  let r = f(t, made(y, fn(i: Int) { part(y, i) +. d(i) }))
+  array.freeze(array.build(n, fn(i: Int) { part(r, i) }))
+}
+fn greatest(xs: Frozen(Float), i: Int, m: Float) -> Float { if i == frozen.length(xs) { m } else { let x = math.fabs(frozen.get(xs, i))  greatest(xs, i + 1, if x <=. m { m } else { x }) } }
+fn much_of(y: s) -> Float { greatest(array.freeze(array.build(many(y), fn(i: Int) { part(y, i) })), 0, 0.0) }
+// How each rate changes with each number, by moving one a little: row i, column j.
+fn change(f: fn(Float, s) -> s, t: Float, y: s, n: Int, f0: Frozen(Float)) -> Frozen(Float) {
+  array.freeze(columns(f, t, y, n, f0, 0, array.build(n * n, fn(_: Int) { 0.0 })))
+}
+fn columns(f: fn(Float, s) -> s, t: Float, y: s, n: Int, f0: Frozen(Float), j: Int, got: Array(Float)) -> Array(Float) {
+  if j == n { got } else {
+    let d = 0.000000015 *. math.fmax(math.fabs(part(y, j)), 0.00001)
+    let moved = part(y, j) +. d
+    let by = moved -. part(y, j)
+    columns(f, t, y, n, f0, j + 1, column(rates(f, t, y, n, fn(i: Int) { if i == j { by } else { 0.0 } }), f0, by, n, j, 0, got))
+  }
+}
+fn column(f1: Frozen(Float), f0: Frozen(Float), d: Float, n: Int, j: Int, i: Int, got: Array(Float)) -> Array(Float) {
+  if i == n { got } else { column(f1, f0, d, n, j, i + 1, array.set(got, i * n + j, (frozen.get(f1, i) -. frozen.get(f0, i)) /. d)) }
+}
+
+// The method: y at (4 - sqrt 6)/10, (4 + sqrt 6)/10 and the whole of the step, from the rates there.
+fn s6() -> Float { 2.449489742783178 }
+fn place(i: Int) -> Float { if i == 0 { (4.0 -. s6()) /. 10.0 } else { if i == 1 { (4.0 +. s6()) /. 10.0 } else { 1.0 } } }
+fn weight(i: Int, j: Int) -> Float {
+  let k = i * 3 + j
+  let r = s6()
+  if k == 0 { (88.0 -. 7.0 *. r) /. 360.0 } else { if k == 1 { (296.0 -. 169.0 *. r) /. 1800.0 } else { if k == 2 { (3.0 *. r -. 2.0) /. 225.0 } else {
+  if k == 3 { (296.0 +. 169.0 *. r) /. 1800.0 } else { if k == 4 { (88.0 +. 7.0 *. r) /. 360.0 } else { if k == 5 { (0.0 -. 2.0 -. 3.0 *. r) /. 225.0 } else {
+  if k == 6 { (16.0 -. r) /. 36.0 } else { if k == 7 { (16.0 +. r) /. 36.0 } else { 1.0 /. 9.0 } } } } } } } }
+}
+// 3 + 3^(2/3) - 3^(1/3), and how the error is told from the three.
+fn gamma() -> Float { 3.6378342527444957 }
+fn err(i: Int) -> Float { if i == 0 { (0.0 -. 13.0 -. 7.0 *. s6()) /. 3.0 } else { if i == 1 { (7.0 *. s6() -. 13.0) /. 3.0 } else { -0.3333333333333333 } } }
+
+fn stage(f: fn(Float, s) -> s, t: Float, y: s, h: Float, n: Int, z: Frozen(Float), k: Int) -> Frozen(Float) {
+  rates(f, t +. place(k) *. h, y, n, fn(i: Int) { frozen.get(z, k * n + i) })
+}
+type Newton { Settled(Frozen(Float), Int), Wild }
+// z, the three less y, so that z = h A f(y + z), by Newton's method.
+fn newton(f: fn(Float, s) -> s, t: Float, y: s, h: Float, n: Int, borrow lu: Factors, near: Float, z: Frozen(Float), was: Float, k: Int) -> Newton {
+  if k == 10 { Wild } else {
+    let f0 = stage(f, t, y, h, n, z, 0)
+    let f1 = stage(f, t, y, h, n, z, 1)
+    let f2 = stage(f, t, y, h, n, z, 2)
+    let off = array.build(3 * n, fn(i: Int) {
+      let s = i / n
+      let j = i % n
+      h *. (weight(s, 0) *. frozen.get(f0, j) +. weight(s, 1) *. frozen.get(f1, j) +. weight(s, 2) *. frozen.get(f2, j)) -. frozen.get(z, i)
+    })
+    let d = array.freeze(matrix.to_array(matrix.solve_with(lu, matrix.of_array(3 * n, 1, off))))
+    let size = greatest(d, 0, 0.0)
+    let next = array.freeze(array.build(3 * n, fn(i: Int) { frozen.get(z, i) +. frozen.get(d, i) }))
+    if !(math.is_finite(size)) || k > 0 && size >=. was { Wild } else {
+      let rate = if k == 0 { 1.0 } else { size /. was }
+      if size == 0.0 || k > 0 && size *. rate /. (1.0 -. rate) <=. near { Settled(next, k + 1) } else { newton(f, t, y, h, n, lu, near, next, size, k + 1) }
+    }
+  }
+}
+type StiffTry(s) { Taken(s, Float), Shorter(Float) }
+fn attempt(f: fn(Float, s) -> s, t: Float, y: s, f0: Frozen(Float), jac: Frozen(Float), h: Float, tol: Float, n: Int, first: Bool) -> StiffTry(s) {
+  let lu = matrix.factor(matrix.build(3 * n, 3 * n, fn(a: Int, b: Int) { (if a == b { 1.0 } else { 0.0 }) -. h *. weight(a / n, b / n) *. frozen.get(jac, a % n * n + b % n) }))
+  let much = tol *. (1.0 +. much_of(y))
+  match newton(f, t, y, h, n, lu, math.fmin(0.03, float.sqrt(tol)) *. much, array.freeze(array.build(3 * n, fn(_: Int) { 0.0 })), 0.0, 0) {
+    Wild -> Shorter(0.5)
+    Settled(z, turns) -> {
+      let real = matrix.factor(matrix.build(n, n, fn(a: Int, b: Int) { (if a == b { gamma() /. h } else { 0.0 }) -. frozen.get(jac, a * n + b) }))
+      let ze = fn(i: Int) { (err(0) *. frozen.get(z, i) +. err(1) *. frozen.get(z, n + i) +. err(2) *. frozen.get(z, 2 * n + i)) /. h }
+      let e1 = array.freeze(matrix.to_array(matrix.solve_with(real, matrix.of_array(n, 1, array.build(n, fn(i: Int) { frozen.get(f0, i) +. ze(i) })))))
+      let next = made(y, fn(i: Int) { part(y, i) +. frozen.get(z, 2 * n + i) })
+      let enough = tol *. (1.0 +. math.fmax(much_of(y), much_of(next)))
+      let b1 = greatest(e1, 0, 0.0) /. enough
+      // Too far off after a change of what it follows: the error of the error is told too.
+      let bad = if b1 <=. 1.0 || !first { b1 } else {
+        let fe = rates(f, t, y, n, fn(i: Int) { frozen.get(e1, i) })
+        let e2 = array.freeze(matrix.to_array(matrix.solve_with(real, matrix.of_array(n, 1, array.build(n, fn(i: Int) { frozen.get(fe, i) +. ze(i) })))))
+        greatest(e2, 0, 0.0) /. enough
+      }
+      let safe = 0.9 *. 21.0 /. float.of_int(20 + turns)
+      if bad <=. 1.0 { Taken(next, math.fmin(10.0, if bad == 0.0 { 10.0 } else { safe *. math.fpow(bad, -0.25) })) } else { Shorter(if math.is_finite(bad) { math.fmax(0.2, safe *. math.fpow(bad, -0.25)) } else { 0.2 }) }
+    }
+  }
+}
+type Now(s) { Now(Float, s, Float) }
+// One step that is taken, and how long the next should be.
+fn go(f: fn(Float, s) -> s, t: Float, y: s, h: Float, to: Float, tol: Float, n: Int) -> Now(s) {
+  let f0 = rates(f, t, y, n, fn(_: Int) { 0.0 })
+  tries(f, t, y, f0, change(f, t, y, n, f0), h, to, tol, n, True)
+}
+fn tries(f: fn(Float, s) -> s, t: Float, y: s, f0: Frozen(Float), jac: Frozen(Float), h: Float, to: Float, tol: Float, n: Int, first: Bool) -> Now(s) {
+  let left = to -. t
+  let ends = math.fabs(h) >=. math.fabs(left)
+  let d = if ends { left } else { h }
+  fail.unless(t +. d != t, "stiff: the steps become too short to go on at " <> float.to_string(t))
+  match attempt(f, t, y, f0, jac, d, tol, n, first) {
+    Taken(next, by) -> Now(if ends { to } else { t +. d }, next, if ends && by >=. 1.0 { if math.fabs(d *. by) >. math.fabs(h) { d *. by } else { h } } else { d *. by })
+    Shorter(by) -> tries(f, t, y, f0, jac, d *. by, to, tol, n, False)
+  }
+}
+fn until(f: fn(Float, s) -> s, t: Float, y: s, h: Float, to: Float, tol: Float, n: Int) -> Now(s) {
+  if t == to { Now(t, y, h) } else { match go(f, t, y, h, to, tol, n) { Now(t2, y2, h2) -> until(f, t2, y2, h2, to, tol, n) } }
+}
+fn begin(f: fn(Float, s) -> s, from: Float, y: s, to: Float, tol: Float) -> Float {
+  fail.unless(tol >. 0.0, "stiff: the error allowed must be above 0")
+  let size = greatest(rates(f, from, y, many(y), fn(_: Int) { 0.0 }), 0, 0.0)
+  let h = math.fmin(math.fabs(to -. from), if size >. 0.00001 { 0.01 *. (1.0 +. much_of(y)) *. float.sqrt(float.sqrt(tol)) /. size } else { 0.000001 *. (1.0 +. math.fabs(to -. from)) })
+  if to <. from { 0.0 -. h } else { h }
+}
+
+// y at `to`, from y at `from`: as `ode.solve`.
+pub fn solve(f: fn(Float, s) -> s, from: Float, y: s, to: Float, tol: Float) -> s { match until(f, from, y, begin(f, from, y, to, tol), to, tol, many(y)) { Now(_, z, _) -> z } }
+// y at `n + 1` times, evenly from `from` to `to`: as `ode.path`.
+pub fn path(f: fn(Float, s) -> s, from: Float, y: s, to: Float, tol: Float, n: Int) -> Path(s) {
+  fail.unless(n > 0 && from != to, "stiff.path: there is no way between")
+  walk(f, fn(i: Int) { if i == n { to } else { from +. (to -. from) *. float.of_int(i) /. float.of_int(n) } }, Now(from, y, begin(f, from, y, to, tol)), tol, n, 1)
+}
+fn walk(f: fn(Float, s) -> s, when: fn(Int) -> Float, now: Now(s), tol: Float, n: Int, i: Int) -> Path(s) {
+  match now { Now(t, y, h) -> PathAt(t, y, if i > n { PathEnd } else { walk(f, when, until(f, t, y, h, when(i), tol, many(y)), tol, n, i + 1) }) }
+}

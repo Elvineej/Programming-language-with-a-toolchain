@@ -512,6 +512,92 @@ void *elya_array_grow(void *array, int64_t more, int64_t w) {
     return grown;
 }
 
+/* A gradient's steps (spec 2026-12-24-elya-gradients). A value is where it is on the
+ * tape, 1 and on; 0 does not move. Each step has the two it was made from and how
+ * much it moves by each. The first `tape_leaves` are the numbers asked about. One
+ * gradient at a time: one inside another is not built. */
+typedef struct {
+    double p, q;
+    int64_t a, b;
+} ElyaStep;
+static ElyaStep *tape = NULL;
+static int64_t tape_cap = 0, tape_n = 0, tape_leaves = 0;
+
+static double tape_float(int64_t w) {
+    double d;
+    memcpy(&d, &w, sizeof d);
+    return d;
+}
+static int64_t tape_word(double d) {
+    int64_t w;
+    memcpy(&w, &d, sizeof w);
+    return w;
+}
+static int64_t tape_step(double p, int64_t a, double q, int64_t b) {
+    if (tape_n + 1 >= tape_cap) {
+        int64_t cap = tape_cap ? 2 * tape_cap : 64;
+        ElyaStep *more = (ElyaStep *)elya_platform_scratch(tape, (size_t)cap * sizeof *more);
+        if (!more) {
+            rt_puts(2, "elya: out of memory for a gradient\n");
+            elya_platform_exit(1);
+        }
+        tape = more;
+        tape_cap = cap;
+    }
+    ElyaStep *s = &tape[++tape_n];
+    s->p = p;
+    s->a = a;
+    s->q = q;
+    s->b = b;
+    return tape_n;
+}
+int64_t elya_tape_open(void) {
+    tape_n = tape_leaves = 0;
+    return 0;
+}
+int64_t elya_tape_leaf(int64_t open) {
+    (void)open;
+    tape_leaves++;
+    return tape_word((double)tape_step(0.0, 0, 0.0, 0));
+}
+int64_t elya_tape_put(int64_t p, int64_t a, int64_t q, int64_t b) {
+    int64_t i = (int64_t)tape_float(a), j = (int64_t)tape_float(b);
+    return i || j ? tape_word((double)tape_step(tape_float(p), i, tape_float(q), j)) : 0;
+}
+/* How much the value at `last` moves by each of the numbers asked about: from the end to
+ * the start, each step gives what it was given to the two it was made from. */
+void *elya_tape_back(int64_t tag, int64_t last) {
+    int64_t *out = (int64_t *)packed_alloc(tag, tape_leaves + 1, 8);
+    int64_t end = (int64_t)tape_float(last);
+    out[1] = tape_leaves + 1;
+    double *by = (double *)elya_platform_scratch(NULL, (size_t)(tape_n + 1) * sizeof *by);
+    if (!by) {
+        rt_puts(2, "elya: out of memory for a gradient\n");
+        elya_platform_exit(1);
+    }
+    for (int64_t i = 0; i <= tape_n; i++) {
+        by[i] = 0.0;
+    }
+    by[end] = end ? 1.0 : 0.0;
+    for (int64_t i = end; i > 0; i--) {
+        if (by[i] != 0.0) {
+            const ElyaStep *s = &tape[i];
+            if (s->a) {
+                by[s->a] += s->p * by[i];
+            }
+            if (s->b) {
+                by[s->b] += s->q * by[i];
+            }
+        }
+    }
+    by[0] = 0.0;
+    for (int64_t i = 0; i <= tape_leaves; i++) {
+        out[3 + i] = tape_word(by[i]);
+    }
+    elya_platform_scratch(by, 0);
+    return out;
+}
+
 /* Records, one after another, `k` numbers of `w` bytes each, as a table with
  * every record's first number, then every second (spec 2026-12-24-elya-layouts). */
 void *elya_columns_turn(void *array, int64_t k, int64_t w) {

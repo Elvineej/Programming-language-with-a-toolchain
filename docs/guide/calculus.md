@@ -26,7 +26,20 @@ The state is a `Float`, a `Vec2`, `Vec3` or `Vec4`, or two of these as `Both(pla
 write an `instance State(Yours)` with `plus`, `times` and `large`.
 
 If there is no answer because the value runs off to infinity on the way, the program stops and says when.
-Equations where one part changes thousands of times as fast as another ("stiff" ones) work but are slow.
+
+### When one part is much faster than the rest
+
+In a chemical reaction or a circuit, one part may settle in a millionth of the time the rest takes. `ode.solve` then takes tiny steps all the
+way. `elya/stiff` is made for that, and is used the same way:
+
+```elya
+import elya/stiff
+
+stiff.solve(reaction, 0.0, Vec3(1.0, 0.0, 0.0), 40.0, 0.00000001)
+```
+
+If `ode.solve` is slow though little seems to happen, try it. The state is one of those above, or `stiff.row(n, f)` for `n` numbers (read them with
+`stiff.at(row, i)`): the pieces of a rod, say. It suits up to about a hundred.
 
 ## `elya/symbolic`: expressions with names in them
 
@@ -51,7 +64,7 @@ Everything is exact: `1/3` stays a third, `sqrt(8)` becomes `2*sqrt(2)`.
 | `number(n)`, `fraction(n, d)`, `name("x")` | from parts, with `add`, `sub`, `mul`, `div`, `pow`, `sqrt`, `exp`, `log`, `sin`, `cos`, `tan`, `atan` |
 | `derivative(a, "x")` | |
 | `integral(a, "x")` | `Integral(b)`, or `NotFound` when the ways it knows do not find one |
-| `solve(a, "x")` | where `a` is 0, for one of the first or second degree |
+| `solve(a, "x")` | where `a` is 0, for one of the first or second degree, which may have other names in it; for more, see below |
 | `expand(a)` | multiplied out |
 | `polynomial(a, "x")` | the number in front of each power of x |
 | `put(a, "x", b)` | `b` wherever `x` is |
@@ -63,3 +76,21 @@ Everything is exact: `1/3` stays a third, `sqrt(8)` becomes `2*sqrt(2)`.
   `sin(x)^2 + cos(x)^2` and `1`, are not found to be.
 - `integral` knows sums, powers, `exp`, `sin`, `cos`, `log` of something linear, and those times a polynomial. It
   gives one answer; any constant can be added.
+
+## `elya/algebra`: factors and zeros
+
+```elya
+import elya/algebra
+
+symbolic.to_string(algebra.factor(symbolic.parse("x^12 - 1"), "x"))
+//  (x - 1)*(x^2 - x + 1)*(x + 1)*(x^2 + x + 1)*(x^4 - x^2 + 1)*(x^2 + 1)
+
+match algebra.zeros(symbolic.parse("x^4 - 10*x^2 + 1"), "x") {
+  ZeroAnd(z, more) -> io.println(algebra.to_string(z))       // -sqrt(2*sqrt(6) + 5)
+  _ -> Unit
+}
+```
+
+- `factor` takes a polynomial with numbers in front as far apart as fractions allow, exactly. Anything else comes back as it was.
+- `zeros` gives every real number where it is 0, the least first: `Exact(expression)` where roots can say it, else
+  `Near(x)`. `algebra.size(z)` is either as a `Float`. Numbers that are not real are left out.

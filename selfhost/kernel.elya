@@ -88,7 +88,7 @@ fn parts_of(x: KnX, t: Ty) -> List(Ty) { match ctors_of(x, t) { Cons(CCtor(_, fs
 // The words of a value of a type; below 0 where it is none a kernel has.
 fn words(x: KnX, t: Ty, deep: Int) -> Int {
   if kn_scalar(t) { 1 } else { if deep > 5 { 0 - 1 } else {
-    match t { TCon("Vector", _) -> 0 - 1  TCon("Array", _) -> 0 - 1  _ -> match ctors_of(x, t) { Nil -> 0 - 1  cs -> {
+    match t { TCon("Vector", _) -> { let n = lanes(t)  if n == 0 { 0 - 1 } else { n } }  TCon("Array", _) -> 0 - 1  _ -> match ctors_of(x, t) { Nil -> 0 - 1  cs -> {
       let n = ctors_words(x, cs, deep + 1, if kn_len(cs, 0) > 1 { 1 } else { 0 })
       if n > 16 { 0 - 1 } else { n }
     } } }
@@ -96,6 +96,11 @@ fn words(x: KnX, t: Ty, deep: Int) -> Int {
 }
 fn ctors_words(x: KnX, cs: List(CCtor), deep: Int, n: Int) -> Int { match cs { Nil -> n  Cons(CCtor(_, fs), r) -> { let k = fields_words(x, fs, deep, 0)  if k < 0 { 100 } else { ctors_words(x, r, deep, n + k) } } } }
 fn fields_words(x: KnX, fs: List(Ty), deep: Int, n: Int) -> Int { match fs { Nil -> n  Cons(t, r) -> { let k = words(x, t, deep)  if k < 0 { k } else { fields_words(x, r, deep, n + k) } } } }
+// A vector of Floats is its elements' words, up to 16; 0 for another. The compiler of C puts
+// those that go side by side into the processor's registers again.
+fn lanes(t: Ty) -> Int { match t { TCon("Vector", Cons(e, Cons(TCon(k, Nil), Nil))) -> { let n = kn_digits(k, 0, 0)  if n > 16 || !(match e { TB(1) -> True  TB(6) -> True  _ -> False }) { 0 } else { n } }  _ -> 0 } }
+fn kn_digits(s: String, i: Int, n: Int) -> Int { if i >= string.length(s) { n } else { kn_digits(s, i + 1, n * 10 + string.byte_at(s, i) - 48) } }
+fn is_wide(t: Ty) -> Bool { match t { TCon(_, Cons(TB(1), _)) -> True  _ -> False } }
 // A constructor's number, where its fields start, its fields.
 type KnC { KnC(Int, Int, List(Ty), Bool) }
 fn ctor_place(x: KnX, cs: List(CCtor), c: String, i: Int, at: Int, many: Bool) -> KnC {
@@ -303,7 +308,11 @@ fn val(x: KnX, f: KnF, env: List(KnB), e: CExpr, s: KnS) -> KnR {
       KnRs(Cons(a, Cons(b, _)), s1) -> prim2(x, s1, op, match args { Cons(p, _) -> te(p)  _ -> t }, first_word(a), first_word(b))
       KnRs(_, s1) -> nov(s1, "an operator")
     }
-    KBuiltin(n, args) -> match if kn_gl(x) { No } else { folded(n, args) } { Yes(w) -> KnR(KnW(Cons(lit(x, w), Nil)), s)  No -> match vals(x, f, env, args, s, Nil) { KnRs(vs, s1) -> built_in(x, s1, n, vs, match args { Cons(CExpr(_, _, _, KBuiltin("float.of_int", Cons(i, _))), _) -> True  _ -> False }) } }
+    KBuiltin(n, args) -> if string.length(n) > 7 && string.slice(n, 0, 7) == "vector." {
+      let v = match args { Cons(a, _) -> te(a)  Nil -> t }
+      let vt = match t { TCon("Vector", _) -> t  _ -> v }
+      if lanes(vt) == 0 { nov(s, "a vector of these") } else { match vals(x, f, env, args, s, Nil) { KnRs(vs, s1) -> vector_in(x, s1, string.slice(n, 7, string.length(n)), vt, vs) } }
+    } else { match if kn_gl(x) { No } else { folded(n, args) } { Yes(w) -> KnR(KnW(Cons(lit(x, w), Nil)), s)  No -> match vals(x, f, env, args, s, Nil) { KnRs(vs, s1) -> built_in(x, s1, n, vs, match args { Cons(CExpr(_, _, _, KBuiltin("float.of_int", Cons(i, _))), _) -> True  _ -> False }) } } }
     KCtor(c, args) -> if words(x, t, 0) < 0 && holds_array(x, t, 0) { match vals(x, f, env, args, s, Nil) { KnRs(vs, s1) -> KnR(KnT(vs), s1) } } else { if words(x, t, 0) < 0 { nov(s, "a value on the heap: `" <> c <> "`") } else { match vals(x, f, env, args, s, Nil) { KnRs(vs, s1) -> match ctor_in(x, t, c) {
       KnC(i, at, _, many) -> { let mine = flat(vs)  let n = words(x, t, 0)
         KnR(KnW(if many { Cons(lit(x, i), kn_onto(zeros(x, at - 1), kn_onto(mine, zeros(x, n - at - kn_len(mine, 0))))) } else { mine }), s1) }
@@ -315,6 +324,51 @@ fn val(x: KnX, f: KnF, env: List(KnB), e: CExpr, s: KnS) -> KnR {
     KPerform(_, op, _, _) -> nov(s, "the effect `" <> op <> "`")
     _ -> nov(s, "an effect")
   } } }
+}
+fn first_value(vs: List(KnV)) -> KnV { match vs { Cons(v, _) -> v  Nil -> KnW(Nil) } }
+fn words_in(vs: List(KnV), i: Int) -> List(String) { match vs { Nil -> Nil  Cons(v, r) -> if i > 0 { words_in(r, i - 1) } else { match v { KnW(ws) -> ws  _ -> Nil } } } }
+fn vector_in(x: KnX, s: KnS, op: String, vt: Ty, vs: List(KnV)) -> KnR {
+  let n = lanes(vt)
+  let d = is_wide(vt)
+  let a = words_in(vs, 0)
+  let b = words_in(vs, 1)
+  let k = first_word(match vs { Cons(_, Cons(v, _)) -> v  _ -> KnW(Nil) })
+  if op == "of" { KnR(KnW(flat(vs)), s) } else {
+  if op == "splat" { KnR(KnW(repeated(first_word(first_value(vs)), n)), s) } else {
+  if op == "add" { each_pair(x, s, d, "fadd", "+", a, b, Nil) } else {
+  if op == "sub" { each_pair(x, s, d, "fsub", "-", a, b, Nil) } else {
+  if op == "mul" { each_pair(x, s, d, "fmul", "*", a, b, Nil) } else {
+  if op == "div" { each_pair(x, s, d, "fdiv", "/", a, b, Nil) } else {
+  if op == "sum" && (n == 1 || n == 2 || n == 4 || n == 8 || n == 16) { halves(x, s, d, a, n) } else {
+  if op == "get" { if string.length(k) < 3 && string.length(k) > 0 && string.byte_at(k, 0) >= 48 && string.byte_at(k, 0) <= 57 && kn_digits(kn_only_digits(k, 0), 0, 0) < n { KnR(KnW(Cons(nth_word(a, kn_digits(kn_only_digits(k, 0), 0, 0)), Nil)), s) } else { nov(s, "`vector.get` at a place not known here") } } else {
+  if op == "load" { match first_value(vs) { KnA(p, len, w) -> if w == 0 || kn_gl(x) { nov(s, "an array read in a shader") } else { loaded(x, s, p, len, w, k, n) }  _ -> nov(s, "an array made in the kernel") } } else {
+    nov(s, "`vector." <> op <> "`") } } } } } } } } }
+}
+fn kn_only_digits(k: String, i: Int) -> String { if i < string.length(k) && string.byte_at(k, i) >= 48 && string.byte_at(k, i) <= 57 { kn_only_digits(k, i + 1) } else { string.slice(k, 0, i) } }
+fn nth_word(ws: List(String), i: Int) -> String { match ws { Nil -> "0"  Cons(w, r) -> if i == 0 { w } else { nth_word(r, i - 1) } } }
+fn repeated(w: String, n: Int) -> List(String) { if n == 0 { Nil } else { Cons(w, repeated(w, n - 1)) } }
+fn each_pair(x: KnX, s: KnS, d: Bool, ir: String, cl: String, a: List(String), b: List(String), acc: List(String)) -> KnR {
+  match a { Nil -> KnR(KnW(kn_rev(acc, Nil)), s)  Cons(u, ar) -> match b { Nil -> KnR(KnW(kn_rev(acc, Nil)), s)  Cons(v, br) -> match (if d { double2(x, s, ir, cl, u, v) } else { single2(x, s, ir, cl, u, v) }) { KnO(w, s1) -> each_pair(x, s1, d, ir, cl, ar, br, Cons(w, acc)) } } }
+}
+// As `vector.sum`: the halves added together, then the halves of that.
+fn halves(x: KnX, s: KnS, d: Bool, a: List(String), n: Int) -> KnR {
+  if n <= 1 { KnR(KnW(a), s) } else { match each_pair(x, s, d, "fadd", "+", a, past(a, n / 2), Nil) { KnR(KnW(b), s1) -> halves(x, s1, d, b, n / 2)  r -> r } }
+}
+fn past(ws: List(String), i: Int) -> List(String) { if i == 0 { ws } else { match ws { Nil -> Nil  Cons(_, r) -> past(r, i - 1) } } }
+// `n` elements from `i` on, asked about once: is `i` below 0, or `i + n` past the end.
+fn loaded(x: KnX, s: KnS, p: String, len: String, w: Int, i: String, n: Int) -> KnR {
+  match (if kn_cl(x) { KnO(len, s) } else { match number(s) { KnI(k, s1) -> one(x, put(s1, "  %l" <> is(k) <> " = getelementptr i64, ptr " <> p <> ", i64 1\n"), "load i64, ptr %l" <> is(k), "") } }) { KnO(ln, s2) ->
+    match (if kn_cl(x) { one(x, s2, "", i <> " < 0 || " <> i <> " > " <> ln <> " - " <> is(n)) } else { match number(s2) { KnI(q, s3) -> one(x, put(s3, "  %t" <> is(q) <> " = sub i64 " <> ln <> ", " <> is(n) <> "\n  %q" <> is(q) <> " = icmp sgt i64 " <> i <> ", %t" <> is(q) <> "\n  %o" <> is(q) <> " = icmp slt i64 " <> i <> ", 0\n  %u" <> is(q) <> " = or i1 %q" <> is(q) <> ", %o" <> is(q) <> "\n"), "zext i1 %u" <> is(q) <> " to i64", "") } }) { KnO(bad, s4) ->
+      raw_from(x, stop_if(x, s4, bad), p, w, i, n, 0, Nil) } }
+}
+fn raw_from(x: KnX, s: KnS, p: String, w: Int, i: String, n: Int, j: Int, acc: List(String)) -> KnR {
+  if j == n { KnR(KnW(kn_rev(acc, Nil)), s) } else {
+    match (if kn_cl(x) { one(x, s, "", "*e ? 0 : (long)" <> p <> "[" <> i <> " + " <> is(j) <> "]") } else { match number(s) { KnI(k, s1) -> {
+      let q = "%r" <> is(k)
+      let s2 = put(s1, "  " <> q <> "b = getelementptr i64, ptr " <> p <> ", i64 3\n  " <> q <> "c = getelementptr " <> (if w == 4 { "i32" } else { "i64" }) <> ", ptr " <> q <> "b, i64 " <> i <> "\n  " <> q <> "p = getelementptr " <> (if w == 4 { "i32" } else { "i64" }) <> ", ptr " <> q <> "c, i64 " <> is(j) <> "\n")
+      if w == 4 { one(x, put(s2, "  " <> q <> "v = load i32, ptr " <> q <> "p\n"), "zext i32 " <> q <> "v to i64", "") } else { one(x, s2, "load i64, ptr " <> q <> "p", "") }
+    } } }) { KnO(v, s3) -> raw_from(x, s3, p, w, i, n, j + 1, Cons(v, acc)) }
+  }
 }
 fn stops(g: String) -> Bool { string.length(g) >= 14 && string.slice(g, 0, 14) == "elya.fail.stop" }
 fn a_call(x: KnX, f: KnF, env: List(KnB), e: CExpr, s: KnS) -> KnR {

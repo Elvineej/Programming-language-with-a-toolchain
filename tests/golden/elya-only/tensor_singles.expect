@@ -1,0 +1,24 @@
+status 0 stdout 181 diagnostics 0
+dot ok
+mixed ok
+add ok
+div ok
+softmax ok
+sigmoid ok
+most ok
+sum ok
+mean ok
+rows ok
+cols ok
+under ok
+map ok
+conv ok
+back ok
+filters ok
+pool ok
+spread ok
+large ok
+0.0 0.1
+0.1 0.2
+
+ok

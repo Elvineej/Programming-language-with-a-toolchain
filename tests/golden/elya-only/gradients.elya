@@ -1,0 +1,46 @@
+// `float.gradient` (spec 2026-12-24-elya-gradients): the slopes by every Float in a value,
+// in its shape. The first by hand, the others against `float.derivative`.
+import elya/math
+type List(a) { Nil, Cons(a, List(a)) }
+type Line { Line(Float, Float) }
+type Layer { Layer(List(Float), Float, String), Skip }
+type Named(a) { Named(String, a) }
+fn off(l: Line, ps: List(Line)) -> Float {
+  match ps { Nil -> 0.0  Cons(Line(x, y), r) -> match l { Line(a, b) -> { let e = a *. x +. b -. y  e *. e +. off(l, r) } } }
+}
+fn wild(a: Float, b: Float) -> Float {
+  let c = math.sin(a) *. math.exp(b) +. math.fpow(a, b) /. math.hypot(a, b)
+  if c >. 1.0 { math.log(c) *. math.atan2(a, b) -. float.sqrt(b) } else { c *. c +. math.fmax(a, b) }
+}
+fn both(l: Line) -> Float { match l { Line(a, b) -> wild(a, b) } }
+fn run(ls: List(Layer), x: Float) -> Float {
+  match ls { Nil -> x  Cons(Skip, r) -> run(r, x)  Cons(Layer(ws, b, _), r) -> run(r, math.tanh(dot(ws, x) +. b)) }
+}
+fn dot(ws: List(Float), x: Float) -> Float { match ws { Nil -> 0.0  Cons(w, r) -> w *. x +. dot(r, x *. x) } }
+fn show(xs: List(Float)) -> String { match xs { Nil -> ""  Cons(x, r) -> float.to_string(x) <> " " <> show(r) } }
+fn layers(ls: List(Layer)) -> String { match ls { Nil -> ""  Cons(Skip, r) -> "skip; " <> layers(r)  Cons(Layer(ws, b, n), r) -> n <> " " <> show(ws) <> float.to_string(b) <> "; " <> layers(r) } }
+fn total(xs: Frozen(Float), i: Int, acc: Float) -> Float { if i == frozen.length(xs) { acc } else { let x = frozen.get(xs, i)  total(xs, i + 1, acc +. x *. x *. float.of_int(i)) } }
+fn sum(xs: Frozen(Float), i: Int) -> Float { if i == frozen.length(xs) { 0.0 } else { frozen.get(xs, i) +. sum(xs, i + 1) } }
+
+pub fn main() / {IO} -> Unit {
+  // The points (1, 3) and (2, 5), the line 1x + 1: off by -1 and -2.
+  let ps = Cons(Line(1.0, 3.0), Cons(Line(2.0, 5.0), Nil))
+  match float.gradient(fn(l: Line) { off(l, ps) }, Line(1.0, 1.0)) { Line(a, b) -> io.println(float.to_string(a) <> " " <> float.to_string(b)) }
+  match float.gradient(both, Line(1.3, 0.7)) { Line(a, b) -> io.println(float.to_string(a) <> " " <> float.to_string(b)) }
+  io.println(float.to_string(float.derivative(fn(a: Float) { wild(a, 0.7) }, 1.3)) <> " " <> float.to_string(float.derivative(fn(b: Float) { wild(1.3, b) }, 0.7)))
+  let net = Cons(Layer(Cons(0.5, Cons(-0.25, Nil)), 0.125, "in"), Cons(Skip, Cons(Layer(Cons(2.0, Nil), 0.0, "out"), Nil)))
+  io.println(layers(float.gradient(fn(n: List(Layer)) { run(n, 0.75) }, net)))
+  let by = fn(d: Float) { float.derivative(fn(w: Float) { run(Cons(Layer(Cons(0.5, Cons(w, Nil)), 0.125, "in"), Cons(Layer(Cons(2.0, Nil), 0.0, "out"), Nil)), 0.75) }, d) }
+  io.println(float.to_string(by(-0.25)))
+  // A single number; one that is not used; a value with no Float moves nothing.
+  io.println(float.to_string(float.gradient(fn(x: Float) { x *. x *. x }, 2.0)))
+  io.println(float.to_string(match float.gradient(fn(n: Named(Line)) { match n { Named(_, Line(a, _)) -> 3.0 *. a } }, Named("n", Line(1.0, 2.0))) { Named(_, Line(a, b)) -> a +. b *. 100.0 }))
+  io.println(int.to_string(float.gradient(fn(n: Int) { float.of_int(n) }, 7)))
+  // Many at once: the sum of i x_i^2 has the slopes 2 i x_i.
+  let xs = array.freeze(array.build(100000, fn(i: Int) { 0.5 }))
+  let g = float.gradient(fn(ys: Frozen(Float)) { total(ys, 0, 0.0) }, xs)
+  io.println(float.to_string(frozen.get(g, 99999)) <> " " <> float.to_string(sum(g, 0)))
+  // An array from around it; a derivative inside it: d/dx of 3 x^2 is 6 x.
+  io.println(float.to_string(float.gradient(fn(k: Float) { k *. total(xs, 0, 0.0) }, 2.0)))
+  io.println(float.to_string(float.gradient(fn(x: Float) { float.derivative(fn(y: Float) { y *. y *. y }, x) }, 5.0)))
+}
