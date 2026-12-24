@@ -1275,3 +1275,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-24: Stages: `code.of` and `code.splice`, code made while compiling.
 - 2026-12-24: Number types: BigInt, Rational, Complex, Interval, Dual, in the library.
 - 2026-12-24: BigFloat: decimals with as many digits as asked for; a faster `bigint.isqrt`.
+- 2026-12-24: `elya/matrix` and `elya/geometry`: linear algebra; vectors, turns, cameras.

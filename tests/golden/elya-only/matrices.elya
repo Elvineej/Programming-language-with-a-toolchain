@@ -1,0 +1,38 @@
+// elya/matrix (spec 2026-12-24-elya-matrices).
+import elya/matrix
+import elya/math
+fn r(x: Float) -> Float { math.round(x *. 100000.0) /. 100000.0 +. 0.0 }
+fn show(borrow a: Matrix) / {IO} -> Unit { let b = matrix.map(r, a)  io.println(matrix.to_string(b)) }
+fn table(n: Int, c: Int, s: String) -> Matrix { matrix.build(n, c, fn(i: Int, j: Int) { float.of_int(string.byte_at(s, i * c + j) - 48) }) }
+pub fn main() {
+  let a = table(3, 3, "211132100")
+  let b = matrix.inverse(a)
+  show(b)
+  show(matrix.mul(a, b))
+  io.println(float.to_string(r(matrix.det(a))) <> " " <> float.to_string(matrix.trace(a)))
+  // The first pivot is 0: rows change places.
+  let c = table(3, 3, "012103430")
+  let ones = matrix.build(3, 1, fn(i: Int, j: Int) { 1.0 })
+  let x = matrix.solve(c, ones)
+  show(matrix.mul(c, x))
+  show(matrix.transpose(table(2, 3, "123456")))
+  // The line closest to (0, 1), (1, 3), (2, 5), (3, 8): 0.8 + 2.3 x.
+  show(matrix.least_squares(table(4, 2, "10111213"), table(4, 1, "1358")))
+  let l = matrix.cholesky(table(3, 3, "422253236"))
+  let u = matrix.transpose(l)
+  show(matrix.mul(l, u))
+  match matrix.eigen(table(3, 3, "210121012")) { Eigen(v, w) -> {
+    io.println(float.to_string(r(array.get(v, 0))) <> " " <> float.to_string(r(array.get(v, 1))) <> " " <> float.to_string(r(array.get(v, 2))))
+    let t = matrix.transpose(w)
+    show(matrix.mul(t, w))
+  } }
+  // Large enough for every core.
+  let n = 200
+  let big = matrix.build(n, n, fn(i: Int, j: Int) { float.of_int((i * 7 + j * 3 + i * j) % 11 - 5) })
+  let square = matrix.mul(big, big)
+  let y = matrix.build(n, 1, fn(i: Int, j: Int) { float.of_int(i % 5) })
+  let once = matrix.mul(big, y)
+  let one = matrix.mul(big, once)
+  let two = matrix.mul(square, y)
+  io.println(float.to_string(matrix.norm(matrix.sub(one, two))) <> " " <> float.to_string(matrix.trace(square)))
+}

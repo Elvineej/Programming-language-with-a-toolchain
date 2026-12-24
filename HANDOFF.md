@@ -58,7 +58,8 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   constants): a new kind of line there needs `jx_read`. `ELYA_JIT_OFTEN=2`, `ELYA_JIT_STATS=1`.
 - **Number types** (spec 2026-12-24-elya-number-types): `elya/bigint`, `elya/rational`,
   `elya/complex`, `elya/interval`, `elya/dual`, and `elya/bigfloat` (spec 2026-12-24-elya-bigfloat),
-  in Elya alone. The first of phase 7. Next: vectors and matrices.
+  in Elya alone; `elya/matrix` and `elya/geometry` (spec 2026-12-24-elya-matrices). Next in
+  phase 7: ODE solvers, symbolic maths, then graphics G2 (the drawing effect).
 - **Stages** (spec 2026-12-24-elya-stages): `code.of`, `code.splice`; `selfhost/levels.elya` (names),
   `selfhost/stage.elya` (an evaluator of Core, after monomorphization). A new pure builtin may be added
   to `built` there.

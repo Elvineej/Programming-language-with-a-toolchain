@@ -1,0 +1,42 @@
+// elya/geometry (spec 2026-12-24-elya-matrices): answers known by hand.
+import elya/geometry
+import elya/math
+fn r3(x: Float) -> String { float.to_string(math.round(x *. 1000.0) /. 1000.0 +. 0.0) }
+fn show(v: Vec3) / {IO} -> Unit { match v { Vec3(x, y, z) -> io.println(r3(x) <> " " <> r3(y) <> " " <> r3(z)) } }
+fn off(m: Mat4, n: Mat4) -> Float { match m { Mat4(a, b, c, d) -> match n { Mat4(p, q, r, s) -> geometry.distance(a, p) +. geometry.distance(b, q) +. geometry.distance(c, r) +. geometry.distance(d, s) } } }
+pub fn main() {
+  let x = Vec3(1.0, 0.0, 0.0)
+  let y = Vec3(0.0, 1.0, 0.0)
+  let z = Vec3(0.0, 0.0, 1.0)
+  let right = math.acos(0.0)
+  show(geometry.cross(x, y))
+  io.println(float.to_string(geometry.length(Vec2(3.0, 4.0))) <> " " <> float.to_string(geometry.dot(Vec4(1.0, 2.0, 3.0, 4.0), Vec4(5.0, 6.0, 7.0, 8.0))) <> " " <> r3(geometry.angle(x, geometry.add(x, y))))
+  // A quarter turn around z takes x to y; then around x takes that to z.
+  let a = geometry.turn(z, right)
+  let b = geometry.turn(x, right)
+  show(geometry.turned(a, x))
+  show(geometry.turned(geometry.turns(b, a), x))
+  show(geometry.move_direction(geometry.mul(geometry.rotation(b), geometry.rotation(a)), x))
+  show(geometry.turned(geometry.turn_back(a), geometry.turned(a, Vec3(1.0, 2.0, 3.0))))
+  // Half of a quarter turn.
+  show(geometry.turned(geometry.slerp(geometry.no_turn(), a, 0.5), x))
+  // Made larger, then turned, then moved.
+  let m = geometry.mul(geometry.translation(Vec3(10.0, 20.0, 30.0)), geometry.mul(geometry.rotation(a), geometry.scaling(Vec3(2.0, 3.0, 4.0))))
+  show(geometry.move_point(m, Vec3(1.0, 1.0, 1.0)))
+  show(geometry.move_direction(m, Vec3(1.0, 1.0, 1.0)))
+  show(geometry.move_point(geometry.inverse(m), geometry.move_point(m, Vec3(5.0, 6.0, 7.0))))
+  io.println(r3(geometry.det(m)) <> " " <> r3(off(geometry.mul(m, geometry.inverse(m)), geometry.identity())) <> " " <> r3(geometry.det(geometry.transpose(m))))
+  // What it looks at is ahead, 5 away.
+  let eye = Vec3(3.0, 0.0, 4.0)
+  let view = geometry.look_at(eye, Vec3(0.0, 0.0, 0.0), y)
+  show(geometry.move_point(view, Vec3(0.0, 0.0, 0.0)))
+  show(geometry.move_point(view, eye))
+  // The near and far ends, and the top of what is seen at 90 degrees.
+  let lens = geometry.perspective(right, 2.0, 1.0, 101.0)
+  show(geometry.move_point(lens, Vec3(0.0, 0.0, 0.0 -. 1.0)))
+  show(geometry.move_point(lens, Vec3(0.0, 0.0, 0.0 -. 101.0)))
+  show(geometry.move_point(lens, Vec3(20.0, 10.0, 0.0 -. 10.0)))
+  show(geometry.move_point(geometry.orthographic(8.0, 6.0, 1.0, 11.0), Vec3(4.0, 0.0 -. 3.0, 0.0 -. 11.0)))
+  show(geometry.reflect(Vec3(1.0, 0.0 -. 1.0, 0.0), y))
+  show(geometry.lerp(x, z, 0.25))
+}

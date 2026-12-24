@@ -1,0 +1,171 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/geometry: points, directions, turns and transformations in 2, 3 and 4
+// dimensions (spec 2026-12-24-elya-matrices).
+//
+// Columns are what a `Mat4` turns: `apply(m, v)` is m * v, and `mul(a, b)`
+// does `b` first, then `a`. Angles are in radians, counter-clockwise when the
+// axis points at you. Views look along -z, and what is seen lands between -1
+// and 1 in x and y, near to far from 0 to 1 in z.
+
+import elya/math
+
+type Vec2 { Vec2(Float, Float) }
+type Vec3 { Vec3(Float, Float, Float) }
+type Vec4 { Vec4(Float, Float, Float, Float) }
+// By rows.
+type Mat4 { Mat4(Vec4, Vec4, Vec4, Vec4) }
+// A turn: x, y, z along the axis and w.
+type Quat { Quat(Float, Float, Float, Float) }
+
+// What the vectors of every size can do.
+pub class Vec(v) {
+  fn add(a: v, b: v) -> v
+  fn scale(k: Float, a: v) -> v
+  fn dot(a: v, b: v) -> Float
+}
+instance Vec(Vec2) {
+  fn add(a, b) { match a { Vec2(x, y) -> match b { Vec2(p, q) -> Vec2(x +. p, y +. q) } } }
+  fn scale(k, a) { match a { Vec2(x, y) -> Vec2(k *. x, k *. y) } }
+  fn dot(a, b) { match a { Vec2(x, y) -> match b { Vec2(p, q) -> x *. p +. y *. q } } }
+}
+instance Vec(Vec3) {
+  fn add(a, b) { match a { Vec3(x, y, z) -> match b { Vec3(p, q, r) -> Vec3(x +. p, y +. q, z +. r) } } }
+  fn scale(k, a) { match a { Vec3(x, y, z) -> Vec3(k *. x, k *. y, k *. z) } }
+  fn dot(a, b) { match a { Vec3(x, y, z) -> match b { Vec3(p, q, r) -> x *. p +. y *. q +. z *. r } } }
+}
+instance Vec(Vec4) {
+  fn add(a, b) { match a { Vec4(x, y, z, w) -> match b { Vec4(p, q, r, s) -> Vec4(x +. p, y +. q, z +. r, w +. s) } } }
+  fn scale(k, a) { match a { Vec4(x, y, z, w) -> Vec4(k *. x, k *. y, k *. z, k *. w) } }
+  fn dot(a, b) { match a { Vec4(x, y, z, w) -> match b { Vec4(p, q, r, s) -> x *. p +. y *. q +. z *. r +. w *. s } } }
+}
+
+pub fn neg(a: v) -> v where Vec(v) { scale(0.0 -. 1.0, a) }
+pub fn sub(a: v, b: v) -> v where Vec(v) { add(a, neg(b)) }
+pub fn length(a: v) -> Float where Vec(v) { float.sqrt(dot(a, a)) }
+pub fn distance(a: v, b: v) -> Float where Vec(v) { length(sub(a, b)) }
+// The same direction, of length 1; a vector of zeros stays as it is.
+pub fn normalize(a: v) -> v where Vec(v) { let n = length(a)  if n == 0.0 { a } else { scale(1.0 /. n, a) } }
+// a at t = 0, b at t = 1, and between.
+pub fn lerp(a: v, b: v, t: Float) -> v where Vec(v) { add(scale(1.0 -. t, a), scale(t, b)) }
+// `a` thrown back by a surface whose normal is `n`, of length 1.
+pub fn reflect(a: v, n: v) -> v where Vec(v) { sub(a, scale(2.0 *. dot(a, n), n)) }
+// At right angles to both.
+pub fn cross(a: Vec3, b: Vec3) -> Vec3 {
+  match a { Vec3(x, y, z) -> match b { Vec3(p, q, r) -> Vec3(y *. r -. z *. q, z *. p -. x *. r, x *. q -. y *. p) } }
+}
+// The angle between them, from 0 to pi.
+pub fn angle(a: Vec3, b: Vec3) -> Float { math.atan2(length(cross(a, b)), dot(a, b)) }
+
+// ---- 4 by 4 ----
+
+pub fn identity() -> Mat4 { Mat4(Vec4(1.0, 0.0, 0.0, 0.0), Vec4(0.0, 1.0, 0.0, 0.0), Vec4(0.0, 0.0, 1.0, 0.0), Vec4(0.0, 0.0, 0.0, 1.0)) }
+pub fn apply(m: Mat4, v: Vec4) -> Vec4 { match m { Mat4(a, b, c, d) -> Vec4(dot(a, v), dot(b, v), dot(c, v), dot(d, v)) } }
+fn row_times(a: Vec4, m: Mat4) -> Vec4 {
+  match a { Vec4(x, y, z, w) -> match m { Mat4(p, q, r, s) -> add(add(add(scale(x, p), scale(y, q)), scale(z, r)), scale(w, s)) } }
+}
+pub fn mul(m: Mat4, n: Mat4) -> Mat4 { match m { Mat4(a, b, c, d) -> Mat4(row_times(a, n), row_times(b, n), row_times(c, n), row_times(d, n)) } }
+pub fn transpose(m: Mat4) -> Mat4 {
+  match m { Mat4(Vec4(a, b, c, d), Vec4(e, f, g, h), Vec4(i, j, k, l), Vec4(n, o, p, q)) ->
+    Mat4(Vec4(a, e, i, n), Vec4(b, f, j, o), Vec4(c, g, k, p), Vec4(d, h, l, q)) }
+}
+// A place moved, and brought back from perspective by dividing by w.
+pub fn move_point(m: Mat4, v: Vec3) -> Vec3 {
+  match v { Vec3(x, y, z) -> match apply(m, Vec4(x, y, z, 1.0)) { Vec4(p, q, r, w) -> if w == 1.0 { Vec3(p, q, r) } else { Vec3(p /. w, q /. w, r /. w) } } }
+}
+// A direction turned: moving does nothing to it.
+pub fn move_direction(m: Mat4, v: Vec3) -> Vec3 { match v { Vec3(x, y, z) -> match apply(m, Vec4(x, y, z, 0.0)) { Vec4(p, q, r, _) -> Vec3(p, q, r) } } }
+
+type Halves { Halves(Float, Float, Float, Float, Float, Float) }
+// The six 2 by 2 determinants of two rows.
+fn halves(a: Vec4, b: Vec4) -> Halves {
+  match a { Vec4(x, y, z, w) -> match b { Vec4(p, q, r, s) ->
+    Halves(x *. q -. y *. p, x *. r -. z *. p, x *. s -. w *. p, y *. r -. z *. q, y *. s -. w *. q, z *. s -. w *. r)
+  } }
+}
+fn det_of(s: Halves, c: Halves) -> Float {
+  match s { Halves(s0, s1, s2, s3, s4, s5) -> match c { Halves(c0, c1, c2, c3, c4, c5) ->
+    s0 *. c5 -. s1 *. c4 +. s2 *. c3 +. s3 *. c2 -. s4 *. c1 +. s5 *. c0
+  } }
+}
+pub fn det(m: Mat4) -> Float { match m { Mat4(a, b, c, d) -> det_of(halves(a, b), halves(c, d)) } }
+// What undoes `m`. A matrix with determinant 0 has none, and gives infinities.
+pub fn inverse(m: Mat4) -> Mat4 {
+  match m { Mat4(r0, r1, r2, r3) -> {
+    let s = halves(r0, r1)
+    let c = halves(r2, r3)
+    let k = 1.0 /. det_of(s, c)
+    match s { Halves(s0, s1, s2, s3, s4, s5) -> match c { Halves(c0, c1, c2, c3, c4, c5) ->
+      match r0 { Vec4(a00, a01, a02, a03) -> match r1 { Vec4(a10, a11, a12, a13) -> match r2 { Vec4(a20, a21, a22, a23) -> match r3 { Vec4(a30, a31, a32, a33) ->
+        Mat4(
+          scale(k, Vec4(a11 *. c5 -. a12 *. c4 +. a13 *. c3, a02 *. c4 -. a01 *. c5 -. a03 *. c3, a31 *. s5 -. a32 *. s4 +. a33 *. s3, a22 *. s4 -. a21 *. s5 -. a23 *. s3)),
+          scale(k, Vec4(a12 *. c2 -. a10 *. c5 -. a13 *. c1, a00 *. c5 -. a02 *. c2 +. a03 *. c1, a32 *. s2 -. a30 *. s5 -. a33 *. s1, a20 *. s5 -. a22 *. s2 +. a23 *. s1)),
+          scale(k, Vec4(a10 *. c4 -. a11 *. c2 +. a13 *. c0, a01 *. c2 -. a00 *. c4 -. a03 *. c0, a30 *. s4 -. a31 *. s2 +. a33 *. s0, a21 *. s2 -. a20 *. s4 -. a23 *. s0)),
+          scale(k, Vec4(a11 *. c1 -. a10 *. c3 -. a12 *. c0, a00 *. c3 -. a01 *. c1 +. a02 *. c0, a31 *. s1 -. a30 *. s3 -. a32 *. s0, a20 *. s3 -. a21 *. s1 +. a22 *. s0)))
+      } } } }
+    } }
+  } }
+}
+
+// ---- Transformations ----
+
+pub fn translation(v: Vec3) -> Mat4 {
+  match v { Vec3(x, y, z) -> Mat4(Vec4(1.0, 0.0, 0.0, x), Vec4(0.0, 1.0, 0.0, y), Vec4(0.0, 0.0, 1.0, z), Vec4(0.0, 0.0, 0.0, 1.0)) }
+}
+pub fn scaling(v: Vec3) -> Mat4 {
+  match v { Vec3(x, y, z) -> Mat4(Vec4(x, 0.0, 0.0, 0.0), Vec4(0.0, y, 0.0, 0.0), Vec4(0.0, 0.0, z, 0.0), Vec4(0.0, 0.0, 0.0, 1.0)) }
+}
+// A turn of `a` around `axis`, of any length but 0.
+pub fn turn(axis: Vec3, a: Float) -> Quat {
+  match normalize(axis) { Vec3(x, y, z) -> { let s = math.sin(a /. 2.0)  Quat(x *. s, y *. s, z *. s, math.cos(a /. 2.0)) } }
+}
+pub fn no_turn() -> Quat { Quat(0.0, 0.0, 0.0, 1.0) }
+// `b` first, then `a`.
+pub fn turns(a: Quat, b: Quat) -> Quat {
+  match a { Quat(x, y, z, w) -> match b { Quat(p, q, r, s) ->
+    Quat(w *. p +. x *. s +. y *. r -. z *. q, w *. q -. x *. r +. y *. s +. z *. p, w *. r +. x *. q -. y *. p +. z *. s, w *. s -. x *. p -. y *. q -. z *. r)
+  } }
+}
+pub fn turn_back(a: Quat) -> Quat { match a { Quat(x, y, z, w) -> Quat(0.0 -. x, 0.0 -. y, 0.0 -. z, w) } }
+pub fn turned(q: Quat, v: Vec3) -> Vec3 {
+  match q { Quat(x, y, z, w) -> { let u = Vec3(x, y, z)  let t = scale(2.0, cross(u, v))  add(v, add(scale(w, t), cross(u, t))) } }
+}
+pub fn rotation(q: Quat) -> Mat4 {
+  match q { Quat(x, y, z, w) -> Mat4(
+    Vec4(1.0 -. 2.0 *. (y *. y +. z *. z), 2.0 *. (x *. y -. z *. w), 2.0 *. (x *. z +. y *. w), 0.0),
+    Vec4(2.0 *. (x *. y +. z *. w), 1.0 -. 2.0 *. (x *. x +. z *. z), 2.0 *. (y *. z -. x *. w), 0.0),
+    Vec4(2.0 *. (x *. z -. y *. w), 2.0 *. (y *. z +. x *. w), 1.0 -. 2.0 *. (x *. x +. y *. y), 0.0),
+    Vec4(0.0, 0.0, 0.0, 1.0)) }
+}
+// From one turn to another at an even speed, the short way round.
+pub fn slerp(a: Quat, b: Quat, t: Float) -> Quat {
+  match a { Quat(x, y, z, w) -> match b { Quat(p, q, r, s) -> {
+    let c = x *. p +. y *. q +. z *. r +. w *. s
+    let near = math.fmin(1.0, math.fabs(c))
+    let g = math.acos(near)
+    let m = if near >. 0.9995 { 1.0 -. t } else { math.sin((1.0 -. t) *. g) /. math.sin(g) }
+    let n = (if near >. 0.9995 { t } else { math.sin(t *. g) /. math.sin(g) }) *. (if c <. 0.0 { 0.0 -. 1.0 } else { 1.0 })
+    match normalize(add(scale(m, Vec4(x, y, z, w)), scale(n, Vec4(p, q, r, s)))) { Vec4(i, j, k, l) -> Quat(i, j, k, l) }
+  } } }
+}
+
+// ---- What a camera sees ----
+
+// From `eye` toward `at`, with `up` upward.
+pub fn look_at(eye: Vec3, at: Vec3, up: Vec3) -> Mat4 {
+  let back = normalize(sub(eye, at))
+  let right = normalize(cross(up, back))
+  let above = cross(back, right)
+  Mat4(view_row(right, eye), view_row(above, eye), view_row(back, eye), Vec4(0.0, 0.0, 0.0, 1.0))
+}
+fn view_row(a: Vec3, eye: Vec3) -> Vec4 { match a { Vec3(x, y, z) -> Vec4(x, y, z, 0.0 -. dot(a, eye)) } }
+// Far things smaller. `fov` is the angle from bottom to top, `aspect` the
+// width over the height.
+pub fn perspective(fov: Float, aspect: Float, near: Float, far: Float) -> Mat4 {
+  let f = 1.0 /. math.tan(fov /. 2.0)
+  Mat4(Vec4(f /. aspect, 0.0, 0.0, 0.0), Vec4(0.0, f, 0.0, 0.0), Vec4(0.0, 0.0, far /. (near -. far), near *. far /. (near -. far)), Vec4(0.0, 0.0, 0.0 -. 1.0, 0.0))
+}
+// All things as large as they are, in a box this wide and high.
+pub fn orthographic(width: Float, height: Float, near: Float, far: Float) -> Mat4 {
+  Mat4(Vec4(2.0 /. width, 0.0, 0.0, 0.0), Vec4(0.0, 2.0 /. height, 0.0, 0.0), Vec4(0.0, 0.0, 1.0 /. (near -. far), near /. (near -. far)), Vec4(0.0, 0.0, 0.0, 1.0))
+}
