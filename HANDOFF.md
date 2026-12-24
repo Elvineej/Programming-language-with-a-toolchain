@@ -57,6 +57,9 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   the program's IR as text and compiles through LLVM's C interface, loaded when it runs. It reads
   the shapes `emit.elya` writes (`define tailcc`, helpers `define internal` without `tailcc`, private
   constants): a new kind of line there needs `jx_read`. `ELYA_JIT_OFTEN=2`, `ELYA_JIT_STATS=1`.
+- **Ownership** (spec 2026-12-24-elya-ownership): `selfhost/own.elya`, after `returns.elya`; an object
+  nothing else holds is used again (`$own.C`, `elya_own`). A pass after it must not keep a value longer
+  than Core says, nor may a new builtin keep an argument and be treated as only reading it.
 - **Kernels** (spec 2026-12-24-elya-kernels): `array.build`, `gpu.build`, and loops found to be the same,
   in `selfhost/kernel.elya` (IR for the cores, OpenCL C for a card) and `runtime/kernel.c`. A new
   scalar builtin may be added to `built_in` there in both languages. `ELYA_KERNELS=0` is the plain loop.

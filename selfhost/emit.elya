@@ -21,6 +21,7 @@ import any / {IO}
 import resolve / {IO}
 import names / {IO}
 import kernel / {IO}
+import own / {IO}
 import vecregs / {IO}
 import returns / {IO}
 import sized / {IO}
@@ -873,6 +874,11 @@ fn builtin(cx: ECx, env: List(EBind), pend: List(Val), n: String, args: List(CEx
   if n == "$size.look" { match assign(em, "icmp slt i64 " <> a <> ", 0", LI1) { Gotv(Val(bad, _), em2) -> Gotv(Val(a, LI64), trap_with(em2, bad, "elya_size_below(i64 " <> a <> ")")) } } else {
   if n == "$kernel.grow" { rooted(em, rs, "call ptr @elya_array_grow(ptr " <> a <> ", i64 " <> b <> ", i64 " <> int.to_string(packed_w(elem_of(t))) <> ")", LPtr) } else {
   if n == "$kernel.total" { assign(em, "load i64, ptr @elya_kernel_env", LI64) } else {
+  // A constructor in the object of one no longer held (spec
+  // 2026-12-24-elya-ownership O5).
+  if string.length(n) > 5 && string.slice(n, 0, 5) == "$own." { match vs { Cons(cell, fields) -> match cx_ctor(cx, string.slice(n, 5, string.length(n)), t) {
+    CInfo(_, _, tag, _) -> match rooted(em, rs, "call ptr @elya_own(ptr " <> vtext(cell) <> ", i64 " <> int.to_string(1 + len_vals(fields, 0)) <> ")", LPtr) {
+      Gotv(Val(obj, _), em2) -> Gotv(Val(obj, LPtr), store_fields(line(em2, "store i64 " <> int.to_string(tag) <> ", ptr " <> obj), obj, fields, 1)) } }  _ -> unknown(em, n) } } else {
   if n == "$kernel.room" { rooted(em, rs, "call ptr @elya_array_room(i64 " <> array_tag(cx, t) <> ", i64 " <> a <> ", i64 " <> int.to_string(packed_w(elem_of(t))) <> ")", LPtr) } else {
   if string.length(n) > 12 && string.slice(n, 0, 12) == "$kernel.run." { kernel_run(em, n, vs) } else {
   if n == "$ret.put" { match vs { Cons(k, fields) -> Gotv(k, store_fields(em, "@elya_ret", fields, 0))  Nil -> unknown(em, n) } } else {
@@ -898,7 +904,7 @@ fn builtin(cx: ECx, env: List(EBind), pend: List(Val), n: String, args: List(CEx
   if n == "int.xor" { assign(em, "xor i64 " <> a <> ", " <> b, LI64) } else {
   if n == "int.shl" { shift(em, "shl", "shl", a, b) } else {
   if n == "int.shr" { shift(em, "shr", "ashr", a, b) } else {
-  if n == "int.ushr" { shift(em, "ushr", "lshr", a, b) } else { unknown(em, n) } } } } } } } } } } } } } } } } } } } } } } } } } } } } } }
+  if n == "int.ushr" { shift(em, "ushr", "lshr", a, b) } else { unknown(em, n) } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } }
 }
 // `float16.*` and `bfloat16.*` (spec 2026-12-12-elya-small-floats): a word
 // holding the 16 bits; the runtime converts to and from a double in
@@ -1902,7 +1908,7 @@ fn in_fn(head: String, ok: String, stop: String) -> String {
 }
 fn prelude() -> String {
   "; The back end in Elya, stage B6.\n" <> in_line() <>
-  "declare ptr @elya_alloc(i64)\n" <>
+  "declare ptr @elya_alloc(i64)\ndeclare ptr @elya_own(ptr, i64)\n" <>
   "declare i64 @elya_eq(ptr, ptr, i64, i64)\n" <>
   "declare void @elya_match_fail()\n" <>
   "declare ptr @elya_array_new(i64)\ndeclare ptr @elya_array_room(i64, i64, i64)\ndeclare ptr @elya_array_grow(ptr, i64, i64)\ndeclare i64 @elya_kernel_run(i64, ptr, i64, i64, i64, ptr, ptr, ptr)\ndeclare i64 @elya_kernel_sum(i64, i64, i64, i64, ptr, ptr, ptr)\ndeclare void @elya_kernel_stop()\n" <>
@@ -3050,8 +3056,9 @@ fn roomy(n: Int, room: Bool) -> Int { if !room || n == 0 { n } else { up_to(n, p
 fn up_to(n: Int, g: Int) -> Int { (n + g - 1) / g * g }
 fn pow_over(n: Int, g: Int) -> Int { if g >= n { g } else { pow_over(n, g * 2) } }
 fn roomy_effs(e: EffCx, room: Bool) -> EffCx { match e { EffCx(ns, ops, a, b) -> EffCx(ns, ops, roomy(a, room), roomy(b, room)) } }
-pub fn emit_module(m1: CModule, ktext: String, static: Bool, room: Bool) -> String {
-  match returns.run(m1, match m1 { CModule(_, _, fs) -> cps_names(fs, Nil) }) {
+fn owned_up(m: CModule, quick: Bool) -> CModule { if quick { m } else { match m { CModule(ts, gs, fs) -> own.run(m, cps_names(fs, Nil)) } } }
+pub fn emit_module(m1: CModule, ktext: String, static: Bool, room: Bool, quick: Bool) -> String {
+  match owned_up(returns.run(m1, match m1 { CModule(_, _, fs) -> cps_names(fs, Nil) }), quick) {
     CModule(ts, gs, fs0) -> {
       let fs = multi_marks_fns(anf_fns(mark_fns(ops_fns(fs0, False, Nil), fs0)))
       let ground_cs = infos(ts, 0, Nil)
@@ -3255,14 +3262,14 @@ fn inline_module(m: CModule) -> CModule {
 }
 
 // `recs`: the types the checker found.
-pub fn compile(m: Module, recs: List(Rec), static: Bool, threads: Bool, room: Bool) -> EBuilt {
+pub fn compile(m: Module, recs: List(Rec), static: Bool, threads: Bool, room: Bool, quick: Bool) -> EBuilt {
   match core.lower_typed(m, recs) {
     Refused(w) -> NotBuilt(w)
     Ok(cm) -> match prepared(core.effects(m), sized.sizes(m), cm) {
       ZSpecRefused(w) -> NotBuilt(w)
       ZSpec(pm) -> match check_module(pm) {
         Outside(w) -> NotBuilt(w)
-        InStage -> match kernel.run(inline_module(pm), threads) { NoKernels(w) -> NotBuilt(w)  Kernels(km, text) -> BuiltIr(emit_module(km, text, static, room)) }
+        InStage -> match kernel.run(inline_module(pm), threads) { NoKernels(w) -> NotBuilt(w)  Kernels(km, text) -> BuiltIr(emit_module(km, text, static, room, quick)) }
       }
     }
   }
@@ -3278,7 +3285,7 @@ pub fn main() / {IO} {
           ZSpecRefused(w) -> io.println("unsupported " <> w)
           ZSpec(pm) -> match check_module(pm) {
             Outside(w) -> io.println("unsupported " <> w)
-            InStage -> match kernel.run(inline_module(pm), True) { NoKernels(w) -> io.println("unsupported " <> w)  Kernels(km, text) -> io.println(emit_module(km, text, True, False)) }
+            InStage -> match kernel.run(inline_module(pm), True) { NoKernels(w) -> io.println("unsupported " <> w)  Kernels(km, text) -> io.println(emit_module(km, text, True, False, False)) }
           }
         }
       }

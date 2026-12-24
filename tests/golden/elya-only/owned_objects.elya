@@ -1,0 +1,40 @@
+// Objects used again for the next constructor when nothing else holds them
+// (spec 2026-12-24-elya-ownership), and the ways something else may.
+type List(a) { Nil, Cons(a, List(a)) }
+type Tree { Leaf, Node(Tree, Int, Tree), Tip(List(Int), Tree) }
+effect multi Pick { fn pick(n: Int) -> Int }
+fn upto(n: Int, acc: List(Int)) -> List(Int) { if n == 0 { acc } else { upto(n - 1, Cons(n, acc)) } }
+fn add(k: Int, xs: List(Int)) -> List(Int) { match xs { Nil -> Nil  Cons(x, r) -> Cons(x + k, add(k, r)) } }
+fn map(f: fn(a) -> b, xs: List(a)) -> List(b) { match xs { Nil -> Nil  Cons(x, r) -> Cons(f(x), map(f, r)) } }
+fn rev(xs: List(a), acc: List(a)) -> List(a) { match xs { Nil -> acc  Cons(x, r) -> rev(r, Cons(x, acc)) } }
+fn show(xs: List(Int)) -> String { match xs { Nil -> "."  Cons(x, r) -> int.to_string(x) <> " " <> show(r) } }
+fn put(t: Tree, k: Int) -> Tree { match t { Leaf -> Node(Leaf, k, Leaf)  Node(l, m, r) -> if k < m { Node(put(l, k), m, r) } else { Node(l, m, put(r, k)) }  Tip(xs, r) -> Tip(add(k, xs), r) } }
+fn grow(n: Int, x: Int, t: Tree) -> Tree { if n == 0 { t } else { grow(n - 1, (x * 75 + 74) % 65537, put(t, x)) } }
+fn flat(t: Tree, acc: List(Int)) -> List(Int) { match t { Leaf -> acc  Node(l, x, r) -> flat(l, Cons(x, flat(r, acc)))  Tip(xs, r) -> flat(r, rev(xs, acc)) } }
+fn sum(xs: List(Int), t: Int) -> Int { match xs { Nil -> t  Cons(x, r) -> sum(r, (t * 31 + x) % 1000003) } }
+// Used again after: as itself, under another name, a part kept, inside a value,
+// in a function's body, by an argument written before.
+fn again(n: Int) -> String { let a = upto(n, Nil)  let b = add(10, a)  show(a) <> show(b) }
+fn renamed(n: Int) -> String { let a = upto(n, Nil)  let b = a  let c = add(10, a)  show(b) <> show(c) }
+fn part(n: Int) -> String { let a = upto(n, Nil)  let r = match a { Nil -> Nil  Cons(_, r) -> r }  let c = add(10, a)  show(r) <> show(c) }
+fn inside(n: Int) -> String { let a = upto(n, Nil)  let t = Tip(a, Leaf)  let c = add(10, a)  show(flat(t, Nil)) <> show(c) }
+fn taken(n: Int) -> String { let a = upto(n, Nil)  let f = fn(k: Int) { show(a) <> int.to_string(k) }  let c = add(10, a)  f(1) <> show(c) <> f(2) }
+fn before(n: Int) -> String { let a = upto(n, Nil)  two(a, add(10, a)) <> (if a == add(0, a) { "same" } else { "not" }) }
+fn two(a: List(Int), b: List(Int)) -> String { show(a) <> show(b) }
+fn twice(n: Int) -> List(List(Int)) { let a = upto(n, Nil)  Cons(a, Cons(a, Nil)) }
+fn each(xs: List(List(Int))) -> String { match xs { Nil -> ""  Cons(x, r) -> show(add(1, x)) <> each(r) } }
+// Resumed twice: what is made before is used by both.
+fn picked(n: Int) / {Pick} -> String { let a = upto(n, Nil)  let k = pick(2)  show(add(k, a)) }
+pub fn main() {
+  io.println(again(3))
+  io.println(renamed(3))
+  io.println(part(3))
+  io.println(inside(3))
+  io.println(taken(3))
+  io.println(before(3))
+  io.println(each(twice(3)))
+  io.println(handle { picked(3) } with multi { Pick.pick(n) -> resume(100) <> resume(200) })
+  io.println(int.to_string(sum(rev(map(fn(x) { x * 2 }, add(3, upto(100000, Nil))), Nil), 0)))
+  io.println(int.to_string(sum(flat(grow(20000, 1, Tip(upto(5, Nil), Leaf)), Nil), 0)))
+  io.println(int.to_string(sum(flat(grow(20000, 1, Leaf), Nil), 0)))
+}

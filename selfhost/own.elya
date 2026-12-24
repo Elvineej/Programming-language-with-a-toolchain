@@ -1,0 +1,405 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// Ownership, found (spec 2026-12-24-elya-ownership): a value of a declared
+// type that nothing else holds, taken apart where it is last used, leaves its
+// object for the next constructor of the same kind (`$own.C(object, ..)`).
+//
+// A value is *owned* when no object of its own type in it (itself, and those
+// reached through fields of that same type) is held by anything else. A
+// constructor of owned parts is owned; so is what a function returns when
+// that follows from what it is given. A function called with owned arguments
+// gets a copy that knows it (`f$o01`), as long as that gains something.
+//
+// Only functions that perform nothing and handle nothing: the rest of a
+// program may be resumed twice, and would find its objects used.
+import parse / {IO}
+import check / {IO}
+import core / {IO}
+import names / {IO}
+
+// The types; the functions; those left alone; which parameters are only
+// looked at (`lent`); whose result is not owned; the functions small
+// enough to be copied.
+type OwC { OwC(List(CType), List(CGeneric), Names2(CFn), Names2(Bool), Names2(List(Bool)), Names2(Bool), Names2(Bool)) }
+// The owned names, and the objects free to use: the name, the constructor.
+type OwE { OwE(List(String), List(OwT)) }
+type OwT { OwT(String, String, Ty) }
+// The copies wanted (last first), and a counter for names.
+type OwS { OwS(List(OwJ), Names2(Bool), Int) }
+type OwJ { OwJ(String, String) }
+type OwR { OwR(CExpr, Bool, OwE, OwS) }
+type OwRs { OwRs(List(CExpr), List(Bool), OwE, OwS) }
+type OwAs { OwAs(List(CArm), Bool, OwE, OwS) }
+
+fn ow_rev(xs: List(a), acc: List(a)) -> List(a) { match xs { Nil -> acc  Cons(x, r) -> ow_rev(r, Cons(x, acc)) } }
+fn ow_has(xs: List(String), n: String) -> Bool { match xs { Nil -> False  Cons(x, r) -> x == n || ow_has(r, n) } }
+fn ow_ty(e: CExpr) -> Ty { match e { CExpr(_, _, t, _) -> t } }
+fn without_name(xs: List(String), n: String) -> List(String) { match xs { Nil -> Nil  Cons(x, r) -> if x == n { without_name(r, n) } else { Cons(x, without_name(r, n)) } } }
+fn without_tok(xs: List(OwT), n: String) -> List(OwT) { match xs { Nil -> Nil  Cons(OwT(x, c, t), r) -> if x == n { without_tok(r, n) } else { Cons(OwT(x, c, t), without_tok(r, n)) } } }
+// A name bound again is another value.
+fn forget(e: OwE, n: String) -> OwE { match e { OwE(os, ts) -> OwE(without_name(os, n), without_tok(ts, n)) } }
+fn forget_all(e: OwE, ns: List(String)) -> OwE { match ns { Nil -> e  Cons(n, r) -> forget_all(forget(e, n), r) } }
+fn owns(e: OwE, n: String) -> Bool { match e { OwE(os, _) -> ow_has(os, n) } }
+fn owned_too(e: OwE, n: String) -> OwE { match e { OwE(os, ts) -> OwE(Cons(n, os), ts) } }
+fn dropped(e: OwE, n: String) -> OwE { match e { OwE(os, ts) -> OwE(without_name(os, n), ts) } }
+fn dropped_all(e: OwE, ns: List(String)) -> OwE { match ns { Nil -> e  Cons(n, r) -> dropped_all(dropped(e, n), r) } }
+// What two ways leave: owned, or free, after both.
+fn after_both(a: OwE, b: OwE) -> OwE { match a { OwE(os, ts) -> match b { OwE(os2, ts2) -> OwE(in_both(os, os2), toks_both(ts, ts2)) } } }
+fn in_both(xs: List(String), ys: List(String)) -> List(String) { match xs { Nil -> Nil  Cons(x, r) -> if ow_has(ys, x) { Cons(x, in_both(r, ys)) } else { in_both(r, ys) } } }
+fn toks_both(xs: List(OwT), ys: List(OwT)) -> List(OwT) { match xs { Nil -> Nil  Cons(OwT(x, c, t), r) -> if has_tok(ys, x) { Cons(OwT(x, c, t), toks_both(r, ys)) } else { toks_both(r, ys) } } }
+fn has_tok(xs: List(OwT), n: String) -> Bool { match xs { Nil -> False  Cons(OwT(x, _, _), r) -> x == n || has_tok(r, n) } }
+
+fn ow_params(ps: List(CParam), acc: List(String)) -> List(String) { match ps { Nil -> acc  Cons(CParam(n, _), r) -> ow_params(r, Cons(n, acc)) } }
+fn ow_pat(p: CPat, acc: List(String)) -> List(String) { match p { QVar(n) -> Cons(n, acc)  QCtor(_, ps) -> ow_pats(ps, acc)  QGadt(_, _, q) -> ow_pat(q, acc)  _ -> acc } }
+fn ow_pats(ps: List(CPat), acc: List(String)) -> List(String) { match ps { Nil -> acc  Cons(p, r) -> ow_pats(r, ow_pat(p, acc)) } }
+
+// ---- Types: the fields of a constructor that are of its own type ---------------------------
+
+fn fields_of(c: OwC, t: Ty, k: String) -> List(Ty) {
+  match c { OwC(ts, gs, _, _, _, _, _) -> match t { TCon(n, args) -> match ground_at(ts, n, k) { Yes(fs) -> fs  No -> generic_at(gs, n, args, k) }  _ -> Nil } }
+}
+fn ground_at(ts: List(CType), n: String, k: String) -> Maybe(List(Ty)) { match ts { Nil -> No  Cons(CType(m, cs), r) -> if m == n { ctor_in(cs, k) } else { ground_at(r, n, k) } } }
+fn ctor_in(cs: List(CCtor), k: String) -> Maybe(List(Ty)) { match cs { Nil -> No  Cons(CCtor(m, fs), r) -> if m == k { Yes(fs) } else { ctor_in(r, k) } } }
+fn generic_at(gs: List(CGeneric), n: String, args: List(Ty), k: String) -> List(Ty) {
+  match gs { Nil -> Nil  Cons(CGeneric(m, _, cs), r) -> if m != n { generic_at(r, n, args, k) } else { match ctor_in(cs, k) { No -> Nil  Yes(fs) -> match core.ctor_at(args, fs) { CNever -> Nil  CFields(gs2) -> gs2 } } } }
+}
+fn is_data(t: Ty) -> Bool { match t { TCon(n, _) -> n != "Array" && n != "Vector" && n != "Buffer"  _ -> False } }
+// The names a pattern gives to parts of type `t`, of a value of type `t`.
+fn own_parts(c: OwC, t: Ty, p: CPat, acc: List(String)) -> List(String) {
+  match p {
+    QVar(n) -> Cons(n, acc)
+    QCtor(k, ps) -> own_fields(c, t, ps, fields_of(c, t, k), acc)
+    QGadt(_, _, q) -> own_parts(c, t, q, acc)
+    _ -> acc
+  }
+}
+fn own_fields(c: OwC, t: Ty, ps: List(CPat), fs: List(Ty), acc: List(String)) -> List(String) {
+  match ps { Nil -> acc  Cons(p, r) -> match fs { Nil -> acc  Cons(f, more) -> own_fields(c, t, r, more, if f == t { own_parts(c, t, p, acc) } else { acc }) } }
+}
+
+// ---- What a term names ------------------------------------------------------------------------
+
+fn fv(e: CExpr, b: List(String), acc: List(String)) -> List(String) {
+  match e { CExpr(_, _, _, k) -> match k {
+    KVar(n) -> if ow_has(b, n) || ow_has(acc, n) { acc } else { Cons(n, acc) }
+    KApp(f, xs) -> fvs(xs, b, fv(f, b, acc))
+    KBuiltin(_, xs) -> fvs(xs, b, acc)
+    KCtor(_, xs) -> fvs(xs, b, acc)
+    KPrim(_, xs) -> fvs(xs, b, acc)
+    KPerform(_, _, _, xs) -> fvs(xs, b, acc)
+    KLambda(ps, x) -> fv(x, ow_params(ps, b), acc)
+    KLet(n, v, x) -> fv(x, Cons(n, b), fv(v, b, acc))
+    KIf(c, x, y) -> fv(y, b, fv(x, b, fv(c, b, acc)))
+    KMatch(sc, arms) -> fv_arms(arms, b, fv(sc, b, acc))
+    KResume(v) -> fv(v, b, acc)
+    KHandle(x, _, cs, r) -> fv_clauses(cs, b, fv(x, b, match r { No -> acc  Yes(CRet(n, z)) -> fv(z, Cons(n, b), acc) }))
+    KLit(_) -> acc
+  } }
+}
+fn fvs(xs: List(CExpr), b: List(String), acc: List(String)) -> List(String) { match xs { Nil -> acc  Cons(x, r) -> fvs(r, b, fv(x, b, acc)) } }
+fn fv_arms(xs: List(CArm), b: List(String), acc: List(String)) -> List(String) { match xs { Nil -> acc  Cons(CArm(p, x), r) -> fv_arms(r, b, fv(x, ow_pat(p, b), acc)) } }
+fn fv_clauses(xs: List(CClause), b: List(String), acc: List(String)) -> List(String) { match xs { Nil -> acc  Cons(CClause(_, _, ps, x), r) -> fv_clauses(r, b, fv(x, ow_params(ps, b), acc)) } }
+
+// ---- Parameters only looked at ------------------------------------------------------------------
+
+fn bool_at(xs: List(Bool), i: Int) -> Bool { match xs { Nil -> False  Cons(x, r) -> if i == 0 { x } else { bool_at(r, i - 1) } } }
+// Whether `n`, of a type with parts of its own, is only looked at in `e`: no
+// part of its type is kept, returned or given on.
+fn looked(c: OwC, n: String, t: Ty, e: CExpr) -> Bool {
+  match e { CExpr(_, _, _, k) -> match k {
+    KVar(m) -> m != n
+    KLit(_) -> True
+    KMatch(CExpr(_, _, _, KVar(m)), arms) -> if m == n { looked_parts(c, n, t, arms) } else { looked_arms(c, n, t, arms) }
+    KMatch(sc, arms) -> looked(c, n, t, sc) && looked_arms(c, n, t, arms)
+    KLet(m, v, x) -> looked(c, n, t, v) && (m == n || looked(c, n, t, x))
+    KIf(a, x, y) -> looked(c, n, t, a) && looked(c, n, t, x) && looked(c, n, t, y)
+    KPrim(_, xs) -> looked_or_it(c, n, t, xs)
+    KApp(CExpr(_, _, _, KVar(f)), xs) -> f != n && (match c { OwC(_, _, _, _, ls, _, _) -> match names.get(ls, f) { Yes(lent) -> looked_args(c, n, t, xs, lent, 0)  No -> looked_all(c, n, t, xs) } })
+    KApp(f, xs) -> looked(c, n, t, f) && looked_all(c, n, t, xs)
+    KBuiltin(_, xs) -> looked_all(c, n, t, xs)
+    KCtor(_, xs) -> looked_all(c, n, t, xs)
+    _ -> !ow_has(fv(e, Nil, Nil), n)
+  } }
+}
+fn ow_named(e: CExpr, n: String) -> Bool { match e { CExpr(_, _, _, KVar(m)) -> m == n  _ -> False } }
+fn looked_all(c: OwC, n: String, t: Ty, xs: List(CExpr)) -> Bool { match xs { Nil -> True  Cons(x, r) -> looked(c, n, t, x) && looked_all(c, n, t, r) } }
+fn looked_or_it(c: OwC, n: String, t: Ty, xs: List(CExpr)) -> Bool { match xs { Nil -> True  Cons(x, r) -> (ow_named(x, n) || looked(c, n, t, x)) && looked_or_it(c, n, t, r) } }
+fn looked_args(c: OwC, n: String, t: Ty, xs: List(CExpr), lent: List(Bool), i: Int) -> Bool { match xs { Nil -> True  Cons(x, r) -> (ow_named(x, n) && bool_at(lent, i) || looked(c, n, t, x)) && looked_args(c, n, t, r, lent, i + 1) } }
+fn looked_arms(c: OwC, n: String, t: Ty, xs: List(CArm)) -> Bool { match xs { Nil -> True  Cons(CArm(p, b), r) -> (ow_has(ow_pat(p, Nil), n) || looked(c, n, t, b)) && looked_arms(c, n, t, r) } }
+fn looked_parts(c: OwC, n: String, t: Ty, xs: List(CArm)) -> Bool {
+  match xs { Nil -> True  Cons(CArm(p, b), r) -> (ow_has(ow_pat(p, Nil), n) || looked(c, n, t, b)) && names_looked(c, own_parts(c, t, p, Nil), t, b) && looked_parts(c, n, t, r) }
+}
+fn names_looked(c: OwC, ns: List(String), t: Ty, b: CExpr) -> Bool { match ns { Nil -> True  Cons(n, r) -> looked(c, n, t, b) && names_looked(c, r, t, b) } }
+// Every parameter is, until it is seen not to be.
+type OwL { OwL(Names2(List(Bool)), Bool) }
+fn all_lent(ps: List(CParam)) -> List(Bool) { match ps { Nil -> Nil  Cons(CParam(_, t), r) -> Cons(is_data(t), all_lent(r)) } }
+fn lent_first(fs: List(CFn), skip: Names2(Bool), acc: Names2(List(Bool))) -> Names2(List(Bool)) { match fs { Nil -> acc  Cons(CFn(n, ps, _), r) -> lent_first(r, skip, names.put(acc, n, if names.has(skip, n) { Nil } else { all_lent(ps) })) } }
+fn lent_params(c: OwC, ps: List(CParam), was: List(Bool), b: CExpr) -> List(Bool) {
+  match ps { Nil -> Nil  Cons(CParam(n, t), r) -> match was { Nil -> Nil  Cons(w, more) -> Cons(w && looked(c, n, t, b), lent_params(c, r, more, b)) } }
+}
+fn lent_round(c: OwC, fs: List(CFn), acc: Names2(List(Bool)), new: Bool) -> OwL {
+  match fs { Nil -> OwL(acc, new)  Cons(CFn(n, ps, b), r) -> {
+    let was = match c { OwC(_, _, _, _, ls, _, _) -> match names.get(ls, n) { Yes(l) -> l  No -> Nil } }
+    let now = if any_true(was) { lent_params(c, ps, was, b) } else { was }
+    lent_round(c, r, names.put(acc, n, now), new || now != was)
+  } }
+}
+fn any_true(xs: List(Bool)) -> Bool { match xs { Nil -> False  Cons(x, r) -> x || any_true(r) } }
+fn lent_all(ts: List(CType), gs: List(CGeneric), table: Names2(CFn), skip: Names2(Bool), fs: List(CFn), ls: Names2(List(Bool))) -> Names2(List(Bool)) {
+  match lent_round(OwC(ts, gs, table, skip, ls, names.empty(), names.empty()), fs, names.empty(), False) { OwL(more, new) -> if new { lent_all(ts, gs, table, skip, fs, more) } else { more } }
+}
+
+// ---- A term, and whether its value is owned ---------------------------------------------------------
+
+fn ow(c: OwC, e: CExpr, v: OwE, after: List(String), s: OwS) -> OwR {
+  match e { CExpr(a, b, t, k) -> match k {
+    KVar(n) -> if !owns(v, n) { OwR(e, False, v, s) } else { OwR(e, !ow_has(after, n), dropped(v, n), s) }
+    KLit(_) -> OwR(e, False, v, s)
+    KCtor(_, Nil) -> OwR(e, is_data(t), v, s)
+    KCtor(n, xs) -> match ow_all(c, xs, v, after, s) { OwRs(ys, os, v1, s1) -> {
+      let mine = owned_parts(t, fields_of(c, t, n), os)
+      match v1 { OwE(owned, toks) -> match free_one(toks, n, t) {
+        Yes(cell) -> OwR(CExpr(a, b, t, KBuiltin("$own." <> n, Cons(CExpr(a, b, t, KVar(cell)), ys))), mine, OwE(owned, without_tok(toks, cell)), s1)
+        No -> OwR(CExpr(a, b, t, KCtor(n, ys)), mine, v1, s1)
+      } }
+    } }
+    KPrim(o, xs) -> match ow_look(c, xs, v, after, s) { OwRs(ys, _, v1, s1) -> OwR(CExpr(a, b, t, KPrim(o, ys)), False, v1, s1) }
+    KBuiltin(n, xs) -> match ow_all(c, xs, v, after, s) { OwRs(ys, _, v1, s1) -> OwR(CExpr(a, b, t, KBuiltin(n, ys)), False, v1, s1) }
+    KLet(n, x, y) -> match ow(c, x, v, fv(y, Cons(n, Nil), after), s) { OwR(x1, o, v1, s1) -> {
+      let v2 = forget(v1, n)
+      match ow(c, y, if o { owned_too(v2, n) } else { v2 }, without_name(after, n), s1) { OwR(y1, o2, v3, s2) -> OwR(CExpr(a, b, t, KLet(n, x1, y1)), o2, forget(v3, n), s2) }
+    } }
+    KIf(x, y, z) -> match ow(c, x, v, fv(y, Nil, fv(z, Nil, after)), s) { OwR(x1, _, v1, s1) ->
+      match ow(c, y, v1, after, s1) { OwR(y1, o1, v2, s2) -> match ow(c, z, v1, after, s2) { OwR(z1, o2, v3, s3) -> OwR(CExpr(a, b, t, KIf(x1, y1, z1)), o1 && o2, after_both(v2, v3), s3) } } }
+    KMatch(CExpr(a1, b1, st, KVar(n)), arms) -> match ow_arms(c, n, st, arms, v, after, s, Nil) { OwAs(as2, o, v1, s1) -> OwR(CExpr(a, b, t, KMatch(CExpr(a1, b1, st, KVar(n)), as2)), o, v1, s1) }
+    KMatch(sc, arms) -> match ow(c, sc, v, fv_arms(arms, Nil, after), s) { OwR(sc1, o, v1, s1) -> {
+      let st = ow_ty(sc)
+      if o && any_fields(arms) { match s1 { OwS(js, seen, i) -> {
+        let n = "$cell" <> int.to_string(i)
+        match ow_arms(c, n, st, arms, owned_too(v1, n), after, OwS(js, seen, i + 1), Nil) { OwAs(as2, o2, v2, s2) ->
+          OwR(CExpr(a, b, t, KLet(n, sc1, CExpr(a, b, t, KMatch(CExpr(a, b, st, KVar(n)), as2)))), o2, forget(v2, n), s2) }
+      } } } else {
+        match ow_arms(c, "", st, arms, v1, after, s1, Nil) { OwAs(as2, o2, v2, s2) -> OwR(CExpr(a, b, t, KMatch(sc1, as2)), o2, v2, s2) }
+      }
+    } }
+    KApp(CExpr(a1, b1, ft, KVar(f)), xs) -> match c { OwC(ts, gs, fs, skip, lent, rets, few) ->
+      if ow_has(v_names(v), f) || !names.has(fs, f) || names.has(skip, f) {
+        match ow_all(c, xs, v, after, s) { OwRs(ys, _, v1, s1) -> OwR(CExpr(a, b, t, KApp(CExpr(a1, b1, ft, KVar(f)), ys)), False, dropped(v1, f), s1) }
+      } else {
+        match ow_args(c, xs, match names.get(lent, f) { Yes(l) -> l  No -> Nil }, v, after, s) { OwRs(ys, os, v1, s1) -> {
+          let mask = if names.has(few, f) { mask_of(os) } else { "" }
+          let g = if mask == "" { f } else { f <> "$o" <> mask }
+          OwR(CExpr(a, b, t, KApp(CExpr(a1, b1, ft, KVar(g)), ys)), is_data(t) && !names.has(rets, g), v1, if mask == "" { s1 } else { wanted(s1, f, mask) })
+        } }
+      } }
+    KApp(f, xs) -> match ow_all(c, Cons(f, xs), v, after, s) { OwRs(Cons(g, ys), _, v1, s1) -> OwR(CExpr(a, b, t, KApp(g, ys)), False, v1, s1)  OwRs(_, _, v1, s1) -> OwR(e, False, v1, s1) }
+    // A body of its own, run when and as often as it is called: what it takes
+    // from here is not owned, nor there.
+    KLambda(ps, x) -> if acts(x) || !(match t { TFn(_, Row(Nil, RClosed), _) -> True  _ -> False }) { OwR(e, False, dropped_all(v, fv(e, Nil, Nil)), s) } else {
+      match ow(c, x, OwE(Nil, Nil), Nil, s) { OwR(y, _, _, s1) -> OwR(CExpr(a, b, t, KLambda(ps, y)), False, dropped_all(v, fv(e, Nil, Nil)), s1) } }
+    _ -> OwR(e, False, dropped_all(v, fv(e, Nil, Nil)), s)
+  } }
+}
+fn v_names(v: OwE) -> List(String) { match v { OwE(os, _) -> os } }
+fn any_fields(arms: List(CArm)) -> Bool { match arms { Nil -> False  Cons(CArm(p, _), r) -> (match p { QCtor(_, Cons(_, _)) -> True  _ -> False }) || any_fields(r) } }
+fn free_one(ts: List(OwT), k: String, t: Ty) -> Maybe(String) { match ts { Nil -> No  Cons(OwT(n, k2, t2), r) -> if k2 == k && t2 == t { Yes(n) } else { free_one(r, k, t) } } }
+// Whether every part of a constructor's own type is owned.
+fn owned_parts(t: Ty, fs: List(Ty), os: List(Bool)) -> Bool { match fs { Nil -> is_data(t)  Cons(f, r) -> match os { Nil -> is_data(t)  Cons(o, more) -> (f != t || o) && owned_parts(t, r, more) } } }
+fn mask_from(os: List(Bool)) -> String { match os { Nil -> ""  Cons(o, r) -> (if o { "1" } else { "0" }) <> mask_from(r) } }
+fn mask_of(os: List(Bool)) -> String { if any_true(os) { mask_from(os) } else { "" } }
+fn wanted(s: OwS, f: String, mask: String) -> OwS { match s { OwS(js, seen, i) -> { let g = f <> "$o" <> mask  if names.has(seen, g) { OwS(js, seen, i) } else { OwS(Cons(OwJ(f, mask), js), names.put(seen, g, True), i) } } } }
+// Left to right, each with what the ones after it name still wanted.
+fn ow_all(c: OwC, xs: List(CExpr), v: OwE, after: List(String), s: OwS) -> OwRs {
+  match xs { Nil -> OwRs(Nil, Nil, v, s)  Cons(x, r) -> match ow(c, x, v, fvs(r, Nil, after), s) { OwR(y, o, v1, s1) -> match ow_all(c, r, v1, after, s1) { OwRs(ys, os, v2, s2) -> OwRs(Cons(y, ys), Cons(o, os), v2, s2) } } }
+}
+// The same where a name itself is only looked at.
+fn ow_look(c: OwC, xs: List(CExpr), v: OwE, after: List(String), s: OwS) -> OwRs {
+  match xs { Nil -> OwRs(Nil, Nil, v, s)  Cons(CExpr(a, b, t, KVar(n)), r) -> match ow_look(c, r, v, Cons(n, after), s) { OwRs(ys, os, v2, s2) -> OwRs(Cons(CExpr(a, b, t, KVar(n)), ys), Cons(False, os), v2, s2) }
+    Cons(x, r) -> match ow(c, x, v, fvs(r, Nil, after), s) { OwR(y, _, v1, s1) -> match ow_look(c, r, v1, after, s1) { OwRs(ys, os, v2, s2) -> OwRs(Cons(y, ys), Cons(False, os), v2, s2) } } }
+}
+// A call's: one its parameter only looks at stays owned, unless this is its
+// last use and nothing else in the call has it.
+fn ow_args(c: OwC, xs: List(CExpr), lent: List(Bool), v: OwE, after: List(String), s: OwS) -> OwRs {
+  match xs { Nil -> OwRs(Nil, Nil, v, s)  Cons(x, r) -> {
+    let is_lent = match lent { Cons(l, _) -> l  Nil -> False }
+    let more = match lent { Cons(_, m) -> m  Nil -> Nil }
+    let rest = fvs(r, Nil, after)
+    // (An argument after it that uses it up would do so before the call.)
+    let stays = is_lent && (match x { CExpr(_, _, _, KVar(n)) -> ow_has(after, n) && !ow_has(fvs(r, Nil, Nil), n)  _ -> False })
+    match if stays { OwR(x, False, v, s) } else { ow(c, x, v, rest, s) } { OwR(y, o, v1, s1) -> match ow_args(c, r, more, v1, after, s1) { OwRs(ys, os, v2, s2) -> OwRs(Cons(y, ys), Cons(o, os), v2, s2) } }
+  } }
+}
+// The arms of a match on `n`: where it is not used again it is taken apart.
+fn ow_arms(c: OwC, n: String, st: Ty, arms: List(CArm), v: OwE, after: List(String), s: OwS, acc: List(CArm)) -> OwAs {
+  match arms {
+    Nil -> OwAs(ow_rev(acc, Nil), True, v, s)
+    Cons(CArm(p, b), rest) -> {
+      let bound = ow_pat(p, Nil)
+      let parts = own_parts(c, st, p, Nil)
+      let mine = n != "" && owns(v, n)
+      let again = ow_has(after, n) || !ow_has(bound, n) && ow_has(fv(b, Nil, Nil), n)
+      let v1 = forget_all(if !mine { v } else { if !again { free(dropped(v, n), p, n, st) } else { if names_looked(c, parts, st, b) { v } else { dropped(v, n) } } }, bound)
+      let v2 = if mine && !again { all_owned(v1, parts) } else { v1 }
+      match ow(c, b, v2, but(after, bound), s) { OwR(b1, o, v3, s1) -> {
+        let left = if ow_has(bound, n) { dropped(forget_all(v3, bound), n) } else { forget_all(v3, bound) }
+        match rest { Nil -> OwAs(ow_rev(Cons(CArm(p, b1), acc), Nil), o, without_cell(left, n), s1)
+          _ -> match ow_arms(c, n, st, rest, v, after, s1, Cons(CArm(p, b1), acc)) { OwAs(as2, o2, v4, s2) -> OwAs(as2, o && o2, after_both(without_cell(left, n), v4), s2) } }
+      } }
+    }
+  }
+}
+// An object free after one arm only is not free after the match.
+fn without_cell(v: OwE, n: String) -> OwE { match v { OwE(os, ts) -> OwE(os, without_tok(ts, n)) } }
+fn free(v: OwE, p: CPat, n: String, t: Ty) -> OwE { match v { OwE(os, ts) -> match p { QCtor(k, Cons(_, _)) -> OwE(os, Cons(OwT(n, k, t), ts))  QGadt(_, _, q) -> free(v, q, n, t)  _ -> v } } }
+fn all_owned(v: OwE, ns: List(String)) -> OwE { match ns { Nil -> v  Cons(n, r) -> all_owned(owned_too(v, n), r) } }
+fn but(xs: List(String), ns: List(String)) -> List(String) { match ns { Nil -> xs  Cons(n, r) -> but(without_name(xs, n), r) } }
+
+// ---- The module -------------------------------------------------------------------------------------
+
+fn masked(ps: List(CParam), mask: String, i: Int, acc: List(String)) -> List(String) { match ps { Nil -> acc  Cons(CParam(n, _), r) -> masked(r, mask, i + 1, if i < string.length(mask) && string.byte_at(mask, i) == 49 { Cons(n, acc) } else { acc }) } }
+// The functions done, those whose result is not owned, whether one is newly so.
+type OwM { OwM(List(CFn), Names2(Bool), OwS, Bool) }
+fn seen_as(c: OwC, m: OwM) -> OwC { match c { OwC(a, b, d, e, f, _, h) -> match m { OwM(_, rets, _, _) -> OwC(a, b, d, e, f, rets, h) } } }
+fn ow_fn(c: OwC, f: CFn, name: String, mask: String, m: OwM) -> OwM {
+  match f { CFn(_, ps, b) -> match m { OwM(out, rets, s, new) -> match ow(c, b, OwE(masked(ps, mask, 0, Nil), Nil), Nil, s) { OwR(b1, o, _, s1) ->
+    if o || !is_data(ow_ty(b)) || names.has(rets, name) { OwM(Cons(CFn(name, ps, b1), out), rets, s1, new) } else { OwM(Cons(CFn(name, ps, b1), out), names.put(rets, name, True), s1, True) } } } }
+}
+fn ow_fns(c: OwC, fs: List(CFn), m: OwM) -> OwM {
+  match fs { Nil -> m  Cons(CFn(n, ps, b), r) -> ow_fns(c, r, if (match c { OwC(_, _, _, skip, _, _, _) -> names.has(skip, n) }) { match m { OwM(out, rets, s, new) -> OwM(Cons(CFn(n, ps, b), out), rets, s, new) } } else { ow_fn(seen_as(c, m), CFn(n, ps, b), n, "", m) }) }
+}
+fn copies(c: OwC, m: OwM) -> OwM {
+  match m { OwM(out, rets, OwS(js, seen, i), new) -> match js { Nil -> m  Cons(OwJ(f, mask), r) -> match c { OwC(_, _, fs, _, _, _, _) -> match names.get(fs, f) {
+    Yes(g) -> copies(c, ow_fn(seen_as(c, m), g, f <> "$o" <> mask, mask, OwM(out, rets, OwS(r, seen, i), new)))
+    No -> copies(c, OwM(out, rets, OwS(r, seen, i), new))
+  } } } }
+}
+// Every result is owned until one is seen not to be; then again, with that
+// known, until a round finds no more.
+fn settle(c: OwC, fs: List(CFn), rets: Names2(Bool), left: Int) -> List(CFn) {
+  match copies(c, ow_fns(c, fs, OwM(Nil, rets, OwS(Nil, names.empty(), 0), False))) { OwM(out, now, _, new) ->
+    if !new { ow_rev(out, Nil) } else { if left == 0 { fs } else { settle(c, fs, now, left - 1) } }
+  }
+}
+
+// The copies that gain nothing go: a call of one is of the function itself.
+// `loop`: whether it calls itself, so an object kept is one for each turn.
+fn turns(b: CExpr, n: String) -> Bool { let f = base_of(n, string.length(n) - 1)  names_base(fv(b, Nil, Nil), f) }
+fn names_base(ns: List(String), f: String) -> Bool { match ns { Nil -> False  Cons(n, r) -> n == f || base_of(n, string.length(n) - 1) == f || names_base(r, f) } }
+fn gains(e: CExpr, good: Names2(Bool), loop: Bool) -> Bool {
+  match e { CExpr(_, _, _, k) -> match k {
+    KVar(n) -> names.has(good, n)
+    KBuiltin(n, xs) -> string.length(n) > 5 && loop && string.slice(n, 0, 5) == "$own." || gain_any(xs, good, loop)
+    KApp(f, xs) -> gains(f, good, loop) || gain_any(xs, good, loop)
+    KCtor(_, xs) -> gain_any(xs, good, loop)
+    KPrim(_, xs) -> gain_any(xs, good, loop)
+    KLet(_, x, y) -> gains(x, good, loop) || gains(y, good, loop)
+    KIf(x, y, z) -> gains(x, good, loop) || gains(y, good, loop) || gains(z, good, loop)
+    KMatch(sc, arms) -> gains(sc, good, loop) || gain_arms(arms, good, loop)
+    KLambda(_, x) -> gains(x, good, loop)
+    _ -> False
+  } }
+}
+fn gain_any(xs: List(CExpr), good: Names2(Bool), loop: Bool) -> Bool { match xs { Nil -> False  Cons(x, r) -> gains(x, good, loop) || gain_any(r, good, loop) } }
+fn gain_arms(xs: List(CArm), good: Names2(Bool), loop: Bool) -> Bool { match xs { Nil -> False  Cons(CArm(_, b), r) -> gains(b, good, loop) || gain_arms(r, good, loop) } }
+type OwG { OwG(Names2(Bool), Bool) }
+fn good_round(fs: List(CFn), copied: Names2(Bool), g: OwG) -> OwG {
+  match fs { Nil -> g  Cons(CFn(n, _, b), r) -> match g { OwG(good, new) -> good_round(r, copied, if names.has(copied, n) && !names.has(good, n) && gains(b, good, turns(b, n)) { OwG(names.put(good, n, True), True) } else { g }) } }
+}
+fn good_all(fs: List(CFn), copied: Names2(Bool), good: Names2(Bool)) -> Names2(Bool) { match good_round(fs, copied, OwG(good, False)) { OwG(more, new) -> if new { good_all(fs, copied, more) } else { more } } }
+fn back(e: CExpr, bad: Names2(String)) -> CExpr {
+  match e { CExpr(a, b, t, k) -> CExpr(a, b, t, match k {
+    KVar(n) -> match names.get(bad, n) { Yes(f) -> KVar(f)  No -> k }
+    KApp(f, xs) -> KApp(back(f, bad), back_all(xs, bad))
+    KBuiltin(n, xs) -> KBuiltin(n, back_all(xs, bad))
+    KCtor(n, xs) -> KCtor(n, back_all(xs, bad))
+    KPrim(n, xs) -> KPrim(n, back_all(xs, bad))
+    KLet(n, x, y) -> KLet(n, back(x, bad), back(y, bad))
+    KIf(x, y, z) -> KIf(back(x, bad), back(y, bad), back(z, bad))
+    KMatch(sc, arms) -> KMatch(back(sc, bad), back_arms(arms, bad))
+    KLambda(ps, x) -> KLambda(ps, back(x, bad))
+    _ -> k
+  }) }
+}
+fn back_all(xs: List(CExpr), bad: Names2(String)) -> List(CExpr) { match xs { Nil -> Nil  Cons(x, r) -> Cons(back(x, bad), back_all(r, bad)) } }
+fn back_arms(xs: List(CArm), bad: Names2(String)) -> List(CArm) { match xs { Nil -> Nil  Cons(CArm(p, b), r) -> Cons(CArm(p, back(b, bad)), back_arms(r, bad)) } }
+fn made_names(fs: List(CFn), table: Names2(CFn), acc: Names2(Bool)) -> Names2(Bool) { match fs { Nil -> acc  Cons(CFn(n, _, _), r) -> made_names(r, table, if names.has(table, n) { acc } else { names.put(acc, n, True) }) } }
+// `f$o01`'s function: what is before its last `$o`.
+fn base_of(n: String, i: Int) -> String { if i < 0 { n } else { if string.byte_at(n, i) == 36 { string.slice(n, 0, i) } else { base_of(n, i - 1) } } }
+fn bad_names(ns: List(String), good: Names2(Bool), acc: Names2(String)) -> Names2(String) { match ns { Nil -> acc  Cons(n, r) -> bad_names(r, good, if names.has(good, n) { acc } else { names.put(acc, n, base_of(n, string.length(n) - 1)) }) } }
+fn kept(fs: List(CFn), bad: Names2(String), acc: List(CFn)) -> List(CFn) { match fs { Nil -> ow_rev(acc, Nil)  Cons(CFn(n, ps, b), r) -> kept(r, bad, if names.has(bad, n) { acc } else { Cons(CFn(n, ps, back(b, bad)), acc) }) } }
+
+fn ow_table(fs: List(CFn), acc: Names2(CFn)) -> Names2(CFn) { match fs { Nil -> acc  Cons(CFn(n, ps, b), r) -> ow_table(r, names.put(acc, n, CFn(n, ps, b))) } }
+fn acts(e: CExpr) -> Bool {
+  match e { CExpr(_, _, _, k) -> match k {
+    KHandle(_, _, _, _) -> True
+    KPerform(_, _, _, _) -> True
+    KResume(_) -> True
+    KApp(f, xs) -> acts(f) || acts_any(xs)
+    KBuiltin(_, xs) -> acts_any(xs)
+    KCtor(_, xs) -> acts_any(xs)
+    KPrim(_, xs) -> acts_any(xs)
+    KLet(_, x, y) -> acts(x) || acts(y)
+    KIf(x, y, z) -> acts(x) || acts(y) || acts(z)
+    KMatch(sc, arms) -> acts(sc) || acts_arms(arms)
+    _ -> False
+  } }
+}
+fn acts_any(xs: List(CExpr)) -> Bool { match xs { Nil -> False  Cons(x, r) -> acts(x) || acts_any(r) } }
+fn acts_arms(xs: List(CArm)) -> Bool { match xs { Nil -> False  Cons(CArm(_, b), r) -> acts(b) || acts_arms(r) } }
+fn left_alone(fs: List(CFn), acc: Names2(Bool)) -> Names2(Bool) { match fs { Nil -> acc  Cons(CFn(n, _, b), r) -> left_alone(r, if ow_size(b, 0) > 300 || acts(b) { names.put(acc, n, True) } else { acc }) } }
+
+// A function whose name something else has somewhere: a call by that name may
+// be of either.
+fn clashes(fs: List(CFn), table: Names2(CFn), acc: Names2(Bool)) -> Names2(Bool) { match fs { Nil -> acc  Cons(CFn(_, ps, b), r) -> clashes(r, table, clash(b, table, clash_all(ow_params(ps, Nil), table, acc))) } }
+fn clash_all(ns: List(String), table: Names2(CFn), acc: Names2(Bool)) -> Names2(Bool) { match ns { Nil -> acc  Cons(n, r) -> clash_all(r, table, if names.has(table, n) { names.put(acc, n, True) } else { acc }) } }
+fn clash(e: CExpr, table: Names2(CFn), acc: Names2(Bool)) -> Names2(Bool) {
+  match e { CExpr(_, _, _, k) -> match k {
+    KApp(f, xs) -> clash_any(xs, table, clash(f, table, acc))
+    KBuiltin(_, xs) -> clash_any(xs, table, acc)
+    KCtor(_, xs) -> clash_any(xs, table, acc)
+    KPrim(_, xs) -> clash_any(xs, table, acc)
+    KPerform(_, _, _, xs) -> clash_any(xs, table, acc)
+    KLambda(ps, x) -> clash(x, table, clash_all(ow_params(ps, Nil), table, acc))
+    KLet(n, x, y) -> clash(y, table, clash(x, table, clash_all(Cons(n, Nil), table, acc)))
+    KIf(x, y, z) -> clash(z, table, clash(y, table, clash(x, table, acc)))
+    KMatch(sc, arms) -> clash_arms(arms, table, clash(sc, table, acc))
+    KResume(x) -> clash(x, table, acc)
+    KHandle(x, _, cs, r) -> clash_clauses(cs, table, clash(x, table, match r { No -> acc  Yes(CRet(n, z)) -> clash(z, table, clash_all(Cons(n, Nil), table, acc)) }))
+    _ -> acc
+  } }
+}
+fn clash_any(xs: List(CExpr), table: Names2(CFn), acc: Names2(Bool)) -> Names2(Bool) { match xs { Nil -> acc  Cons(x, r) -> clash_any(r, table, clash(x, table, acc)) } }
+fn clash_arms(xs: List(CArm), table: Names2(CFn), acc: Names2(Bool)) -> Names2(Bool) { match xs { Nil -> acc  Cons(CArm(p, x), r) -> clash_arms(r, table, clash(x, table, clash_all(ow_pat(p, Nil), table, acc))) } }
+fn clash_clauses(xs: List(CClause), table: Names2(CFn), acc: Names2(Bool)) -> Names2(Bool) { match xs { Nil -> acc  Cons(CClause(_, _, ps, x), r) -> clash_clauses(r, table, clash(x, table, clash_all(ow_params(ps, Nil), table, acc))) } }
+
+// A copy is worth its code in a function that is mostly its loop.
+fn ow_size(e: CExpr, n: Int) -> Int {
+  if n > 300 { n } else { match e { CExpr(_, _, _, k) -> match k {
+    KApp(f, xs) -> ow_sizes(xs, ow_size(f, n + 1))
+    KBuiltin(_, xs) -> ow_sizes(xs, n + 1)
+    KCtor(_, xs) -> ow_sizes(xs, n + 1)
+    KPrim(_, xs) -> ow_sizes(xs, n + 1)
+    KLambda(_, x) -> ow_size(x, n + 1)
+    KLet(_, x, y) -> ow_size(y, ow_size(x, n + 1))
+    KIf(x, y, z) -> ow_size(z, ow_size(y, ow_size(x, n + 1)))
+    KMatch(sc, arms) -> ow_size_arms(arms, ow_size(sc, n + 1))
+    _ -> n + 1
+  } } }
+}
+fn ow_sizes(xs: List(CExpr), n: Int) -> Int { match xs { Nil -> n  Cons(x, r) -> ow_sizes(r, ow_size(x, n)) } }
+fn ow_size_arms(xs: List(CArm), n: Int) -> Int { match xs { Nil -> n  Cons(CArm(_, x), r) -> ow_size_arms(r, ow_size(x, n)) } }
+fn small_ones(fs: List(CFn), acc: Names2(Bool)) -> Names2(Bool) { match fs { Nil -> acc  Cons(CFn(n, _, b), r) -> small_ones(r, if ow_size(b, 0) <= 70 { names.put(acc, n, True) } else { acc }) } }
+
+// `cps`: the functions that may be resumed.
+pub fn run(m: CModule, cps: List(String)) -> CModule {
+  match m { CModule(ts, gs, fs) -> {
+    let table = ow_table(fs, names.empty())
+    let skip = left_alone(fs, clashes(fs, table, names.of_list(cps, names.empty())))
+    let lent = lent_all(ts, gs, table, skip, fs, lent_first(fs, skip, names.empty()))
+    let few = small_ones(fs, names.empty())
+    let out = settle(OwC(ts, gs, table, skip, lent, names.empty(), few), fs, names.empty(), 20)
+    let copied = made_names(out, table, names.empty())
+    let bad = bad_names(names.keys(copied, Nil), good_all(out, copied, names.empty()), names.empty())
+    CModule(ts, gs, kept(out, bad, Nil))
+  } }
+}

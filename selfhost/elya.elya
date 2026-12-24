@@ -166,7 +166,7 @@ fn made(o: Opts, quiet: Bool, dump: Bool, check: Bool) -> Made {
                 }
                 if ebad || abad || gbad { Made(1, "") } else { if check { io.println("ok")
                   Made(0, "") } else {
-                  match emit.compile(refine.without(m), recs, target() == "host" || target() == "wasm32", target() == "host", target() == "host" && has_flag(2, "--incremental")) {
+                  match emit.compile(refine.without(m), recs, target() == "host" || target() == "wasm32", target() == "host", target() == "host" && has_flag(2, "--incremental"), has_flag(2, "--quick")) {
                     NotBuilt(w) -> { io.eprintln("elya: build: unsupported " <> w)
                       Made(1, "") }
                     BuiltIr(ir) -> if target() != "host" { for_board(ir, out, runtime) } else {

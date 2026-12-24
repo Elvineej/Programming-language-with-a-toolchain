@@ -1,5 +1,9 @@
 # Arenas: memory freed all at once
 
+Elya's collector frees what a program no longer uses, and the compiler uses an object again at once
+where it can see that nothing else holds it (`add(3, upto(1000, Nil))` makes one list, not two).
+An arena is for the rest: a step that makes much and keeps little.
+
 `elya/arena` runs a pure function with everything it allocates in an arena
 of its own (spec `2026-12-19-elya-arenas`). When the function returns, its
 result is copied out and the whole arena is given back at once: what the

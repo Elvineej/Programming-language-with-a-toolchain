@@ -2033,3 +2033,27 @@ int64_t elya_arena_store(void *holder, int64_t x) {
 
 /* Whether an arena is open (the runtime's barrier asks first, cheaply). */
 int elya_arena_open(void) { return gc_arena_depth > 0; }
+
+/* Room for `words` where nothing holds `cell` any more (spec
+ * 2026-12-24-elya-ownership O5), an object of as many: `cell` itself, unless
+ * it is old. An old one written into would have to be scanned again, and a
+ * second thread may be reading it. */
+void *elya_own(void *cell, int64_t words) {
+    Chunk *c = gc_chunk_of(cell);
+    if (!c) {
+        return elya_alloc(words);
+    }
+    if (gc_arena_depth == 0) {
+#ifndef ELYA_FREESTANDING
+        /* A constructor's object is small: its page is the one it is in. */
+        Page *pg = chunk_page(c, chunk_index(c, cell));
+        if (pg->set_of[gc_cur] == gc_set[gc_cur] && bit_get(pg->bits[gc_cur], gc_slot_index(pg, cell))) {
+            return elya_alloc(words);
+        }
+#endif
+        return cell;
+    }
+    uint8_t kind;
+    Page *pg = gc_page_kind(cell, &kind);
+    return pg && kind == PAGE_ARENA && gc_arena_depth == pg->cls ? cell : elya_alloc(words);
+}
