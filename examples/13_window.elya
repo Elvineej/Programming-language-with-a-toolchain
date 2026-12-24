@@ -33,9 +33,12 @@ fn show(w: World, f: Frame) / {Draw} -> Unit {
     let up = Vec3(0.0, 1.0, 0.0)
     mesh.draw(box, geometry.mul(geometry.rotation(geometry.turn(Vec3(0.4, 1.0, 0.2), a)), geometry.scaling(Vec3(1.4, 1.4, 1.4))), sight, paint(Rgb(0.30, 0.65, 0.95)))
     mesh.draw(ring, geometry.mul(geometry.rotation(geometry.turns(geometry.turn(up, 0.0 -. a *. 0.7), geometry.turn(Vec3(1.0, 0.0, 0.0), 1.2))), geometry.scaling(Vec3(2.2, 2.2, 2.2))), sight, paint(Rgb(0.98, 0.78, 0.25)))
-    let x = (float.of_int(window.mouse_x(f)) /. 640.0 -. 0.5) *. 6.0
-    let y = (0.5 -. float.of_int(window.mouse_y(f)) /. 360.0) *. 3.4
-    mesh.draw(ball, geometry.mul(geometry.translation(Vec3(x, y, 0.0)), geometry.scaling(Vec3(0.35, 0.35, 0.35))), sight,
+    // Under the mouse: as far away as what is looked at, turned as the view is.
+    let half = far *. float.sqrt(1.16) *. math.tan(0.5235987755982988)
+    let x = (float.of_int(window.mouse_x(f)) /. 320.0 -. 1.0) *. half *. 16.0 /. 9.0
+    let y = (1.0 -. float.of_int(window.mouse_y(f)) /. 180.0) *. half
+    let facing = geometry.turns(geometry.turn(up, view), geometry.turn(Vec3(1.0, 0.0, 0.0), 0.0 -. math.atan(0.4)))
+    mesh.draw(ball, geometry.mul(geometry.translation(geometry.turned(facing, Vec3(x, y, 0.0))), geometry.scaling(Vec3(0.35, 0.35, 0.35))), sight,
       paint(if window.left_button(f) { Rgb(0.45, 0.90, 0.45) } else { Rgb(0.95, 0.35, 0.30) }))
   } }
 }
