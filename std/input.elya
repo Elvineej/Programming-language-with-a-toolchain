@@ -1,0 +1,44 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/input: asks the user something, and gives what was typed. Each prints its question
+// first; what does not answer it is asked again.
+
+import elya/fail
+
+fn blank(c: Int) -> Bool { c == 32 || c == 9 || c == 10 || c == 13 }
+fn from(s: String, i: Int) -> Int { if i < string.length(s) && blank(string.byte_at(s, i)) { from(s, i + 1) } else { i } }
+fn upto(s: String, i: Int, a: Int) -> Int { if i > a && blank(string.byte_at(s, i - 1)) { upto(s, i - 1, a) } else { i } }
+fn trimmed(s: String) -> String { let a = from(s, 0)  string.slice(s, a, upto(s, string.length(s), a)) }
+// The end of a line is with it, so a line of nothing at all is the end of the input.
+fn asked(say: String) / {IO} -> String {
+  io.println(say)
+  let l = io.read_line()
+  if l == "" { fail.stop("input: there is nothing more to read") } else { l }
+}
+fn digits(s: String, i: Int) -> Int { if i < string.length(s) && string.byte_at(s, i) >= 48 && string.byte_at(s, i) <= 57 { digits(s, i + 1) } else { i } }
+fn signed(s: String) -> Int { if string.length(s) > 0 && (string.byte_at(s, 0) == 45 || string.byte_at(s, 0) == 43) { 1 } else { 0 } }
+fn worth(s: String, i: Int, n: Int) -> Int { if i == string.length(s) { n } else { worth(s, i + 1, n * 10 + string.byte_at(s, i) - 48) } }
+fn is_whole(s: String) -> Bool { let a = signed(s)  let e = digits(s, a)  e > a && e == string.length(s) && e - a < 19 }
+fn is_number(s: String) -> Bool {
+  let a = signed(s)
+  let b = digits(s, a)
+  let c = if b < string.length(s) && string.byte_at(s, b) == 46 { digits(s, b + 1) } else { b }
+  b > a && c == string.length(s) && (c == b || c > b + 1)
+}
+
+// A line, without the blanks around it.
+pub fn line(say: String) / {IO} -> String { trimmed(asked(say)) }
+// A whole number, such as -12.
+pub fn whole(say: String) / {IO} -> Int {
+  let s = line(say)
+  if is_whole(s) { let n = worth(s, signed(s), 0)  if string.byte_at(s, 0) == 45 { 0 - n } else { n } } else { io.println("Type a whole number, please, such as 7.")  whole(say) }
+}
+// A number, such as 2.5 or 3.
+pub fn number(say: String) / {IO} -> Float {
+  let s = line(say)
+  if is_number(s) { float.parse(if string.byte_at(s, 0) == 43 { string.slice(s, 1, string.length(s)) } else { s }) } else { io.println("Type a number, please, such as 2.5.")  number(say) }
+}
+// Yes or no; one letter is enough.
+pub fn yes(say: String) / {IO} -> Bool {
+  match line(say <> " (y/n)") { "y" -> True  "Y" -> True  "yes" -> True  "Yes" -> True  "n" -> False  "N" -> False  "no" -> False  "No" -> False  _ -> yes(say) }
+}

@@ -21,6 +21,7 @@ import elya/geometry / {IO, Draw, Chance, WallClock, Console, Files, Learn, Many
 import elya/host / {IO, Draw, Chance, WallClock, Console, Files, Learn, Many, Quantum}
 import elya/hull / {IO, Draw, Chance, WallClock, Console, Files, Learn, Many, Quantum}
 import elya/imagine / {IO, Draw, Chance, WallClock, Console, Files, Learn, Many, Quantum}
+import elya/input / {IO, Draw, Chance, WallClock, Console, Files, Learn, Many, Quantum}
 import elya/interval / {IO, Draw, Chance, WallClock, Console, Files, Learn, Many, Quantum}
 import elya/json / {IO, Draw, Chance, WallClock, Console, Files, Learn, Many, Quantum}
 import elya/learn / {IO, Draw, Chance, WallClock, Console, Files, Learn, Many, Quantum}

@@ -314,7 +314,7 @@
   ],
   "io.read_line": [
    "fn() / {IO} -> String",
-   "Waits for a line typed by the user and gives it, without its end."
+   "Waits for a line typed by the user and gives it with its end; an empty text when there is no more. `elya/input` asks and gives a clean text or a number."
   ],
   "io.read_stdin": [
    "fn() / {IO} -> String",
@@ -510,6 +510,9 @@
   ],
   "hull": [],
   "imagine": [
+   "IO"
+  ],
+  "input": [
    "IO"
   ],
   "interval": [],

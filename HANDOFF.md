@@ -11,6 +11,7 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
 - **Testers**: `docs/try-elya.md`; the install scripts make a first
   program and say `NOT READY` and why; where no clang works they bring zig (spec 2026-12-24-elya-toolchain), which
   `elya.elya`'s `cc` takes before clang; a release carries `elya-vscode.vsix`.
+- **`elya/input`**: what the person types, asked for (`line`, `whole`, `number`, `yes`); the testers' first program uses it.
 - **The editor** (spec 2026-12-24-elya-editor; the maintainer, 2026-12-24: "In vs code should work exactly like u install
   python"): `editors/vscode`, its knowledge of programs in `language.js` (`test.js`), types and errors from `check --dump-full`,
   `builtins.json` from `tools/builtins.js` (run it when a builtin or a library module is added). To be put into the

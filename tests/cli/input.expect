@@ -1,0 +1,22 @@
+status 0 stdout 340 stderr 43
+Name?
+How many?
+Type a whole number, please, such as 7.
+How many?
+Type a whole number, please, such as 7.
+How many?
+Type a whole number, please, such as 7.
+How many?
+How long?
+Type a number, please, such as 2.5.
+How long?
+Type a number, please, such as 2.5.
+How long?
+Sure? (y/n)
+Sure? (y/n)
+[Sam Smith] 12 -2.5 yes
+Less?
+-7
+More?
+status 1
+elya: input: there is nothing more to read

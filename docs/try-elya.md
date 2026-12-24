@@ -36,17 +36,18 @@ Elya. Then errors are underlined as you type, `io.` shows what there is, and ▷
 Save this as `hello.elya` and run `elya run hello.elya`:
 
 ```elya
-pub fn main() / {IO} -> Unit {
-  io.println("What is your name?")
-  let name = io.read_line()
-  io.println("Hello " <> name)
+import elya/input / {IO}
+
+pub fn main() {
+  let name = input.line("What is your name?")
+  io.println("Hello, " <> name <> "!")
 }
 ```
 
 `elya check hello.elya` looks for mistakes without running the program, and
 `elya build hello.elya` makes a program you can run on its own.
 
-## 3. Six things to try
+## 3. Seven things to try
 
 **Your own types.** Save this as `shapes.elya`. It prints `12.56636` and
 `12.0`.
@@ -105,7 +106,26 @@ over (space throws a ball), and `19_shader.elya` flies over hills. Or
 `elya notebook first.md` opens a page in your browser with code that runs as
 you write it.
 
-**Something of your own.** A guessing game, a to-do list, a puzzle: anything
+**A small game.** The computer thinks of a number. `play` calls itself for each try; that is how Elya
+repeats things.
+
+```elya
+import elya/input / {IO}
+
+fn play(secret: Int, tries: Int) / {IO} -> Unit {
+  let guess = input.whole("Your guess, 1 to 100?")
+  if guess == secret {
+    io.println("Yes! It took you " <> int.to_string(tries) <> " tries.")
+  } else {
+    io.println(if guess < secret { "Higher." } else { "Lower." })
+    play(secret, tries + 1)
+  }
+}
+
+pub fn main() { play(time.now_ms() % 100 + 1, 1) }
+```
+
+**Something of your own.** Change the game, or make a quiz, a calculator, a puzzle: anything
 small. The [guide](guide/README.md) has a page for each part of the language, and
 [`examples/`](../examples/) has whole programs. This is the most useful test.
 

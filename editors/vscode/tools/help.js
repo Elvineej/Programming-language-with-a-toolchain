@@ -6,7 +6,7 @@
 const h = {
   "io.println": [, "Prints the text and goes to the next line."],
   "io.eprintln": [, "Prints the text to the error output and goes to the next line."],
-  "io.read_line": [, "Waits for a line typed by the user and gives it, without its end."],
+  "io.read_line": [, "Waits for a line typed by the user and gives it with its end; an empty text when there is no more. `elya/input` asks and gives a clean text or a number."],
   "io.read_stdin": [, "Everything there is on the input, to its end."],
   "io.read_file": [, "The whole of a text file. The program stops if it is not there: see `io.file_exists`."],
   "io.write_file": [, "Writes a text file: its path, then its text. What was in it goes."],
