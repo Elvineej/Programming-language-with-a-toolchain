@@ -24,7 +24,7 @@ int memcmp(const void *, const void *, size_t);
  * through the optimizer and, on COFF, through the linker's /OPT:REF. */
 __attribute__((used)) const char elya_watermark[] =
     "Built with Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej)."
-#ifndef ELYA_FREESTANDING
+#if !defined(ELYA_FREESTANDING) || defined(__wasm__)
     /* The name again, in characters that are not seen (scripts/watermark.js reads them); a board has no room to spare. */
     "\xe2\x81\xa0"
     "\xe2\x80\x8b\xe2\x80\x8c\xe2\x80\x8b\xe2\x80\x8b\xe2\x80\x8b\xe2\x80\x8c\xe2\x80\x8b\xe2\x80\x8c"
