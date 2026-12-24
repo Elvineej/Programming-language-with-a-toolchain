@@ -1,0 +1,41 @@
+// elya/symbolic (spec 2026-12-24-elya-symbolic).
+import elya/math
+import elya/symbolic
+fn show(a: Sym) / {IO} -> Unit { io.println(symbolic.to_string(a)) }
+fn p(s: String) -> Sym { symbolic.parse(s) }
+fn solved(s: String) / {IO} -> Unit {
+  io.println(s <> " = 0: " <> (match symbolic.solve(p(s), "x") { NoSolution -> "never"  EveryNumber -> "always"  OneSolution(a) -> symbolic.to_string(a)  TwoSolutions(a, b) -> symbolic.to_string(a) <> ", " <> symbolic.to_string(b)  NotSolved -> "not solved" }))
+}
+fn whole(s: String) / {IO} -> Unit { io.println(s <> " from " <> (match symbolic.integral(p(s), "x") { Integral(a) -> symbolic.to_string(a) <> (if symbolic.equal(symbolic.expand(symbolic.derivative(a, "x")), symbolic.expand(p(s))) { "" } else { " ?" })  NotFound -> "not found" })) }
+fn wrong(s: String) / {IO} -> Unit { match symbolic.read(s) { Expression(a) -> show(a)  NotOne(w, k) -> io.println("`" <> s <> "`: " <> w <> " at " <> int.to_string(k)) } }
+pub fn main() {
+  show(p("x + 3 + x*y + x + y*x - 1/2"))
+  show(p("(2*x + 2)*y/(4*z) - 0.25"))
+  show(p("sqrt(50) + sqrt(8) + 27^(2/3) + (1/2)^(1/2)"))
+  show(p("exp(log(x)) + sin(-y) + x^2*x^(-5)"))
+  io.println(if symbolic.equal(p("3*(a + b)*c"), p("c*(3*b + 3*a)")) { "the same" } else { "different" })
+  show(symbolic.expand(p("(x + 2*y)^3 - (x - 1)*(x + 1)")))
+  show(symbolic.derivative(p("x^2*sin(3*x) + log(x)/x"), "x"))
+  show(symbolic.derivative(p("x^x + a^x"), "x"))
+  show(symbolic.put(p("x^2 + 1/x"), "x", p("a + 1")))
+  solved("x^2 - x - 1")
+  solved("6*x^2 + x - 2")
+  solved("(x - 3)^2")
+  solved("a*x + b")
+  solved("5")
+  solved("x - x")
+  solved("x^5 - x + 1")
+  whole("3*x^2 + 2*x + 1")
+  whole("x^2*exp(-2*x)")
+  whole("x*log(x)")
+  whole("(2*x + 1)*cos(5*x)")
+  whole("a/(3*x - 2)")
+  whole("exp(x^2)")
+  let f = symbolic.derivative(p("sin(x)*exp(x)"), "x")
+  io.println(float.to_string(math.round(symbolic.at(f, "x", 1.0) *. 1000000.0) /. 1000000.0))
+  wrong("2*(x + 1")
+  wrong("2 x")
+  wrong("f(x)")
+  wrong("1/(x - x)")
+  wrong("")
+}

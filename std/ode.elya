@@ -1,0 +1,179 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/ode: what becomes of something whose rate of change is known (spec
+// 2026-12-24-elya-ode): ordinary differential equations, y' = f(t, y).
+//
+// y is a Float, a vector of `elya/geometry`, two such things in a `Both`, or any
+// type of your own with an instance of `State`. f may be any pure function.
+
+import elya/fail
+import elya/geometry
+import elya/math
+
+// What y must be able to do: be added, be multiplied by a number, and say how
+// large it is (its greatest part, without a sign).
+pub class State(s) {
+  fn plus(a: s, b: s) -> s
+  fn times(k: Float, a: s) -> s
+  fn large(a: s) -> Float
+}
+instance State(Float) {
+  fn plus(a, b) { a +. b }
+  fn times(k, a) { k *. a }
+  fn large(a) { math.fabs(a) }
+}
+instance State(Vec2) {
+  fn plus(a, b) { geometry.add(a, b) }
+  fn times(k, a) { geometry.scale(k, a) }
+  fn large(a) { match a { Vec2(x, y) -> larger(math.fabs(x), math.fabs(y)) } }
+}
+instance State(Vec3) {
+  fn plus(a, b) { geometry.add(a, b) }
+  fn times(k, a) { geometry.scale(k, a) }
+  fn large(a) { match a { Vec3(x, y, z) -> larger(math.fabs(x), larger(math.fabs(y), math.fabs(z))) } }
+}
+instance State(Vec4) {
+  fn plus(a, b) { geometry.add(a, b) }
+  fn times(k, a) { geometry.scale(k, a) }
+  fn large(a) { match a { Vec4(x, y, z, w) -> larger(larger(math.fabs(x), math.fabs(y)), larger(math.fabs(z), math.fabs(w))) } }
+}
+// The larger of two; not a number if either is not, so that nothing hides it.
+fn larger(a: Float, b: Float) -> Float { if a >=. b { a } else { if b >. a { b } else { a +. b } } }
+// Two together, such as places and speeds, or `Both(a, Both(b, c))` for more.
+type Both(a, b) { Both(a, b) }
+instance State(Both(a, b)) {
+  fn plus(x, y) { match x { Both(a, b) -> match y { Both(c, d) -> Both(plus(a, c), plus(b, d)) } } }
+  fn times(k, x) { match x { Both(a, b) -> Both(times(k, a), times(k, b)) } }
+  fn large(x) { match x { Both(a, b) -> larger(large(a), large(b)) } }
+}
+
+// ---- Steps of one length ----
+
+// One step of `h` from (t, y), by Runge and Kutta's method of order 4.
+pub fn step(f: fn(Float, s) -> s, t: Float, y: s, h: Float) -> s {
+  let a = f(t, y)
+  let b = f(t +. h /. 2.0, plus(y, times(h /. 2.0, a)))
+  let c = f(t +. h /. 2.0, plus(y, times(h /. 2.0, b)))
+  let d = f(t +. h, plus(y, times(h, c)))
+  plus(y, times(h /. 6.0, plus(plus(a, d), times(2.0, plus(b, c)))))
+}
+// y at `to`, from y at `from`, in `n` such steps.
+pub fn fixed(f: fn(Float, s) -> s, from: Float, y: s, to: Float, n: Int) -> s {
+  fail.unless(n > 0, "ode.fixed: at least one step is needed")
+  steps(f, from, (to -. from) /. float.of_int(n), y, 0, n)
+}
+fn steps(f: fn(Float, s) -> s, from: Float, h: Float, y: s, i: Int, n: Int) -> s {
+  if i == n { y } else { steps(f, from, h, step(f, from +. float.of_int(i) *. h, y, h), i + 1, n) }
+}
+
+// ---- Steps as long as they may be ----
+//
+// Dormand and Prince's pair of orders 5 and 4: their difference says how far off
+// a step may be. One too far off is tried again shorter; the next is as long as
+// this one could have been.
+
+// From `t`, `h` long: y at both ends, and the rates that make y in between.
+type Stretch(s) { Stretch(Float, Float, s, s, Rates(s)) }
+type Rates(s) { Rates(s, s, s, s, s, s) }
+// Whether to go on, with what was gathered.
+type Going(a) { GoOn(a), Halt(a) }
+
+fn sum3(a: Float, x: s, b: Float, y: s, c: Float, z: s) -> s { plus(plus(times(a, x), times(b, y)), times(c, z)) }
+fn run(f: fn(Float, s) -> s, t: Float, y: s, k1: s, h: Float, to: Float, tol: Float, got: a, each: fn(a, Stretch(s)) -> Going(a)) -> a {
+  let left = to -. t
+  if left == 0.0 { got } else {
+    let last = math.fabs(h) >=. math.fabs(left)
+    let d = if last { left } else { h }
+    fail.unless(t +. d != t, "ode: the steps become too short to go on at " <> float.to_string(t))
+    let k2 = f(t +. d /. 5.0, plus(y, times(d /. 5.0, k1)))
+    let k3 = f(t +. d *. 0.3, plus(y, times(d, plus(times(3.0 /. 40.0, k1), times(9.0 /. 40.0, k2)))))
+    let k4 = f(t +. d *. 0.8, plus(y, times(d, sum3(44.0 /. 45.0, k1, 0.0 -. 56.0 /. 15.0, k2, 32.0 /. 9.0, k3))))
+    let k5 = f(t +. d *. 8.0 /. 9.0, plus(y, times(d, plus(sum3(19372.0 /. 6561.0, k1, 0.0 -. 25360.0 /. 2187.0, k2, 64448.0 /. 6561.0, k3), times(0.0 -. 212.0 /. 729.0, k4)))))
+    let k6 = f(t +. d, plus(y, times(d, plus(sum3(9017.0 /. 3168.0, k1, 0.0 -. 355.0 /. 33.0, k2, 46732.0 /. 5247.0, k3), plus(times(49.0 /. 176.0, k4), times(0.0 -. 5103.0 /. 18656.0, k5))))))
+    let next = plus(y, times(d, plus(sum3(35.0 /. 384.0, k1, 500.0 /. 1113.0, k3, 125.0 /. 192.0, k4), plus(times(0.0 -. 2187.0 /. 6784.0, k5), times(11.0 /. 84.0, k6)))))
+    let at = if last { to } else { t +. d }
+    let k7 = f(at, next)
+    let off = large(times(d, plus(sum3(71.0 /. 57600.0, k1, 0.0 -. 71.0 /. 16695.0, k3, 71.0 /. 1920.0, k4), sum3(0.0 -. 17253.0 /. 339200.0, k5, 22.0 /. 525.0, k6, 0.0 -. 1.0 /. 40.0, k7))))
+    let bad = off /. (tol *. (1.0 +. larger(large(y), large(next))))
+    if bad <=. 1.0 {
+      let by = if bad <. 0.0000001 { 5.0 } else { math.fmin(5.0, 0.9 *. math.fpow(bad, -0.2)) }
+      match each(got, Stretch(t, d, y, next, Rates(k1, k3, k4, k5, k6, k7))) {
+        Halt(g) -> g
+        GoOn(g) -> run(f, at, next, k7, if last { h } else { d *. by }, to, tol, g, each)
+      }
+    } else { run(f, t, y, k1, d *. (if bad >. 1.0 && math.is_finite(bad) { math.fmax(0.2, 0.9 *. math.fpow(bad, -0.2)) } else { 0.2 }), to, tol, got, each) }
+  }
+}
+fn begun(f: fn(Float, s) -> s, from: Float, y: s, to: Float, tol: Float, got: a, each: fn(a, Stretch(s)) -> Going(a)) -> a {
+  fail.unless(tol >. 0.0, "ode: the error allowed must be above 0")
+  let k = f(from, y)
+  let size = large(k)
+  let first = if size >. 0.00001 && large(y) >. 0.00001 { 0.01 *. large(y) /. size } else { 0.000001 }
+  run(f, from, y, k, if to <. from { 0.0 -. first } else { first }, to, tol, got, each)
+}
+// y inside a stretch, `x` of the way through (of order 4, Shampine's).
+fn inside(s: Stretch(s), x: Float) -> s {
+  match s { Stretch(_, h, y, _, Rates(k1, k3, k4, k5, k6, k7)) -> {
+    let p = fn(a: Float, b: Float, c: Float) { x *. x *. (a +. x *. (b +. x *. c)) }
+    let w1 = x +. p(0.0 -. 8048581381.0 /. 2820520608.0, 8663915743.0 /. 2820520608.0, 0.0 -. 12715105075.0 /. 11282082432.0)
+    let w3 = p(131558114200.0 /. 32700410799.0, 0.0 -. 68118460800.0 /. 10900136933.0, 87487479700.0 /. 32700410799.0)
+    let w4 = p(0.0 -. 1754552775.0 /. 470086768.0, 14199869525.0 /. 1410260304.0, 0.0 -. 10690763975.0 /. 1880347072.0)
+    let w5 = p(127303824393.0 /. 49829197408.0, 0.0 -. 318862633887.0 /. 49829197408.0, 701980252875.0 /. 199316789632.0)
+    let w6 = p(0.0 -. 282668133.0 /. 205662961.0, 2019193451.0 /. 616988883.0, 0.0 -. 1453857185.0 /. 822651844.0)
+    let w7 = p(40617522.0 /. 29380423.0, 0.0 -. 110615467.0 /. 29380423.0, 69997945.0 /. 29380423.0)
+    plus(y, times(h, plus(sum3(w1, k1, w3, k3, w4, k4), sum3(w5, k5, w6, k6, w7, k7))))
+  } }
+}
+
+// y at `to`, from y at `from` (which may be later). Each step is off by at most
+// about `tol` times 1 and the size of y: 0.000001 for six digits.
+pub fn solve(f: fn(Float, s) -> s, from: Float, y: s, to: Float, tol: Float) -> s {
+  begun(f, from, y, to, tol, y, fn(_: s, z: Stretch(s)) { match z { Stretch(_, _, _, next, _) -> GoOn(next) } })
+}
+
+// Times and what y was then, the first first.
+type Path(s) { PathEnd, PathAt(Float, s, Path(s)) }
+// y at `n + 1` times, evenly from `from` to `to`.
+pub fn path(f: fn(Float, s) -> s, from: Float, y: s, to: Float, tol: Float, n: Int) -> Path(s) {
+  fail.unless(n > 0 && from != to, "ode.path: there is no way between")
+  let when = fn(i: Int) { if i == n { to } else { from +. (to -. from) *. float.of_int(i) /. float.of_int(n) } }
+  match begun(f, from, y, to, tol, OdeGot(1, PathAt(from, y, PathEnd)), fn(g: OdeGot(s), z: Stretch(s)) { match g { OdeGot(i, p) -> GoOn(those_in(z, when, i, n, p)) } }) {
+    OdeGot(_, p) -> turned(p, PathEnd)
+  }
+}
+type OdeGot(s) { OdeGot(Int, Path(s)) }
+fn those_in(z: Stretch(s), when: fn(Int) -> Float, i: Int, n: Int, p: Path(s)) -> OdeGot(s) {
+  if i > n { OdeGot(i, p) } else {
+    match z { Stretch(t, h, _, next, _) -> {
+      let x = (when(i) -. t) /. h
+      if x <. 1.0 && i < n { those_in(z, when, i + 1, n, PathAt(when(i), inside(z, x), p)) } else {
+        if x <=. 1.0 { those_in(z, when, i + 1, n, PathAt(when(i), next, p)) } else { OdeGot(i, p) }
+      }
+    } }
+  }
+}
+fn turned(p: Path(s), q: Path(s)) -> Path(s) { match p { PathEnd -> q  PathAt(t, y, r) -> turned(r, PathAt(t, y, q)) } }
+
+// The first time `g(t, y)` goes through 0, and y then; or y at `to` when it does
+// not. What goes through 0 and back within one step can be missed.
+type Until(s) { Reached(Float, s), NotReached(s) }
+pub fn until(f: fn(Float, s) -> s, from: Float, y: s, to: Float, tol: Float, g: fn(Float, s) -> Float) -> Until(s) {
+  begun(f, from, y, to, tol, NotReached(y), fn(_: Until(s), z: Stretch(s)) {
+    match z { Stretch(t, h, a, b, _) -> {
+      let u = g(t, a)
+      let v = g(t +. h, b)
+      if v == 0.0 { Halt(Reached(t +. h, b)) } else {
+        if u >. 0.0 && v <. 0.0 || u <. 0.0 && v >. 0.0 { let x = through(z, g, u >. 0.0, 0.0, 1.0, 60)  Halt(Reached(t +. x *. h, inside(z, x))) } else { GoOn(NotReached(b)) }
+      }
+    } }
+  })
+}
+fn through(z: Stretch(s), g: fn(Float, s) -> Float, above: Bool, lo: Float, hi: Float, n: Int) -> Float {
+  let mid = (lo +. hi) /. 2.0
+  if n == 0 || mid == lo || mid == hi { hi } else {
+    match z { Stretch(t, h, _, _, _) -> {
+      let v = g(t +. mid *. h, inside(z, mid))
+      if (if above { v >. 0.0 } else { v <. 0.0 }) { through(z, g, above, mid, hi, n - 1) } else { through(z, g, above, lo, mid, n - 1) }
+    } }
+  }
+}

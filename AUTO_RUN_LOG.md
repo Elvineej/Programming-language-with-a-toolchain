@@ -1280,3 +1280,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-24: Drawing: the `Draw` effect, an image handler, PNG, shapes and a camera; a checker fault with written-out handler rows mended.
 - 2026-12-24: `elya/window`: a window on Windows, Linux and a page; `time.later`.
 - 2026-12-24: Scenes: `elya/scene` (lights, shadows, highlights), `elya/motion`; kernels read values of one shape from around them.
+- 2026-12-24: `elya/ode` (differential equations) and `elya/symbolic` (expressions, derivatives, integrals, solving).

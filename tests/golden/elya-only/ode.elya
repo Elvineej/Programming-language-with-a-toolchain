@@ -1,0 +1,28 @@
+// elya/ode (spec 2026-12-24-elya-ode).
+import elya/geometry
+import elya/math
+import elya/ode
+fn r9(x: Float) -> String { float.to_string(math.round(x *. 1000000000.0) /. 1000000000.0 +. 0.0) }
+fn show(p: Path(Float)) -> String { match p { PathEnd -> ""  PathAt(t, y, r) -> r9(t) <> ":" <> r9(y) <> " " <> show(r) } }
+// A planet, in units where its sun pulls with 1: after 2 pi it is back.
+fn orbit(t: Float, s: Both(Vec2, Vec2)) -> Both(Vec2, Vec2) { match s { Both(p, v) -> { let r = geometry.length(p)  Both(v, geometry.scale(-1.0 /. (r *. r *. r), p)) } } }
+// A type of one's own.
+type Tank { Tank(Float, Float) }
+instance State(Tank) {
+  fn plus(a, b) { match a { Tank(x, y) -> match b { Tank(p, q) -> Tank(x +. p, y +. q) } } }
+  fn times(k, a) { match a { Tank(x, y) -> Tank(k *. x, k *. y) } }
+  fn large(a) { match a { Tank(x, y) -> math.fmax(math.fabs(x), math.fabs(y)) } }
+}
+pub fn main() {
+  let grow = fn(t: Float, y: Float) { y }
+  io.println(r9(ode.solve(grow, 0.0, 1.0, 1.0, 0.00000000001)) <> " " <> r9(ode.solve(grow, 1.0, math.exp(1.0), 0.0, 0.00000000001)) <> " " <> r9(ode.fixed(grow, 0.0, 1.0, 1.0, 1000)))
+  io.println(show(ode.path(fn(t: Float, y: Float) { math.cos(t) }, 0.0, 0.0, 3.0, 0.00000000001, 6)))
+  match ode.solve(orbit, 0.0, Both(Vec2(0.5, 0.0), Vec2(0.0, float.sqrt(3.0))), 6.283185307179586, 0.000000000001) { Both(Vec2(x, y), Vec2(u, v)) -> io.println(r9(x) <> " " <> r9(y) <> " " <> r9(u) <> " " <> r9(v)) }
+  let fall = fn(t: Float, s: Vec2) { match s { Vec2(h, v) -> Vec2(v, -9.81) } }
+  match ode.until(fall, 0.0, Vec2(10.0, 0.0), 100.0, 0.00000000001, fn(t: Float, s: Vec2) { match s { Vec2(h, _) -> h } }) { Reached(t, Vec2(_, v)) -> io.println("lands at " <> r9(t) <> ", " <> r9(v))  NotReached(_) -> io.println("never lands") }
+  match ode.until(grow, 0.0, 1.0, 1.0, 0.000001, fn(t: Float, y: Float) { y -. 10.0 }) { Reached(_, _) -> io.println("reached")  NotReached(y) -> io.println("not by then") }
+  // One tank empties into the other: all of it is still there.
+  match ode.solve(fn(t: Float, s: Tank) { match s { Tank(a, b) -> Tank(-0.5 *. a, 0.5 *. a) } }, 0.0, Tank(8.0, 0.0), 2.0, 0.00000000001) { Tank(a, b) -> io.println(r9(a) <> " " <> r9(a +. b)) }
+  // It has no value at 1.
+  io.println(r9(ode.solve(fn(t: Float, y: Float) { y *. y }, 0.0, 1.0, 2.0, 0.0001)))
+}

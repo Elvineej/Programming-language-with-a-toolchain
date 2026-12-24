@@ -63,7 +63,8 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   `elya/bytes`. **A window** (spec 2026-12-24-elya-window): `elya/window`, `runtime/window.c` (Win32, X11,
   found while running), `web.mjs` (a canvas). `ELYA_HEADLESS=n` for tests. **Scenes** (spec
   2026-12-24-elya-scene): `elya/scene` (a tree of things and lights; per-point light and one sun's shadows in a
-  kernel), `elya/motion`. Next in phase 7: ODE solvers, symbolic maths, physics.
+  kernel), `elya/motion`. **`elya/ode`** and **`elya/symbolic`**
+  (specs 2026-12-24-elya-ode, -symbolic). Next in phase 7: physics, ray tracing, tensors.
 - **`elya/fail`** (spec 2026-12-24-elya-fail): `fail.stop`, `fail.unless`, for libraries too: say what was
   wrong instead of dividing by zero.
 - **Stages** (spec 2026-12-24-elya-stages): `code.of`, `code.splice`; `selfhost/levels.elya` (names),

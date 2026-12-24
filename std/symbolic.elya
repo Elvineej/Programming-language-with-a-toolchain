@@ -1,0 +1,578 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/symbolic: expressions with names in them, worked with exactly (spec
+// 2026-12-24-elya-symbolic).
+//
+// An expression is always kept in one order, with like terms and like factors
+// together, so `x + x` is `2*x` as soon as it is made and two that differ only in
+// order are the same. Numbers are fractions of any size.
+
+import elya/bigint
+import elya/fail
+import elya/math
+import elya/rational
+
+// A number; a name; terms, each a number times what is no number; factors, each
+// to a power; a function of something.
+type Sym { SymNum(Rational), SymName(String), SymSum(SymTerms), SymProduct(SymFactors), SymOf(String, Sym) }
+type SymTerms { TermsEnd, Term(Rational, Sym, SymTerms) }
+type SymFactors { FactorsEnd, Factor(Sym, Sym, SymFactors) }
+
+pub fn number(n: Int) -> Sym { SymNum(rational.of_int(n)) }
+pub fn fraction(n: Int, d: Int) -> Sym { SymNum(rational.of_ints(n, d)) }
+pub fn exactly(q: Rational) -> Sym { SymNum(q) }
+pub fn name(s: String) -> Sym { SymName(s) }
+
+fn zero() -> Rational { rational.of_int(0) }
+fn unit() -> Rational { rational.of_int(1) }
+fn is_q(a: Sym, n: Int) -> Bool { match a { SymNum(q) -> rational.equal(q, rational.of_int(n))  _ -> False } }
+fn whole(q: Rational) -> Bool { bigint.equal(rational.denominator(q), bigint.one()) }
+
+// ---- One order for all ----
+
+fn text_order(a: String, b: String, i: Int) -> Int {
+  if i == string.length(a) { if i == string.length(b) { 0 } else { -1 } } else {
+    if i == string.length(b) { 1 } else { let d = string.byte_at(a, i) - string.byte_at(b, i)  if d == 0 { text_order(a, b, i + 1) } else { math.sign(d) } }
+  }
+}
+fn rank(a: Sym) -> Int { match a { SymNum(_) -> 0  SymName(_) -> 1  SymOf(_, _) -> 2  SymProduct(_) -> 3  SymSum(_) -> 4 } }
+// -1, 0 or 1.
+pub fn order(a: Sym, b: Sym) -> Int {
+  let d = rank(a) - rank(b)
+  if d != 0 { math.sign(d) } else {
+    match a {
+      SymNum(p) -> match b { SymNum(q) -> rational.compare(p, q)  _ -> 0 }
+      SymName(s) -> match b { SymName(t) -> text_order(s, t, 0)  _ -> 0 }
+      SymOf(f, x) -> match b { SymOf(g, y) -> { let c = text_order(f, g, 0)  if c == 0 { order(x, y) } else { c } }  _ -> 0 }
+      SymProduct(xs) -> match b { SymProduct(ys) -> factors_order(xs, ys)  _ -> 0 }
+      SymSum(xs) -> match b { SymSum(ys) -> terms_order(xs, ys)  _ -> 0 }
+    }
+  }
+}
+fn factors_order(a: SymFactors, b: SymFactors) -> Int {
+  match a { FactorsEnd -> match b { FactorsEnd -> 0  _ -> -1 }  Factor(x, m, r) -> match b { FactorsEnd -> 1  Factor(y, n, s) -> {
+    let c = order(x, y)
+    let d = if c == 0 { order(m, n) } else { c }
+    if d == 0 { factors_order(r, s) } else { d }
+  } } }
+}
+fn terms_order(a: SymTerms, b: SymTerms) -> Int {
+  match a { TermsEnd -> match b { TermsEnd -> 0  _ -> -1 }  Term(p, x, r) -> match b { TermsEnd -> 1  Term(q, y, s) -> {
+    let c = order(x, y)
+    let d = if c == 0 { rational.compare(p, q) } else { c }
+    if d == 0 { terms_order(r, s) } else { d }
+  } } }
+}
+pub fn equal(a: Sym, b: Sym) -> Bool { order(a, b) == 0 }
+
+// ---- Sums ----
+
+// Any expression as terms; a number is that times 1.
+fn terms(a: Sym) -> SymTerms {
+  match a { SymSum(ts) -> ts  SymNum(q) -> if rational.sign(q) == 0 { TermsEnd } else { Term(q, number(1), TermsEnd) }  _ -> Term(unit(), a, TermsEnd) }
+}
+fn of_terms(ts: SymTerms) -> Sym {
+  match ts {
+    TermsEnd -> number(0)
+    Term(q, x, TermsEnd) -> match x { SymNum(_) -> SymNum(q)  _ -> if rational.equal(q, unit()) { x } else { SymSum(ts) } }
+    _ -> SymSum(ts)
+  }
+}
+fn merged(a: SymTerms, b: SymTerms) -> SymTerms {
+  match a { TermsEnd -> b  Term(p, x, r) -> match b { TermsEnd -> a  Term(q, y, s) -> {
+    let c = order(x, y)
+    if c < 0 { Term(p, x, merged(r, b)) } else { if c > 0 { Term(q, y, merged(a, s)) } else {
+      let t = rational.add(p, q)
+      if rational.sign(t) == 0 { merged(r, s) } else { Term(t, x, merged(r, s)) }
+    } }
+  } } }
+}
+pub fn add(a: Sym, b: Sym) -> Sym { of_terms(merged(terms(a), terms(b))) }
+fn scaled(k: Rational, ts: SymTerms) -> SymTerms { match ts { TermsEnd -> TermsEnd  Term(q, x, r) -> Term(rational.mul(k, q), x, scaled(k, r)) } }
+fn times_q(k: Rational, a: Sym) -> Sym { if rational.sign(k) == 0 { number(0) } else { of_terms(scaled(k, terms(a))) } }
+pub fn neg(a: Sym) -> Sym { times_q(rational.of_int(-1), a) }
+pub fn sub(a: Sym, b: Sym) -> Sym { add(a, neg(b)) }
+
+// ---- Products ----
+
+// The largest number that all terms are a whole number of times, with the sign of
+// the last, which is no plain number: a sum that is a factor has it taken out, so that `(2*x + 2)*y` and
+// `2*(x + 1)*y` are the same.
+fn common(ts: SymTerms, g: Rational) -> Rational {
+  match ts { TermsEnd -> g  Term(q, _, r) -> common(r, rational.of(
+    bigint.gcd(bigint.mul(rational.numerator(g), rational.denominator(q)), bigint.mul(rational.numerator(q), rational.denominator(g))), bigint.mul(rational.denominator(g), rational.denominator(q)))) }
+}
+fn front(ts: SymTerms) -> Rational { match ts { TermsEnd -> unit()  Term(q, _, r) -> { let g = common(r, rational.abs(q))  if last_below(ts) { rational.neg(g) } else { g } } } }
+fn last_below(ts: SymTerms) -> Bool { match ts { TermsEnd -> False  Term(q, _, TermsEnd) -> rational.sign(q) < 0  Term(_, _, r) -> last_below(r) } }
+fn less_front(k: Rational, ts: SymTerms) -> Sym { of_terms(scaled(rational.div(unit(), k), ts)) }
+// A number and the factors with it.
+type SymParts { SymParts(Rational, SymFactors) }
+fn parts(a: Sym) -> SymParts {
+  match a {
+    SymNum(q) -> SymParts(q, FactorsEnd)
+    SymProduct(fs) -> SymParts(unit(), fs)
+    SymSum(Term(q, x, TermsEnd)) -> match parts(x) { SymParts(p, fs) -> SymParts(rational.mul(p, q), fs) }
+    SymSum(ts) -> { let k = front(ts)  SymParts(k, Factor(less_front(k, ts), number(1), FactorsEnd)) }
+    _ -> SymParts(unit(), Factor(a, number(1), FactorsEnd))
+  }
+}
+fn of_parts(q: Rational, fs: SymFactors) -> Sym {
+  match fs {
+    FactorsEnd -> SymNum(q)
+    Factor(x, n, FactorsEnd) -> times_q(q, if is_q(n, 1) { x } else { SymProduct(fs) })
+    _ -> times_q(q, SymProduct(fs))
+  }
+}
+// Factors put together: x^a * x^b is x^(a + b). A number that comes to a whole
+// power is one again, and joins the number in front.
+fn joined(q: Rational, a: SymFactors, b: SymFactors, before: SymFactors) -> SymParts {
+  match a { FactorsEnd -> SymParts(q, onto(before, b))  Factor(x, m, r) -> match b { FactorsEnd -> SymParts(q, onto(before, a))  Factor(y, n, s) -> {
+    let c = order(x, y)
+    if c < 0 { joined(q, r, b, Factor(x, m, before)) } else { if c > 0 { joined(q, a, s, Factor(y, n, before)) } else {
+      let k = add(m, n)
+      if is_q(k, 0) { joined(q, r, s, before) } else {
+        match x {
+          SymNum(p) -> match k { SymNum(e) -> match root(p, e) { SymParts(o, fs) -> match fs { Factor(z, d, _) -> joined(rational.mul(q, o), r, s, Factor(z, d, before))  FactorsEnd -> joined(rational.mul(q, o), r, s, before) } }  _ -> joined(q, r, s, Factor(x, k, before)) }
+          _ -> joined(q, r, s, Factor(x, k, before))
+        }
+      }
+    } }
+  } } }
+}
+fn onto(before: SymFactors, fs: SymFactors) -> SymFactors { match before { FactorsEnd -> fs  Factor(x, n, r) -> onto(r, Factor(x, n, fs)) } }
+pub fn mul(a: Sym, b: Sym) -> Sym {
+  match parts(a) { SymParts(p, fs) -> match parts(b) { SymParts(q, gs) -> {
+    let k = rational.mul(p, q)
+    if rational.sign(k) == 0 { number(0) } else { match joined(k, fs, gs, FactorsEnd) { SymParts(o, hs) -> { let ts = sorted(hs)  if twice(ts) { times_q(o, all(ts, number(1))) } else { of_parts(o, ts) } } } }
+  } } }
+}
+fn twice(fs: SymFactors) -> Bool { match fs { Factor(x, _, Factor(y, n, r)) -> order(x, y) == 0 || twice(Factor(y, n, r))  _ -> False } }
+// A number's root can change which number it is, and so its place.
+fn sorted(fs: SymFactors) -> SymFactors { match fs { FactorsEnd -> FactorsEnd  Factor(x, n, r) -> placed(x, n, sorted(r)) } }
+fn placed(x: Sym, n: Sym, fs: SymFactors) -> SymFactors { match fs { FactorsEnd -> Factor(x, n, FactorsEnd)  Factor(y, m, r) -> if order(x, y) <= 0 { Factor(x, n, fs) } else { Factor(y, m, placed(x, n, r)) } } }
+// Divided by 0, the program stops.
+pub fn div(a: Sym, b: Sym) -> Sym { mul(a, pow(b, number(-1))) }
+
+// ---- Powers ----
+
+fn small(n: BigInt) -> Int { if bigint.fits_int(n) { bigint.to_int(n) } else { fail.stop("symbolic: a power too large to work out") } }
+// What can be taken out of the d-th root of n, by trying numbers up to 1,000.
+type SymTaken { SymTaken(BigInt, BigInt) }
+fn taken(n: BigInt, d: Int, k: Int, out: BigInt) -> SymTaken {
+  let p = bigint.pow(bigint.of_int(k), d)
+  if k > 1000 || bigint.compare(p, n) > 0 { SymTaken(out, n) } else {
+    match bigint.div_rem(n, p) { BigDivision(q, r) -> if bigint.is_zero(r) { taken(q, d, k, bigint.mul(out, bigint.of_int(k))) } else { taken(n, d, k + 1, out) } }
+  }
+}
+// A number to a power that is a fraction: a number, and one factor at most.
+fn root(p: Rational, e: Rational) -> SymParts {
+  if whole(e) { SymParts(rational.pow(p, small(rational.numerator(e))), FactorsEnd) } else {
+    if rational.sign(p) <= 0 || !bigint.fits_int(rational.denominator(e)) || bigint.compare(rational.denominator(e), bigint.of_int(64)) > 0 { SymParts(unit(), Factor(SymNum(p), SymNum(e), FactorsEnd)) } else {
+      // p^e = p^whole part * p^rest; the root of a/b is that of a*b^(d-1), over b.
+      let w = rational.floor(e)
+      let d = bigint.to_int(rational.denominator(e))
+      let up = bigint.to_int(rational.numerator(rational.sub(e, rational.of_bigint(w))))
+      let front = rational.pow(p, small(w))
+      let b = rational.denominator(p)
+      let under = bigint.mul(bigint.pow(rational.numerator(p), up), bigint.pow(b, up * (d - 1)))
+      match taken(under, d, 2, bigint.one()) { SymTaken(o, left) -> {
+        let q = rational.mul(front, rational.of(o, bigint.pow(b, up)))
+        if bigint.equal(left, bigint.one()) { SymParts(q, FactorsEnd) } else { SymParts(q, Factor(SymNum(rational.of_bigint(left)), fraction(1, d), FactorsEnd)) }
+      } }
+    }
+  }
+}
+fn all_to(fs: SymFactors, n: Sym) -> Sym { match fs { FactorsEnd -> number(1)  Factor(x, m, r) -> mul(pow(x, mul(m, n)), all_to(r, n)) } }
+pub fn pow(a: Sym, n: Sym) -> Sym {
+  if is_q(n, 0) { number(1) } else { if is_q(n, 1) { a } else {
+    match a {
+      SymNum(p) -> match n {
+        SymNum(e) -> if rational.sign(p) == 0 { if rational.sign(e) > 0 { a } else { fail.stop("symbolic: division by zero") } } else { match root(p, e) { SymParts(q, fs) -> of_parts(q, fs) } }
+        _ -> if is_q(a, 1) { a } else { SymProduct(Factor(a, n, FactorsEnd)) }
+      }
+      _ -> match n {
+        SymNum(e) -> if whole(e) {
+          match a {
+            SymProduct(fs) -> all_to(fs, n)
+            SymSum(Term(q, x, TermsEnd)) -> mul(pow(SymNum(q), n), pow(x, n))
+            SymSum(ts) -> { let k = front(ts)  times_q(rational.pow(k, small(rational.numerator(e))), SymProduct(Factor(less_front(k, ts), n, FactorsEnd))) }
+            _ -> SymProduct(Factor(a, n, FactorsEnd))
+          }
+        } else {
+          // A number above 0 comes out of a root; the rest need not be above 0.
+          match a { SymSum(Term(q, x, TermsEnd)) -> if rational.sign(q) > 0 { mul(pow(SymNum(q), n), pow(x, n)) } else { SymProduct(Factor(a, n, FactorsEnd)) }
+            SymSum(ts) -> { let k = rational.abs(front(ts))  mul(pow(SymNum(k), n), SymProduct(Factor(less_front(k, ts), n, FactorsEnd))) }
+            _ -> SymProduct(Factor(a, n, FactorsEnd)) }
+        }
+        _ -> SymProduct(Factor(a, n, FactorsEnd))
+      }
+    }
+  } }
+}
+pub fn sqrt(a: Sym) -> Sym { pow(a, fraction(1, 2)) }
+
+// ---- Functions ----
+
+fn below_zero(a: Sym) -> Bool { match a { SymNum(q) -> rational.sign(q) < 0  SymSum(Term(q, _, _)) -> rational.sign(q) < 0  _ -> False } }
+pub fn exp(a: Sym) -> Sym { if is_q(a, 0) { number(1) } else { match a { SymOf("log", x) -> x  _ -> SymOf("exp", a) } } }
+pub fn log(a: Sym) -> Sym { if is_q(a, 1) { number(0) } else { match a { SymOf("exp", x) -> x  _ -> SymOf("log", a) } } }
+pub fn sin(a: Sym) -> Sym { if is_q(a, 0) { a } else { if below_zero(a) { neg(SymOf("sin", neg(a))) } else { SymOf("sin", a) } } }
+pub fn cos(a: Sym) -> Sym { if is_q(a, 0) { number(1) } else { SymOf("cos", if below_zero(a) { neg(a) } else { a }) } }
+pub fn tan(a: Sym) -> Sym { if is_q(a, 0) { a } else { if below_zero(a) { neg(SymOf("tan", neg(a))) } else { SymOf("tan", a) } } }
+pub fn atan(a: Sym) -> Sym { if is_q(a, 0) { a } else { if below_zero(a) { neg(SymOf("atan", neg(a))) } else { SymOf("atan", a) } } }
+fn known(f: String) -> Bool { f == "exp" || f == "log" || f == "sin" || f == "cos" || f == "tan" || f == "atan" || f == "sqrt" }
+fn applied(f: String, a: Sym) -> Sym {
+  if f == "exp" { exp(a) } else { if f == "log" { log(a) } else { if f == "sin" { sin(a) } else { if f == "cos" { cos(a) } else { if f == "tan" { tan(a) } else { if f == "atan" { atan(a) } else { sqrt(a) } } } } } }
+}
+
+// ---- Asking and changing ----
+
+// Whether the name `x` is in it.
+pub fn has(a: Sym, x: String) -> Bool {
+  match a { SymNum(_) -> False  SymName(s) -> s == x  SymOf(_, b) -> has(b, x)  SymSum(ts) -> term_has(ts, x)  SymProduct(fs) -> factor_has(fs, x) }
+}
+fn term_has(ts: SymTerms, x: String) -> Bool { match ts { TermsEnd -> False  Term(_, a, r) -> has(a, x) || term_has(r, x) } }
+fn factor_has(fs: SymFactors, x: String) -> Bool { match fs { FactorsEnd -> False  Factor(a, n, r) -> has(a, x) || has(n, x) || factor_has(r, x) } }
+
+// `b` everywhere `x` is.
+pub fn put(a: Sym, x: String, b: Sym) -> Sym {
+  if !has(a, x) { a } else {
+    match a { SymNum(_) -> a  SymName(_) -> b  SymOf(f, c) -> applied(f, put(c, x, b))  SymSum(ts) -> put_terms(ts, x, b)  SymProduct(fs) -> put_factors(fs, x, b) }
+  }
+}
+fn put_terms(ts: SymTerms, x: String, b: Sym) -> Sym { match ts { TermsEnd -> number(0)  Term(q, a, r) -> add(times_q(q, put(a, x, b)), put_terms(r, x, b)) } }
+fn put_factors(fs: SymFactors, x: String, b: Sym) -> Sym { match fs { FactorsEnd -> number(1)  Factor(a, n, r) -> mul(pow(put(a, x, b), put(n, x, b)), put_factors(r, x, b)) } }
+
+// Its value, where `names` gives each name's.
+pub fn value(a: Sym, names: fn(String) -> Float) -> Float {
+  match a {
+    SymNum(q) -> rational.to_float(q)
+    SymName(s) -> names(s)
+    SymOf(f, b) -> { let v = value(b, names)
+      if f == "exp" { math.exp(v) } else { if f == "log" { math.log(v) } else { if f == "sin" { math.sin(v) } else { if f == "cos" { math.cos(v) } else { if f == "tan" { math.tan(v) } else { math.atan(v) } } } } } }
+    SymSum(ts) -> terms_value(ts, names, 0.0)
+    SymProduct(fs) -> factors_value(fs, names, 1.0)
+  }
+}
+fn terms_value(ts: SymTerms, names: fn(String) -> Float, t: Float) -> Float { match ts { TermsEnd -> t  Term(q, a, r) -> terms_value(r, names, t +. rational.to_float(q) *. value(a, names)) } }
+fn factors_value(fs: SymFactors, names: fn(String) -> Float, t: Float) -> Float { match fs { FactorsEnd -> t  Factor(a, n, r) -> factors_value(r, names, t *. math.fpow(value(a, names), value(n, names))) } }
+// Its value where `x` is `v`; any other name stops the program.
+pub fn at(a: Sym, x: String, v: Float) -> Float { value(a, fn(s: String) { if s == x { v } else { fail.stop("symbolic.at: `" <> s <> "` has no value") } }) }
+
+// ---- Multiplied out ----
+
+pub fn expand(a: Sym) -> Sym {
+  match a {
+    SymOf(f, b) -> applied(f, expand(b))
+    SymSum(ts) -> expand_terms(ts, number(0))
+    SymProduct(fs) -> expand_factors(fs, number(1))
+    _ -> a
+  }
+}
+fn expand_terms(ts: SymTerms, sum: Sym) -> Sym { match ts { TermsEnd -> sum  Term(q, a, r) -> expand_terms(r, add(sum, times_q(q, expand(a)))) } }
+fn expand_factors(fs: SymFactors, t: Sym) -> Sym {
+  match fs { FactorsEnd -> t  Factor(a, n, r) -> {
+    let b = expand(a)
+    match n {
+      SymNum(e) -> if whole(e) && rational.sign(e) > 0 && (match b { SymSum(_) -> True  _ -> False }) { expand_factors(r, power_out(b, small(rational.numerator(e)), t)) } else { expand_factors(r, across(t, pow(b, n))) }
+      _ -> expand_factors(r, across(t, pow(b, expand(n))))
+    }
+  } }
+}
+fn power_out(b: Sym, n: Int, t: Sym) -> Sym { if n == 0 { t } else { power_out(b, n - 1, across(t, b)) } }
+fn across(a: Sym, b: Sym) -> Sym { across_left(terms(a), terms(b), number(0)) }
+fn across_left(xs: SymTerms, ys: SymTerms, sum: Sym) -> Sym { match xs { TermsEnd -> sum  Term(p, x, r) -> across_left(r, ys, add(sum, across_one(p, x, ys, number(0)))) } }
+fn across_one(p: Rational, x: Sym, ys: SymTerms, sum: Sym) -> Sym { match ys { TermsEnd -> sum  Term(q, y, r) -> across_one(p, x, r, add(sum, times_q(rational.mul(p, q), mul(x, y)))) } }
+
+// ---- Derivatives ----
+
+pub fn derivative(a: Sym, x: String) -> Sym {
+  if !has(a, x) { number(0) } else {
+    match a {
+      SymNum(_) -> number(0)
+      SymName(_) -> number(1)
+      SymSum(ts) -> d_terms(ts, x, number(0))
+      SymProduct(fs) -> d_factors(FactorsEnd, fs, x, number(0))
+      SymOf(f, b) -> {
+        let outer = if f == "exp" { a } else { if f == "log" { pow(b, number(-1)) } else { if f == "sin" { cos(b) } else { if f == "cos" { neg(sin(b)) } else {
+          if f == "tan" { add(number(1), pow(a, number(2))) } else { pow(add(number(1), pow(b, number(2))), number(-1)) } } } } }
+        mul(outer, derivative(b, x))
+      }
+    }
+  }
+}
+fn d_terms(ts: SymTerms, x: String, sum: Sym) -> Sym { match ts { TermsEnd -> sum  Term(q, a, r) -> d_terms(r, x, add(sum, times_q(q, derivative(a, x)))) } }
+fn all(fs: SymFactors, t: Sym) -> Sym { match fs { FactorsEnd -> t  Factor(a, n, r) -> all(r, mul(t, pow(a, n))) } }
+fn d_factors(before: SymFactors, fs: SymFactors, x: String, sum: Sym) -> Sym {
+  match fs { FactorsEnd -> sum  Factor(a, n, r) -> {
+    let others = all(before, all(r, number(1)))
+    let one = if has(n, x) {
+      mul(pow(a, n), add(mul(derivative(n, x), log(a)), mul(mul(n, derivative(a, x)), pow(a, number(-1)))))
+    } else { mul(mul(n, pow(a, sub(n, number(1)))), derivative(a, x)) }
+    d_factors(Factor(a, n, before), r, x, add(sum, mul(one, others)))
+  } }
+}
+
+// ---- Polynomials ----
+
+// The number in front of each power of `x`, from the power 0 up; none for what is
+// no polynomial in it.
+type SymPoly { PolyEnd, Poly(Sym, SymPoly), NoPoly }
+pub fn polynomial(a: Sym, x: String) -> SymPoly { by_power(terms(expand(a)), x, PolyEnd) }
+fn by_power(ts: SymTerms, x: String, p: SymPoly) -> SymPoly {
+  match ts { TermsEnd -> p  Term(q, a, r) -> match a {
+    SymName(s) -> if s == x { by_power(r, x, poly_add(p, 1, SymNum(q))) } else { by_power(r, x, poly_add(p, 0, times_q(q, a))) }
+    SymProduct(fs) -> match without(fs, x, number(1), 0) { Powered(k, c) -> if k < 0 { NoPoly } else { by_power(r, x, poly_add(p, k, times_q(q, c))) } }
+    _ -> if has(a, x) { NoPoly } else { by_power(r, x, poly_add(p, 0, times_q(q, a))) }
+  } }
+}
+type SymPowered { Powered(Int, Sym) }
+fn without(fs: SymFactors, x: String, c: Sym, k: Int) -> SymPowered {
+  match fs { FactorsEnd -> Powered(k, c)  Factor(a, n, r) ->
+    if !has(a, x) && !has(n, x) { without(r, x, mul(c, pow(a, n)), k) } else {
+      match a { SymName(_) -> match n { SymNum(e) -> if whole(e) && rational.sign(e) > 0 { without(r, x, c, k + small(rational.numerator(e))) } else { Powered(-1, c) }  _ -> Powered(-1, c) }  _ -> Powered(-1, c) }
+    }
+  }
+}
+fn poly_add(p: SymPoly, k: Int, c: Sym) -> SymPoly {
+  match p { NoPoly -> NoPoly
+    PolyEnd -> if k == 0 { Poly(c, PolyEnd) } else { Poly(number(0), poly_add(PolyEnd, k - 1, c)) }
+    Poly(d, r) -> if k == 0 { Poly(add(d, c), r) } else { Poly(d, poly_add(r, k - 1, c)) } }
+}
+
+// Where `a` is 0, for one that is at most a quadratic in `x`. Two that are the
+// same are given once; those that are no real numbers have a root of a number
+// below 0 in them.
+type Solutions { NoSolution, EveryNumber, OneSolution(Sym), TwoSolutions(Sym, Sym), NotSolved }
+pub fn solve(a: Sym, x: String) -> Solutions {
+  match polynomial(a, x) {
+    NoPoly -> NotSolved
+    PolyEnd -> EveryNumber
+    Poly(c, PolyEnd) -> if is_q(c, 0) { EveryNumber } else { NoSolution }
+    Poly(c, Poly(b, PolyEnd)) -> OneSolution(neg(div(c, b)))
+    Poly(c, Poly(b, Poly(k, PolyEnd))) -> {
+      let d = expand(sub(pow(b, number(2)), mul(number(4), mul(k, c))))
+      let half = pow(mul(number(2), k), number(-1))
+      if is_q(d, 0) { OneSolution(neg(mul(b, half))) } else {
+        let r = sqrt(d)
+        TwoSolutions(expand(mul(sub(neg(b), r), half)), expand(mul(add(r, neg(b)), half)))
+      }
+    }
+    _ -> NotSolved
+  }
+}
+
+// ---- Integrals ----
+
+// What has `a` as its derivative, where the ways here find it: sums; powers,
+// `exp`, `sin`, `cos` and `log` of something linear; those times a polynomial.
+type Integral { Integral(Sym), NotFound }
+pub fn integral(a: Sym, x: String) -> Integral { match int_terms(terms(a), x, number(0)) { Integral(s) -> Integral(s)  NotFound -> int_terms(terms(expand(a)), x, number(0)) } }
+fn int_terms(ts: SymTerms, x: String, sum: Sym) -> Integral {
+  match ts { TermsEnd -> Integral(sum)  Term(q, a, r) -> match int_one(a, x) { NotFound -> NotFound  Integral(s) -> int_terms(r, x, add(sum, times_q(q, s))) } }
+}
+// The number in front of x when `a` is linear in it; 0 when not.
+fn slope(a: Sym, x: String) -> Sym { match polynomial(a, x) { Poly(_, Poly(b, PolyEnd)) -> b  _ -> number(0) } }
+fn int_one(a: Sym, x: String) -> Integral {
+  if !has(a, x) { Integral(mul(a, SymName(x))) } else {
+    match a {
+      SymName(_) -> Integral(mul(fraction(1, 2), pow(a, number(2))))
+      SymOf(f, b) -> int_of(f, b, x)
+      SymProduct(fs) -> match split(fs, x, number(1), number(1), number(1)) { SymSplit(c, p, rest) -> match (if is_q(p, 1) { int_power(rest, x) } else { if is_q(rest, 1) { int_power(p, x) } else { by_parts(p, rest, x, 40) } }) {
+        Integral(s) -> Integral(mul(c, s))
+        NotFound -> NotFound
+      } }
+      _ -> NotFound
+    }
+  }
+}
+fn over(a: Sym, k: Sym) -> Integral { if is_q(k, 0) { NotFound } else { Integral(div(a, k)) } }
+fn int_of(f: String, b: Sym, x: String) -> Integral {
+  let k = slope(b, x)
+  if f == "exp" { over(exp(b), k) } else { if f == "sin" { over(neg(cos(b)), k) } else { if f == "cos" { over(sin(b), k) } else {
+    if f == "log" { over(sub(mul(b, log(b)), b), k) } else { if f == "tan" { over(neg(log(cos(b))), k) } else { over(sub(mul(b, atan(b)), mul(fraction(1, 2), log(add(number(1), pow(b, number(2)))))), k) } } } } }
+}
+// What has no x in it, x to a whole power, and the rest.
+type SymSplit { SymSplit(Sym, Sym, Sym) }
+fn split(fs: SymFactors, x: String, c: Sym, p: Sym, rest: Sym) -> SymSplit {
+  match fs { FactorsEnd -> SymSplit(c, p, rest)  Factor(a, n, r) -> {
+    let t = pow(a, n)
+    if !has(t, x) { split(r, x, mul(c, t), p, rest) } else {
+      let is_x = match a { SymName(_) -> (match n { SymNum(e) -> whole(e) && rational.sign(e) > 0  _ -> False })  _ -> False }
+      if is_x { split(r, x, c, mul(p, t), rest) } else { split(r, x, c, p, mul(rest, t)) }
+    }
+  } }
+}
+fn int_power(a: Sym, x: String) -> Integral {
+  match a {
+    SymProduct(Factor(b, n, FactorsEnd)) -> if has(n, x) {
+      // c^(k x + m), for a c without x.
+      if has(b, x) { NotFound } else { over(a, mul(slope(n, x), log(b))) }
+    } else {
+      let k = slope(b, x)
+      if is_q(n, -1) { over(log(b), k) } else { over(pow(b, add(n, number(1))), mul(add(n, number(1)), k)) }
+    }
+    SymProduct(_) -> NotFound
+    _ -> int_one(a, x)
+  }
+}
+// x^n g = x^n G - the integral of n x^(n-1) G, while that ends. For `log` and
+// `atan` the other way round.
+fn by_parts(p: Sym, g: Sym, x: String, left: Int) -> Integral {
+  if left == 0 { NotFound } else {
+    match g {
+      SymOf(f, b) -> if f == "log" || f == "atan" {
+        match int_power(p, x) { NotFound -> NotFound  Integral(q) -> if is_q(slope(b, x), 0) || f == "atan" { NotFound } else {
+          match b { SymName(_) -> match integral(expand(mul(q, derivative(g, x))), x) { NotFound -> NotFound  Integral(s) -> Integral(sub(mul(q, g), s)) }  _ -> NotFound } } }
+      } else { parts_down(p, g, x, left) }
+      SymProduct(Factor(_, _, FactorsEnd)) -> parts_down(p, g, x, left)
+      _ -> NotFound
+    }
+  }
+}
+fn parts_down(p: Sym, g: Sym, x: String, left: Int) -> Integral {
+  match int_power(g, x) { NotFound -> NotFound  Integral(big) -> {
+    let d = derivative(p, x)
+    match parts(big) { SymParts(k, fs) -> {
+      let h = all(fs, number(1))
+      let next = if has(d, x) {
+        match parts(d) { SymParts(m, ds) -> match by_parts(all(ds, number(1)), h, x, left - 1) { NotFound -> NotFound  Integral(s) -> Integral(times_q(m, s)) } }
+      } else { match int_one(h, x) { NotFound -> NotFound  Integral(s) -> Integral(mul(d, s)) } }
+      match next { NotFound -> NotFound  Integral(s) -> Integral(sub(mul(p, big), times_q(k, s))) }
+    } }
+  } }
+}
+
+// ---- Text ----
+
+fn wrapped(yes: Bool, s: String) -> String { if yes { "(" <> s <> ")" } else { s } }
+// How tightly the text of it holds together: 1 a sum, 2 a product, 3 a power, 4 one
+// thing.
+fn hold(a: Sym) -> Int {
+  match a {
+    SymNum(q) -> if rational.sign(q) < 0 { 1 } else { if whole(q) { 4 } else { 2 } }
+    SymName(_) -> 4
+    SymOf(_, _) -> 4
+    SymSum(Term(q, _, TermsEnd)) -> if rational.sign(q) < 0 { 1 } else { 2 }
+    SymSum(_) -> 1
+    SymProduct(Factor(_, n, FactorsEnd)) -> if is_q(n, 1) { 4 } else { if below_zero(n) { 2 } else { if is_half(n) { 4 } else { 3 } } }
+    SymProduct(_) -> 2
+  }
+}
+fn is_half(n: Sym) -> Bool { match n { SymNum(q) -> rational.equal(q, rational.of_ints(1, 2))  _ -> False } }
+fn held(a: Sym, k: Int) -> String { wrapped(hold(a) < k, to_string(a)) }
+fn one_factor(a: Sym, n: Sym, k: Int) -> String {
+  if is_q(n, 1) { held(a, k) } else { if is_half(n) { "sqrt(" <> to_string(a) <> ")" } else { held(a, 4) <> "^" <> held(n, 4) } }
+}
+type SymHalves { SymHalves(String, String, Int) }
+// What is above the line and what is below it, and how many below.
+fn above_below(fs: SymFactors, up: String, down: String, n: Int) -> SymHalves {
+  match fs { FactorsEnd -> SymHalves(up, down, n)  Factor(a, e, r) ->
+    if below_zero(e) { above_below(r, up, (if down == "" { "" } else { down <> "*" }) <> one_factor(a, neg(e), 3), n + 1) } else {
+      above_below(r, (if up == "" { "" } else { up <> "*" }) <> one_factor(a, e, 3), down, n)
+    }
+  }
+}
+// A number above 0 times factors, as text.
+fn product_text(q: Rational, a: Sym) -> String {
+  let fs = match a { SymProduct(gs) -> gs  SymNum(_) -> FactorsEnd  _ -> Factor(a, number(1), FactorsEnd) }
+  match above_below(fs, "", "", 0) { SymHalves(up, down, n) -> {
+    let p = bigint.to_string(rational.numerator(q))
+    let d = bigint.to_string(rational.denominator(q))
+    let top = if up == "" { p } else { if p == "1" { up } else { p <> "*" <> up } }
+    let many = n + (if d == "1" { 0 } else { 1 })
+    let low = if d == "1" { down } else { if down == "" { d } else { d <> "*" <> down } }
+    if low == "" { top } else { top <> "/" <> wrapped(many > 1, low) }
+  } }
+}
+fn sum_text(ts: SymTerms, first: Bool) -> String {
+  match ts { TermsEnd -> ""  Term(q, a, r) -> {
+    let minus = rational.sign(q) < 0
+    (if first { if minus { "-" } else { "" } } else { if minus { " - " } else { " + " } }) <> product_text(rational.abs(q), a) <> sum_text(r, False)
+  } }
+}
+// The highest powers first and the number last, as one writes it.
+fn degree(a: Sym) -> Rational { match a { SymName(_) -> unit()  SymProduct(fs) -> degrees(fs, zero())  _ -> zero() } }
+fn degrees(fs: SymFactors, t: Rational) -> Rational {
+  match fs { FactorsEnd -> t  Factor(a, n, r) -> degrees(r, match a { SymName(_) -> (match n { SymNum(q) -> rational.add(t, q)  _ -> t })  _ -> t }) }
+}
+fn as_written(ts: SymTerms, done: SymTerms) -> SymTerms { match ts { TermsEnd -> done  Term(q, a, r) -> as_written(r, written_in(q, a, degree(a), done)) } }
+fn written_in(q: Rational, a: Sym, d: Rational, ts: SymTerms) -> SymTerms {
+  match ts { TermsEnd -> Term(q, a, TermsEnd)  Term(p, b, r) -> {
+    let first = match a { SymNum(_) -> False  _ -> match b { SymNum(_) -> True  _ -> rational.compare(d, degree(b)) > 0 } }
+    if first { Term(q, a, ts) } else { Term(p, b, written_in(q, a, d, r)) }
+  } }
+}
+// As `parse` reads it: `x^2 + 3*x - 1/2`.
+pub fn to_string(a: Sym) -> String {
+  match a {
+    SymNum(q) -> rational.to_string(q)
+    SymName(s) -> s
+    SymOf(f, b) -> f <> "(" <> to_string(b) <> ")"
+    SymSum(ts) -> sum_text(as_written(ts, TermsEnd), True)
+    SymProduct(_) -> product_text(unit(), a)
+  }
+}
+
+// An expression from text, or why it is none and where (from 0).
+type Parsed { Expression(Sym), NotOne(String, Int) }
+type SymRead { SymRead(Sym, Int), SymBad(String, Int) }
+fn byte(s: String, i: Int) -> Int { if i < string.length(s) { string.byte_at(s, i) } else { 0 } }
+fn skip(s: String, i: Int) -> Int { let c = byte(s, i)  if c == 32 || c == 10 || c == 9 { skip(s, i + 1) } else { i } }
+fn digit(c: Int) -> Bool { c >= 48 && c <= 57 }
+fn letter(c: Int) -> Bool { c >= 97 && c <= 122 || c >= 65 && c <= 90 || c == 95 }
+fn digits(s: String, i: Int) -> Int { if digit(byte(s, i)) { digits(s, i + 1) } else { i } }
+fn letters(s: String, i: Int) -> Int { let c = byte(s, i)  if letter(c) || digit(c) { letters(s, i + 1) } else { i } }
+fn read_sum(s: String, i: Int, deep: Int) -> SymRead { match read_product(s, skip(s, i), deep) { SymBad(w, k) -> SymBad(w, k)  SymRead(a, j) -> more_sum(s, a, skip(s, j), deep) } }
+fn more_sum(s: String, a: Sym, i: Int, deep: Int) -> SymRead {
+  let c = byte(s, i)
+  if c != 43 && c != 45 { SymRead(a, i) } else { match read_product(s, skip(s, i + 1), deep) { SymBad(w, k) -> SymBad(w, k)  SymRead(b, j) -> more_sum(s, if c == 43 { add(a, b) } else { sub(a, b) }, skip(s, j), deep) } }
+}
+fn read_product(s: String, i: Int, deep: Int) -> SymRead { match read_sign(s, i, deep) { SymBad(w, k) -> SymBad(w, k)  SymRead(a, j) -> more_product(s, a, skip(s, j), deep) } }
+fn more_product(s: String, a: Sym, i: Int, deep: Int) -> SymRead {
+  let c = byte(s, i)
+  if c != 42 && c != 47 { SymRead(a, i) } else { match read_sign(s, skip(s, i + 1), deep) { SymBad(w, k) -> SymBad(w, k)  SymRead(b, j) ->
+    if c == 47 && is_q(b, 0) { SymBad("division by zero", i) } else { more_product(s, if c == 42 { mul(a, b) } else { div(a, b) }, skip(s, j), deep) } } }
+}
+fn read_sign(s: String, i: Int, deep: Int) -> SymRead {
+  if deep > 500 { SymBad("too many brackets or signs", i) } else {
+    if byte(s, i) == 45 { match read_sign(s, skip(s, i + 1), deep + 1) { SymBad(w, k) -> SymBad(w, k)  SymRead(a, j) -> SymRead(neg(a), j) } } else { read_power(s, i, deep) }
+  }
+}
+fn read_power(s: String, i: Int, deep: Int) -> SymRead {
+  match read_one(s, i, deep) { SymBad(w, k) -> SymBad(w, k)  SymRead(a, j0) -> {
+    let j = skip(s, j0)
+    if byte(s, j) != 94 { SymRead(a, j) } else { match read_sign(s, skip(s, j + 1), deep + 1) { SymBad(w, k) -> SymBad(w, k)  SymRead(n, k) ->
+      if is_q(a, 0) && !(match n { SymNum(q) -> rational.sign(q) > 0  _ -> True }) { SymBad("0 to a power that is not above 0", j) } else {
+        if big_power(a, n) { SymBad("a power too large to work out", j) } else { SymRead(pow(a, n), k) } } } }
+  } }
+}
+fn big_power(a: Sym, n: Sym) -> Bool { match a { SymNum(_) -> (match n { SymNum(q) -> bigint.compare(bigint.abs(rational.numerator(q)), bigint.of_int(100000)) > 0  _ -> False })  _ -> False } }
+fn read_one(s: String, i: Int, deep: Int) -> SymRead {
+  let c = byte(s, i)
+  if digit(c) {
+    let j = digits(s, i)
+    if byte(s, j) == 46 && digit(byte(s, j + 1)) {
+      let k = digits(s, j + 1)
+      SymRead(SymNum(rational.of(bigint.parse(string.slice(s, i, j) <> string.slice(s, j + 1, k)), bigint.shift10(bigint.one(), k - j - 1))), k)
+    } else { SymRead(SymNum(rational.of_bigint(bigint.parse(string.slice(s, i, j)))), j) }
+  } else {
+    if c == 40 { in_brackets(s, i, deep) } else {
+      if letter(c) {
+        let j = letters(s, i)
+        let w = string.slice(s, i, j)
+        if byte(s, skip(s, j)) == 40 {
+          if !known(w) { SymBad("no function is called `" <> w <> "`", i) } else { match in_brackets(s, skip(s, j), deep) { SymBad(y, k) -> SymBad(y, k)  SymRead(a, k) -> SymRead(applied(w, a), k) } }
+        } else { SymRead(SymName(w), j) }
+      } else { SymBad(if c == 0 { "something is missing at the end" } else { "a number, a name or a bracket was expected" }, i) }
+    }
+  }
+}
+fn in_brackets(s: String, i: Int, deep: Int) -> SymRead {
+  match read_sum(s, i + 1, deep + 1) { SymBad(w, k) -> SymBad(w, k)  SymRead(a, j) -> if byte(s, j) == 41 { SymRead(a, j + 1) } else { SymBad("`)` was expected", j) } }
+}
+pub fn read(s: String) -> Parsed {
+  match read_sum(s, 0, 0) { SymBad(w, k) -> NotOne(w, k)  SymRead(a, j) -> if j == string.length(s) { Expression(a) } else { NotOne("this was not expected", j) } }
+}
+// The same for text known to be right; other text stops the program.
+pub fn parse(s: String) -> Sym { match read(s) { Expression(a) -> a  NotOne(w, k) -> fail.stop("symbolic.parse: " <> w <> " at " <> int.to_string(k) <> " in `" <> s <> "`") } }
