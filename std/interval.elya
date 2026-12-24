@@ -1,0 +1,81 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/interval: two Floats an exact value lies between (spec
+// 2026-12-24-elya-number-types). Every operation moves its lower end down and
+// its upper end up by as much as rounding can have taken, so the exact result
+// for any numbers in the arguments is in the result.
+
+import elya/math
+
+type Interval { Interval(Float, Float) }
+
+fn down(x: Float) -> Float {
+  if x == 0.0 { 0.0 -. float.of_bits(1) } else {
+    let b = float.to_bits(x)
+    if math.is_finite(x) { float.of_bits(if x >. 0.0 { b - 1 } else { b + 1 }) } else { if x >. 0.0 { float.of_bits(9218868437227405311) } else { x } }
+  }
+}
+fn up(x: Float) -> Float { 0.0 -. down(0.0 -. x) }
+
+// From `lo` to `hi`, as given; ends the wrong way round are put right.
+pub fn of(lo: Float, hi: Float) -> Interval { if lo <=. hi { Interval(lo, hi) } else { Interval(hi, lo) } }
+// One Float, exactly.
+pub fn point(x: Float) -> Interval { Interval(x, x) }
+// Around a decimal that no Float is exactly: `around(0.1)` holds 1/10.
+pub fn around(x: Float) -> Interval { Interval(down(x), up(x)) }
+pub fn lo(a: Interval) -> Float { match a { Interval(x, _) -> x } }
+pub fn hi(a: Interval) -> Float { match a { Interval(_, y) -> y } }
+pub fn width(a: Interval) -> Float { match a { Interval(x, y) -> if x == y { 0.0 } else { up(y -. x) } } }
+pub fn mid(a: Interval) -> Float { match a { Interval(x, y) -> x /. 2.0 +. y /. 2.0 } }
+pub fn contains(a: Interval, x: Float) -> Bool { match a { Interval(l, h) -> l <=. x && x <=. h } }
+// Whether every number of `a` is below every one of `b`.
+pub fn below(a: Interval, b: Interval) -> Bool { hi(a) <. lo(b) }
+// The smallest interval with both in it.
+pub fn hull(a: Interval, b: Interval) -> Interval { Interval(math.fmin(lo(a), lo(b)), math.fmax(hi(a), hi(b))) }
+pub fn overlap(a: Interval, b: Interval) -> Bool { lo(a) <=. hi(b) && lo(b) <=. hi(a) }
+
+pub fn add(a: Interval, b: Interval) -> Interval { Interval(down(lo(a) +. lo(b)), up(hi(a) +. hi(b))) }
+pub fn sub(a: Interval, b: Interval) -> Interval { Interval(down(lo(a) -. hi(b)), up(hi(a) -. lo(b))) }
+pub fn neg(a: Interval) -> Interval { Interval(0.0 -. hi(a), 0.0 -. lo(a)) }
+// An end that is 0 makes 0, also with an end that is infinite.
+fn times(x: Float, y: Float) -> Float { if x == 0.0 || y == 0.0 { 0.0 } else { x *. y } }
+fn least(a: Float, b: Float, c: Float, d: Float) -> Float { math.fmin(math.fmin(a, b), math.fmin(c, d)) }
+pub fn mul(a: Interval, b: Interval) -> Interval {
+  match a { Interval(p, q) -> match b { Interval(r, s) -> {
+    let w = times(p, r)
+    let x = times(p, s)
+    let y = times(q, r)
+    let z = times(q, s)
+    Interval(down(least(w, x, y, z)), up(0.0 -. least(0.0 -. w, 0.0 -. x, 0.0 -. y, 0.0 -. z)))
+  } } }
+}
+fn everything() -> Interval { Interval(0.0 -. 1.0 /. 0.0, 1.0 /. 0.0) }
+// One divided by it; with 0 inside or at an end, up to infinity.
+fn turned(b: Interval) -> Interval {
+  match b { Interval(l, h) ->
+    if l >. 0.0 || h <. 0.0 { Interval(down(1.0 /. h), up(1.0 /. l)) } else {
+      if l == 0.0 && h >. 0.0 { Interval(down(1.0 /. h), 1.0 /. 0.0) } else {
+        if h == 0.0 && l <. 0.0 { Interval(0.0 -. 1.0 /. 0.0, up(1.0 /. l)) } else { everything() }
+      }
+    }
+  }
+}
+pub fn div(a: Interval, b: Interval) -> Interval { mul(a, turned(b)) }
+pub fn abs(a: Interval) -> Interval {
+  match a { Interval(l, h) -> if l >=. 0.0 { a } else { if h <=. 0.0 { neg(a) } else { Interval(0.0, math.fmax(0.0 -. l, h)) } } }
+}
+// Narrower than `mul(a, a)`: both are the same number.
+pub fn square(a: Interval) -> Interval {
+  match abs(a) { Interval(l, h) -> Interval(math.fmax(0.0, down(l *. l)), up(h *. h)) }
+}
+// Of what is not below 0; what is, is left out.
+pub fn sqrt(a: Interval) -> Interval {
+  Interval(math.fmax(0.0, down(float.sqrt(math.fmax(0.0, lo(a))))), up(float.sqrt(math.fmax(0.0, hi(a)))))
+}
+// `math.exp` and `math.log` are within one Float of the exact value; two are
+// taken.
+pub fn exp(a: Interval) -> Interval { Interval(math.fmax(0.0, down(down(math.exp(lo(a))))), up(up(math.exp(hi(a))))) }
+pub fn log(a: Interval) -> Interval { Interval(down(down(math.log(math.fmax(0.0, lo(a))))), up(up(math.log(math.fmax(0.0, hi(a)))))) }
+
+// `[1.0, 2.0]`.
+pub fn to_string(a: Interval) -> String { "[" <> float.to_string(lo(a)) <> ", " <> float.to_string(hi(a)) <> "]" }

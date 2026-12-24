@@ -1,0 +1,35 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/dual: a value and how fast it changes, worked out together (spec
+// 2026-12-24-elya-number-types). `slope(f, x)` is the derivative of a function
+// written with these; `float.derivative` does it for ordinary functions, and
+// this is for when the numbers themselves have to be passed around.
+
+import elya/math
+
+type Dual { Dual(Float, Float) }
+
+// A number that does not change, and the one everything is measured by.
+pub fn constant(x: Float) -> Dual { Dual(x, 0.0) }
+pub fn variable(x: Float) -> Dual { Dual(x, 1.0) }
+pub fn value(a: Dual) -> Float { match a { Dual(x, _) -> x } }
+pub fn rate(a: Dual) -> Float { match a { Dual(_, d) -> d } }
+pub fn slope(f: fn(Dual) / {| e} -> Dual, x: Float) / {| e} -> Float { rate(f(variable(x))) }
+
+pub fn add(a: Dual, b: Dual) -> Dual { match a { Dual(x, d) -> match b { Dual(y, e) -> Dual(x +. y, d +. e) } } }
+pub fn sub(a: Dual, b: Dual) -> Dual { match a { Dual(x, d) -> match b { Dual(y, e) -> Dual(x -. y, d -. e) } } }
+pub fn mul(a: Dual, b: Dual) -> Dual { match a { Dual(x, d) -> match b { Dual(y, e) -> Dual(x *. y, d *. y +. x *. e) } } }
+pub fn div(a: Dual, b: Dual) -> Dual { match a { Dual(x, d) -> match b { Dual(y, e) -> Dual(x /. y, (d -. x /. y *. e) /. y) } } }
+pub fn neg(a: Dual) -> Dual { match a { Dual(x, d) -> Dual(0.0 -. x, 0.0 -. d) } }
+pub fn scale(k: Float, a: Dual) -> Dual { match a { Dual(x, d) -> Dual(k *. x, k *. d) } }
+pub fn sqrt(a: Dual) -> Dual { match a { Dual(x, d) -> { let r = float.sqrt(x)  Dual(r, d /. (2.0 *. r)) } } }
+pub fn exp(a: Dual) -> Dual { match a { Dual(x, d) -> { let r = math.exp(x)  Dual(r, d *. r) } } }
+pub fn log(a: Dual) -> Dual { match a { Dual(x, d) -> Dual(math.log(x), d /. x) } }
+pub fn sin(a: Dual) -> Dual { match a { Dual(x, d) -> Dual(math.sin(x), d *. math.cos(x)) } }
+pub fn cos(a: Dual) -> Dual { match a { Dual(x, d) -> Dual(math.cos(x), 0.0 -. d *. math.sin(x)) } }
+pub fn tan(a: Dual) -> Dual { match a { Dual(x, d) -> { let t = math.tan(x)  Dual(t, d *. (1.0 +. t *. t)) } } }
+pub fn atan(a: Dual) -> Dual { match a { Dual(x, d) -> Dual(math.atan(x), d /. (1.0 +. x *. x)) } }
+// To a power that does not change.
+pub fn pow(a: Dual, k: Float) -> Dual {
+  match a { Dual(x, d) -> Dual(math.fpow(x, k), if k == 0.0 { 0.0 } else { d *. k *. math.fpow(x, k -. 1.0) }) }
+}

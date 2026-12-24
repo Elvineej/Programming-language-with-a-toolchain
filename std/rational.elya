@@ -1,0 +1,112 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/rational: fractions, kept exactly (spec 2026-12-24-elya-number-types).
+//
+// A fraction is always in lowest terms with the lower number above zero, so
+// two that are the same are written the same.
+
+import elya/bigint
+import elya/math
+
+type Rational { Ratio(BigInt, BigInt) }
+
+// n / d in lowest terms; a d of zero stops the program as a division does.
+pub fn of(n: BigInt, d: BigInt) -> Rational {
+  let g = bigint.gcd(n, d)
+  let h = if bigint.sign(d) < 0 { bigint.neg(g) } else { g }
+  Ratio(bigint.div(n, h), bigint.div(d, h))
+}
+pub fn of_ints(n: Int, d: Int) -> Rational { of(bigint.of_int(n), bigint.of_int(if d == 0 { n / d } else { d })) }
+pub fn of_int(n: Int) -> Rational { Ratio(bigint.of_int(n), bigint.one()) }
+pub fn of_bigint(n: BigInt) -> Rational { Ratio(n, bigint.one()) }
+pub fn numerator(a: Rational) -> BigInt { match a { Ratio(n, _) -> n } }
+pub fn denominator(a: Rational) -> BigInt { match a { Ratio(_, d) -> d } }
+
+pub fn add(a: Rational, b: Rational) -> Rational {
+  match a { Ratio(n, d) -> match b { Ratio(m, e) -> of(bigint.add(bigint.mul(n, e), bigint.mul(m, d)), bigint.mul(d, e)) } }
+}
+pub fn sub(a: Rational, b: Rational) -> Rational { add(a, neg(b)) }
+pub fn mul(a: Rational, b: Rational) -> Rational {
+  match a { Ratio(n, d) -> match b { Ratio(m, e) -> of(bigint.mul(n, m), bigint.mul(d, e)) } }
+}
+// Divided by zero, the program stops.
+pub fn div(a: Rational, b: Rational) -> Rational {
+  match a { Ratio(n, d) -> match b { Ratio(m, e) -> of(bigint.mul(n, e), bigint.mul(d, m)) } }
+}
+pub fn neg(a: Rational) -> Rational { match a { Ratio(n, d) -> Ratio(bigint.neg(n), d) } }
+pub fn abs(a: Rational) -> Rational { match a { Ratio(n, d) -> Ratio(bigint.abs(n), d) } }
+pub fn sign(a: Rational) -> Int { bigint.sign(numerator(a)) }
+
+// -1 when a < b, 0 when they are the same, 1 when a > b.
+pub fn compare(a: Rational, b: Rational) -> Int {
+  match a { Ratio(n, d) -> match b { Ratio(m, e) -> bigint.compare(bigint.mul(n, e), bigint.mul(m, d)) } }
+}
+pub fn equal(a: Rational, b: Rational) -> Bool { compare(a, b) == 0 }
+
+// a to a whole power; zero to one below 0 stops the program.
+pub fn pow(a: Rational, k: Int) -> Rational {
+  match a { Ratio(n, d) ->
+    if k >= 0 { Ratio(bigint.pow(n, k), bigint.pow(d, k)) } else { of(bigint.pow(d, 0 - k), bigint.pow(n, 0 - k)) }
+  }
+}
+
+// The largest whole number not above a.
+pub fn floor(a: Rational) -> BigInt {
+  match a { Ratio(n, d) -> { let q = bigint.div(n, d)
+    if bigint.sign(n) < 0 && !bigint.equal(bigint.mul(q, d), n) { bigint.sub(q, bigint.one()) } else { q } } }
+}
+// The smallest whole number not below a.
+pub fn ceil(a: Rational) -> BigInt { bigint.neg(floor(neg(a))) }
+
+// `3/4`, and `3` for a whole number.
+pub fn to_string(a: Rational) -> String {
+  match a { Ratio(n, d) -> if bigint.equal(d, bigint.one()) { bigint.to_string(n) } else { bigint.to_string(n) <> "/" <> bigint.to_string(d) } }
+}
+
+// How many bits a number above zero has.
+fn bits(a: BigInt, n: Int) -> Int {
+  let big = bigint.pow(bigint.of_int(2), 512)
+  if bigint.compare(a, big) >= 0 { bits(bigint.div(a, big), n + 512) } else { few_bits(a, n) }
+}
+fn few_bits(a: BigInt, n: Int) -> Int {
+  if bigint.fits_int(a) { int_bits(bigint.to_int(a), n) } else { few_bits(bigint.div(a, bigint.of_int(1073741824)), n + 30) }
+}
+fn int_bits(a: Int, n: Int) -> Int { if a == 0 { n } else { int_bits(a / 2, n + 1) } }
+
+// The nearest Float. As many bits are kept as a Float of that size has, two
+// more, and one that says whether anything was left out: rounding that number
+// rounds the fraction.
+pub fn to_float(a: Rational) -> Float {
+  match a { Ratio(n, d) -> if bigint.sign(n) < 0 { 0.0 -. to_float(neg(a)) } else { if bigint.is_zero(n) { 0.0 } else {
+    let e = bits(n, 0) - bits(d, 0)
+    // The last bit kept stands for 2^low, never below the smallest Float's / 4.
+    let low = math.max(e - 57, 0 - 1076)
+    let up = bigint.pow(bigint.of_int(2), math.abs(low))
+    match (if low < 0 { bigint.div_rem(bigint.mul(n, up), d) } else { bigint.div_rem(n, bigint.mul(d, up)) }) { BigDivision(q, r) ->
+      if e > 1100 { 1.0 /. 0.0 } else { if e < 0 - 1100 { 0.0 } else { rounded(bigint.to_int(q), bigint.is_zero(r), low) } }
+    }
+  } } }
+}
+// (q and a bit for what was left out) * 2^low, rounded once, to even.
+fn rounded(q: Int, exact: Bool, low: Int) -> Float {
+  let kept = int_bits(q, 0)
+  let drop = math.max(kept - 53, math.max(0 - 1074 - low, 0))
+  let down = int.shr(q, drop)
+  let rest = q - int.shl(down, drop)
+  let half = if drop == 0 { 1 } else { int.shl(1, drop - 1) }
+  let up = drop > 0 && (rest > half || rest == half && (!exact || down % 2 == 1))
+  math.scalbn(float.of_int(if up { down + 1 } else { down }), low + drop)
+}
+
+// Exactly the number a Float is; infinities and NaN are none, and stop the
+// program.
+pub fn of_float(x: Float) -> Rational {
+  let b = float.to_bits(x)
+  let e = int.and(int.ushr(b, 52), 2047)
+  let f = int.and(b, 4503599627370495) / (if e == 2047 { 0 } else { 1 })
+  let m = bigint.of_int(if e == 0 { f } else { f + 4503599627370496 })
+  let k = if e == 0 { 0 - 1074 } else { e - 1075 }
+  let p = bigint.pow(bigint.of_int(2), math.abs(k))
+  let r = if k >= 0 { of_bigint(bigint.mul(m, p)) } else { of(m, p) }
+  if b < 0 { neg(r) } else { r }
+}

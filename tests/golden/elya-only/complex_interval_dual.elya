@@ -1,0 +1,23 @@
+// elya/complex, elya/interval and elya/dual (spec 2026-12-24-elya-number-types).
+import elya/complex
+import elya/interval
+import elya/dual
+import elya/math
+fn steps(z: Complex, c: Complex, n: Int) -> Int { if n == 50 || complex.norm(z) >. 4.0 { n } else { steps(complex.add(complex.mul(z, z), c), c, n + 1) } }
+fn tenths(n: Int, t: Interval) -> Interval { if n == 0 { t } else { tenths(n - 1, interval.add(t, interval.around(0.1))) } }
+// Newton's steps to the root of x^3 - 2, the slope from the same function.
+fn cubic(x: Dual) -> Dual { dual.sub(dual.mul(x, dual.mul(x, x)), dual.constant(2.0)) }
+fn newton(x: Float, n: Int) -> Float { if n == 0 { x } else { let y = cubic(dual.variable(x))  newton(x -. dual.value(y) /. dual.rate(y), n - 1) } }
+fn yes(b: Bool) -> String { if b { "yes" } else { "no" } }
+pub fn main() {
+  let z = complex.of(3.0, 0.0 -. 4.0)
+  io.println(complex.to_string(complex.sqrt(z)) <> " " <> float.to_string(complex.abs(z)))
+  io.println(complex.to_string(complex.div(z, complex.i())) <> " " <> complex.to_string(complex.powi(z, 3)))
+  io.println(int.to_string(steps(complex.real(0.0), complex.of(0.3, 0.5), 0)) <> " " <> int.to_string(steps(complex.real(0.0), complex.of(0.5, 0.5), 0)))
+  let one = tenths(10, interval.point(0.0))
+  io.println(yes(interval.contains(one, 1.0)) <> " " <> yes(interval.width(one) <. 0.00000000000001))
+  io.println(interval.to_string(interval.square(interval.of(0.0 -. 2.0, 1.0))))
+  io.println(interval.to_string(interval.div(interval.point(1.0), interval.of(0.0 -. 1.0, 1.0))))
+  io.println(float.to_string(newton(1.0, 6)) <> " " <> float.to_string(math.cbrt(2.0)))
+  io.println(float.to_string(dual.slope(fn(x: Dual) { dual.mul(dual.constant(3.0), dual.mul(x, x)) }, 2.0)))
+}

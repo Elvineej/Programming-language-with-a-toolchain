@@ -1,0 +1,294 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/bigint: whole numbers of any size (spec 2026-12-24-elya-number-types).
+//
+// A number is a sign and its digits in base 1,000,000,000, the lowest first,
+// with no zero at the high end; zero has no digits and no minus. Every
+// function here gives numbers of that shape and is pure.
+
+type BigDigits { BigEnd, BigDigit(Int, BigDigits) }
+type BigInt { BigInt(Bool, BigDigits) }
+type BigShare { BigShare(BigDigits, BigDigits) }
+type BigShort { BigShort(BigDigits, Int) }
+type BigText { BigText(String, BigDigits) }
+type BigDivision { BigDivision(BigInt, BigInt) }
+
+fn base() -> Int { 1000000000 }
+
+// ---- Digits: numbers of 0 and more ----
+
+fn none(a: BigDigits) -> Bool { match a { BigEnd -> True  BigDigit(_, _) -> False } }
+// A digit put below `r`; zero stays without digits.
+fn over(d: Int, r: BigDigits) -> BigDigits { if d == 0 && none(r) { r } else { BigDigit(d, r) } }
+fn count(a: BigDigits, n: Int) -> Int { match a { BigEnd -> n  BigDigit(_, r) -> count(r, n + 1) } }
+fn digit_at(a: BigDigits, i: Int) -> Int {
+  match a { BigEnd -> 0  BigDigit(d, r) -> if i == 0 { d } else { digit_at(r, i - 1) } }
+}
+
+// -1, 0 or 1. The highest digit that differs decides, and is met last.
+fn order(a: BigDigits, b: BigDigits, sofar: Int) -> Int {
+  match a {
+    BigEnd -> if none(b) { sofar } else { 0 - 1 }
+    BigDigit(x, r) -> match b {
+      BigEnd -> 1
+      BigDigit(y, s) -> order(r, s, if x < y { 0 - 1 } else { if x > y { 1 } else { sofar } })
+    }
+  }
+}
+
+fn carried(a: BigDigits, c: Int) -> BigDigits {
+  if c == 0 { a } else {
+    match a {
+      BigEnd -> BigDigit(c, BigEnd)
+      BigDigit(x, r) -> { let t = x + c  if t < base() { BigDigit(t, r) } else { BigDigit(t - base(), carried(r, 1)) } }
+    }
+  }
+}
+fn plus(a: BigDigits, b: BigDigits, c: Int) -> BigDigits {
+  match a {
+    BigEnd -> carried(b, c)
+    BigDigit(x, r) -> match b {
+      BigEnd -> carried(a, c)
+      BigDigit(y, s) -> { let t = x + y + c  if t < base() { BigDigit(t, plus(r, s, 0)) } else { BigDigit(t - base(), plus(r, s, 1)) } }
+    }
+  }
+}
+// a - b - c, where that is not below zero.
+fn less(a: BigDigits, b: BigDigits, c: Int) -> BigDigits {
+  match a {
+    BigEnd -> BigEnd
+    BigDigit(x, r) -> match b {
+      BigEnd -> if c == 0 { a } else { if x > 0 { over(x - 1, r) } else { over(base() - 1, less(r, BigEnd, 1)) } }
+      BigDigit(y, s) -> { let t = x - y - c  if t < 0 { over(t + base(), less(r, s, 1)) } else { over(t, less(r, s, 0)) } }
+    }
+  }
+}
+// a * d + b + c, for one digit `d`.
+fn scaled(a: BigDigits, d: Int, b: BigDigits, c: Int) -> BigDigits {
+  match a {
+    BigEnd -> carried(b, c)
+    BigDigit(x, r) -> match b {
+      BigEnd -> { let t = x * d + c  over(t % base(), scaled(r, d, BigEnd, t / base())) }
+      BigDigit(y, s) -> { let t = x * d + y + c  over(t % base(), scaled(r, d, s, t / base())) }
+    }
+  }
+}
+// a * b + t, digit by digit.
+fn plain_product(a: BigDigits, b: BigDigits, t: BigDigits) -> BigDigits {
+  match a {
+    BigEnd -> t
+    BigDigit(d, r) -> match scaled(b, d, t, 0) {
+      BigEnd -> over(0, plain_product(r, b, BigEnd))
+      BigDigit(low, more) -> over(low, plain_product(r, b, more))
+    }
+  }
+}
+fn share(a: BigDigits, n: Int) -> BigShare {
+  if n == 0 { BigShare(BigEnd, a) } else {
+    match a { BigEnd -> BigShare(BigEnd, BigEnd)  BigDigit(d, r) -> match share(r, n - 1) { BigShare(low, high) -> BigShare(over(d, low), high) } }
+  }
+}
+// low + high * base^n.
+fn above(low: BigDigits, high: BigDigits, n: Int) -> BigDigits {
+  if n == 0 { plus(low, high, 0) } else {
+    match low { BigEnd -> over(0, above(BigEnd, high, n - 1))  BigDigit(d, r) -> over(d, above(r, high, n - 1)) }
+  }
+}
+// Karatsuba's three products of half the length for four, when both are long.
+fn product(a: BigDigits, b: BigDigits) -> BigDigits {
+  let n = count(a, 0)  let m = count(b, 0)
+  if n < 48 || m < 48 { if n < m { plain_product(a, b, BigEnd) } else { plain_product(b, a, BigEnd) } } else {
+    let h = (if n > m { n } else { m }) / 2
+    match share(a, h) { BigShare(al, ah) -> match share(b, h) { BigShare(bl, bh) ->
+      { let low = product(al, bl)
+      let high = product(ah, bh)
+      let both = product(plus(al, ah, 0), plus(bl, bh, 0))
+      above(low, above(less(less(both, low, 0), high, 0), high, h), h) }
+    } }
+  }
+}
+
+// By one digit, from the highest down.
+fn short_division(a: BigDigits, d: Int) -> BigShort {
+  match a {
+    BigEnd -> BigShort(BigEnd, 0)
+    BigDigit(x, r) -> match short_division(r, d) { BigShort(q, m) -> { let t = m * base() + x  BigShort(over(t / d, q), t % d) } }
+  }
+}
+// By `b` of `n` digits, the highest at least half the base (Knuth's algorithm
+// D): each digit guessed from the highest ones is never too low, and at most
+// two too high.
+fn long_division(a: BigDigits, b: BigDigits, n: Int, top: Int) -> BigShare {
+  match a {
+    BigEnd -> BigShare(BigEnd, BigEnd)
+    BigDigit(x, r) -> match long_division(r, b, n, top) { BigShare(q, m) ->
+      { let t = over(x, m)
+      let g = (digit_at(t, n) * base() + digit_at(t, n - 1)) / top
+      settled(t, b, scaled(b, if g < base() { g } else { base() - 1 }, BigEnd, 0), if g < base() { g } else { base() - 1 }, q) }
+    }
+  }
+}
+fn settled(t: BigDigits, b: BigDigits, p: BigDigits, g: Int, q: BigDigits) -> BigShare {
+  if order(p, t, 0) > 0 { settled(t, b, less(p, b, 0), g - 1, q) } else { BigShare(over(g, q), less(t, p, 0)) }
+}
+fn division(a: BigDigits, b: BigDigits) -> BigShare {
+  match b {
+    BigEnd -> { let stop = 1 / count(b, 0)  BigShare(BigDigit(stop, BigEnd), BigEnd) }
+    BigDigit(d, r) -> if none(r) { match short_division(a, d) { BigShort(q, m) -> BigShare(q, over(m, BigEnd)) } } else {
+      if order(a, b, 0) < 0 { BigShare(BigEnd, a) } else {
+        let n = count(b, 0)
+        let f = base() / (digit_at(b, n - 1) + 1)
+        let y = scaled(b, f, BigEnd, 0)
+        match long_division(scaled(a, f, BigEnd, 0), y, n, digit_at(y, n - 1)) { BigShare(q, m) ->
+          match short_division(m, f) { BigShort(left, _) -> BigShare(q, left) }
+        }
+      }
+    }
+  }
+}
+
+// ---- Whole numbers ----
+
+fn signed(minus: Bool, a: BigDigits) -> BigInt { BigInt(minus && !none(a), a) }
+
+pub fn zero() -> BigInt { BigInt(False, BigEnd) }
+pub fn one() -> BigInt { BigInt(False, BigDigit(1, BigEnd)) }
+
+// Below zero, where Int's minimum also is.
+fn digits_below(x: Int) -> BigDigits { if x == 0 { BigEnd } else { BigDigit(0 - x % base(), digits_below(x / base())) } }
+pub fn of_int(x: Int) -> BigInt { BigInt(x < 0, digits_below(if x < 0 { x } else { 0 - x })) }
+
+// Whether `to_int` has an answer.
+pub fn fits_int(a: BigInt) -> Bool {
+  compare(a, of_int(9223372036854775807)) <= 0 && compare(a, of_int(0 - 9223372036854775807 - 1)) >= 0
+}
+fn value_below(a: BigDigits) -> Int { match a { BigEnd -> 0  BigDigit(d, r) -> value_below(r) * base() - d } }
+// The same number as an Int; one Int cannot hold stops the program (overflow).
+pub fn to_int(a: BigInt) -> Int { match a { BigInt(minus, m) -> { let v = value_below(m)  if minus { v } else { 0 - v } } } }
+
+pub fn is_zero(a: BigInt) -> Bool { match a { BigInt(_, m) -> none(m) } }
+// -1, 0 or 1, as a's sign.
+pub fn sign(a: BigInt) -> Int { match a { BigInt(minus, m) -> if minus { 0 - 1 } else { if none(m) { 0 } else { 1 } } } }
+pub fn neg(a: BigInt) -> BigInt { match a { BigInt(minus, m) -> signed(!minus, m) } }
+pub fn abs(a: BigInt) -> BigInt { match a { BigInt(_, m) -> BigInt(False, m) } }
+
+// -1 when a < b, 0 when they are the same, 1 when a > b.
+pub fn compare(a: BigInt, b: BigInt) -> Int {
+  match a { BigInt(s, x) -> match b { BigInt(t, y) ->
+    if s { if t { order(y, x, 0) } else { 0 - 1 } } else { if t { 1 } else { order(x, y, 0) } }
+  } }
+}
+pub fn equal(a: BigInt, b: BigInt) -> Bool { compare(a, b) == 0 }
+pub fn min(a: BigInt, b: BigInt) -> BigInt { if compare(a, b) <= 0 { a } else { b } }
+pub fn max(a: BigInt, b: BigInt) -> BigInt { if compare(a, b) >= 0 { a } else { b } }
+
+pub fn add(a: BigInt, b: BigInt) -> BigInt {
+  match a { BigInt(s, x) -> match b { BigInt(t, y) ->
+    if s && t || !s && !t { signed(s, plus(x, y, 0)) } else {
+      if order(x, y, 0) >= 0 { signed(s, less(x, y, 0)) } else { signed(t, less(y, x, 0)) }
+    }
+  } }
+}
+pub fn sub(a: BigInt, b: BigInt) -> BigInt { add(a, neg(b)) }
+pub fn mul(a: BigInt, b: BigInt) -> BigInt {
+  match a { BigInt(s, x) -> match b { BigInt(t, y) -> signed(s && !t || !s && t, product(x, y)) } }
+}
+
+// The quotient rounded toward zero and the remainder, with a's sign: what `/`
+// and `%` are for Int. By zero, the program stops as they do.
+pub fn div_rem(a: BigInt, b: BigInt) -> BigDivision {
+  match a { BigInt(s, x) -> match b { BigInt(t, y) ->
+    match division(x, y) { BigShare(q, m) -> BigDivision(signed(s && !t || !s && t, q), signed(s, m)) }
+  } }
+}
+pub fn div(a: BigInt, b: BigInt) -> BigInt { match div_rem(a, b) { BigDivision(q, _) -> q } }
+pub fn rem(a: BigInt, b: BigInt) -> BigInt { match div_rem(a, b) { BigDivision(_, m) -> m } }
+
+// The greatest number that divides both, 0 for two zeros.
+pub fn gcd(a: BigInt, b: BigInt) -> BigInt { if is_zero(b) { abs(a) } else { gcd(b, rem(a, b)) } }
+
+fn raised(a: BigInt, n: Int, t: BigInt) -> BigInt {
+  if n == 0 { t } else {
+    let u = if n % 2 == 1 { mul(t, a) } else { t }
+    if n == 1 { u } else { raised(mul(a, a), n / 2, u) }
+  }
+}
+// a to a power of 0 or more; one below stops the program, as `math.pow` does.
+pub fn pow(a: BigInt, n: Int) -> BigInt { raised(a, if n < 0 { n / 0 } else { n }, one()) }
+
+fn raised_within(a: BigInt, n: BigInt, m: BigInt, t: BigInt) -> BigInt {
+  if is_zero(n) { t } else {
+    match n { BigInt(_, x) -> match short_division(x, 2) { BigShort(half, odd) ->
+      raised_within(rem(mul(a, a), m), BigInt(False, half), m, if odd == 1 { rem(mul(t, a), m) } else { t })
+    } }
+  }
+}
+// The remainder of a^n by m, from 0 up to m, without the power itself; for an
+// n of 0 or more and an m above 0. Others stop the program.
+pub fn pow_mod(a: BigInt, n: BigInt, m: BigInt) -> BigInt {
+  let good = if sign(n) >= 0 && sign(m) > 0 { 1 } else { 0 }
+  let r = rem(a, m)
+  raised_within(if sign(r) < 0 { add(r, m) } else { r }, n, m, rem(of_int(1 / good), m))
+}
+
+// The largest whole number whose square is not above a, by Newton's steps
+// down from above. Below zero the program stops, as `math.isqrt` does.
+pub fn isqrt(a: BigInt) -> BigInt {
+  if sign(a) <= 0 { of_int(if sign(a) < 0 { 1 / 0 } else { 0 }) } else {
+    match a { BigInt(_, x) -> root_from(a, pow(of_int(base()), (count(x, 0) + 1) / 2)) }
+  }
+}
+fn root_from(a: BigInt, r: BigInt) -> BigInt {
+  let s = div(add(r, div(a, r)), of_int(2))
+  if compare(s, r) >= 0 { r } else { root_from(a, s) }
+}
+
+// ---- Text and floats ----
+
+fn nine(d: Int) -> String { let t = int.to_string(d)  string.slice("000000000", 0, 9 - string.length(t)) <> t }
+// The lowest `n` digits as text, joined by halves, and the digits after them.
+fn text_of(a: BigDigits, n: Int) -> BigText {
+  match a {
+    BigEnd -> BigText("", BigEnd)
+    BigDigit(d, r) -> if n == 1 { BigText(if none(r) { int.to_string(d) } else { nine(d) }, r) } else {
+      match text_of(a, n / 2) { BigText(low, r1) -> match text_of(r1, n - n / 2) { BigText(high, r2) -> BigText(high <> low, r2) } }
+    }
+  }
+}
+pub fn to_string(a: BigInt) -> String {
+  match a { BigInt(minus, m) -> if none(m) { "0" } else {
+    match text_of(m, count(m, 0)) { BigText(t, _) -> if minus { "-" <> t } else { t } }
+  } }
+}
+
+fn all_digits(s: String, i: Int) -> Bool {
+  if i == string.length(s) { True } else { let c = string.byte_at(s, i)  if c >= 48 && c <= 57 { all_digits(s, i + 1) } else { False } }
+}
+fn first_digit(s: String) -> Int { if string.length(s) > 0 && string.byte_at(s, 0) == 45 { 1 } else { 0 } }
+// Whether `parse` can read it: digits, a `-` before them or not.
+pub fn is_number(s: String) -> Bool { string.length(s) > first_digit(s) && all_digits(s, first_digit(s)) }
+
+fn digit_of(s: String, from: Int, to: Int, t: Int) -> Int {
+  if from == to { t } else { digit_of(s, from + 1, to, t * 10 + string.byte_at(s, from) - 48) }
+}
+fn read(s: String, from: Int, to: Int) -> BigDigits {
+  if to <= from { BigEnd } else { let at = if to - 9 < from { from } else { to - 9 }  over(digit_of(s, at, to, 0), read(s, from, at)) }
+}
+// The number a text says; text that says none (`is_number`) stops the program.
+pub fn parse(s: String) -> BigInt {
+  let at = first_digit(s) / (if is_number(s) { 1 } else { 0 })
+  signed(at == 1, read(s, at, string.length(s)))
+}
+
+// The nearest Float, infinite where none is near.
+pub fn to_float(a: BigInt) -> Float { float.parse(to_string(a)) }
+
+fn halves(x: Int, n: Int) -> BigInt { if n >= 0 { mul(of_int(x), pow(of_int(2), n)) } else { div(of_int(x), pow(of_int(2), 0 - n)) } }
+// A Float's whole part, exactly; infinities and NaN have none, and stop the
+// program.
+pub fn of_float(x: Float) -> BigInt {
+  let bits = float.to_bits(x)
+  let e = int.and(int.ushr(bits, 52), 2047)
+  let m = int.or(int.and(bits, 4503599627370495), 4503599627370496) / (if e == 2047 { 0 } else { 1 })
+  if e < 1023 { zero() } else { let v = halves(m, e - 1075)  if bits < 0 { neg(v) } else { v } }
+}

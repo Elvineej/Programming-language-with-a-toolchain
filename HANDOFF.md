@@ -56,6 +56,8 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   the program's IR as text and compiles through LLVM's C interface, loaded when it runs. It reads
   the shapes `emit.elya` writes (`define tailcc`, helpers `define internal` without `tailcc`, private
   constants): a new kind of line there needs `jx_read`. `ELYA_JIT_OFTEN=2`, `ELYA_JIT_STATS=1`.
+- **Number types** (spec 2026-12-24-elya-number-types): `elya/bigint`, `elya/rational`,
+  `elya/complex`, `elya/interval`, `elya/dual`, in Elya alone. The first of phase 7.
 - **Stages** (spec 2026-12-24-elya-stages): `code.of`, `code.splice`; `selfhost/levels.elya` (names),
   `selfhost/stage.elya` (an evaluator of Core, after monomorphization). A new pure builtin may be added
   to `built` there.

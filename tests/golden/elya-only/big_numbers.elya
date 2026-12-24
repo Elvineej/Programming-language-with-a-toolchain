@@ -1,0 +1,30 @@
+// elya/bigint and elya/rational (spec 2026-12-24-elya-number-types).
+import elya/bigint
+import elya/rational
+fn fact(n: Int) -> BigInt { if n == 0 { bigint.one() } else { bigint.mul(bigint.of_int(n), fact(n - 1)) } }
+fn e_to(n: Int, k: Int, t: Rational, sum: Rational) -> Rational {
+  if k > n { sum } else { let u = rational.mul(t, rational.of_ints(1, k))  e_to(n, k + 1, u, rational.add(sum, u)) }
+}
+fn show(a: BigInt) / {IO} -> Unit { io.println(bigint.to_string(a)) }
+pub fn main() {
+  show(fact(40))
+  let a = bigint.parse("-123456789012345678901234567890")
+  let b = bigint.parse("987654321098765432109")
+  show(bigint.mul(a, b))
+  match bigint.div_rem(a, b) { BigDivision(q, r) -> io.println(bigint.to_string(q) <> " " <> bigint.to_string(r)) }
+  // The highest digits make the first guess too high.
+  show(bigint.div(bigint.parse("499999999999999999000000000000000000"), bigint.parse("500000000999999999")))
+  show(bigint.isqrt(bigint.mul(bigint.of_int(2), bigint.pow(bigint.of_int(10), 60))))
+  show(bigint.pow_mod(bigint.of_int(3), bigint.pow(bigint.of_int(10), 30), bigint.of_int(1000000007)))
+  show(bigint.of_int(0 - 9223372036854775807 - 1))
+  // Long enough for Karatsuba's way: (10^900 - 1)^2 has 899 nines, an 8, zeros and a 1.
+  let n = bigint.sub(bigint.pow(bigint.of_int(10), 900), bigint.one())
+  let s = bigint.to_string(bigint.mul(n, n))
+  io.println(int.to_string(string.length(s)) <> " " <> string.slice(s, 895, 905) <> " " <> string.slice(s, 1795, 1800))
+  let e = e_to(20, 1, rational.of_int(1), rational.of_int(1))
+  io.println(rational.to_string(e) <> " = " <> float.to_string(rational.to_float(e)))
+  io.println(rational.to_string(rational.of_float(0.1)) <> " " <> rational.to_string(rational.of_ints(6, 0 - 8)))
+  show(rational.floor(rational.of_ints(0 - 7, 2)))
+  io.println(int.to_string(rational.compare(rational.add(rational.of_ints(1, 10), rational.of_ints(2, 10)), rational.of_ints(3, 10))))
+  show(bigint.of_int(bigint.to_int(fact(20))))
+}

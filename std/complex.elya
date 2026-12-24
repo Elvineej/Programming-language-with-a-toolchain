@@ -1,0 +1,76 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/complex: complex numbers over Float (spec
+// 2026-12-24-elya-number-types). Where a function has several values (`log`,
+// `sqrt`, `pow`) it gives the principal one, cut along the negative reals.
+
+import elya/math
+
+type Complex { Complex(Float, Float) }
+
+pub fn of(re: Float, im: Float) -> Complex { Complex(re, im) }
+pub fn real(x: Float) -> Complex { Complex(x, 0.0) }
+pub fn i() -> Complex { Complex(0.0, 1.0) }
+// The number at distance `r` from 0, at the angle `a` in radians.
+pub fn polar(r: Float, a: Float) -> Complex { Complex(r *. math.cos(a), r *. math.sin(a)) }
+pub fn re(z: Complex) -> Float { match z { Complex(a, _) -> a } }
+pub fn im(z: Complex) -> Float { match z { Complex(_, b) -> b } }
+// The distance from 0, and the angle, above -pi and up to pi.
+pub fn abs(z: Complex) -> Float { match z { Complex(a, b) -> math.hypot(a, b) } }
+pub fn arg(z: Complex) -> Float { match z { Complex(a, b) -> math.atan2(b, a) } }
+// The square of the distance, with no square root taken.
+pub fn norm(z: Complex) -> Float { match z { Complex(a, b) -> a *. a +. b *. b } }
+
+pub fn add(z: Complex, w: Complex) -> Complex { match z { Complex(a, b) -> match w { Complex(c, d) -> Complex(a +. c, b +. d) } } }
+pub fn sub(z: Complex, w: Complex) -> Complex { match z { Complex(a, b) -> match w { Complex(c, d) -> Complex(a -. c, b -. d) } } }
+pub fn mul(z: Complex, w: Complex) -> Complex {
+  match z { Complex(a, b) -> match w { Complex(c, d) -> Complex(a *. c -. b *. d, a *. d +. b *. c) } }
+}
+// By the larger part first (Smith), so the squares do not overflow.
+pub fn div(z: Complex, w: Complex) -> Complex {
+  match z { Complex(a, b) -> match w { Complex(c, d) ->
+    if math.fabs(c) >=. math.fabs(d) { divided(a, b, d /. c, c +. d *. (d /. c)) } else { divided(b, 0.0 -. a, 0.0 -. c /. d, d +. c *. (c /. d)) }
+  } }
+}
+fn divided(a: Float, b: Float, r: Float, t: Float) -> Complex { Complex((a +. b *. r) /. t, (b -. a *. r) /. t) }
+pub fn scale(x: Float, z: Complex) -> Complex { match z { Complex(a, b) -> Complex(x *. a, x *. b) } }
+pub fn neg(z: Complex) -> Complex { match z { Complex(a, b) -> Complex(0.0 -. a, 0.0 -. b) } }
+pub fn conj(z: Complex) -> Complex { match z { Complex(a, b) -> Complex(a, 0.0 -. b) } }
+pub fn equal(z: Complex, w: Complex) -> Bool { match z { Complex(a, b) -> match w { Complex(c, d) -> a == c && b == d } } }
+
+pub fn exp(z: Complex) -> Complex { match z { Complex(a, b) -> polar(math.exp(a), b) } }
+// Near distance 1 the logarithm is of what the distance has over 1, so nothing
+// is lost there.
+pub fn log(z: Complex) -> Complex {
+  let r = abs(z)
+  let x = math.fabs(re(z))
+  let y = math.fabs(im(z))
+  let long = math.fmax(x, y)
+  let short = math.fmin(x, y)
+  Complex(if r >. 0.7 && r <. 1.5 { math.log1p((long -. 1.0) *. (long +. 1.0) +. short *. short) /. 2.0 } else { math.log(r) }, arg(z))
+}
+pub fn sqrt(z: Complex) -> Complex {
+  match z { Complex(a, b) ->
+    if a == 0.0 && b == 0.0 { Complex(0.0, b) } else {
+      let t = float.sqrt((math.fabs(a) +. math.hypot(a, b)) /. 2.0)
+      if a >=. 0.0 { Complex(t, b /. (2.0 *. t)) } else { Complex(math.fabs(b) /. (2.0 *. t), math.copysign(t, b)) }
+    }
+  }
+}
+fn whole(z: Complex, n: Int, t: Complex) -> Complex {
+  if n == 0 { t } else { whole(if n < 2 { z } else { mul(z, z) }, n / 2, if n % 2 == 1 { mul(t, z) } else { t }) }
+}
+// To a whole power, by multiplying.
+pub fn powi(z: Complex, n: Int) -> Complex { if n < 0 { div(real(1.0), whole(z, 0 - n, real(1.0))) } else { whole(z, n, real(1.0)) } }
+// To any power; 0 to a power is 0, and 1 to the power 0.
+pub fn pow(z: Complex, w: Complex) -> Complex {
+  if re(z) == 0.0 && im(z) == 0.0 { real(if re(w) == 0.0 && im(w) == 0.0 { 1.0 } else { 0.0 }) } else { exp(mul(w, log(z))) }
+}
+pub fn sin(z: Complex) -> Complex { match z { Complex(a, b) -> Complex(math.sin(a) *. math.cosh(b), math.cos(a) *. math.sinh(b)) } }
+pub fn cos(z: Complex) -> Complex { match z { Complex(a, b) -> Complex(math.cos(a) *. math.cosh(b), 0.0 -. math.sin(a) *. math.sinh(b)) } }
+pub fn tan(z: Complex) -> Complex { div(sin(z), cos(z)) }
+
+// `1.0+2.0i`, `1.0-2.0i`.
+pub fn to_string(z: Complex) -> String {
+  match z { Complex(a, b) -> float.to_string(a) <> (if float.to_bits(b) < 0 { "-" } else { "+" }) <> float.to_string(math.fabs(b)) <> "i" }
+}
