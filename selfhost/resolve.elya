@@ -326,9 +326,9 @@ fn rev_files(fs: RvFiles, acc: RvFiles) -> RvFiles { match fs { RvFEnd -> acc  R
 // directory and `<module>.elya` (a backslash between them on Windows).
 fn file_name(dir: String, target: String) -> String {
   let f = target <> ".elya"
-  if has_str(std_modules(), target) || dir == "" { f } else {
+  if is_package(target) { package_file(dir, target) } else { if has_str(std_modules(), target) || dir == "" { f } else {
     if string.byte_at(dir, string.length(dir) - 1) == 47 { dir <> f } else { dir <> (if io.os() == "windows" { "\\" } else { "/" }) <> f }
-  }
+  } }
 }
 type RvLS { RvLS(RvFiles, Int, List(RUnit), List(String), List(String), List(ParseDiag), String, String) }
 type LI { LI(RvLS, List(RBind), List(String), List(String)) }
@@ -342,7 +342,78 @@ fn ls_diag(ls: RvLS, d: ParseDiag) -> RvLS {
 }
 fn ls_stack(ls: RvLS) -> List(String) { match ls { RvLS(_, _, _, _, st, _, _, _) -> st } }
 fn ls_loaded(ls: RvLS) -> List(String) { match ls { RvLS(_, _, _, ld, _, _, _, _) -> ld } }
+fn ls_dir(ls: RvLS) -> String { match ls { RvLS(_, _, _, _, _, _, dir, _) -> dir } }
+fn all_unmarked(xs: List(String)) -> List(String) { match xs { Nil -> Nil  Cons(x, r) -> Cons(unmarked(x), all_unmarked(r)) } }
 fn first_seg(xs: List(String)) -> String { match xs { Nil -> "" Cons(x, _) -> x } }
+
+// ---- Packages (spec 2026-12-24-elya-packages) ----
+//
+// A project is the folder with `elya.toml`, the program's own or one above it; what others wrote is in its
+// `.elya/packages/<name>/`, or where `.elya/packages/<name>.path` says. `import shapes` is the package's `shapes.elya`,
+// `import shapes/area` its `area.elya`. In here a package's module is named `-shapes/area`, so that it is never taken for
+// a file of the project's: that has the first word, and a package never sees one.
+
+fn is_package(target: String) -> Bool { string.length(target) > 0 && string.byte_at(target, 0) == 45 }
+pub fn unmarked(s: String) -> String { if is_package(s) { string.slice(s, 1, string.length(s)) } else { s } }
+// The project's folder with a `/` behind it, or "none".
+pub fn project_dir(dir: String) -> String { project_up(if dir == "" { "" } else { in_dir(dir, "") }, 0) }
+fn project_up(at: String, n: Int) -> String {
+  if n > 24 { "none" } else { if io.file_exists(at <> "elya.toml") { at } else { project_up(above(at), n + 1) } }
+}
+// One folder up from `at`, which is "" or ends in `/`.
+fn above(at: String) -> String {
+  let n = string.length(at)
+  if n == 0 { "../" } else {
+    let i = last_fwd_slash(string.slice(at, 0, n - 1), 0, -1)
+    let last = string.slice(at, i + 1, n - 1)
+    if last == ".." || last == "." || last == "" || string.byte_at(last, string.length(last) - 1) == 58 { at <> "../" } else { string.slice(at, 0, i + 1) }
+  }
+}
+pub fn first_word(s: String, i: Int) -> String { if i >= string.length(s) || string.byte_at(s, i) <= 32 { string.slice(s, 0, i) } else { first_word(s, i + 1) } }
+fn first_part(s: String, i: Int) -> String { if i == string.length(s) || string.byte_at(s, i) == 47 { string.slice(s, 0, i) } else { first_part(s, i + 1) } }
+// Where package `p` is, or "".
+fn package_dir(dir: String, p: String) -> String {
+  let root = project_dir(dir)
+  if root == "none" { "" } else {
+    let at = root <> ".elya/packages/" <> p
+    if io.file_exists(at <> ".path") { let to = line_of(io.read_file(at <> ".path"), 0)  if absolute(to) { to } else { root <> to } } else { at }
+  }
+}
+pub fn absolute(p: String) -> Bool { string.length(p) > 0 && (string.byte_at(p, 0) == 47 || string.byte_at(p, 0) == 92 || (string.length(p) > 1 && string.byte_at(p, 1) == 58)) }
+fn line_of(s: String, i: Int) -> String { if i == string.length(s) || string.byte_at(s, i) == 10 || string.byte_at(s, i) == 13 { string.slice(s, 0, i) } else { line_of(s, i + 1) } }
+fn package_file(dir: String, target: String) -> String {
+  let t = unmarked(target)
+  let p = first_part(t, 0)
+  let at = package_dir(dir, p)
+  if at == "" { "" } else { at <> "/" <> (if p == t { p } else { string.slice(t, string.length(p) + 1, string.length(t)) }) <> ".elya" }
+}
+// What `path` names in the file `me`: a module of the project's, one of the library's, or a package's.
+fn names_module(dir: String, me: String, path: String) -> String {
+  if has_str(std_modules(), path) || starts(path, "elya/") { path } else {
+    let own = first_part(unmarked(me), 0)
+    let there = fn(t: String) { let f = package_file(dir, t)  f != "" && io.file_exists(f) }
+    if is_package(me) {
+      if first_part(path, 0) == own { "-" <> path } else { if there(own <> "/" <> path) { "-" <> own <> "/" <> path } else { "-" <> path } }
+    } else { if io.file_exists(in_dir(dir, path <> ".elya")) || !there(path) { path } else { "-" <> path } }
+  }
+}
+fn named_imports(dir: String, me: String, imps: List(Sp(Import))) -> List(Sp(Import)) {
+  match imps {
+    Nil -> Nil
+    Cons(Sp(Import(path, alias, effs), a, b), rest) -> {
+      let t = join(path, "/")
+      let full = names_module(dir, me, t)
+      let i = if full == t { Import(path, alias, effs) } else { Import(Cons(full, Nil), match alias { No -> Yes(last_str(path, ""))  _ -> alias }, effs) }
+      Cons(Sp(i, a, b), named_imports(dir, me, rest))
+    }
+  }
+}
+fn no_file(dir: String, target: String) -> String {
+  let t = unmarked(target)
+  if is_package(target) { "a package's file finds the files of its own package and the packages in `.elya/packages`; `elya install` fetches those that `elya.toml` names" } else {
+    "a module `" <> t <> "` is the file `" <> t <> ".elya` next to the program" <> (if project_dir(dir) == "none" { "" } else { ", or a package: `elya add` fetches one, and `elya install` those that `elya.toml` names" })
+  }
+}
 
 // The module's text: a standard module from its directory, a user module
 // next to the root, or none.
@@ -351,14 +422,16 @@ fn read_module(ls: RvLS, target: String) -> Maybe(String) {
     RvLS(_, _, _, _, _, _, dir, std) -> {
       let file = if has_str(std_modules(), target) {
         in_dir(std, string.slice(target, 5, string.length(target)) <> ".elya")
-      } else { in_dir(dir, target <> ".elya") }
+      } else { if is_package(target) { package_file(dir, target) } else { in_dir(dir, target <> ".elya") } }
       if io.file_exists(file) { Yes(io.read_file(file)) } else { No }
     }
   }
 }
 
 fn load_unit(ls: RvLS, path: String, m: Module) -> RvLS {
+  let home = ls_dir(ls)
   let ls = match ls { RvLS(t, nb, us, ld, st, ds, dir, std) -> RvLS(t, nb, us, ld, Cons(path, st), ds, dir, std) }
+  let m = match m { Module(imps, ds) -> Module(named_imports(home, path, imps), ds) }
   match m {
     Module(imps, _) -> match load_imports(ls, imps, Nil, Nil, Nil) {
       LI(RvLS(t, nb, us, ld, st, ds, dir, std), binds, imports, failed) -> {
@@ -398,7 +471,7 @@ fn load_imports(ls: RvLS, imps: List(Sp(Import)), binds: List(RBind), imports: L
         } else {
           if has_str(ls_stack(ls), target) {
             let chain = reverse_into(rev(drop_until(rev(ls_stack(ls)), target)), Cons(target, Nil))
-            let d = ParseDiag("E0601", a, b, "an import cycle: " <> join(ticked(chain), " -> "), PLab(a, b, "closes the cycle", PXEnd))
+            let d = ParseDiag("E0601", a, b, "an import cycle: " <> join(ticked(all_unmarked(chain)), " -> "), PLab(a, b, "closes the cycle", PXEnd))
             load_imports(ls_diag(ls, d), rest, binds, imports, Cons(name, failed))
           } else {
             if has_str(ls_loaded(ls), target) {
@@ -406,7 +479,7 @@ fn load_imports(ls: RvLS, imps: List(Sp(Import)), binds: List(RBind), imports: L
             } else {
               match read_module(ls, target) {
                 No -> {
-                  let d = ParseDiag("E0600", a, b, "no module `" <> target <> "`", PLab(a, b, "no such file", PHelp("a module `" <> target <> "` is the file `" <> target <> ".elya` next to the program", PXEnd)))
+                  let d = ParseDiag("E0600", a, b, "no module `" <> unmarked(target) <> "`", PLab(a, b, "no such file", PHelp(no_file(ls_dir(ls), target), PXEnd)))
                   load_imports(ls_diag(ls, d), rest, binds, imports, Cons(name, failed))
                 }
                 Yes(text) -> match ls {

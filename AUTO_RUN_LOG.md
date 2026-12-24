@@ -1293,3 +1293,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-24: `elya/input`: asking a question and reading the answer, asked again when it is not one.
 - 2026-12-24: `elya fmt`, and Format Document in VS Code.
 - 2026-12-24: `elya debug`, a debugger in the terminal and in VS Code. Version 0.3.0.
+- 2026-12-24: packages: `elya new`, `add`, `remove`, `install`, `update`.

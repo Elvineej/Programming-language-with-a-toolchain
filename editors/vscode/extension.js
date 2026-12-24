@@ -158,7 +158,8 @@ function copied(doc, text) {
     for (const m of r.imports) {
       if (m.path.startsWith("elya/") || done.has(m.path) || !dir) continue;
       done.add(m.path);
-      const f = files.module(m.path, dir);
+      // (A package's file stays where it is: `packages` below says where.)
+      const f = files.where(m.path, dir) === path.join(dir, ...m.path.split("/")) + ".elya" ? files.module(m.path, dir) : null;
       const there = path.join(to, ...m.path.split("/")) + ".elya";
       if (!f) { try { fs.unlinkSync(there); } catch (e) { /* it was not there */ } continue; }
       fs.mkdirSync(path.dirname(there), { recursive: true });
@@ -167,6 +168,12 @@ function copied(doc, text) {
     }
   };
   bring(L.read(text));
+  const packages = dir ? files.packages(dir) : {};
+  if (Object.keys(packages).length) {
+    fs.mkdirSync(path.join(to, ".elya", "packages"), { recursive: true });
+    fs.writeFileSync(path.join(to, "elya.toml"), "");
+    for (const n of Object.keys(packages)) fs.writeFileSync(path.join(to, ".elya", "packages", n + ".path"), packages[n] + "\n");
+  }
   return main;
 }
 async function checkNow(doc) {
@@ -326,6 +333,7 @@ const completion = {
         if (lines.length > 1) c.additionalTextEdits = [vscode.TextEdit.insert(new vscode.Position(pos.line, 0), lines.slice(0, -1).join("\n") + "\n")];
         return c;
       });
+      if (doc.uri.scheme === "file") for (const n of Object.keys(files.packages(dir))) { const mod = files.module(n, dir); const c = item(n, K.Module, "a package", mod ? L.about(mod.text) : ""); c.range = range; out.push(c); }
       const beside = (d, pre) => { try { for (const f of fs.readdirSync(d, { withFileTypes: true })) { if (f.isDirectory() && pre.split("/").length < 4 && !f.name.startsWith(".") && f.name !== "node_modules") beside(path.join(d, f.name), pre + f.name + "/"); else if (f.name.endsWith(".elya") && path.join(d, f.name) !== r.path) { const c = item(pre + f.name.slice(0, -5), K.File); c.range = range; out.push(c); } } } catch (e) { /* not there */ } };
       if (doc.uri.scheme === "file") beside(dir, "");
       return out;

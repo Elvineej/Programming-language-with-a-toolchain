@@ -61,6 +61,28 @@ is(L.callAt(r, at("n: Int) -> Int {")), null, "a declaration is no call");
 is(L.typeParams("fn(Int, fn(Int) / {e} -> a) -> Array(a)").map((p) => p.label), ["Int", "fn(Int) / {e} -> a"]);
 
 // The library: every module is read, and all it has to give has a type.
+// Packages: a project's own files first; a package sees its own, then other packages, never the project's.
+{
+  const at = fs.mkdtempSync(path.join(os.tmpdir(), "elya-packages-"));
+  const put = (p, t) => { fs.mkdirSync(path.dirname(path.join(at, p)), { recursive: true }); fs.writeFileSync(path.join(at, p), t); };
+  put("app/elya.toml", ""); put("app/src/json.elya", ""); put("app/src/area.elya", "");
+  put("app/.elya/packages/shapes/shapes.elya", ""); put("app/.elya/packages/shapes/area.elya", ""); put("app/.elya/packages/json/json.elya", "");
+  put("app/.elya/packages/near.path", "../near\n"); put("near/near.elya", "pub fn f() -> Int { 1 }");
+  const f = new L.Files(std);
+  const src = path.join(at, "app", "src"), pk = path.join(at, "app", ".elya", "packages");
+  const from = (d, m) => path.relative(at, f.where(m, d)).split(path.sep).join("/");
+  is(Object.keys(f.packages(src)), ["json", "near", "shapes"]);
+  is(from(src, "shapes"), "app/.elya/packages/shapes/shapes.elya");
+  is(from(src, "shapes/area"), "app/.elya/packages/shapes/area.elya");
+  is(from(src, "area"), "app/src/area.elya");
+  is(from(src, "json"), "app/src/json.elya");
+  is(from(src, "nope"), "app/src/nope.elya");
+  is(from(src, "near"), "near/near.elya");
+  is(from(path.join(pk, "shapes"), "area"), "app/.elya/packages/shapes/area.elya");
+  is(from(path.join(pk, "shapes"), "shapes/area"), "app/.elya/packages/shapes/area.elya");
+  is(from(path.join(pk, "shapes"), "json"), "app/.elya/packages/json/json.elya");
+  fs.rmSync(at, { recursive: true, force: true });
+}
 for (const m of files.library()) {
   const f = files.module("elya/" + m, root);
   const pubs = (f.text.match(/^pub fn /gm) || []).length;

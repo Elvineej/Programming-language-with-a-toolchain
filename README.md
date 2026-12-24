@@ -63,6 +63,7 @@ elya run prog.elya --quick               # compile faster, not optimised
 elya run prog.elya --jit                 # start soonest: compile each function when called
 elya build prog.elya --incremental       # a large program: recompile only what changed
 elya debug prog.elya                     # a line at a time, with its values (docs/guide/debugging.md)
+elya add ann/shapes                      # a package from GitHub, and what it may do (docs/guide/packages.md)
 elya fmt                                 # every program here, spaces and indents made regular
 elya build prog.elya --target wasm32     # -> prog.wasm (docs/guide/webassembly.md)
 elya notebook notes.md                   # text and code that runs, in the browser (docs/guide/notebooks.md)

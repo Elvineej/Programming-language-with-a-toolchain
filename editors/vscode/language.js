@@ -171,7 +171,41 @@ class Files {
     return r;
   }
   // Where the module `m` is, for a program whose own files are in `dir`.
-  where(m, dir) { return m.startsWith("elya/") ? (this.std ? path.join(this.std, m.slice(5) + ".elya") : null) : path.join(dir, ...m.split("/")) + ".elya"; }
+  where(m, dir) {
+    if (m.startsWith("elya/")) return this.std ? path.join(this.std, m.slice(5) + ".elya") : null;
+    const own = path.join(dir, ...m.split("/")) + ".elya";
+    const there = (p) => this.open(p) !== undefined || fs.existsSync(p);
+    // As `elya` does (spec 2026-12-24-elya-packages): a file of a package sees its own package first.
+    const me = /^(.*[\\/]\.elya[\\/]packages[\\/]([^\\/]+))(?:[\\/]|$)/.exec(dir);
+    const [first, ...rest] = m.split("/");
+    if (me) { const p = path.join(me[1], ...(first === me[2] && rest.length ? rest : m.split("/"))) + ".elya"; if (there(p)) return p; } else if (there(own)) return own;
+    const at = this.packages(dir)[first];
+    if (!at) return own;
+    const p = path.join(at, ...(rest.length ? rest : [first])) + ".elya";
+    return there(p) ? p : own;
+  }
+  // The project that `dir` is in: the nearest folder up with an `elya.toml`, outside `.elya`.
+  project(dir) {
+    for (let d = path.resolve(dir), i = 0; i < 25; i++) {
+      if (!/[\\/]\.elya([\\/]|$)/.test(d) && fs.existsSync(path.join(d, "elya.toml"))) return d;
+      const up = path.dirname(d);
+      if (up === d) break;
+      d = up;
+    }
+    return null;
+  }
+  // Its packages: { name: folder }.
+  packages(dir) {
+    const root = this.project(dir);
+    const out = {};
+    let names = [];
+    try { names = root ? fs.readdirSync(path.join(root, ".elya", "packages")).sort() : []; } catch (e) { /* none were fetched */ }
+    for (const n of names) {
+      const p = path.join(root, ".elya", "packages", n);
+      if (!n.endsWith(".path")) out[n] = p; else { try { out[n.slice(0, -5)] = path.resolve(root, fs.readFileSync(p, "utf8").split(/\r?\n/)[0]); } catch (e) { /* it has gone */ } }
+    }
+    return out;
+  }
   module(m, dir) { const p = this.where(m, dir); return p ? this.file(p) : null; }
   library() {
     if (!this.names) { try { this.names = fs.readdirSync(this.std).filter((f) => f.endsWith(".elya")).map((f) => f.slice(0, -5)).sort(); } catch (e) { return Object.keys(DATA.grants); } }

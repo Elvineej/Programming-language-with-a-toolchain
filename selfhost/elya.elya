@@ -31,6 +31,7 @@ import core / {IO}
 import board / {IO}
 import parts / {IO}
 import format / {IO}
+import packages / {IO}
 
 type Opts { Opts(String, String, String, String) }
 
@@ -53,6 +54,11 @@ fn usage() -> String {
     "  elya fmt [--check] [<file or folder>...]\n" <>
     "                                        Put programs into their regular form (--check: only\n" <>
     "                                        say which are not; -: from standard input to output).\n" <>
+    "  elya new <name> [--lib]               A new project: a program, or a package for others.\n" <>
+    "  elya add <user/name[@v1.2.0]>         Fetch a package from GitHub (or path:<folder>).\n" <>
+    "  elya remove <name>                    Take one away.\n" <>
+    "  elya install                          Fetch what `elya.toml` names, as `elya.lock` has it.\n" <>
+    "  elya update [<name>]                  Newer versions that are like those there are.\n" <>
     "  elya notebook <file.md> [--run] [--port <n>] [--to <file.ipynb>]\n  elya notebook --jupyter\n" <>
     "                                        Text and code that runs, in the browser\n" <>
     "                                        (--run: run every cell and save, no browser).\n" <>
@@ -645,12 +651,35 @@ fn fmt() -> Int {
   }
 }
 
+// ---- Packages (spec 2026-12-24-elya-packages) ----
+
+fn is_packages(c: String) -> Bool { c == "new" || c == "add" || c == "remove" || c == "install" || c == "update" }
+fn package_command(c: String) -> Int {
+  let n = args_end(0) - (if has_flag(1, "--std") { 2 } else { 0 })
+  let std = flag_value(1, "--std", default_std())
+  let a = if n > 1 { io.arg(1) } else { "" }
+  let lib = c == "new" && n == 3 && (io.arg(2) == "--lib" || a == "--lib")
+  if (n > 1 && a != "--lib" && starts_flag(a)) || (c == "install" && n != 1) || (c == "update" && n > 2) || ((c == "add" || c == "remove") && n != 2) || (c == "new" && n != 2 && !lib) || a == "--lib" && !lib {
+    io.eprintln("usage: elya new <name> [--lib], elya add <user/name[@v1.2.0]>, elya remove <name>, elya install, elya update [<name>]")
+    2
+  } else {
+    match c {
+      "new" -> packages.new(if a == "--lib" { io.arg(2) } else { a }, lib)
+      "add" -> packages.add(a, std)
+      "remove" -> packages.remove(a)
+      "install" -> packages.install()
+      _ -> packages.update(a)
+    }
+  }
+}
+
 pub fn main() / {IO} {
   let c = command()
   io.exit(if is_dump() { dump(c, io.arg(1) == "--dump-full", io.arg(2)) } else {
     if c == "run" && io.arg_count() > 1 && (io.arg(1) == "--record" || io.arg(1) == "--replay") { traced() } else {
     if c == "notebook" { notebook() } else {
     if c == "fmt" { fmt() } else {
+    if is_packages(c) { package_command(c) } else {
     if io.arg_count() == 1 && (c == "help" || c == "--help") { say(usage())
     0 } else { if io.arg_count() == 1 && c == "--version" {
     io.println("elya " <> version())
@@ -675,7 +704,7 @@ pub fn main() / {IO} {
     } else {
       match build(Opts(file, flag_value(2, "-o", stem(file) <> (if target() == "wasm32" { ".wasm" } else { if target() != "host" { ".elf" } else { if io.os() == "windows" { ".exe" } else { "" } } })), flag_value(2, "--runtime", default_runtime()), flag_value(2, "--std", default_std())), False, has_flag(2, "--dump")) { Made(status, _) -> status }
     } }
-  } } } } } } } } } })
+  } } } } } } } } } } })
 }
 // `elya notebook` (spec 2026-12-24-elya-notebook): a program of the library's,
 // built once and kept beside the runtime, as the JIT's is. It is given this

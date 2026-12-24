@@ -1,0 +1,489 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+//
+// Packages (spec 2026-12-24-elya-packages): `elya new`, `add`, `remove`, `install`, `update`. What a project wants is in
+// `elya.toml`; what it got, with a sum of its files, in `elya.lock`; the files in `.elya/packages`, where
+// `resolve` finds them. Fetched with the computer's `curl` and `tar`. Nothing of a package is ever run by this.
+
+import parse / {IO}
+import check / {IO}
+import resolve / {IO}
+
+extern "elya_list_dir" fn c_names(path: String) -> String
+extern "elya_is_dir" fn c_folder(path: String) -> Int
+extern "elya_make_dir" fn c_make(path: String) -> Int
+extern "elya_remove_dir" fn c_unmake(path: String) -> Int
+extern "rename" fn c_move(from: String, to: String) -> Int
+extern "elya_is_link" fn c_link(path: String) -> Int
+extern "elya_sha256" fn c_sum(text: String, n: Int) -> String
+extern "getenv" fn c_setting(name: String) -> String
+
+// ---- Text ----
+
+fn has_at(s: String, i: Int, w: String) -> Bool { i + string.length(w) <= string.length(s) && string.slice(s, i, i + string.length(w)) == w }
+fn pk_starts(s: String, w: String) -> Bool { has_at(s, 0, w) }
+fn pk_ends(s: String, w: String) -> Bool { string.length(s) >= string.length(w) && has_at(s, string.length(s) - string.length(w), w) }
+fn find(s: String, w: String, i: Int) -> Int { if i + string.length(w) > string.length(s) { 0 - 1 } else { if has_at(s, i, w) { i } else { find(s, w, i + 1) } } }
+fn after(s: String, i: Int) -> String { string.slice(s, i, string.length(s)) }
+fn blank(c: Int) -> Bool { c == 32 || c == 9 || c == 13 || c == 10 }
+fn trim(s: String) -> String { trim_end(s, trim_from(s, 0), string.length(s)) }
+fn trim_from(s: String, i: Int) -> Int { if i < string.length(s) && blank(string.byte_at(s, i)) { trim_from(s, i + 1) } else { i } }
+fn trim_end(s: String, a: Int, b: Int) -> String { if b > a && blank(string.byte_at(s, b - 1)) { trim_end(s, a, b - 1) } else { string.slice(s, a, b) } }
+fn lines(s: String, from: Int, i: Int) -> List(String) {
+  if i == string.length(s) { if from == i { Nil } else { Cons(string.slice(s, from, i), Nil) } } else {
+    if string.byte_at(s, i) == 10 { Cons(string.slice(s, from, i), lines(s, i + 1, i + 1)) } else { lines(s, from, i + 1) }
+  }
+}
+fn unlines(ls: List(String), b: Buffer) -> String { match ls { Nil -> buffer.finish(b)  Cons(l, r) -> unlines(r, buffer.push(buffer.push(b, l), "\n")) } }
+fn onto(xs: List(a), ys: List(a)) -> List(a) { match xs { Nil -> ys  Cons(x, r) -> Cons(x, onto(r, ys)) } }
+// Only these letters, and not none.
+fn made_of(s: String, i: Int, ok: fn(Int) -> Bool) -> Bool { if i == string.length(s) { i > 0 } else { ok(string.byte_at(s, i)) && made_of(s, i + 1, ok) } }
+fn small(c: Int) -> Bool { c >= 97 && c <= 122 }
+fn digit(c: Int) -> Bool { c >= 48 && c <= 57 }
+fn hex(c: Int) -> Bool { digit(c) || (c >= 97 && c <= 102) }
+fn in_url(c: Int) -> Bool { small(c) || digit(c) || (c >= 65 && c <= 90) || c == 45 || c == 95 || c == 46 }
+
+// ---- Saying what went wrong ----
+
+type Pk(a) { Good(a), Bad(String) }
+
+// ---- Versions: v1.2.3 ----
+
+fn number_in(s: String) -> Int { digits_in(s, 0, 0) }
+fn digits_in(s: String, i: Int, n: Int) -> Int { if i == string.length(s) { n } else { digits_in(s, i + 1, n * 10 + string.byte_at(s, i) - 48) } }
+type Version { Version(Int, Int, Int), NoVersion }
+fn version_of(tag: String) -> Version {
+  let s = if pk_starts(tag, "v") { after(tag, 1) } else { tag }
+  let a = find(s, ".", 0)
+  let b = if a < 0 { 0 - 1 } else { find(s, ".", a + 1) }
+  if b < 0 { NoVersion } else {
+    let x = string.slice(s, 0, a)
+    let y = string.slice(s, a + 1, b)
+    let z = after(s, b + 1)
+    let ok = fn(t: String) { string.length(t) < 10 && made_of(t, 0, digit) }
+    if ok(x) && ok(y) && ok(z) { Version(number_in(x), number_in(y), number_in(z)) } else { NoVersion }
+  }
+}
+fn newer(a: Version, b: Version) -> Bool {
+  match a {
+    NoVersion -> False
+    Version(x, y, z) -> match b { NoVersion -> True  Version(p, q, r) -> x > p || (x == p && (y > q || (y == q && z > r))) }
+  }
+}
+// Whether a program made for `a` works with `b`: the first number the same, or the second as well while the first is 0.
+fn like(a: Version, b: Version) -> Bool {
+  match a { NoVersion -> False  Version(x, y, _) -> match b { NoVersion -> False  Version(p, q, _) -> x == p && (x > 0 || y == q) } }
+}
+
+// ---- Where a package comes from ----
+
+type From { Github(String, String, String), Folder(String), Nowhere(String) }
+fn from(text: String) -> From {
+  if pk_starts(text, "path:") { let p = after(text, 5)  if p == "" || find(p, "\"", 0) >= 0 || find(p, "\n", 0) >= 0 { Nowhere("`path:` is for a folder, such as path:../shapes") } else { Folder(p) } } else {
+    let s = if pk_starts(text, "github:") { after(text, 7) } else { if pk_starts(text, "https://github.com/") { after(text, 19) } else { text } }
+    let at = find(s, "@", 0)
+    let whole = if at < 0 { s } else { string.slice(s, 0, at) }
+    let named = if pk_ends(whole, "/") { string.slice(whole, 0, string.length(whole) - 1) } else { if pk_ends(whole, ".git") { string.slice(whole, 0, string.length(whole) - 4) } else { whole } }
+    let tag = if at < 0 { "" } else { after(s, at + 1) }
+    let i = find(named, "/", 0)
+    let user = if i < 0 { "" } else { string.slice(named, 0, i) }
+    let repo = after(named, i + 1)
+    let good = made_of(user, 0, in_url) && made_of(repo, 0, in_url) && string.byte_at(user, 0) != 45 && string.byte_at(repo, 0) != 45 && repo != ".." && repo != "." && user != ".." && user != "."
+    if !good { Nowhere("`" <> text <> "` is no place of a package: write user/name, as on GitHub, user/name@v1.2.0, or path:../folder") } else {
+      if at >= 0 && !(match version_of(tag) { NoVersion -> string.length(tag) == 40 && made_of(tag, 0, hex)  _ -> True }) { Nowhere("`" <> tag <> "` is no version: one is v1.2.0, or a commit's 40 digits") } else { Github(user, repo, tag) }
+    }
+  }
+}
+fn from_text(f: From) -> String { match f { Github(u, r, t) -> "github:" <> u <> "/" <> r <> (if t == "" { "" } else { "@" <> t })  Folder(p) -> "path:" <> p  Nowhere(w) -> w } }
+
+// ---- elya.toml: sections, and `name = "text"` ----
+
+type Want { Want(String, String) }
+type Manifest { Manifest(String, String, List(Want)) }
+fn section_of(l: String) -> String { let t = trim(l)  if pk_starts(t, "[") { let e = find(t, "]", 0)  if e < 0 { "" } else { trim(string.slice(t, 1, e)) } } else { "" } }
+fn key_of_line(l: String) -> String { let t = trim(l)  let e = find(t, "=", 0)  if e < 0 || pk_starts(t, "#") || pk_starts(t, "[") { "" } else { unquoted(trim(string.slice(t, 0, e))) } }
+fn value_of_line(l: String) -> String { let t = trim(l)  unquoted(trim(after(t, find(t, "=", 0) + 1))) }
+fn unquoted(s: String) -> String { if pk_starts(s, "\"") { let e = find(s, "\"", 1)  if e < 0 { "" } else { string.slice(s, 1, e) } } else { s } }
+fn manifest(text: String) -> Manifest { read_manifest(lines(text, 0, 0), "", Manifest("", "", Nil)) }
+fn read_manifest(ls: List(String), at: String, m: Manifest) -> Manifest {
+  match ls {
+    Nil -> match m { Manifest(n, v, ds) -> Manifest(n, v, pk_rev(ds, Nil)) }
+    Cons(l, r) -> {
+      let s = section_of(l)
+      if s != "" { read_manifest(r, s, m) } else {
+        let k = key_of_line(l)
+        read_manifest(r, at, if k == "" { m } else { match m { Manifest(n, v, ds) ->
+          if at == "package" && k == "name" { Manifest(value_of_line(l), v, ds) } else { if at == "package" && k == "version" { Manifest(n, value_of_line(l), ds) } else {
+            if at == "dependencies" { Manifest(n, v, Cons(Want(k, value_of_line(l)), ds)) } else { m }
+          } }
+        } })
+      }
+    }
+  }
+}
+fn pk_rev(xs: List(a), acc: List(a)) -> List(a) { match xs { Nil -> acc  Cons(x, r) -> pk_rev(r, Cons(x, acc)) } }
+// `name = "source"` among the dependencies: put there, in place of an old one, or taken away (""). The rest of the
+// file is as it was.
+fn with_want(text: String, name: String, source: String) -> String {
+  let ls = lines(text, 0, 0)
+  let row = name <> " = \"" <> source <> "\""
+  let kept = without_want(ls, "", name)
+  if source == "" { unlines(kept, buffer.new()) } else {
+    if has_section(kept) { unlines(put_want(kept, row, False), buffer.new()) } else { unlines(onto(kept, Cons("", Cons("[dependencies]", Cons(row, Nil)))), buffer.new()) }
+  }
+}
+fn without_want(ls: List(String), at: String, name: String) -> List(String) {
+  match ls { Nil -> Nil  Cons(l, r) -> { let s = section_of(l)  let now = if s != "" { s } else { at }  if now == "dependencies" && key_of_line(l) == name { without_want(r, now, name) } else { Cons(l, without_want(r, now, name)) } } }
+}
+fn has_section(ls: List(String)) -> Bool { match ls { Nil -> False  Cons(l, r) -> section_of(l) == "dependencies" || has_section(r) } }
+// After the last of them.
+fn put_want(ls: List(String), row: String, inside: Bool) -> List(String) {
+  match ls {
+    Nil -> if inside { Cons(row, Nil) } else { Nil }
+    Cons(l, r) -> if inside && (section_of(l) != "" || (trim(l) == "" && !more_wants(r))) { Cons(row, Cons(l, r)) } else { Cons(l, put_want(r, row, inside || section_of(l) == "dependencies")) }
+  }
+}
+fn more_wants(ls: List(String)) -> Bool { match ls { Nil -> False  Cons(l, r) -> section_of(l) == "" && (key_of_line(l) != "" || more_wants(r)) } }
+
+fn name_wrong(n: String) -> String {
+  if !made_of(n, 0, fn(c: Int) { small(c) || digit(c) || c == 95 }) || !small(string.byte_at(n, 0)) { "`" <> n <> "` is no name for a package: small letters, digits and `_`, a letter first" } else {
+    if db_in(Cons("elya", Cons("io", Cons("int", Cons("float", Cons("string", Cons("time", Cons("op", Cons("mmio", Cons("irq", Cons("array", Cons("buffer", Cons("fn", Cons("let", Cons("if", Cons("else", Cons("match", Cons("type", Cons("pub", Cons("import", Cons("effect", Cons("with", Cons("handle", Cons("return", Nil))))))))))))))))))))))), n) { "`" <> n <> "` is a name of Elya's own" } else { "" }
+  }
+}
+fn db_in(xs: List(String), n: String) -> Bool { match xs { Nil -> False  Cons(x, r) -> x == n || db_in(r, n) } }
+
+// ---- Files ----
+
+fn remove_all(dir: String) -> Unit { if c_folder(dir) == 1 { remove_each(dir, lines(c_names(dir), 0, 0))  let _ = c_unmake(dir)  Unit } else { Unit } }
+fn remove_each(dir: String, ns: List(String)) -> Unit {
+  match ns { Nil -> Unit  Cons(n, r) -> {
+    let _ = if pk_ends(n, "/") { remove_all(dir <> "/" <> string.slice(n, 0, string.length(n) - 1)) } else { io.remove_file(dir <> "/" <> n) }
+    remove_each(dir, r)
+  } }
+}
+// What is taken of a package: its modules, its manifest, its license. No links, nothing hidden.
+fn wanted_file(n: String) -> Bool { pk_ends(n, ".elya") || n == "elya.toml" || pk_starts(n, "LICENSE") || pk_starts(n, "LICENCE") || pk_starts(n, "COPYING") || pk_starts(n, "README") }
+fn package_files(dir: String, sub: String, ns: List(String), acc: List(String)) -> List(String) {
+  match ns {
+    Nil -> acc
+    Cons(n, r) -> {
+      let p = sub <> n
+      let more = if string.byte_at(n, 0) == 46 || find(n, "\\", 0) >= 0 { acc } else {
+        if pk_ends(n, "/") { package_files(dir, p, lines(c_names(dir <> "/" <> p), 0, 0), acc) } else { if wanted_file(n) && c_link(dir <> "/" <> p) == 0 { Cons(p, acc) } else { acc } }
+      }
+      package_files(dir, sub, r, more)
+    }
+  }
+}
+fn files_in(dir: String) -> List(String) { pk_rev(package_files(dir, "", lines(c_names(dir), 0, 0), Nil), Nil) }
+fn copy_all(from: String, to: String, fs: List(String)) -> Unit {
+  match fs { Nil -> Unit  Cons(f, r) -> {
+    let i = last_cut(f, 0, 0 - 1)
+    let _ = c_make(if i < 0 { to } else { to <> "/" <> string.slice(f, 0, i) })
+    io.write_file(to <> "/" <> f, io.read_file(from <> "/" <> f))
+    copy_all(from, to, r)
+  } }
+}
+fn last_cut(s: String, i: Int, found: Int) -> Int { if i == string.length(s) { found } else { last_cut(s, i + 1, if string.byte_at(s, i) == 47 { i } else { found }) } }
+// One sum for all the files of a package: their names and what is in them.
+fn sum_of(dir: String) -> String { let t = sums(dir, files_in(dir), buffer.new())  if t == "" { "" } else { c_sum(t, string.length(t)) } }
+fn sums(dir: String, fs: List(String), b: Buffer) -> String {
+  match fs { Nil -> buffer.finish(b)  Cons(f, r) -> { let t = io.read_file(dir <> "/" <> f)  sums(dir, r, buffer.push(buffer.push(buffer.push(buffer.push(b, f), "\n"), c_sum(t, string.length(t))), "\n")) } }
+}
+
+// ---- Fetching ----
+
+// For the tests, `ELYA_GITHUB` names another place than GitHub.
+fn github() -> String { let g = c_setting("ELYA_GITHUB")  if g == "" { "https://github.com" } else { g } }
+fn curl(url: String, to: String) -> Bool {
+  let _ = if io.file_exists(to) { io.remove_file(to) } else { Unit }
+  io.run("curl\n-fsSL\n--proto\n" <> (if pk_starts(github(), "file:") { "=file" } else { "=https" }) <> "\n--max-filesize\n100000000\n--max-time\n300\n-o\n" <> to <> "\n" <> url) == 0 && io.file_exists(to)
+}
+// The versions of a repository are its tags: the newest that is like `than`, where one is given.
+fn newest(tmp: String, user: String, repo: String, than: Version) -> Pk(String) {
+  let to = tmp <> "/refs"
+  let url = github() <> "/" <> user <> "/" <> repo <> "/info/refs"
+  if !curl(if pk_starts(url, "file:") { url } else { url <> "?service=git-upload-pack" }, to) { Bad("cannot ask GitHub for the versions of " <> user <> "/" <> repo <> ": is that its name, and is it public?") } else {
+    let best = best_tag(io.read_file(to), 0, than, "")
+    if best == "" { Bad(user <> "/" <> repo <> " has no version" <> (match than { NoVersion -> ""  _ -> " like the one there is" }) <> ": a version is a tag such as v1.0.0") } else { Good(best) }
+  }
+}
+fn best_tag(s: String, i: Int, than: Version, best: String) -> String {
+  let at = find(s, "refs/tags/", i)
+  if at < 0 { best } else {
+    let tag = resolve.first_word(after_tag(s, at + 10, at + 10), 0)
+    let v = version_of(tag)
+    let ok = match v { NoVersion -> False  _ -> (match than { NoVersion -> True  _ -> like(than, v) }) && newer(v, version_of(best)) }
+    best_tag(s, at + 10, than, if ok { tag } else { best })
+  }
+}
+fn after_tag(s: String, from: Int, i: Int) -> String { if i == string.length(s) || i - from > 100 || string.byte_at(s, i) <= 32 { string.slice(s, from, i) } else { after_tag(s, from, i + 1) } }
+// A package's files as they come, in a folder of their own.
+fn unpacked(tmp: String, user: String, repo: String, tag: String) -> Pk(String) {
+  let what = user <> "/" <> repo <> " " <> tag
+  let at = tmp <> "/unpacked"
+  remove_all(at)
+  let _ = c_make(at)
+  let url = github() <> "/" <> user <> "/" <> repo <> "/archive/" <> (match version_of(tag) { NoVersion -> ""  _ -> "refs/tags/" }) <> tag <> ".tar.gz"
+  io.println("fetching " <> what)
+  if !curl(url, tmp <> "/package.tgz") { Bad("cannot fetch " <> what) } else {
+    if io.run("tar\n-xzf\n" <> tmp <> "/package.tgz\n-C\n" <> at) != 0 { Bad(what <> " cannot be unpacked") } else {
+      match lines(c_names(at), 0, 0) { Cons(d, Nil) -> if pk_ends(d, "/") { Good(at <> "/" <> string.slice(d, 0, string.length(d) - 1)) } else { Bad(what <> " is not what a repository looks like") }  _ -> Bad(what <> " is not what a repository looks like") }
+    }
+  }
+}
+
+// ---- What a project gets ----
+
+// A package: its name, where it is from, the sum of its files, what it wants itself.
+type Got { Got(String, String, String, List(Want)) }
+fn got_name(g: Got) -> String { match g { Got(n, _, _, _) -> n } }
+type Found { Found(Got), NotFound }
+fn got(gs: List(Got), n: String) -> Found { match gs { Nil -> NotFound  Cons(g, r) -> if got_name(g) == n { Found(g) } else { got(r, n) } } }
+fn without(gs: List(Got), n: String) -> List(Got) { match gs { Nil -> Nil  Cons(g, r) -> if got_name(g) == n { without(r, n) } else { Cons(g, without(r, n)) } } }
+fn own_name(dir: String, repo: String) -> String {
+  if io.file_exists(dir <> "/elya.toml") { match manifest(io.read_file(dir <> "/elya.toml")) { Manifest(n, _, _) -> n } } else { repo }
+}
+fn own_wants(dir: String) -> List(Want) { if io.file_exists(dir <> "/elya.toml") { match manifest(io.read_file(dir <> "/elya.toml")) { Manifest(_, _, ds) -> ds } } else { Nil } }
+fn no_dash(s: String, i: Int, b: Buffer) -> String { if i == string.length(s) { buffer.finish(b) } else { let c = string.byte_at(s, i)  no_dash(s, i + 1, buffer.push(b, if c == 45 { "_" } else { if c >= 65 && c <= 90 { string.of_code(c + 32) } else { string.slice(s, i, i + 1) } })) } }
+// The package at `f` put into `.elya/next`, which takes the place of `.elya/packages` when all has gone well; `sum` is what the lock says of it, or "".
+fn fetched(root: String, f: From, sum: String) -> Pk(Got) {
+  match f {
+    Nowhere(w) -> Bad(w)
+    Folder(p) -> {
+      let dir = if resolve.absolute(p) { p } else { root <> p }
+      let n = own_name(dir, "")
+      if c_folder(dir) == 0 { Bad("there is no folder " <> p) } else { if n == "" { Bad(p <> " is no package: it has no `elya.toml` with a name") } else { if name_wrong(n) != "" { Bad(name_wrong(n)) } else {
+        let _ = c_make(root <> ".elya/next")
+        remove_all(root <> ".elya/next/" <> n)
+        io.write_file(root <> ".elya/next/" <> n <> ".path", p <> "\n")
+        Good(Got(n, from_text(f), "-", own_wants(dir)))
+      } } }
+    }
+    Github(u, r, t) -> match unpacked(root <> ".elya/tmp", u, r, t) {
+      Bad(w) -> Bad(w)
+      Good(dir) -> {
+        let n = own_name(dir, no_dash(r, 0, buffer.new()))
+        let to = root <> ".elya/next/" <> n
+        let s = sum_of(dir)
+        if name_wrong(n) != "" { Bad(name_wrong(n)) } else {
+          if !io.file_exists(dir <> "/" <> n <> ".elya") { Bad(u <> "/" <> r <> " is no package of Elya's: it has no file `" <> n <> ".elya`") } else {
+            if sum != "" && sum != s { Bad(u <> "/" <> r <> " " <> t <> " is not what it was when `elya.lock` was made. Someone changed it; ask its author. (`elya update " <> n <> "` takes a newer one.)") } else {
+              remove_all(to)
+              let _ = if io.file_exists(to <> ".path") { io.remove_file(to <> ".path") } else { Unit }
+              copy_all(dir, to, files_in(dir))
+              Good(Got(n, from_text(f), s, own_wants(dir)))
+            }
+          }
+        }
+      }
+    }
+  }
+}
+type Asked { Asked(String, String, String) }
+fn asked(ws: List(Want), by: String, rest: List(Asked)) -> List(Asked) { match ws { Nil -> rest  Cons(Want(n, s), r) -> Cons(Asked(n, s, by), asked(r, by, rest)) } }
+// All that is wanted, and what that wants. `lock` is what was there last time: the same place gives the same sum.
+fn gather(root: String, lock: List(Got), todo: List(Asked), have: List(Got), left: Int) -> Pk(List(Got)) {
+  match todo {
+    Nil -> Good(have)
+    Cons(Asked(n, s, by), rest) -> if left == 0 { Bad("the packages want each other's versions without end") } else { match got(have, n) {
+      Found(Got(_, old, _, _)) -> if old == s { gather(root, lock, rest, have, left) } else { match choose(from(old), from(s)) {
+        Nowhere(_) -> Bad("two want different `" <> n <> "`: " <> by <> " wants " <> s <> ", and there is " <> old)
+        f -> if from_text(f) == old { gather(root, lock, rest, have, left) } else { taken(root, lock, n, s, by, rest, without(have, n), left) }
+      } }
+      NotFound -> taken(root, lock, n, s, by, rest, have, left)
+    } }
+  }
+}
+fn taken(root: String, lock: List(Got), n: String, s: String, by: String, rest: List(Asked), have: List(Got), left: Int) -> Pk(List(Got)) {
+  let f = match from(s) {
+    Folder(p) -> if by == "elya.toml" { Folder(p) } else { Nowhere(by <> " wants a folder of its author's computer, " <> s) }
+    Github(u, r, "") -> Nowhere("`" <> n <> "` has no version in " <> by <> ": write github:" <> u <> "/" <> r <> "@v1.0.0")
+    g -> g
+  }
+  let locked = match got(lock, n) { Found(Got(_, old, sum, _)) -> if old == s { sum } else { "" }  NotFound -> "" }
+  // Fetched a moment ago, or there from before, and as it was.
+  let dir = root <> ".elya/next/" <> n
+  let was = root <> ".elya/packages/" <> n
+  let kept = fn(d: String) { locked != "" && locked != "-" && c_folder(d) == 1 && sum_of(d) == locked }
+  let _ = if !kept(dir) && kept(was) { remove_all(dir)  copy_all(was, dir, files_in(was)) } else { Unit }
+  match (if kept(dir) { Good(Got(n, s, locked, own_wants(dir))) } else { fetched(root, f, if locked == "-" { "" } else { locked }) }) {
+    Bad(w) -> Bad(w)
+    Good(Got(m, src, sum, ws)) -> if m != n { Bad(by <> " calls " <> s <> " `" <> n <> "`, but its name is `" <> m <> "`") } else { gather(root, lock, asked(ws, "`" <> n <> "`", rest), onto(have, Cons(Got(n, src, sum, ws), Nil)), left - 1) }
+  }
+}
+// The newer of two versions that are alike.
+fn choose(a: From, b: From) -> From {
+  match a {
+    Github(u, r, t) -> match b { Github(v, q, s) -> if u == v && r == q && like(version_of(t), version_of(s)) { if newer(version_of(s), version_of(t)) { b } else { a } } else { Nowhere("") }  _ -> Nowhere("") }
+    _ -> Nowhere("")
+  }
+}
+// Those that are still wanted: an older version may have wanted more.
+fn reached(gs: List(Got), todo: List(String), seen: List(String)) -> List(String) {
+  match todo { Nil -> seen  Cons(n, r) -> if db_in(seen, n) { reached(gs, r, seen) } else { match got(gs, n) { NotFound -> reached(gs, r, seen)  Found(Got(_, _, _, ws)) -> reached(gs, onto(want_names(ws), r), Cons(n, seen)) } } }
+}
+fn want_names(ws: List(Want)) -> List(String) { match ws { Nil -> Nil  Cons(Want(n, _), r) -> Cons(n, want_names(r)) } }
+fn only(gs: List(Got), ns: List(String)) -> List(Got) { match gs { Nil -> Nil  Cons(g, r) -> if db_in(ns, got_name(g)) { Cons(g, only(r, ns)) } else { only(r, ns) } } }
+
+// ---- elya.lock ----
+
+fn lock_text(gs: List(Got)) -> String { match gs { Nil -> ""  Cons(Got(n, s, sum, _), r) -> n <> " " <> s <> " " <> sum <> "\n" <> lock_text(r) } }
+fn read_lock(ls: List(String)) -> List(Got) {
+  match ls { Nil -> Nil  Cons(l, r) -> {
+    let t = trim(l)
+    let a = find(t, " ", 0)
+    let b = last_blank(t, 0, 0 - 1)
+    if a < 0 || b <= a || pk_starts(t, "#") { read_lock(r) } else { Cons(Got(string.slice(t, 0, a), string.slice(t, a + 1, b), after(t, b + 1), Nil), read_lock(r)) }
+  } }
+}
+fn last_blank(s: String, i: Int, found: Int) -> Int { if i == string.length(s) { found } else { last_blank(s, i + 1, if string.byte_at(s, i) == 32 { i } else { found }) } }
+fn by_name(gs: List(Got), acc: List(Got)) -> List(Got) { match gs { Nil -> acc  Cons(g, r) -> by_name(r, placed(g, acc)) } }
+fn placed(g: Got, gs: List(Got)) -> List(Got) { match gs { Nil -> Cons(g, Nil)  Cons(h, r) -> if before(got_name(g), got_name(h), 0) { Cons(g, gs) } else { Cons(h, placed(g, r)) } } }
+fn before(a: String, b: String, i: Int) -> Bool { if i == string.length(a) { True } else { if i == string.length(b) { False } else { let x = string.byte_at(a, i)  let y = string.byte_at(b, i)  x < y || (x == y && before(a, b, i + 1)) } } }
+
+// The project's packages as `text`, its `elya.toml`, wants them; then both files are written.
+fn settled(root: String, text: String, lock: List(Got)) -> Pk(List(Got)) {
+  let _ = c_make(root <> ".elya/next")
+  let _ = c_make(root <> ".elya/tmp")
+  match manifest(text) { Manifest(_, _, ws) -> match gather(root, lock, asked(ws, "elya.toml", Nil), Nil, 500) {
+    Bad(w) -> { tidy(root)  Bad(w) }
+    Good(gs) -> {
+      let all = by_name(only(gs, reached(gs, want_names(ws), Nil)), Nil)
+      cleared(root <> ".elya/next/", lines(c_names(root <> ".elya/next"), 0, 0), all)
+      remove_all(root <> ".elya/packages")
+      let _ = c_move(root <> ".elya/next", root <> ".elya/packages")
+      tidy(root)
+      io.write_file(root <> "elya.toml", text)
+      io.write_file(root <> "elya.lock", "# Made by elya: what `elya.toml` got, and a sum of its files. Keep it with the project.\n" <> lock_text(all))
+      Good(all)
+    }
+  } }
+}
+fn tidy(root: String) -> Unit { remove_all(root <> ".elya/tmp")  remove_all(root <> ".elya/next")  let _ = c_unmake(root <> ".elya")  Unit }
+fn cleared(at: String, ns: List(String), all: List(Got)) -> Unit {
+  match ns { Nil -> Unit  Cons(e, r) -> {
+    let n = if pk_ends(e, "/") { string.slice(e, 0, string.length(e) - 1) } else { if pk_ends(e, ".path") { string.slice(e, 0, string.length(e) - 5) } else { e } }
+    let _ = match got(all, n) { Found(_) -> Unit  NotFound -> if pk_ends(e, "/") { remove_all(at <> n) } else { io.remove_file(at <> e) } }
+    cleared(at, r, all)
+  } }
+}
+
+// ---- What a package may do ----
+
+// The effects that `import name` has to grant, as the checker says (E0606); "!" where it does not compile.
+fn needs(root: String, name: String, std: String) -> String {
+  let _ = c_make(root <> ".elya/tmp")
+  let f = root <> ".elya/tmp/ask.elya"
+  io.write_file(f, "import " <> name <> "\npub fn main() { Unit }\n")
+  let said = match resolve.resolved_full(f, std, False) {
+    Resolved(m, size, bad, _, grants, _) -> if bad { "!" } else { match check.check_parts_full(m, size, grants, False, False) { Parts(_, ibad, _, abad, gtext, _, _) -> if ibad || abad { "!" } else { effects_in(gtext, 0, "") } } }
+  }
+  remove_all(root <> ".elya/tmp")
+  said
+}
+fn effects_in(t: String, i: Int, acc: String) -> String {
+  let w = "` can perform `"
+  let at = find(t, w, i)
+  if at < 0 { acc } else { let a = at + string.length(w)  let e = find(t, "`", a)  effects_in(t, e, (if acc == "" { "" } else { acc <> ", " }) <> string.slice(t, a, e)) }
+}
+fn tell_needs(root: String, name: String, std: String) -> Unit {
+  match needs(root, name, std) {
+    "" -> io.println("  import " <> name <> "\nIt can only calculate: no files, no network, nothing printed.")
+    "!" -> io.println("  import " <> name <> "\nIt does not compile with this Elya: `elya check` on a file that imports it says why.")
+    es -> io.println("  import " <> name <> " / {" <> es <> "}\nThat lets it perform " <> es <> (if has_io(es, 0) { ": with IO it can read and write files, use the network and print." } else { "." }))
+  }
+}
+fn has_io(s: String, i: Int) -> Bool { let at = find(s, "IO", i)  at >= 0 && ((at == 0 || string.byte_at(s, at - 1) == 32) && (at + 2 == string.length(s) || string.byte_at(s, at + 2) == 44) || has_io(s, at + 1)) }
+
+// ---- The commands; each gives its status ----
+
+fn wrong(w: String) -> Int { io.eprintln("error: " <> w)  1 }
+fn lock_of(root: String) -> List(Got) { if io.file_exists(root <> "elya.lock") { read_lock(lines(io.read_file(root <> "elya.lock"), 0, 0)) } else { Nil } }
+fn no_project() -> Int { wrong("this folder is no project: `elya new <name>` makes one, and `elya add` one of this folder") }
+fn version_in(s: String) -> String { let i = find(s, "@", 0)  if i < 0 { s } else { after(s, i + 1) } }
+
+pub fn add(what: String, std: String) -> Int {
+  let near = resolve.project_dir("")
+  let root = if near == "none" { "" } else { near }
+  let text = if near == "none" { "[package]\nname = \"program\"\nversion = \"0.1.0\"\n" } else { io.read_file(root <> "elya.toml") }
+  tidy(root)
+  let _ = c_make(root <> ".elya/tmp")
+  // The folder is named from here; the project may be further up.
+  let asks = match from(what) {
+    Github(u, r, "") -> match newest(root <> ".elya/tmp", u, r, NoVersion) { Good(t) -> Github(u, r, t)  Bad(w) -> Nowhere(w) }
+    Folder(p) -> if root == "" || resolve.absolute(p) { Folder(p) } else { Nowhere("add a folder from the project's own folder, " <> root) }
+    f -> f
+  }
+  match asks { Nowhere(w) -> { tidy(root)  wrong(w) }  _ -> {
+    let lock = lock_of(root)
+    match fetched(root, asks, match_sum(lock, from_text(asks))) {
+      Bad(w) -> { tidy(root)  wrong(w) }
+      Good(Got(n, s, sum, _)) -> match settled(root, with_want(text, n, s), Cons(Got(n, s, sum, Nil), without(lock, n))) {
+        Bad(w) -> wrong(w)
+        Good(_) -> { io.println("added " <> n <> " " <> version_in(s))  tell_needs(root, n, std)  0 }
+      }
+    }
+  } }
+}
+fn match_sum(lock: List(Got), s: String) -> String { match lock { Nil -> ""  Cons(Got(_, t, sum, _), r) -> if s == t && sum != "-" { sum } else { match_sum(r, s) } } }
+pub fn remove(name: String) -> Int {
+  let root = resolve.project_dir("")
+  if root == "none" { no_project() } else {
+    let text = io.read_file(root <> "elya.toml")
+    match manifest(text) { Manifest(_, _, ws) -> if !db_in(want_names(ws), name) { wrong("`elya.toml` has no package `" <> name <> "`") } else {
+      match settled(root, with_want(text, name, ""), lock_of(root)) { Bad(w) -> wrong(w)  Good(_) -> { io.println("removed " <> name)  0 } }
+    } }
+  }
+}
+pub fn install() -> Int {
+  let root = resolve.project_dir("")
+  if root == "none" { no_project() } else {
+    match settled(root, io.read_file(root <> "elya.toml"), lock_of(root)) { Bad(w) -> wrong(w)  Good(gs) -> { list_all(gs)  0 } }
+  }
+}
+fn list_all(gs: List(Got)) -> Unit { match gs { Nil -> io.println("every package is there")  _ -> list_each(gs) } }
+fn list_each(gs: List(Got)) -> Unit { match gs { Nil -> Unit  Cons(Got(n, s, _, _), r) -> { io.println(n <> " " <> s)  list_each(r) } } }
+// The newest versions that are like those there are; `name`, or "" for all.
+pub fn update(name: String) -> Int {
+  let root = resolve.project_dir("")
+  if root == "none" { no_project() } else {
+    let text = io.read_file(root <> "elya.toml")
+    tidy(root)
+    let _ = c_make(root <> ".elya/tmp")
+    match manifest(text) { Manifest(_, _, ws) -> if name != "" && !db_in(want_names(ws), name) { tidy(root)  wrong("`elya.toml` has no package `" <> name <> "`") } else {
+      match updated(root, text, ws, name) { Bad(w) -> { tidy(root)  wrong(w) }  Good(t) -> match settled(root, t, lock_of(root)) { Bad(w) -> wrong(w)  Good(gs) -> { list_all(gs)  0 } } }
+    } }
+  }
+}
+fn updated(root: String, text: String, ws: List(Want), name: String) -> Pk(String) {
+  match ws {
+    Nil -> Good(text)
+    Cons(Want(n, s), r) -> if name != "" && n != name { updated(root, text, r, name) } else { match from(s) {
+      Github(u, p, t) -> match version_of(t) {
+        NoVersion -> updated(root, text, r, name)
+        v -> match newest(root <> ".elya/tmp", u, p, v) { Bad(w) -> Bad(w)  Good(b) -> updated(root, if newer(version_of(b), v) { with_want(text, n, from_text(Github(u, p, b))) } else { text }, r, name) }
+      }
+      _ -> updated(root, text, r, name)
+    } }
+  }
+}
+// A new project: a program, or with `lib` a package for others.
+pub fn new(name: String, lib: Bool) -> Int {
+  if name_wrong(name) != "" { wrong(name_wrong(name)) } else {
+    if c_folder(name) == 1 || io.file_exists(name) { wrong("there is a `" <> name <> "` already") } else {
+      let _ = c_make(name)
+      io.write_file(name <> "/elya.toml", "[package]\nname = \"" <> name <> "\"\nversion = \"0.1.0\"\n")
+      io.write_file(name <> "/.gitignore", ".elya/\n")
+      if lib {
+        io.write_file(name <> "/" <> name <> ".elya", "// What others get with `import " <> name <> "`: every `pub fn`.\npub fn twice(n: Int) -> Int { n * 2 }\n")
+        io.write_file(name <> "/try.elya", "import " <> name <> "\n\npub fn main() {\n  io.println(int.to_string(" <> name <> ".twice(21)))\n}\n")
+        io.println("made " <> name <> ": its functions are in " <> name <> "/" <> name <> ".elya\n  cd " <> name <> "\n  elya run try.elya")
+      } else {
+        io.write_file(name <> "/main.elya", "pub fn main() {\n  io.println(\"Hello from " <> name <> "!\")\n}\n")
+        io.println("made " <> name <> "\n  cd " <> name <> "\n  elya run main.elya")
+      }
+      0
+    }
+  }
+}

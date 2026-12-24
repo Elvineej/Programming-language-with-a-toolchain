@@ -6855,7 +6855,7 @@ fn f6_emit(target: String, imp: String, granted: List(Sp(String)), a: Int, b: In
     Nil -> acc
     Cons(eff, rest) -> {
       let acc = if f6_has_grant(granted, eff) { acc } else {
-        Cons(Diag("error", "E0606", "module `" <> target <> "` can perform `" <> eff <> "`, which this import does not grant", a, b,
+        Cons(Diag("error", "E0606", "module `" <> resolver.unmarked(target) <> "` can perform `" <> eff <> "`, which this import does not grant", a, b,
           DLab(a, b, "grants no `" <> eff <> "`", DHelp("`" <> imp <> "." <> f6_via(vias, eff) <> "` performs it, or hands it out; grant it with `/ {" <> eff <> "}` after the path if this module may", DXEnd))), acc)
       }
       f6_emit(target, imp, granted, a, b, rest, vias, acc)

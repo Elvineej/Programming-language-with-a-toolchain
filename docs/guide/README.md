@@ -6,6 +6,8 @@ Whole programs are in [`examples/`](../../examples/).
 **The language**: [types](types.md) · [effects](effects.md) · [modules](modules.md) · [testing](testing.md) ·
 [classes](classes.md) · [constants](constants.md)
 
+**What others wrote**: [packages](packages.md)
+
 **When something is wrong**: [the debugger](debugging.md)
 
 **What the compiler can check for you**: [conditions and proofs](conditions.md) · [sizes in types](sizes.md) ·
