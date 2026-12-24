@@ -37,11 +37,13 @@ jobs:
           $e = "$env:RUNNER_TEMP\with space\elya\bin\elya.exe"
           Get-ChildItem "$env:RUNNER_TEMP\with space\elya" | Out-String
           $bad = 0
+          Set-Content one.cmd '@"%E%" run "%F%" > out.txt 2> err.txt' -Encoding ascii
           foreach ($t in 'physics_joints','tensor_singles','picture_looks','own_names','float32_text','algebra','stiff','bending','record_arrays') {
             $f = "tests/golden/elya-only/$t"
             if (-not (Test-Path "$f.elya")) { "$t is not there"; continue }
             $t0 = Get-Date
-            cmd /c "`"`"$e`" run $f.elya > out.txt 2> err.txt`""
+            $env:E = $e; $env:F = "$f.elya"
+            .\one.cmd
             $s = $LASTEXITCODE; $ms = [int]((Get-Date) - $t0).TotalMilliseconds
             $x = [IO.File]::ReadAllBytes("$PWD\$f.expect"); $o = [IO.File]::ReadAllBytes("$PWD\out.txt")
             $nl = [Array]::IndexOf($x, [byte]10); $n = [int](([Text.Encoding]::ASCII.GetString($x, 0, $nl) -split ' ')[3])
