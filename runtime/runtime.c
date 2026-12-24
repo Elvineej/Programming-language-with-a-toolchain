@@ -778,6 +778,25 @@ int64_t elya_eq(void *a, void *b, int64_t string_tag, int64_t first_closure_tag)
 
 /* `int.to_string` (D1): decimal, a leading '-' for a negative, INT64_MIN
  * included (20 characters at most). */
+/* `string.of_code`: the character with this number, as UTF-8. */
+void *elya_string_of_code(int64_t tag, int64_t c) {
+    char b[4];
+    int n;
+    if (c < 0 || c > 0x10ffff || (c >= 0xd800 && c < 0xe000)) {
+        rt_printf(2, "elya: string.of_code: no character has the number %lld\n", (long long)c);
+        elya_platform_exit(1);
+    }
+    if (c < 0x80) {
+        b[0] = (char)c, n = 1;
+    } else if (c < 0x800) {
+        b[0] = (char)(0xc0 | c >> 6), b[1] = (char)(0x80 | (c & 63)), n = 2;
+    } else if (c < 0x10000) {
+        b[0] = (char)(0xe0 | c >> 12), b[1] = (char)(0x80 | (c >> 6 & 63)), b[2] = (char)(0x80 | (c & 63)), n = 3;
+    } else {
+        b[0] = (char)(0xf0 | c >> 18), b[1] = (char)(0x80 | (c >> 12 & 63)), b[2] = (char)(0x80 | (c >> 6 & 63)), b[3] = (char)(0x80 | (c & 63)), n = 4;
+    }
+    return elya_str_lit(tag, b, n);
+}
 void *elya_int_to_string(int64_t tag, int64_t n) {
     char buf[32];
     int len = rt_snprintf(buf, sizeof buf, "%lld", (long long)n);

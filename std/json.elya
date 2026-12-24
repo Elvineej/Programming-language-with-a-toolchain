@@ -1,0 +1,151 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/json: values as JSON text, and back (spec 2026-12-24-elya-json).
+
+import elya/fail
+
+type Json { JsonNull, JsonBool(Bool), JsonNumber(Float), JsonText(String), JsonList(Jsons), JsonObject(Fields) }
+type Jsons { JsonsEnd, JsonAnd(Json, Jsons) }
+type Fields { FieldsEnd, Field(String, Json, Fields) }
+// What a text says, or what is wrong with it and at which byte.
+type JsonRead { JsonRead(Json), JsonWrong(String, Int) }
+
+// ---- Looking in ----
+
+// The value under a name; JsonNull where there is none.
+pub fn at(j: Json, name: String) -> Json { match j { JsonObject(fs) -> find(fs, name)  _ -> JsonNull } }
+// The last of a name counts, as elsewhere.
+fn find(fs: Fields, name: String) -> Json { match fs { FieldsEnd -> JsonNull  Field(n, v, r) -> if n == name { match find(r, name) { JsonNull -> v  w -> w } } else { find(r, name) } } }
+pub fn item(j: Json, i: Int) -> Json { match j { JsonList(xs) -> nth(xs, i)  _ -> JsonNull } }
+fn nth(xs: Jsons, i: Int) -> Json { match xs { JsonsEnd -> JsonNull  JsonAnd(x, r) -> if i == 0 { x } else { nth(r, i - 1) } } }
+pub fn count(j: Json) -> Int { match j { JsonList(xs) -> long(xs, 0)  _ -> 0 } }
+fn long(xs: Jsons, n: Int) -> Int { match xs { JsonsEnd -> n  JsonAnd(_, r) -> long(r, n + 1) } }
+pub fn text(j: Json, otherwise: String) -> String { match j { JsonText(s) -> s  _ -> otherwise } }
+pub fn number(j: Json, otherwise: Float) -> Float { match j { JsonNumber(x) -> x  _ -> otherwise } }
+pub fn bool(j: Json, otherwise: Bool) -> Bool { match j { JsonBool(b) -> b  _ -> otherwise } }
+
+// ---- To text ----
+
+fn hex(n: Int) -> String { string.slice("0123456789abcdef", n, n + 1) }
+fn escaped(s: String, i: Int, from: Int, b: Buffer) -> Buffer {
+  if i == string.length(s) { buffer.push(b, string.slice(s, from, i)) } else {
+    let c = string.byte_at(s, i)
+    if c >= 32 && c != 34 && c != 92 { escaped(s, i + 1, from, b) } else {
+      let e = if c == 34 { "\\\"" } else { if c == 92 { "\\\\" } else { if c == 10 { "\\n" } else { if c == 9 { "\\t" } else { if c == 13 { "\\r" } else { "\\u00" <> hex(c / 16) <> hex(c % 16) } } } } }
+      escaped(s, i + 1, i + 1, buffer.push(buffer.push(b, string.slice(s, from, i)), e))
+    }
+  }
+}
+pub fn quoted(s: String) -> String { "\"" <> buffer.finish(escaped(s, 0, 0, buffer.new())) <> "\"" }
+// Whole numbers without a point, which is how others write them.
+fn number_text(x: Float) -> String {
+  let s = float.to_string(x)
+  let n = string.length(s)
+  if x -. x != 0.0 { "null" } else { if n > 2 && string.slice(s, n - 2, n) == ".0" { string.slice(s, 0, n - 2) } else { s } }
+}
+fn put(j: Json, b: Buffer) -> Buffer {
+  match j {
+    JsonNull -> buffer.push(b, "null")
+    JsonBool(v) -> buffer.push(b, if v { "true" } else { "false" })
+    JsonNumber(x) -> buffer.push(b, number_text(x))
+    JsonText(s) -> buffer.push(b, quoted(s))
+    JsonList(xs) -> buffer.push(put_all(xs, True, buffer.push(b, "[")), "]")
+    JsonObject(fs) -> buffer.push(put_fields(fs, True, buffer.push(b, "{")), "}")
+  }
+}
+fn put_all(xs: Jsons, first: Bool, b: Buffer) -> Buffer { match xs { JsonsEnd -> b  JsonAnd(x, r) -> put_all(r, False, put(x, if first { b } else { buffer.push(b, ", ") })) } }
+fn put_fields(fs: Fields, first: Bool, b: Buffer) -> Buffer { match fs { FieldsEnd -> b  Field(n, x, r) -> put_fields(r, False, put(x, buffer.push(buffer.push(if first { b } else { buffer.push(b, ", ") }, quoted(n)), ": "))) } }
+// On one line. A number that is none (0 by 0, say) is null.
+pub fn to_string(j: Json) -> String { buffer.finish(put(j, buffer.new())) }
+
+// ---- From text ----
+
+type JsGot(a) { JsGot(a, Int), JsBad(String, Int) }
+fn byte(s: String, i: Int) -> Int { if i < string.length(s) { string.byte_at(s, i) } else { 0 } }
+fn blank(s: String, i: Int) -> Int { let c = byte(s, i)  if c == 32 || c == 10 || c == 13 || c == 9 { blank(s, i + 1) } else { i } }
+fn word(s: String, i: Int, w: String, j: Json) -> JsGot(Json) { let e = i + string.length(w)  if e <= string.length(s) && same(s, i, w, 0) { JsGot(j, e) } else { JsBad("a value was expected", i) } }
+fn same(s: String, i: Int, w: String, k: Int) -> Bool { k == string.length(w) || byte(s, i + k) == string.byte_at(w, k) && same(s, i, w, k + 1) }
+fn digits(s: String, i: Int) -> Int { let c = byte(s, i)  if c >= 48 && c <= 57 { digits(s, i + 1) } else { i } }
+fn number_end(s: String, i: Int) -> JsGot(Unit) {
+  let a = if byte(s, i) == 45 { i + 1 } else { i }
+  let b = digits(s, a)
+  if b == a || byte(s, a) == 48 && b > a + 1 { JsBad("this is no number", i) } else {
+    let c = if byte(s, b) == 46 { digits(s, b + 1) } else { b }
+    if c == b + 1 { JsBad("a digit was expected", c) } else {
+      let e = byte(s, c)
+      if e != 101 && e != 69 { JsGot(Unit, c) } else {
+        let d = if byte(s, c + 1) == 43 || byte(s, c + 1) == 45 { c + 2 } else { c + 1 }
+        let f = digits(s, d)
+        if f == d { JsBad("a digit was expected", d) } else { JsGot(Unit, f) }
+      }
+    }
+  }
+}
+fn four(s: String, i: Int, k: Int, n: Int) -> Int {
+  if k == 4 { n } else {
+    let c = byte(s, i + k)
+    let d = if c >= 48 && c <= 57 { c - 48 } else { if c >= 97 && c <= 102 { c - 87 } else { if c >= 65 && c <= 70 { c - 55 } else { -1 } } }
+    if d < 0 { -1 } else { four(s, i, k + 1, n * 16 + d) }
+  }
+}
+fn read_text(s: String, i: Int, from: Int, b: Buffer) -> JsGot(String) {
+  if i >= string.length(s) { JsBad("a \" was expected", i) } else {
+    let c = string.byte_at(s, i)
+    if c == 34 { JsGot(buffer.finish(buffer.push(b, string.slice(s, from, i))), i + 1) } else {
+      if c < 32 { JsBad("this may only be in a text as \\n or \\u", i) } else {
+        if c != 92 { read_text(s, i + 1, from, b) } else {
+          let done = buffer.push(b, string.slice(s, from, i))
+          let e = byte(s, i + 1)
+          if e == 117 {
+            let n = four(s, i + 2, 0, 0)
+            if n < 0 { JsBad("four digits were expected after \\u", i) } else {
+              // Two halves for a character past the first 65,536.
+              let low = if n >= 55296 && n < 56320 && byte(s, i + 6) == 92 && byte(s, i + 7) == 117 { four(s, i + 8, 0, 0) } else { -1 }
+              if low >= 56320 && low < 57344 { read_text(s, i + 12, i + 12, buffer.push(done, string.of_code(65536 + (n - 55296) * 1024 + low - 56320))) } else {
+                read_text(s, i + 6, i + 6, buffer.push(done, if n >= 55296 && n < 57344 { string.of_code(65533) } else { string.of_code(n) }))
+              }
+            }
+          } else {
+            let t = if e == 34 { "\"" } else { if e == 92 { "\\" } else { if e == 47 { "/" } else { if e == 110 { "\n" } else { if e == 116 { "\t" } else { if e == 114 { "\r" } else { if e == 98 { string.of_code(8) } else { if e == 102 { string.of_code(12) } else { "" } } } } } } } }
+            if t == "" { JsBad("no such character after \\", i) } else { read_text(s, i + 2, i + 2, buffer.push(done, t)) }
+          }
+        }
+      }
+    }
+  }
+}
+fn value(s: String, i0: Int, deep: Int) -> JsGot(Json) {
+  let i = blank(s, i0)
+  let c = byte(s, i)
+  if deep > 2000 { JsBad("too much in one another", i) } else {
+  if c == 34 { match read_text(s, i + 1, i + 1, buffer.new()) { JsBad(w, k) -> JsBad(w, k)  JsGot(t, k) -> JsGot(JsonText(t), k) } } else {
+  if c == 91 { let k = blank(s, i + 1)  if byte(s, k) == 93 { JsGot(JsonList(JsonsEnd), k + 1) } else { items(s, k, deep + 1, JsonsEnd) } } else {
+  if c == 123 { let k = blank(s, i + 1)  if byte(s, k) == 125 { JsGot(JsonObject(FieldsEnd), k + 1) } else { fields(s, k, deep + 1, FieldsEnd) } } else {
+  if c == 116 { word(s, i, "true", JsonBool(True)) } else { if c == 102 { word(s, i, "false", JsonBool(False)) } else { if c == 110 { word(s, i, "null", JsonNull) } else {
+  if c == 45 || c >= 48 && c <= 57 { match number_end(s, i) { JsBad(w, k) -> JsBad(w, k)  JsGot(_, k) -> JsGot(JsonNumber(float.parse(string.slice(s, i, k))), k) } } else { JsBad("a value was expected", i) } } } } } } } }
+}
+fn items(s: String, i: Int, deep: Int, got: Jsons) -> JsGot(Json) {
+  match value(s, i, deep) { JsBad(w, k) -> JsBad(w, k)  JsGot(v, k0) -> {
+    let k = blank(s, k0)
+    let c = byte(s, k)
+    if c == 44 { items(s, k + 1, deep, JsonAnd(v, got)) } else { if c == 93 { JsGot(JsonList(turned(JsonAnd(v, got), JsonsEnd)), k + 1) } else { JsBad("`,` or `]` was expected", k) } }
+  } }
+}
+fn turned(xs: Jsons, out: Jsons) -> Jsons { match xs { JsonsEnd -> out  JsonAnd(x, r) -> turned(r, JsonAnd(x, out)) } }
+fn fields(s: String, i0: Int, deep: Int, got: Fields) -> JsGot(Json) {
+  let i = blank(s, i0)
+  if byte(s, i) != 34 { JsBad("a name in \" was expected", i) } else { match read_text(s, i + 1, i + 1, buffer.new()) { JsBad(w, k) -> JsBad(w, k)  JsGot(n, k0) -> {
+    let k = blank(s, k0)
+    if byte(s, k) != 58 { JsBad("`:` was expected", k) } else { match value(s, k + 1, deep) { JsBad(w, m) -> JsBad(w, m)  JsGot(v, m0) -> {
+      let m = blank(s, m0)
+      let c = byte(s, m)
+      if c == 44 { fields(s, m + 1, deep, Field(n, v, got)) } else { if c == 125 { JsGot(JsonObject(turned_fields(Field(n, v, got), FieldsEnd)), m + 1) } else { JsBad("`,` or `}` was expected", m) } }
+    } } }
+  } } }
+}
+fn turned_fields(xs: Fields, out: Fields) -> Fields { match xs { FieldsEnd -> out  Field(n, x, r) -> turned_fields(r, Field(n, x, out)) } }
+pub fn read(s: String) -> JsonRead {
+  match value(s, 0, 0) { JsBad(w, i) -> JsonWrong(w, i)  JsGot(j, i) -> { let e = blank(s, i)  if e == string.length(s) { JsonRead(j) } else { JsonWrong("nothing more was expected", e) } } }
+}
+// The same for a text that is right; one that is not stops the program.
+pub fn parse(s: String) -> Json { match read(s) { JsonRead(j) -> j  JsonWrong(w, i) -> fail.stop("json.parse: " <> w <> ", at byte " <> int.to_string(i)) } }

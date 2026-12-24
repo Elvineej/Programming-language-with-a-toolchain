@@ -1,0 +1,154 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/quantum: programs for a quantum computer, tried on this one (spec
+// 2026-12-24-elya-quantum). What such a program does to its qubits it performs, so
+// it is written as any other; a handler tries it, finds every outcome's chance, or
+// writes it down for a real machine (OpenQASM 3).
+
+import elya/chance / {Chance}
+import elya/fail
+import elya/math
+import elya/random
+
+// What a gate does to a qubit: 0 becomes a|0> + c|1>, 1 becomes b|0> + d|1>, each number
+// with its real and its other part.
+type Turn { Turn(Float, Float, Float, Float, Float, Float, Float, Float) }
+// Its name and numbers as OpenQASM has them, the qubits that must be 1, the qubit.
+type Gate { Gate(String, Qubits, Int, Turn) }
+type Qubits { QubitsEnd, Qubit(Int, Qubits) }
+effect multi Quantum {
+  fn gate(g: Gate) -> Unit
+  // 1 or 0: afterwards the qubit is that.
+  fn measure(q: Int) -> Bool
+}
+
+fn half() -> Float { 0.7071067811865476 }
+fn plain(name: String, q: Int, t: Turn) / {Quantum} -> Unit { gate(Gate(name, QubitsEnd, q, t)) }
+fn flipped() -> Turn { Turn(0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0) }
+pub fn x(q: Int) / {Quantum} -> Unit { plain("x", q, flipped()) }
+pub fn y(q: Int) / {Quantum} -> Unit { plain("y", q, Turn(0.0, 0.0, 0.0, -1.0, 0.0, 1.0, 0.0, 0.0)) }
+pub fn z(q: Int) / {Quantum} -> Unit { plain("z", q, turned_by(3.141592653589793, -1.0, 0.0)) }
+// Into both 0 and 1 at once, and back.
+pub fn h(q: Int) / {Quantum} -> Unit { plain("h", q, Turn(half(), 0.0, half(), 0.0, half(), 0.0, 0.0 -. half(), 0.0)) }
+pub fn s(q: Int) / {Quantum} -> Unit { plain("s", q, turned_by(0.0, 0.0, 1.0)) }
+pub fn t(q: Int) / {Quantum} -> Unit { plain("t", q, turned_by(0.0, half(), half())) }
+fn turned_by(a: Float, re: Float, im: Float) -> Turn { Turn(1.0, 0.0, 0.0, 0.0, 0.0, 0.0, re, im) }
+fn angle(name: String, a: Float) -> String { name <> "(" <> float.to_string(a) <> ")" }
+pub fn rx(a: Float, q: Int) / {Quantum} -> Unit { let c = math.cos(a /. 2.0)  let k = 0.0 -. math.sin(a /. 2.0)  plain(angle("rx", a), q, Turn(c, 0.0, 0.0, k, 0.0, k, c, 0.0)) }
+pub fn ry(a: Float, q: Int) / {Quantum} -> Unit { let c = math.cos(a /. 2.0)  let k = math.sin(a /. 2.0)  plain(angle("ry", a), q, Turn(c, 0.0, 0.0 -. k, 0.0, k, 0.0, c, 0.0)) }
+pub fn rz(a: Float, q: Int) / {Quantum} -> Unit { let c = math.cos(a /. 2.0)  let k = math.sin(a /. 2.0)  plain(angle("rz", a), q, Turn(c, 0.0 -. k, 0.0, 0.0, 0.0, 0.0, c, k)) }
+pub fn phase(a: Float, q: Int) / {Quantum} -> Unit { plain(angle("p", a), q, turned_by(a, math.cos(a), math.sin(a))) }
+// The second, when the first is 1.
+pub fn cx(a: Int, b: Int) / {Quantum} -> Unit { gate(Gate("cx", Qubit(a, QubitsEnd), b, flipped())) }
+pub fn cz(a: Int, b: Int) / {Quantum} -> Unit { gate(Gate("cz", Qubit(a, QubitsEnd), b, turned_by(0.0, -1.0, 0.0))) }
+pub fn cphase(k: Float, a: Int, b: Int) / {Quantum} -> Unit { gate(Gate(angle("cp", k), Qubit(a, QubitsEnd), b, turned_by(k, math.cos(k), math.sin(k)))) }
+pub fn ccx(a: Int, b: Int, c: Int) / {Quantum} -> Unit { gate(Gate("ccx", Qubit(a, Qubit(b, QubitsEnd)), c, flipped())) }
+pub fn swap(a: Int, b: Int) / {Quantum} -> Unit { cx(a, b)  cx(b, a)  cx(a, b) }
+// The Fourier transform of `n` qubits from `from` on, the first the smallest.
+pub fn fourier(from: Int, n: Int) / {Quantum} -> Unit { fourier_down(from, n - 1)  swaps(from, from + n - 1) }
+fn fourier_down(from: Int, k: Int) / {Quantum} -> Unit { if k < 0 { Unit } else { h(from + k)  turns_down(from, k, k - 1)  fourier_down(from, k - 1) } }
+fn turns_down(from: Int, k: Int, j: Int) / {Quantum} -> Unit { if j < 0 { Unit } else { cphase(3.141592653589793 /. float.of_int(int.shl(1, k - j)), from + j, from + k)  turns_down(from, k, j - 1) } }
+fn swaps(a: Int, b: Int) / {Quantum} -> Unit { if a >= b { Unit } else { swap(a, b)  swaps(a + 1, b - 1) } }
+
+// ---- Trying it ----
+
+// For each of the 2^n ways the qubits can be, two numbers. Qubit 0 is the lowest bit.
+type State { State(Int, Frozen(Float), Frozen(Float)) }
+fn first(n: Int) -> State {
+  fail.unless(n > 0 && n <= 26, "quantum: 1 to 26 qubits can be tried")
+  State(n, array.freeze(array.build(int.shl(1, n), fn(i: Int) { if i == 0 { 1.0 } else { 0.0 } })), array.freeze(array.build(int.shl(1, n), fn(i: Int) { 0.0 })))
+}
+fn needed(qs: Qubits, n: Int, q: Int, m: Int) -> Int {
+  match qs { QubitsEnd -> { fail.unless(q >= 0 && q < n, "quantum: there is no qubit " <> int.to_string(q))  m }  Qubit(c, r) -> { fail.unless(c >= 0 && c < n && c != q && int.and(m, int.shl(1, c)) == 0, "quantum: a gate on the same qubit twice, or on none")  needed(r, n, q, int.or(m, int.shl(1, c))) } }
+}
+fn after(g: Gate, s: State) -> State {
+  match g { Gate(_, qs, q, Turn(ar, ai, br, bi, cr, ci, dr, di)) -> match s { State(n, re, im) -> {
+    let ones = needed(qs, n, q, 0)
+    let bit = int.shl(1, q)
+    let size = int.shl(1, n)
+    State(n,
+      array.freeze(array.build(size, fn(i: Int) {
+        if int.and(i, ones) != ones { frozen.get(re, i) } else {
+          let j = int.xor(i, bit)
+          if int.and(i, bit) == 0 { ar *. frozen.get(re, i) -. ai *. frozen.get(im, i) +. (br *. frozen.get(re, j) -. bi *. frozen.get(im, j)) }
+          else { cr *. frozen.get(re, j) -. ci *. frozen.get(im, j) +. (dr *. frozen.get(re, i) -. di *. frozen.get(im, i)) }
+        }
+      })),
+      array.freeze(array.build(size, fn(i: Int) {
+        if int.and(i, ones) != ones { frozen.get(im, i) } else {
+          let j = int.xor(i, bit)
+          if int.and(i, bit) == 0 { ar *. frozen.get(im, i) +. ai *. frozen.get(re, i) +. (br *. frozen.get(im, j) +. bi *. frozen.get(re, j)) }
+          else { cr *. frozen.get(im, j) +. ci *. frozen.get(re, j) +. (dr *. frozen.get(im, i) +. di *. frozen.get(re, i)) }
+        }
+      })))
+  } } }
+}
+fn is_one(re: Frozen(Float), im: Frozen(Float), bit: Int, i: Int, t: Float) -> Float {
+  if i == frozen.length(re) { t } else { is_one(re, im, bit, i + 1, if int.and(i, bit) == 0 { t } else { t +. frozen.get(re, i) *. frozen.get(re, i) +. frozen.get(im, i) *. frozen.get(im, i) }) }
+}
+fn chance_one(q: Int, s: State) -> Float { match s { State(n, re, im) -> { fail.unless(q >= 0 && q < n, "quantum: there is no qubit " <> int.to_string(q))  is_one(re, im, int.shl(1, q), 0, 0.0) } } }
+fn left(q: Int, one: Bool, p: Float, s: State) -> State {
+  match s { State(n, re, im) -> {
+    let bit = int.shl(1, q)
+    let want = if one { bit } else { 0 }
+    let k = 1.0 /. float.sqrt(p)
+    State(n, array.freeze(array.build(frozen.length(re), fn(i: Int) { if int.and(i, bit) == want { k *. frozen.get(re, i) } else { 0.0 } })), array.freeze(array.build(frozen.length(im), fn(i: Int) { if int.and(i, bit) == want { k *. frozen.get(im, i) } else { 0.0 } })))
+  } }
+}
+// One run on `n` qubits that start as 0, its measurements by chance.
+pub fn run(n: Int, r: Seed, body: fn() / {Quantum | e} -> a) / {| e} -> a {
+  let go = handle { body() } with {
+    Quantum.gate(g) -> fn(s: State, k: Int) { resume(Unit)(after(g, s), k) }
+    Quantum.measure(q) -> fn(s: State, k: Int) { let p = chance_one(q, s)  let one = random.float(r, k) <. p  resume(one)(left(q, one, if one { p } else { 1.0 -. p }, s), k + 1) }
+    return(x) -> fn(s: State, k: Int) { x }
+  }
+  go(first(n), 0)
+}
+// Everything it can give, each with its chance: `chance.chance_of` and the others look at them.
+pub fn outcomes(n: Int, body: fn() / {Quantum | e} -> a) / {| e} -> Results(a) {
+  let go = handle { body() } with multi {
+    Quantum.gate(g) -> fn(s: State, w: Float, got: Results(a)) { resume(Unit)(after(g, s), w, got) }
+    Quantum.measure(q) -> fn(s: State, w: Float, got: Results(a)) {
+      let p = chance_one(q, s)
+      let more = if p <. 0.999999999999 { resume(False)(left(q, False, 1.0 -. p, s), w *. (1.0 -. p), got) } else { got }
+      if p >. 0.000000000001 { resume(True)(left(q, True, p, s), w *. p, more) } else { more }
+    }
+    return(x) -> fn(s: State, w: Float, got: Results(a)) { Result(x, w, got) }
+  }
+  go(first(n), 1.0, ResultsEnd)
+}
+// The state it ends in.
+pub fn state(n: Int, body: fn() / {Quantum | e} -> Unit) / {| e} -> State {
+  let go = handle { body() } with {
+    Quantum.gate(g) -> fn(s: State) { resume(Unit)(after(g, s)) }
+    Quantum.measure(q) -> fn(s: State) { fail.stop("quantum.state: this program measures, so its state is not one: use run or outcomes") }
+    return(x) -> fn(s: State) { s }
+  }
+  go(first(n))
+}
+// The chance that all qubits are found this way: qubit 0 is the lowest bit of `way`.
+pub fn chance_at(s: State, way: Int) -> Float { match s { State(_, re, im) -> frozen.get(re, way) *. frozen.get(re, way) +. frozen.get(im, way) *. frozen.get(im, way) } }
+
+// Measures `n` qubits from `from` on, as a number, the first the smallest.
+pub fn number(from: Int, n: Int) / {Quantum} -> Int { if n == 0 { 0 } else { let low = if measure(from) { 1 } else { 0 }  low + 2 * number(from + 1, n - 1) } }
+
+// ---- For a real machine ----
+
+type QmText { QmText(String, Int) }
+fn written(n: Int, all: Bool, body: fn() / {Quantum | e} -> a) / {| e} -> QmText {
+  let go = handle { body() } with {
+    Quantum.gate(g) -> fn(t: String, k: Int) { resume(Unit)(match g { Gate(name, qs, q, _) -> t <> name <> " " <> places(qs) <> "q[" <> int.to_string(q) <> "];\n" }, k) }
+    Quantum.measure(q) -> fn(t: String, k: Int) { resume(all)(t <> "c[" <> int.to_string(k) <> "] = measure q[" <> int.to_string(q) <> "];\n", k + 1) }
+    return(x) -> fn(t: String, k: Int) { QmText(t, k) }
+  }
+  go("", 0)
+}
+fn places(qs: Qubits) -> String { match qs { QubitsEnd -> ""  Qubit(q, r) -> "q[" <> int.to_string(q) <> "], " <> places(r) } }
+// The program as OpenQASM 3. One that does something else after it has measured a 1
+// than after a 0 has no such text, and stops this one.
+pub fn qasm(n: Int, body: fn() / {Quantum | e} -> a) / {| e} -> String {
+  match written(n, False, body) { QmText(t, k) -> match written(n, True, body) { QmText(u, _) -> {
+    fail.unless(t == u, "quantum.qasm: what this program does depends on what it measures")
+    "OPENQASM 3.0;\ninclude \"stdgates.inc\";\nqubit[" <> int.to_string(n) <> "] q;\n" <> (if k > 0 { "bit[" <> int.to_string(k) <> "] c;\n" } else { "" }) <> t
+  } } }
+}

@@ -1,0 +1,44 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/random: numbers by chance that are the same each time (spec
+// 2026-12-24-elya-random). A `Seed` is a value: number `i` of a seed is always the
+// same number, so they can be taken in any order, on every core, and a program
+// that used them can be run again. `random.seed(time.now_ms())` differs each time.
+
+import elya/fail
+import elya/math
+
+type Seed { Seed(Int) }
+
+fn mixed(x: Int) -> Int {
+  let a = int.wrapping_mul(int.xor(x, int.ushr(x, 30)), -4658895280553007687)
+  let b = int.wrapping_mul(int.xor(a, int.ushr(a, 27)), -7723592293110705685)
+  int.xor(b, int.ushr(b, 31))
+}
+pub fn seed(n: Int) -> Seed { Seed(mixed(int.wrapping_add(n, 7640891576956012809))) }
+// Seed number k of this one: a stream of its own for each part of a program.
+pub fn split(s: Seed, k: Int) -> Seed { match s { Seed(x) -> Seed(mixed(int.xor(int.wrapping_mul(x, 5871781006564002453), mixed(int.wrapping_add(k, 4354685564936845355))))) } }
+
+// Number i, any Int as likely as another.
+pub fn whole(s: Seed, i: Int) -> Int { match s { Seed(x) -> mixed(int.wrapping_add(x, int.wrapping_mul(i, -7046029254386353131))) } }
+// From 0 up to 1, never 1.
+pub fn float(s: Seed, i: Int) -> Float { float.of_int(int.ushr(whole(s, i), 11)) /. 9007199254740992.0 }
+pub fn between(s: Seed, i: Int, a: Float, b: Float) -> Float { a +. (b -. a) *. float(s, i) }
+// 0 to n - 1. For n below a million each is as likely to within one in 10^12.
+pub fn below(s: Seed, i: Int, n: Int) -> Int {
+  if n <= 0 { fail.stop("random.below: there is no number below " <> int.to_string(n)) } else {
+    if n < 4294967296 { int.ushr(int.ushr(whole(s, i), 32) * n, 32) } else { int.ushr(whole(s, i), 1) % n }
+  }
+}
+// One of the two, True with this chance.
+pub fn chance(s: Seed, i: Int, p: Float) -> Bool { float(s, i) <. p }
+// Around 0, as far off as 1 on average (the normal distribution).
+pub fn normal(s: Seed, i: Int) -> Float {
+  let u = 1.0 -. float(s, 2 * i)
+  float.sqrt(-2.0 *. math.log(u)) *. math.cos(6.283185307179586 *. float(s, 2 * i + 1))
+}
+// 0 to n - 1 in some order.
+pub fn order(s: Seed, n: Int) -> Array(Int) { swapped(s, n - 1, array.build(n, fn(i: Int) { i })) }
+fn swapped(s: Seed, i: Int, xs: Array(Int)) -> Array(Int) {
+  if i <= 0 { xs } else { let j = below(s, i, i + 1)  let a = array.get(xs, i)  let b = array.get(xs, j)  swapped(s, i - 1, array.set(array.set(xs, i, b), j, a)) }
+}

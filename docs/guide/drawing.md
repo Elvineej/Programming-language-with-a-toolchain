@@ -148,6 +148,36 @@ window.images("Ball", 640, 360, 0.0, fn(t: Float, f: Frame) {
 `overshoot` and `bounce` for how; `along(keys, t, mix, none)` through given places at given times; and
 `follow(now, goal, half, seconds)` to go after something.
 
+## Photos, by following light
+
+![Glass, metal and lamps at dusk](photo.png)
+
+`examples/16_photo.elya` makes this picture. `elya/trace` takes the same scenes and cameras, and follows the light:
+from the eye through each point of the picture to what is there, and on from there at random, as light goes. Mirrors,
+glass, soft shadows and the colour one thing throws on another come of themselves.
+
+```elya
+import elya/trace
+
+let film = trace.samples(200, trace.film(640, 400))
+let picture = trace.picture(all, camera, film)
+```
+
+| | |
+|---|---|
+| `trace.film(width, height)` | 64 ways of the light through each point |
+| `trace.samples(n, film)` | another number: four times as many leave half the grain |
+| `trace.focus(open, far, film)` | sharp at this distance and blurred before and behind it, the more the wider the lens is open (0.05, say) |
+| `trace.picture(scene, camera, film)` | the picture, made on every core |
+| `trace.on_card(scene, camera, film)` | made on the graphics card, if there is one that can |
+| `scene.metal(colour, rough)` | a mirror at 0, brushed at 0.3 |
+| `scene.glass(colour)` | |
+
+- It takes seconds to minutes. `scene.render` is for moving pictures; there, metal and glass only shine.
+- A thing that glows lights others too, the more the larger it is. Its colour may be above 1. For a small bulb,
+  put a `scene.lamp` in it, which leaves much less grain.
+- The way to a lamp goes straight through glass, so glass has no shadow and gathers no bright spots.
+
 ## Somewhere else
 
 As `Draw` is an effect, your own handler can send a drawing anywhere. This one draws only the sides of the

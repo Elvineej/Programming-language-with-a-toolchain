@@ -22,6 +22,9 @@ fn sz_table(ds: List(Sp(Decl)), marks: List(String), acc: Names2(List(Bool))) ->
 fn sz_t(z: Names2(List(Bool)), t: Ty) -> Ty {
   match t {
     TCon("$Int", _) -> TB(0)
+    // Shared arrays are arrays (spec 2026-12-24-elya-frozen): only the checker
+    // tells them apart.
+    TCon("Frozen", xs) -> TCon("Array", sz_ts(z, xs))
     TCon(n, xs) -> TCon(n, match names.get(z, n) { Yes(fs) -> sz_args(z, xs, fs)  No -> sz_ts(z, xs) })
     TFn(ps, Row(ls, tl), r) -> TFn(sz_ts(z, ps), Row(sz_labs(z, ls), tl), sz_t(z, r))
     _ -> t
@@ -35,9 +38,9 @@ fn sz_labs(z: Names2(List(Bool)), ls: List(Lab)) -> List(Lab) { match ls { Nil -
 fn sz_ps(z: Names2(List(Bool)), ps: List(CParam)) -> List(CParam) { match ps { Nil -> Nil  Cons(CParam(n, t), rest) -> Cons(CParam(n, sz_t(z, t)), sz_ps(z, rest)) } }
 fn sz_xs(z: Names2(List(Bool)), xs: List(CExpr)) -> List(CExpr) { match xs { Nil -> Nil  Cons(x, rest) -> Cons(sz_x(z, x), sz_xs(z, rest)) } }
 fn sz_x(z: Names2(List(Bool)), e: CExpr) -> CExpr {
-  match e { CExpr(a, b, t, k) -> CExpr(a, b, sz_t(z, t), match k {
+  match e { CExpr(_, _, _, KBuiltin("array.freeze", Cons(x, Nil))) -> sz_x(z, x)  CExpr(a, b, t, k) -> CExpr(a, b, sz_t(z, t), match k {
     KApp(f, xs) -> KApp(sz_x(z, f), sz_xs(z, xs))
-    KBuiltin(n, xs) -> KBuiltin(n, sz_xs(z, xs))
+    KBuiltin(n, xs) -> KBuiltin(if n == "frozen.get" { "array.get" } else { if n == "frozen.length" { "array.length" } else { n } }, sz_xs(z, xs))
     KCtor(n, xs) -> KCtor(n, sz_xs(z, xs))
     KPrim(n, xs) -> KPrim(n, sz_xs(z, xs))
     KLambda(ps, x) -> KLambda(sz_ps(z, ps), sz_x(z, x))
@@ -64,6 +67,30 @@ fn looked(ps: List(CParam), body: CExpr) -> CExpr {
 fn sz_fns(z: Names2(List(Bool)), fs: List(CFn)) -> List(CFn) { match fs { Nil -> Nil  Cons(CFn(n, ps, b), rest) -> Cons(CFn(n, sz_ps(z, ps), looked(ps, sz_x(z, b))), sz_fns(z, rest)) } }
 
 pub fn erase(sizes: Names2(List(Bool)), m: CModule) -> CModule {
-  match sizes { NmTip -> m  _ -> match m { CModule(ts, gs, fs) -> CModule(sz_types(sizes, ts), sz_generics(sizes, gs), sz_fns(sizes, fs)) } }
+  match m { CModule(_, _, fs) -> match sizes { NmTip -> if fz_fns(fs) { erased(sizes, m) } else { m }  _ -> erased(sizes, m) } }
+}
+// Whether an array is frozen anywhere: without one there is none to read.
+fn fz_fns(fs: List(CFn)) -> Bool { match fs { Nil -> False  Cons(CFn(_, _, b), rest) -> fz(b) || fz_fns(rest) } }
+fn fz(e: CExpr) -> Bool {
+  match e { CExpr(_, _, _, k) -> match k {
+    KApp(f, xs) -> fz(f) || fz_xs(xs)
+    KBuiltin(n, xs) -> n == "array.freeze" || n == "frozen.get" || n == "frozen.length" || fz_xs(xs)
+    KCtor(_, xs) -> fz_xs(xs)
+    KPrim(_, xs) -> fz_xs(xs)
+    KLambda(_, x) -> fz(x)
+    KLet(_, v, x) -> fz(v) || fz(x)
+    KIf(x, y, w) -> fz(x) || fz(y) || fz(w)
+    KMatch(x, arms) -> fz(x) || fz_arms(arms)
+    KHandle(x, _, cs, ret) -> fz(x) || fz_clauses(cs) || (match ret { No -> False  Yes(CRet(_, r)) -> fz(r) })
+    KResume(v) -> fz(v)
+    KPerform(_, _, _, xs) -> fz_xs(xs)
+    _ -> False
+  } }
+}
+fn fz_xs(xs: List(CExpr)) -> Bool { match xs { Nil -> False  Cons(x, rest) -> fz(x) || fz_xs(rest) } }
+fn fz_arms(xs: List(CArm)) -> Bool { match xs { Nil -> False  Cons(CArm(_, x), rest) -> fz(x) || fz_arms(rest) } }
+fn fz_clauses(xs: List(CClause)) -> Bool { match xs { Nil -> False  Cons(CClause(_, _, _, x), rest) -> fz(x) || fz_clauses(rest) } }
+fn erased(sizes: Names2(List(Bool)), m: CModule) -> CModule {
+  match m { CModule(ts, gs, fs) -> CModule(sz_types(sizes, ts), sz_generics(sizes, gs), sz_fns(sizes, fs)) }
 }
 pub fn sizes(m: Module) -> Names2(List(Bool)) { match m { Module(_, ds) -> sz_table(ds, check.size_params(ds, Nil), names.empty()) } }

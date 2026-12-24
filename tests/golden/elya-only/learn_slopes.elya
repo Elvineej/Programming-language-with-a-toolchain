@@ -1,0 +1,79 @@
+// Slopes of every step of `elya/learn` (spec 2026-12-24-elya-tensor) beside what
+// moving each number a little does, and a small network that learns.
+import elya/learn / {Learn}
+import elya/math
+import elya/random
+import elya/tensor
+
+fn t(k: Int, s: Size) -> Tensor { tensor.normal(s, random.split(random.seed(5), k)) }
+fn above_zero(a: Tensor) -> Tensor { tensor.scale(1.0, 0.3, tensor.abs(a)) }
+fn nudged(a: Tensor, i: Int, by: Float) -> Tensor { let xs = tensor.numbers(a)  tensor.build(tensor.size(a), fn(k: Int) { frozen.get(xs, k) +. (if k == i { by } else { 0.0 }) }) }
+fn only(ts: Tensors, f: fn(Vars) / {Learn} -> Var) -> Float { match learn.slopes(ts, f) { Learned(x, _) -> x } }
+fn swap_first(ts: Tensors, n: Int, u: Tensor) -> Tensors { match ts { TensorsEnd -> ts  TensorAnd(a, r) -> if n == 0 { TensorAnd(u, r) } else { TensorAnd(a, swap_first(r, n - 1, u)) } } }
+fn nth(ts: Tensors, n: Int) -> Tensor { match ts { TensorsEnd -> tensor.number(0.0)  TensorAnd(a, r) -> if n == 0 { a } else { nth(r, n - 1) } } }
+fn worst(ts: Tensors, gs: Tensors, f: fn(Vars) / {Learn} -> Var, n: Int, i: Int, bad: Float) -> Float {
+  let a = nth(ts, n)
+  let g = tensor.numbers(nth(gs, n))
+  if i == frozen.length(g) { bad } else {
+    let h = 0.0001
+    let d = (only(swap_first(ts, n, nudged(a, i, h)), f) -. only(swap_first(ts, n, nudged(a, i, 0.0 -. h)), f)) /. (2.0 *. h)
+    worst(ts, gs, f, n, i + 1, math.fmax(bad, math.fabs(d -. frozen.get(g, i)) /. (1.0 +. math.fabs(d))))
+  }
+}
+fn all_of(ts: Tensors, gs: Tensors, f: fn(Vars) / {Learn} -> Var, n: Int, k: Int) -> Float { if n == k { 0.0 } else { math.fmax(worst(ts, gs, f, n, 0, 0.0), all_of(ts, gs, f, n + 1, k)) } }
+fn check(name: String, ts: Tensors, n: Int, f: fn(Vars) / {Learn} -> Var) / {IO} -> Unit {
+  // Each result weighed by its own number, so that nothing cancels.
+  let g = fn(vs: Vars) { let out = f(vs)  let s = tensor.size(learn.tensor(out))  learn.sum(learn.mul(out, learn.given(t(99, s)))) }
+  match learn.slopes(ts, g) { Learned(_, gs) -> { let e = all_of(ts, gs, g, 0, n)  io.println(name <> (if e <. 0.000001 { " right" } else { " off by " <> float.to_string(e) })) } }
+}
+fn one_var(name: String, a: Tensor, f: fn(Var) / {Learn} -> Var) / {IO} -> Unit { check(name, TensorAnd(a, TensorsEnd), 1, fn(vs: Vars) { match vs { VarAnd(x, _) -> f(x)  _ -> learn.given(a) } }) }
+fn two_vars(name: String, a: Tensor, b: Tensor, f: fn(Var, Var) / {Learn} -> Var) / {IO} -> Unit {
+  check(name, TensorAnd(a, TensorAnd(b, TensorsEnd)), 2, fn(vs: Vars) { match vs { VarAnd(x, VarAnd(y, _)) -> f(x, y)  _ -> learn.given(a) } })
+}
+fn ints(n: Int, m: Int) -> Frozen(Int) { array.freeze(array.build(n, fn(i: Int) { (i * 7 + 2) % m })) }
+
+fn net(x: Tensor, right: Frozen(Int)) -> fn(Vars) / {Learn} -> Var {
+  fn(ws: Vars) { match ws { VarAnd(w1, VarAnd(b1, VarAnd(w2, VarAnd(b2, _)))) -> learn.surprise(learn.layer(learn.tanh(learn.layer(learn.given(x), w1, b1)), w2, b2), right)  _ -> learn.given(x) } }
+}
+fn train(a: Adam, f: fn(Vars) / {Learn} -> Var, n: Int) / {IO} -> Unit {
+  match learn.slopes(learn.now(a), f) { Learned(e, gs) -> {
+    if n % 60 == 0 { io.println(int.to_string(n) <> " " <> int.to_string(float.round(e *. 1000000.0))) } else { Unit }
+    if n == 0 { Unit } else { train(learn.better(0.05, a, gs), f, n - 1) }
+  } }
+}
+
+pub fn main() / {IO} -> Unit {
+  let a = t(1, tensor.two(3, 4))
+  let b = t(2, tensor.two(3, 4))
+  let row = t(3, tensor.one(4))
+  let col = t(4, tensor.two(3, 1))
+  two_vars("add", a, row, fn(x: Var, y: Var) { learn.add(x, y) })
+  two_vars("sub", col, a, fn(x: Var, y: Var) { learn.sub(x, y) })
+  two_vars("mul", a, col, fn(x: Var, y: Var) { learn.mul(x, y) })
+  two_vars("mul with itself", a, col, fn(x: Var, y: Var) { learn.mul(learn.mul(x, x), y) })
+  two_vars("div", row, above_zero(b), fn(x: Var, y: Var) { learn.div(x, y) })
+  two_vars("dot", a, t(5, tensor.two(4, 2)), fn(x: Var, y: Var) { learn.dot(x, y) })
+  two_vars("dot of many", t(6, tensor.four(2, 1, 2, 3)), t(7, tensor.four(1, 3, 3, 2)), fn(x: Var, y: Var) { learn.dot(x, y) })
+  two_vars("conv", t(8, tensor.four(2, 2, 5, 4)), t(9, tensor.four(3, 2, 3, 2)), fn(x: Var, y: Var) { learn.conv(x, y, 1) })
+  one_var("pool", t(10, tensor.four(1, 2, 4, 6)), fn(x: Var) { learn.pool(2, x) })
+  one_var("relu", a, fn(x: Var) { learn.relu(x) })
+  one_var("exp", a, fn(x: Var) { learn.exp(x) })
+  one_var("log", above_zero(a), fn(x: Var) { learn.log(x) })
+  one_var("tanh", a, fn(x: Var) { learn.tanh(x) })
+  one_var("sigmoid", a, fn(x: Var) { learn.sigmoid(x) })
+  one_var("sqrt", above_zero(a), fn(x: Var) { learn.sqrt(x) })
+  one_var("square", a, fn(x: Var) { learn.square(x) })
+  one_var("sin and cos", a, fn(x: Var) { learn.add(learn.sin(x), learn.cos(x)) })
+  one_var("sum and mean", a, fn(x: Var) { learn.add(learn.sum(x), learn.mean(x)) })
+  one_var("sum along", t(11, tensor.four(2, 3, 2, 2)), fn(x: Var) { learn.sum_along(1, x) })
+  one_var("reshape and transpose", a, fn(x: Var) { learn.transpose(learn.reshape(tensor.two(2, 6), x)) })
+  one_var("pick", a, fn(x: Var) { learn.pick(ints(5, 3), x) })
+  one_var("surprise", a, fn(x: Var) { learn.surprise(x, ints(3, 4)) })
+  one_var("error", a, fn(x: Var) { learn.error(x, b) })
+  let x = tensor.matrix(4, 2, fn(i: Int, j: Int) { float.of_int(if j == 0 { i / 2 } else { i % 2 }) })
+  let right = array.freeze(array.build(4, fn(i: Int) { if i == 1 || i == 2 { 1 } else { 0 } }))
+  let s = random.seed(1)
+  let ws = TensorAnd(learn.weights(2, 8, random.split(s, 1)), TensorAnd(tensor.full(tensor.two(1, 8), 0.0), TensorAnd(learn.weights(8, 2, random.split(s, 2)), TensorAnd(tensor.full(tensor.two(1, 2), 0.0), TensorsEnd))))
+  train(learn.adam(ws), net(x, right), 180)
+  io.println(tensor.to_string(tensor.add(a, t(1, tensor.three(2, 3, 1)))))
+}

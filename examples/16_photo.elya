@@ -1,0 +1,43 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// A photo made by following light (docs/guide/drawing.md): glass, metal, lamps
+// and what they throw on one another. `elya run examples/16_photo.elya` writes
+// photo.png; with `-- 500` after it, with 500 ways of the light through each point.
+import elya/bytes / {IO}
+import elya/draw / {Draw}
+import elya/geometry
+import elya/mesh / {Draw}
+import elya/scene
+import elya/trace
+
+fn ball(x: Float, z: Float, r: Float, l: Look) -> Scene { scene.at(x, r, z, scene.sized(r, r, r, scene.ball(l))) }
+fn lantern(x: Float, y: Float, z: Float, c: Colour) -> Scene {
+  match c { Rgb(r, g, b) -> scene.at(x, y, z, scene.both(scene.lamp(Rgb(r *. 1.1, g *. 1.1, b *. 1.1), 1.8), scene.sized(0.11, 0.11, 0.11, scene.ball(scene.glowing(Rgb(r *. 2.5, g *. 2.5, b *. 2.5)))))) }
+}
+// A stair of blocks that goes round.
+fn stair(i: Int) -> Scene {
+  if i == 10 { scene.nothing() } else {
+    let a = float.of_int(i) *. 0.42 -. 0.4
+    let high = 0.2 *. float.of_int(i + 1)
+    let step = scene.at(2.0, high /. 2.0, 0.0, scene.sized(1.0, high, 0.62, scene.box(scene.matte(Rgb(0.86, 0.80, 0.72)))))
+    scene.both(scene.turned(Vec3(0.0, 1.0, 0.0), a, step), stair(i + 1))
+  }
+}
+fn all() -> Scene {
+  let ground = scene.sized(30.0, 1.0, 30.0, scene.floor(scene.shiny(Rgb(0.42, 0.45, 0.52))))
+  let night = scene.both(scene.sky(Rgb(0.30, 0.36, 0.52)), scene.sun(Vec3(1.2, 0.9, 0.7), Rgb(0.55, 0.62, 0.85)))
+  let lamps = scene.both(lantern(0.0, 2.45, 0.3, Rgb(1.0, 0.72, 0.38)), scene.both(lantern(-1.9, 0.45, 2.9, Rgb(1.0, 0.50, 0.28)), lantern(3.4, 0.5, 2.0, Rgb(0.45, 0.70, 1.0))))
+  let clear = scene.both(ball(0.9, 3.3, 0.55, scene.glass(Rgb(0.97, 1.0, 0.98))), ball(-0.55, 3.6, 0.30, scene.glass(Rgb(1.0, 0.62, 0.55))))
+  let metal = scene.both(ball(0.0, 0.0, 0.95, scene.metal(Rgb(0.97, 0.86, 0.62), 0.03)), ball(2.35, 2.9, 0.36, scene.metal(Rgb(0.95, 0.95, 0.97), 0.25)))
+  let small = scene.both(ball(-1.1, 2.5, 0.28, scene.shiny(Rgb(0.20, 0.62, 0.62))), scene.at(-2.7, 0.2, 2.0, scene.sized(0.45, 0.45, 0.45, scene.ring(0.42, scene.shiny(Rgb(0.88, 0.26, 0.30))))))
+  scene.both(scene.both(ground, night), scene.both(scene.both(lamps, stair(0)), scene.both(clear, scene.both(metal, small))))
+}
+pub fn main() {
+  let n = if io.arg_count() > 0 { match int_of(io.arg(0), 0, 0) { 0 -> 48  n -> n } } else { 48 }
+  let view = mesh.lens(mesh.camera(Vec3(0.4, 2.9, 8.6), Vec3(0.1, 0.95, 0.6)), 0.62)
+  let film = trace.focus(0.05, 6.0, trace.samples(n, trace.film(640, 400)))
+  io.println("following the light ...")
+  bytes.write_file("photo.png", draw.png(trace.picture(all(), view, film)))
+  io.println("photo.png")
+}
+fn int_of(s: String, i: Int, n: Int) -> Int { if i == string.length(s) { n } else { let c = string.byte_at(s, i)  if c < 48 || c > 57 || n > 100000 { 0 } else { int_of(s, i + 1, n * 10 + c - 48) } } }

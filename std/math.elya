@@ -273,42 +273,59 @@ fn rem_pio2(x: Float, ix: Int) -> MathReduced {
 // the fraction, which a double-double times pi/2 makes a + b. The fraction
 // is at least 2^-62 for any double (its closest approach to a multiple of
 // pi/2), and 168 bits leave 106 after it.
-type MathLimbs { MLimbEnd, MLimb(Int, MathLimbs) }
-fn two_over_pi() -> MathLimbs { MLimb(10680707, MLimb(7228996, MLimb(1387004, MLimb(2578385, MLimb(16069853, MLimb(12639074, MLimb(9804092, MLimb(4427841, MLimb(16666979, MLimb(11263675, MLimb(12935607, MLimb(2387514, MLimb(4345298, MLimb(14681673, MLimb(3074569, MLimb(13734428, MLimb(16653803, MLimb(1880361, MLimb(10960616, MLimb(8533493, MLimb(3062596, MLimb(8710556, MLimb(7349940, MLimb(6258241, MLimb(3772886, MLimb(3769171, MLimb(3798172, MLimb(8675211, MLimb(12450088, MLimb(3874808, MLimb(9961438, MLimb(366607, MLimb(15675153, MLimb(9132554, MLimb(7151469, MLimb(3571407, MLimb(2607881, MLimb(12013382, MLimb(4155038, MLimb(6285869, MLimb(7677882, MLimb(13102053, MLimb(15825725, MLimb(473591, MLimb(9065106, MLimb(15363067, MLimb(6271263, MLimb(9264392, MLimb(5636912, MLimb(4652155, MLimb(7056368, MLimb(13614112, MLimbEnd)))))))))))))))))))))))))))))))))))))))))))))))))))) }
-fn limb_at(ls: MathLimbs, i: Int) -> Int { match ls { MLimbEnd -> 0  MLimb(v, rest) -> if i == 0 { v } else { limb_at(rest, i - 1) } } }
-// The window w_0 .. w_9, little-endian: w_i = ipio2[k0 + 9 - i].
-fn window(t: MathLimbs, k0: Int, i: Int) -> MathLimbs { if i == 10 { MLimbEnd } else { MLimb(limb_at(t, k0 + 9 - i), window(t, k0, i + 1)) } }
-// M (as limbs m0, m1, m2) times the window: 13 limbs, little-endian.
-fn product(m0: Int, m1: Int, m2: Int, w: MathLimbs, t: Int, carry: Int) -> MathLimbs {
-  if t == 13 { MLimbEnd } else {
-    let s = carry + m0 * limb_at(w, t) + (if t >= 1 { m1 * limb_at(w, t - 1) } else { 0 }) + (if t >= 2 { m2 * limb_at(w, t - 2) } else { 0 })
-    MLimb(int.and(s, 16777215), product(m0, m1, m2, w, t + 1, int.shr(s, 24)))
-  }
+// Everything in numbers, nothing on the heap, so that a kernel can use it.
+fn two_over_pi(i: Int) -> Int {
+  match i { 0 -> 10680707  1 -> 7228996  2 -> 1387004  3 -> 2578385  4 -> 16069853  5 -> 12639074  6 -> 9804092  7 -> 4427841  8 -> 16666979  9 -> 11263675  10 -> 12935607  11 -> 2387514  12 -> 4345298  13 -> 14681673  14 -> 3074569  15 -> 13734428  16 -> 16653803  17 -> 1880361  18 -> 10960616  19 -> 8533493  20 -> 3062596  21 -> 8710556  22 -> 7349940  23 -> 6258241  24 -> 3772886  25 -> 3769171  26 -> 3798172  27 -> 8675211  28 -> 12450088  29 -> 3874808  30 -> 9961438  31 -> 366607  32 -> 15675153  33 -> 9132554  34 -> 7151469  35 -> 3571407  36 -> 2607881  37 -> 12013382  38 -> 4155038  39 -> 6285869  40 -> 7677882  41 -> 13102053  42 -> 15825725  43 -> 473591  44 -> 9065106  45 -> 15363067  46 -> 6271263  47 -> 9264392  48 -> 5636912  49 -> 4652155  50 -> 7056368  51 -> 13614112  _ -> 0 }
 }
+// The window w_0 .. w_9, little-endian: w_i = ipio2[k0 + 9 - i].
+fn window(k0: Int, i: Int) -> Int { if i < 0 || i > 9 { 0 } else { two_over_pi(k0 + 9 - i) } }
+fn column(m0: Int, m1: Int, m2: Int, k0: Int, t: Int) -> Int { m0 * window(k0, t) + m1 * window(k0, t - 1) + m2 * window(k0, t - 2) }
+// M (as limbs m0, m1, m2) times the window: 13 limbs, little-endian.
+type MathWide { MathWide(Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int) }
+fn product(m0: Int, m1: Int, m2: Int, k0: Int) -> MathWide {
+  let s0 = column(m0, m1, m2, k0, 0)
+  let s1 = int.shr(s0, 24) + column(m0, m1, m2, k0, 1)
+  let s2 = int.shr(s1, 24) + column(m0, m1, m2, k0, 2)
+  let s3 = int.shr(s2, 24) + column(m0, m1, m2, k0, 3)
+  let s4 = int.shr(s3, 24) + column(m0, m1, m2, k0, 4)
+  let s5 = int.shr(s4, 24) + column(m0, m1, m2, k0, 5)
+  let s6 = int.shr(s5, 24) + column(m0, m1, m2, k0, 6)
+  let s7 = int.shr(s6, 24) + column(m0, m1, m2, k0, 7)
+  let s8 = int.shr(s7, 24) + column(m0, m1, m2, k0, 8)
+  let s9 = int.shr(s8, 24) + column(m0, m1, m2, k0, 9)
+  let s10 = int.shr(s9, 24) + column(m0, m1, m2, k0, 10)
+  let s11 = int.shr(s10, 24) + column(m0, m1, m2, k0, 11)
+  let s12 = int.shr(s11, 24) + column(m0, m1, m2, k0, 12)
+  let low = 16777215
+  MathWide(int.and(s0, low), int.and(s1, low), int.and(s2, low), int.and(s3, low), int.and(s4, low), int.and(s5, low), int.and(s6, low), int.and(s7, low), int.and(s8, low), int.and(s9, low), int.and(s10, low), int.and(s11, low), int.and(s12, low))
+}
+fn limb_at(p: MathWide, i: Int) -> Int { match p { MathWide(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12) -> if i == 0 { a0 } else { if i == 1 { a1 } else { if i == 2 { a2 } else { if i == 3 { a3 } else { if i == 4 { a4 } else { if i == 5 { a5 } else { if i == 6 { a6 } else { if i == 7 { a7 } else { if i == 8 { a8 } else { if i == 9 { a9 } else { if i == 10 { a10 } else { if i == 11 { a11 } else { if i == 12 { a12 } else { 0 } } } } } } } } } } } } } } }
 // The bits of p from pos up, width of them (at most 24).
-fn bits_at(p: MathLimbs, pos: Int, width: Int) -> Int {
+fn bits_at(p: MathWide, pos: Int, width: Int) -> Int {
   let li = pos / 24
   let off = pos - li * 24
   let v = int.or(int.shr(limb_at(p, li), off), int.shl(limb_at(p, li + 1), 24 - off))
   int.and(v, int.shl(1, width) - 1)
 }
-// The fraction's chunks c1 .. c7, from the binary point down.
-fn chunks(p: MathLimbs, f: Int, i: Int) -> MathLimbs { if i == 8 { MLimbEnd } else { MLimb(bits_at(p, f - 24 * i, 24), chunks(p, f, i + 1)) } }
+// The fraction's chunks, from the binary point down.
+type MathChunks { MathChunks(Int, Int, Int, Int, Int, Int, Int) }
+fn chunks(p: MathWide, f: Int) -> MathChunks { MathChunks(bits_at(p, f - 24, 24), bits_at(p, f - 48, 24), bits_at(p, f - 72, 24), bits_at(p, f - 96, 24), bits_at(p, f - 120, 24), bits_at(p, f - 144, 24), bits_at(p, f - 168, 24)) }
+fn chunk_at(c: MathChunks, i: Int) -> Int { match c { MathChunks(a0, a1, a2, a3, a4, a5, a6) -> if i == 0 { a0 } else { if i == 1 { a1 } else { if i == 2 { a2 } else { if i == 3 { a3 } else { if i == 4 { a4 } else { if i == 5 { a5 } else { if i == 6 { a6 } else { 0 } } } } } } } } }
 // 2^168 - c (the chunks as one number), for a fraction of 0.5 or more.
-fn complement(c: MathLimbs) -> MathLimbs { match complement_from(c) { MathBorrow(r, _) -> r } }
-type MathBorrow { MathBorrow(MathLimbs, Int) }
-fn complement_from(c: MathLimbs) -> MathBorrow {
-  match c {
-    MLimbEnd -> MathBorrow(MLimbEnd, 1)
-    MLimb(v, rest) -> match complement_from(rest) {
-      MathBorrow(r, add) -> {
-        let s = 16777215 - v + add
-        MathBorrow(MLimb(int.and(s, 16777215), r), int.shr(s, 24))
-      }
-    }
-  }
+fn complement(c: MathChunks) -> MathChunks {
+  match c { MathChunks(a0, a1, a2, a3, a4, a5, a6) -> {
+    let low = 16777215
+    let s6 = low - a6 + 1
+    let s5 = low - a5 + int.shr(s6, 24)
+    let s4 = low - a4 + int.shr(s5, 24)
+    let s3 = low - a3 + int.shr(s4, 24)
+    let s2 = low - a2 + int.shr(s3, 24)
+    let s1 = low - a1 + int.shr(s2, 24)
+    let s0 = low - a0 + int.shr(s1, 24)
+    MathChunks(int.and(s0, low), int.and(s1, low), int.and(s2, low), int.and(s3, low), int.and(s4, low), int.and(s5, low), int.and(s6, low))
+  } }
 }
-fn first_nonzero(c: MathLimbs, i: Int) -> Int { match c { MLimbEnd -> 0 - 1  MLimb(v, rest) -> if v != 0 { i } else { first_nonzero(rest, i + 1) } } }
+fn first_nonzero(c: MathChunks, i: Int) -> Int { if i == 7 { 0 - 1 } else { if chunk_at(c, i) != 0 { i + 1 } else { first_nonzero(c, i + 1) } } }
 // 2^n, for -1074 < n < 1024.
 fn pow2(n: Int) -> Float { if n >= 0 - 1022 { float.of_bits((n + 1023) * 4503599627370496) } else { float.of_bits((n + 1023 + 54) * 4503599627370496) *. mf(4363988038922010624) } }
 // Dekker's exact product of doubles, without a fused multiply-add.
@@ -321,16 +338,16 @@ fn rem_pio2_large(x: Float) -> MathReduced {
   let k0 = if e - 2 >= 24 { (e - 2) / 24 } else { 0 }
   let s = e - 24 * (k0 + 1)
   let f = 216 - s
-  let p = product(int.and(m, 16777215), int.and(int.shr(m, 24), 16777215), int.shr(m, 48), window(two_over_pi(), k0, 0), 0, 0)
+  let p = product(int.and(m, 16777215), int.and(int.shr(m, 24), 16777215), int.shr(m, 48), k0)
   let n0 = bits_at(p, f, 2)
-  let c = chunks(p, f, 1)
-  let up = limb_at(c, 0) >= 8388608
+  let c = chunks(p, f)
+  let up = chunk_at(c, 0) >= 8388608
   let cc = if up { complement(c) } else { c }
   let n = if up { n0 + 1 } else { n0 }
-  let a = first_nonzero(cc, 1)
+  let a = first_nonzero(cc, 0)
   if a < 0 { MathReduced(n, 0.0, 0.0) } else {
-    let hi0 = float.of_int(limb_at(cc, a - 1) * 16777216 + limb_at(cc, a)) *. pow2(0 - 24 * (a + 1))
-    let lo0 = float.of_int(limb_at(cc, a + 1) * 16777216 + limb_at(cc, a + 2)) *. pow2(0 - 24 * (a + 3))
+    let hi0 = float.of_int(chunk_at(cc, a - 1) * 16777216 + chunk_at(cc, a)) *. pow2(0 - 24 * (a + 1))
+    let lo0 = float.of_int(chunk_at(cc, a + 1) * 16777216 + chunk_at(cc, a + 2)) *. pow2(0 - 24 * (a + 3))
     let fh = hi0 +. lo0
     let fl = lo0 -. (fh -. hi0)
     let ph = mf(4609753056924675352)
@@ -666,17 +683,18 @@ fn log_split(x: Float) -> MathSplit {
   let i = int.and(h + 614244, 1048576)
   MathSplit(k + int.shr(i, 20), float.of_bits(int.or(int.shl(int.or(h, int.xor(i, 1072693248)), 32), lo_u(x))) -. 1.0)
 }
-fn log_special(x: Float, f: fn(Float, Int) -> Float) -> Float {
+fn log_of(ten: Bool, x: Float, k: Int) -> Float { if ten { log10_core(x, k) } else { log2_core(x, k) } }
+fn log_special(x: Float, ten: Bool) -> Float {
   let hx = hi_s(x)
   if hx < 1048576 {
     if int.or(int.and(hx, 2147483647), lo_u(x)) == 0 { -1.0 /. 0.0 } else {
-      if hx < 0 { nan() } else { f(x *. mf(4850376798678024192), 0 - 54) }
+      if hx < 0 { nan() } else { log_of(ten, x *. mf(4850376798678024192), 0 - 54) }
     }
-  } else { if hx >= 2146435072 { x +. x } else { if hx == 1072693248 && lo_u(x) == 0 { 0.0 } else { f(x, 0) } } }
+  } else { if hx >= 2146435072 { x +. x } else { if hx == 1072693248 && lo_u(x) == 0 { 0.0 } else { log_of(ten, x, 0) } } }
 }
 
 // The logarithm of x to base 2.
-pub fn log2(x: Float) -> Float { log_special(x, log2_core) }
+pub fn log2(x: Float) -> Float { log_special(x, False) }
 fn log2_core(x: Float, k0: Int) -> Float {
   match log_split(x) {
     MathSplit(k, f) -> {
@@ -694,7 +712,7 @@ fn log2_core(x: Float, k0: Int) -> Float {
 }
 
 // The logarithm of x to base 10.
-pub fn log10(x: Float) -> Float { log_special(x, log10_core) }
+pub fn log10(x: Float) -> Float { log_special(x, True) }
 fn log10_core(x: Float, k0: Int) -> Float {
   match log_split(x) {
     MathSplit(k, f) -> {

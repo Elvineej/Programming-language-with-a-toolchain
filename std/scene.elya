@@ -13,11 +13,13 @@ import elya/geometry
 import elya/math
 import elya/mesh / {Draw}
 
-// A colour, whether it shines, and whether it gives its own light.
-type Look { Look(Colour, Bool, Bool) }
+// A colour; what it is like: 0 dull, 1 shines, 2 gives its own light, 3 metal,
+// 4 glass; how rough, 0 a mirror.
+type Look { Look(Colour, Int, Float) }
 type Scene {
   SceneNothing,
   SceneShape(fn() -> Mesh, Look),
+  SceneBall(Look),
   ScenePlaced(Mat4, Scene),
   SceneBoth(Scene, Scene),
   // A lamp's colour and how far it reaches; a sun's direction and colour; the
@@ -27,9 +29,12 @@ type Scene {
   SceneSky(Colour)
 }
 
-pub fn matte(c: Colour) -> Look { Look(c, False, False) }
-pub fn shiny(c: Colour) -> Look { Look(c, True, False) }
-pub fn glowing(c: Colour) -> Look { Look(c, False, True) }
+pub fn matte(c: Colour) -> Look { Look(c, 0, 0.0) }
+pub fn shiny(c: Colour) -> Look { Look(c, 1, 0.0) }
+pub fn glowing(c: Colour) -> Look { Look(c, 2, 0.0) }
+// These two are themselves in a picture of `elya/trace`; here they shine.
+pub fn metal(c: Colour, rough: Float) -> Look { Look(c, 3, rough) }
+pub fn glass(c: Colour) -> Look { Look(c, 4, 0.0) }
 
 // ---- Things: around the origin, y up ----
 
@@ -37,7 +42,7 @@ pub fn nothing() -> Scene { SceneNothing }
 // Any mesh; the function is asked for it when the picture is made.
 pub fn shape(m: fn() -> Mesh, l: Look) -> Scene { SceneShape(m, l) }
 // Of radius 1.
-pub fn ball(l: Look) -> Scene { SceneShape(fn() { mesh.sphere(40) }, l) }
+pub fn ball(l: Look) -> Scene { SceneBall(l) }
 // One unit along each side.
 pub fn box(l: Look) -> Scene { SceneShape(fn() { mesh.cube() }, l) }
 // Radius 1, from y = -1 to y = 1.
@@ -70,14 +75,15 @@ pub fn turned(axis: Vec3, angle: Float, s: Scene) -> Scene { ScenePlaced(geometr
 // The shapes with a colour that says what is there. Two of the parts have a bit
 // of their own at the top: whether it shines, and whether it glows.
 fn marked(l: Look) -> Colour {
-  match l { Look(Rgb(r, g, b), shines, glows) -> Rgb(part(r) +. (if shines { 0.5 } else { 0.0 }), part(g) +. (if glows { 0.5 } else { 0.0 }), part(b)) }
+  match l { Look(Rgb(r, g, b), k, _) -> Rgb(part(r) +. (if k == 1 || k > 2 { 0.5 } else { 0.0 }), part(g) +. (if k == 2 { 0.5 } else { 0.0 }), part(b)) }
 }
 fn part(x: Float) -> Float { math.fmin(1.0, math.fmax(0.0, x)) *. 0.49 }
 fn direction(n: Vec3) -> Colour { match n { Vec3(x, y, z) -> Rgb(x *. 0.5 +. 0.5, y *. 0.5 +. 0.5, z *. 0.5 +. 0.5) } }
 // kind 0: what is there; 1: which way it faces; 2: only how far it is.
 fn shapes(s: Scene, m: Mat4, sight: Mat4, kind: Int) / {Draw} -> Unit {
   match s {
-    SceneShape(f, l) -> match l { Look(_, _, glows) -> if kind == 2 && glows { Unit } else {
+    SceneBall(l) -> shapes(SceneShape(fn() { mesh.sphere(40) }, l), m, sight, kind)
+    SceneShape(f, l) -> match l { Look(_, what, _) -> if kind == 2 && what == 2 { Unit } else {
       let a = f()
       let c = marked(l)
       if kind == 1 { mesh.draw(a, m, sight, fn(p: Vec3, n: Vec3) { direction(n) }) } else { mesh.draw(a, m, sight, fn(p: Vec3, n: Vec3) { c }) }
@@ -92,7 +98,7 @@ fn shapes(s: Scene, m: Mat4, sight: Mat4, kind: Int) / {Draw} -> Unit {
 
 // Eight for each: 1 for a sun or 2 for a lamp, where it is or toward it, its
 // colour, its reach.
-fn lights(s: Scene, m: Mat4, xs: Array(Float)) -> Array(Float) {
+pub fn lights(s: Scene, m: Mat4, xs: Array(Float)) -> Array(Float) {
   match s {
     ScenePlaced(n, t) -> lights(t, geometry.mul(m, n), xs)
     SceneBoth(a, b) -> lights(b, m, lights(a, m, xs))
@@ -106,7 +112,7 @@ fn eight(xs: Array(Float), kind: Float, v: Vec3, c: Colour, reach: Float) -> Arr
     array.push(array.push(array.push(array.push(array.push(array.push(array.push(array.push(xs, kind), x), y), z), r), g), b), reach)
   } }
 }
-fn sky_of(s: Scene, c: Colour) -> Colour {
+pub fn sky_of(s: Scene, c: Colour) -> Colour {
   match s { SceneSky(d) -> d  ScenePlaced(_, t) -> sky_of(t, c)  SceneBoth(a, b) -> sky_of(b, sky_of(a, c))  _ -> c }
 }
 // The first sun's place in the numbers, -1 without one.

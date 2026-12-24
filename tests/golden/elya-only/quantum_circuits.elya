@@ -1,0 +1,30 @@
+// Quantum programs (spec 2026-12-24-elya-quantum): a state sent on, a search, the text
+// for a real machine, and one that has no such text.
+import elya/chance / {Chance}
+import elya/quantum / {Quantum}
+import elya/random
+// Sends qubit 0's state to qubit 2 by measuring two and telling two bits.
+fn teleport(a: Float) / {Quantum} -> Bool {
+  quantum.ry(a, 0)
+  quantum.h(1) quantum.cx(1, 2)
+  quantum.cx(0, 1) quantum.h(0)
+  if measure(1) { quantum.x(2) } else { Unit }
+  if measure(0) { quantum.z(2) } else { Unit }
+  quantum.ry(0.0 -. a, 2)
+  measure(2)
+}
+// Grover: finds 5 of 8 in two looks.
+fn mark5() / {Quantum} -> Unit { quantum.x(1) ccz() quantum.x(1) }
+fn ccz() / {Quantum} -> Unit { quantum.h(2) quantum.ccx(0, 1, 2) quantum.h(2) }
+fn all(f: fn(Int) / {Quantum} -> Unit) / {Quantum} -> Unit { f(0) f(1) f(2) }
+fn grover() / {Quantum} -> Int { all(quantum.h) mark5() spread() mark5() spread() quantum.number(0, 3) }
+fn spread() / {Quantum} -> Unit { all(quantum.h) all(quantum.x) ccz() all(quantum.x) all(quantum.h) }
+pub fn main() {
+  let r = quantum.outcomes(3, fn() { teleport(1.1) })
+  io.println("teleported wrongly: " <> float.to_string(chance.chance_of(r, fn(b: Bool) { b })))
+  let g = quantum.outcomes(3, grover)
+  io.println("found 5: " <> float.to_string(chance.chance_of(g, fn(n: Int) { n == 5 })))
+  io.println("once: " <> int.to_string(quantum.run(3, random.seed(4), grover)))
+  io.println(quantum.qasm(2, fn() { quantum.h(0) quantum.cx(0, 1) quantum.number(0, 2) }))
+  io.println(quantum.qasm(3, fn() { teleport(1.1) }))
+}

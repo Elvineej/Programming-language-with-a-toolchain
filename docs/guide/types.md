@@ -570,6 +570,24 @@ use the array being changed.
 These operations are pure: updating an array does not
 perform `IO`.
 
+### Sharing an array
+
+An array has one owner. When it will not change any more, `array.freeze(xs)`
+gives it up for a `Frozen(a)`, which is an ordinary value: put it in a type,
+hold it twice, use it in a `fn`:
+
+```elya
+type Curve { Curve(Frozen(Float), String) }
+
+let table = array.freeze(array.build(100, fn(i: Int) { i * i }))
+let look = fn(i: Int) { frozen.get(table, i) }
+```
+
+`frozen.get(f, i)` and `frozen.length(f)` read it, as fast as an array's.
+Nothing copies it. `array.build(frozen.length(f), fn(i) { frozen.get(f, i) })`
+makes an array of it again. What is in it must be free to copy: an array of
+arrays cannot be frozen as it is.
+
 ## 8. Buffers and building strings
 
 Concatenating strings repeatedly can copy text that has

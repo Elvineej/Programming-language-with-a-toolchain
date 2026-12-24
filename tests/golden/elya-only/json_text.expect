@@ -1,0 +1,30 @@
+status 1 stdout 2658 diagnostics 0
+{"a": [1, -2500, 0.0000001, true, false, null, []], "b": {}, "": "x"}
+"é 😀 \n \\ / \u0001 � é"
+at 5: `,` or `]` was expected
+at 5: `:` was expected
+at 3: a value was expected
+at 0: this is no number
+at 1: no such character after \
+at 3: nothing more was expected
+last ? 2 3.0
+4 {"loss": [[0, 1], [1, 0.5], [2, 0.3333333333333333], [3, 0.25], [4, 0.2]], "rate": [[0, 0.5], [2, 0.5], [4, 0.5]]}
+0.2 0.2 nan
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Runs &amp; more</title>
+<style>:root{color-scheme:light dark;--line:light-dark(#d9dde3,#343a43)}body{font:16px/1.5 system-ui,sans-serif;max-width:900px;margin:32px auto;padding:0 16px;background:light-dark(#fff,#15181d);color:light-dark(#1b1f24,#e7e9ec)}h1{font-size:28px;margin:0 0 16px}h2{font-size:17px;margin:32px 0 4px}div{overflow-x:auto}table{border-collapse:collapse;min-width:100%}th,td{text-align:left;padding:6px 14px 6px 0;border-bottom:1px solid var(--line);white-space:nowrap}th{font-weight:600}.n{font-variant-numeric:tabular-nums}i{display:inline-block;width:10px;height:10px;border-radius:5px;margin-right:8px}svg{width:100%;height:auto;font-size:11px;fill:currentColor}.axis{fill:none;stroke:var(--line)}</style>
+<h1>Runs &amp; more</h1>
+<div><table><tr><th>run</th><th>wide</th><th>last loss</th><th>last rate</th><th>took</th></tr>
+<tr><td><i style="background:#2a78d6"></i>one &lt;b></td><td>24</td><td class="n">0.2</td><td class="n">0.5</td><td class="n">1.5 s</td></tr>
+</table></div>
+<h2>loss</h2>
+<svg viewBox="0 0 620 236" role="img" aria-label="loss"><path class="axis" d="M48 20V210H608M48 115H608M48 20H608"/><text x="42" y="24" text-anchor="end">1</text><text x="42" y="119" text-anchor="end">0.6</text><text x="42" y="214" text-anchor="end">0.2</text><text x="48" y="230" text-anchor="start">0</text><text x="608" y="230" text-anchor="end">4</text><path fill="none" stroke-width="2" stroke-linejoin="round" stroke="#2a78d6" d="M48.0 20.0L188.0 138.8L328.0 178.3L468.0 198.1L608.0 210.0"><title>one &lt;b></title></path>
+</svg>
+<h2>rate</h2>
+<svg viewBox="0 0 620 236" role="img" aria-label="rate"><path class="axis" d="M48 20V210H608M48 115H608M48 20H608"/><text x="42" y="24" text-anchor="end">0.5</text><text x="42" y="119" text-anchor="end">0.5</text><text x="42" y="214" text-anchor="end">0.5</text><text x="48" y="230" text-anchor="start">0</text><text x="608" y="230" text-anchor="end">4</text><path fill="none" stroke-width="2" stroke-linejoin="round" stroke="#2a78d6" d="M48.0 210.0L328.0 210.0L608.0 210.0"><title>one &lt;b></title></path>
+</svg>
+
+3 loss 0.25
+4 loss 0.2
+4 rate 0.5
+Aé€😀

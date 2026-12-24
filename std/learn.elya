@@ -1,0 +1,158 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/learn: which way to change the numbers of a calculation to make its result
+// smaller, and doing so again and again (spec 2026-12-24-elya-tensor L1). What is
+// calculated performs `Learn`: each step notes how a change goes back through it.
+
+import elya/fail
+import elya/math
+import elya/random
+import elya/tensor
+
+// A tensor, and its number among the steps; -1 for what is only given.
+type Var { Var(Tensor, Int) }
+type Vars { VarsEnd, VarAnd(Var, Vars) }
+type Tensors { TensorsEnd, TensorAnd(Tensor, Tensors) }
+// For each thing a step was made of, what a change of the result asks of it.
+type Backs { BacksEnd, Back(Int, fn(Tensor) -> Tensor, Backs) }
+effect Learn { fn taped(b: Backs) -> Int }
+
+pub fn given(a: Tensor) -> Var { Var(a, -1) }
+pub fn tensor(v: Var) -> Tensor { match v { Var(a, _) -> a } }
+fn id(v: Var) -> Int { match v { Var(_, i) -> i } }
+fn size(v: Var) -> Size { tensor.size(tensor(v)) }
+
+fn from1(a: Var, out: Tensor, f: fn(Tensor) -> Tensor) / {Learn} -> Var { if id(a) < 0 { Var(out, -1) } else { Var(out, taped(Back(id(a), f, BacksEnd))) } }
+fn from2(a: Var, b: Var, out: Tensor, f: fn(Tensor) -> Tensor, g: fn(Tensor) -> Tensor) / {Learn} -> Var {
+  let second = if id(b) < 0 { BacksEnd } else { Back(id(b), g, BacksEnd) }
+  let all = if id(a) < 0 { second } else { Back(id(a), f, second) }
+  match all { BacksEnd -> Var(out, -1)  _ -> Var(out, taped(all)) }
+}
+// A step of your own: its result, and what a change of it asks of `a`.
+pub fn step(a: Var, out: Tensor, back: fn(Tensor) -> Tensor) / {Learn} -> Var { from1(a, out, back) }
+
+pub fn add(a: Var, b: Var) / {Learn} -> Var { from2(a, b, tensor.add(tensor(a), tensor(b)), fn(g: Tensor) { tensor.down_to(size(a), g) }, fn(g: Tensor) { tensor.down_to(size(b), g) }) }
+pub fn sub(a: Var, b: Var) / {Learn} -> Var { from2(a, b, tensor.sub(tensor(a), tensor(b)), fn(g: Tensor) { tensor.down_to(size(a), g) }, fn(g: Tensor) { tensor.down_to(size(b), tensor.scale(-1.0, 0.0, g)) }) }
+pub fn mul(a: Var, b: Var) / {Learn} -> Var {
+  let x = tensor(a)
+  let y = tensor(b)
+  from2(a, b, tensor.mul(x, y), fn(g: Tensor) { tensor.down_to(tensor.size(x), tensor.mul(g, y)) }, fn(g: Tensor) { tensor.down_to(tensor.size(y), tensor.mul(g, x)) })
+}
+pub fn div(a: Var, b: Var) / {Learn} -> Var {
+  let x = tensor(a)
+  let y = tensor(b)
+  let out = tensor.div(x, y)
+  from2(a, b, out, fn(g: Tensor) { tensor.down_to(tensor.size(x), tensor.div(g, y)) }, fn(g: Tensor) { tensor.down_to(tensor.size(y), tensor.scale(-1.0, 0.0, tensor.div(tensor.mul(g, out), y))) })
+}
+pub fn dot(a: Var, b: Var) / {Learn} -> Var {
+  let x = tensor(a)
+  let y = tensor(b)
+  from2(a, b, tensor.dot(x, y), fn(g: Tensor) { tensor.down_to(tensor.size(x), tensor.dot(g, tensor.transpose(y))) }, fn(g: Tensor) { tensor.down_to(tensor.size(y), tensor.dot(tensor.transpose(x), g)) })
+}
+pub fn scale(k: Float, more: Float, a: Var) / {Learn} -> Var { from1(a, tensor.scale(k, more, tensor(a)), fn(g: Tensor) { tensor.scale(k, 0.0, g) }) }
+pub fn relu(a: Var) / {Learn} -> Var { let x = tensor(a)  from1(a, tensor.relu(x), fn(g: Tensor) { tensor.mul(g, tensor.above(x, tensor.number(0.0))) }) }
+pub fn exp(a: Var) / {Learn} -> Var { let y = tensor.exp(tensor(a))  from1(a, y, fn(g: Tensor) { tensor.mul(g, y) }) }
+pub fn log(a: Var) / {Learn} -> Var { let x = tensor(a)  from1(a, tensor.log(x), fn(g: Tensor) { tensor.div(g, x) }) }
+pub fn tanh(a: Var) / {Learn} -> Var { let y = tensor.tanh(tensor(a))  from1(a, y, fn(g: Tensor) { tensor.mul(g, tensor.scale(-1.0, 1.0, tensor.square(y))) }) }
+pub fn sigmoid(a: Var) / {Learn} -> Var { let y = tensor.sigmoid(tensor(a))  from1(a, y, fn(g: Tensor) { tensor.mul(g, tensor.mul(y, tensor.scale(-1.0, 1.0, y))) }) }
+pub fn sqrt(a: Var) / {Learn} -> Var { let y = tensor.sqrt(tensor(a))  from1(a, y, fn(g: Tensor) { tensor.div(g, tensor.scale(2.0, 0.0, y)) }) }
+pub fn square(a: Var) / {Learn} -> Var { let x = tensor(a)  from1(a, tensor.square(x), fn(g: Tensor) { tensor.mul(g, tensor.scale(2.0, 0.0, x)) }) }
+pub fn sin(a: Var) / {Learn} -> Var { let x = tensor(a)  from1(a, tensor.sin(x), fn(g: Tensor) { tensor.mul(g, tensor.cos(x)) }) }
+pub fn cos(a: Var) / {Learn} -> Var { let x = tensor(a)  from1(a, tensor.cos(x), fn(g: Tensor) { tensor.scale(-1.0, 0.0, tensor.mul(g, tensor.sin(x))) }) }
+pub fn sum(a: Var) / {Learn} -> Var { let s = size(a)  from1(a, tensor.sum(tensor(a)), fn(g: Tensor) { tensor.full(s, tensor.value(g)) }) }
+pub fn mean(a: Var) / {Learn} -> Var { let s = size(a)  from1(a, tensor.mean(tensor(a)), fn(g: Tensor) { tensor.full(s, tensor.value(g) /. float.of_int(tensor.count(s))) }) }
+pub fn sum_along(part: Int, a: Var) / {Learn} -> Var { let s = size(a)  from1(a, tensor.sum_along(part, tensor(a)), fn(g: Tensor) { tensor.add(g, tensor.full(s, 0.0)) }) }
+pub fn reshape(s: Size, a: Var) / {Learn} -> Var { let was = size(a)  from1(a, tensor.reshape(s, tensor(a)), fn(g: Tensor) { tensor.reshape(was, g) }) }
+pub fn transpose(a: Var) / {Learn} -> Var { from1(a, tensor.transpose(tensor(a)), fn(g: Tensor) { tensor.transpose(g) }) }
+// Rows of a table: what a word or a thing means, learnt.
+pub fn pick(w: Frozen(Int), a: Var) / {Learn} -> Var { let s = size(a)  from1(a, tensor.pick(w, tensor(a)), fn(g: Tensor) { put_back(w, g, s) }) }
+fn put_back(w: Frozen(Int), g: Tensor, s: Size) -> Tensor { match s { Size(_, _, r, c) -> tensor.of_array(s, added(w, tensor.numbers(g), c, 0, array.build(r * c, fn(i: Int) { 0.0 }))) } }
+fn added(w: Frozen(Int), gs: Frozen(Float), c: Int, k: Int, out: Array(Float)) -> Array(Float) {
+  if k == frozen.length(gs) { out } else { let i = frozen.get(w, k / c) * c + k % c  let x = array.get(out, i) +. frozen.get(gs, k)  added(w, gs, c, k + 1, array.set(out, i, x)) }
+}
+pub fn conv(a: Var, w: Var, edge: Int) / {Learn} -> Var {
+  let x = tensor(a)
+  let f = tensor(w)
+  from2(a, w, tensor.conv(x, f, edge), fn(g: Tensor) { tensor.conv_back(g, f, edge, tensor.size(x)) }, fn(g: Tensor) { tensor.conv_filters(g, x, edge, tensor.size(f)) })
+}
+pub fn pool(k: Int, a: Var) / {Learn} -> Var { from1(a, tensor.pool(k, tensor(a)), fn(g: Tensor) { tensor.scale(1.0 /. float.of_int(k * k), 0.0, tensor.spread(k, g)) }) }
+
+// How wrong rows of numbers are, when the largest of each row should be at the column
+// given: the mean of -log of the chance `softmax` gives it.
+pub fn surprise(a: Var, right: Frozen(Int)) / {Learn} -> Var {
+  let p = tensor.softmax(tensor(a))
+  match tensor.size(p) { Size(_, _, r, c) -> {
+    let n = float.of_int(r)
+    let ps = tensor.numbers(p)
+    let each = tensor.build(tensor.one(r), fn(i: Int) { 0.0 -. math.log(math.fmax(1.0e-300, frozen.get(ps, i * c + frozen.get(right, i)))) })
+    from1(a, tensor.mean(each), fn(g: Tensor) {
+      let k = tensor.value(g) /. n
+      tensor.build(tensor.size(p), fn(i: Int) { k *. (frozen.get(ps, i) -. (if i % c == frozen.get(right, i / c) { 1.0 } else { 0.0 })) })
+    })
+  } }
+}
+// The mean of the squares of the differences.
+pub fn error(a: Var, right: Tensor) / {Learn} -> Var { mean(square(sub(a, given(right)))) }
+
+// ---- Going back ----
+
+type LnTape { LnTapeEnd, LnTape(Backs, LnTape) }
+type LnRun { LnRun(Var, LnTape, Int) }
+type LnMaybe { LnNone, LnSome(Tensor) }
+// What came out, and for each thing it was made of the way it grows fastest.
+type Learned { Learned(Float, Tensors) }
+
+fn numbered(ts: Tensors, i: Int) -> Vars { match ts { TensorsEnd -> VarsEnd  TensorAnd(t, r) -> VarAnd(Var(t, i), numbered(r, i + 1)) } }
+fn how_many(ts: Tensors, n: Int) -> Int { match ts { TensorsEnd -> n  TensorAnd(_, r) -> how_many(r, n + 1) } }
+// `f` calculates one number from the variables.
+pub fn slopes(ts: Tensors, f: fn(Vars) / {Learn | e} -> Var) / {| e} -> Learned {
+  let n = how_many(ts, 0)
+  let run = handle { f(numbered(ts, 0)) } with {
+    Learn.taped(b) -> fn(k: Int, t: LnTape) { resume(k)(k + 1, LnTape(b, t)) }
+    return(v) -> fn(k: Int, t: LnTape) { LnRun(v, t, k) }
+  }
+  match run(n, LnTapeEnd) { LnRun(Var(out, i), tape, k) -> {
+    let x = tensor.value(out)
+    let gs = nothing(k, array.new())
+    let gs = if i < 0 { gs } else { array.set(gs, i, LnSome(tensor.number(1.0))) }
+    Learned(x, first_ones(ts, back(tape, k - 1, gs), 0))
+  } }
+}
+fn nothing(n: Int, xs: Array(LnMaybe)) -> Array(LnMaybe) { if n == 0 { xs } else { nothing(n - 1, array.push(xs, LnNone)) } }
+fn back(t: LnTape, i: Int, gs: Array(LnMaybe)) -> Array(LnMaybe) {
+  match t { LnTapeEnd -> gs  LnTape(b, r) -> match array.get(gs, i) { LnNone -> back(r, i - 1, gs)  LnSome(g) -> back(r, i - 1, each(b, g, array.set(gs, i, LnNone))) } }
+}
+fn each(b: Backs, g: Tensor, gs: Array(LnMaybe)) -> Array(LnMaybe) {
+  match b { BacksEnd -> gs  Back(i, f, r) -> { let d = f(g)  let now = match array.get(gs, i) { LnNone -> d  LnSome(e) -> tensor.add(e, d) }  each(r, g, array.set(gs, i, LnSome(now))) } }
+}
+fn first_ones(ts: Tensors, borrow gs: Array(LnMaybe), i: Int) -> Tensors {
+  match ts { TensorsEnd -> TensorsEnd  TensorAnd(t, r) -> TensorAnd(match array.get(gs, i) { LnNone -> tensor.full(tensor.size(t), 0.0)  LnSome(g) -> g }, first_ones(r, gs, i + 1)) }
+}
+
+// ---- Getting better ----
+
+pub fn both(f: fn(Tensor, Tensor) -> Tensor, a: Tensors, b: Tensors) -> Tensors {
+  match a { TensorsEnd -> TensorsEnd  TensorAnd(x, r) -> match b { TensorsEnd -> fail.stop("learn: not as many slopes as tensors")  TensorAnd(y, s) -> TensorAnd(f(x, y), both(f, r, s)) } }
+}
+// Down the slopes, this much of them.
+pub fn down(rate: Float, ts: Tensors, slopes: Tensors) -> Tensors { both(fn(t: Tensor, g: Tensor) { tensor.add(t, tensor.scale(0.0 -. rate, 0.0, g)) }, ts, slopes) }
+// Adam: each number at its own pace, by how its slope has been. The tensors now, the
+// means of the slopes and of their squares, the steps so far.
+type Adam { Adam(Tensors, Tensors, Tensors, Int) }
+fn zeros(ts: Tensors) -> Tensors { match ts { TensorsEnd -> TensorsEnd  TensorAnd(t, r) -> TensorAnd(tensor.full(tensor.size(t), 0.0), zeros(r)) } }
+pub fn adam(ts: Tensors) -> Adam { Adam(ts, zeros(ts), zeros(ts), 0) }
+pub fn now(a: Adam) -> Tensors { match a { Adam(ts, _, _, _) -> ts } }
+pub fn better(rate: Float, a: Adam, slopes: Tensors) -> Adam {
+  match a { Adam(ts, ms, vs, n) -> {
+    let m1 = both(fn(m: Tensor, g: Tensor) { tensor.add(tensor.scale(0.9, 0.0, m), tensor.scale(0.1, 0.0, g)) }, ms, slopes)
+    let v1 = both(fn(v: Tensor, g: Tensor) { tensor.add(tensor.scale(0.999, 0.0, v), tensor.scale(0.001, 0.0, tensor.square(g))) }, vs, slopes)
+    let k = float.of_int(n + 1)
+    let c1 = 1.0 /. (1.0 -. math.fpow(0.9, k))
+    let c2 = 1.0 /. (1.0 -. math.fpow(0.999, k))
+    let by = both(fn(m: Tensor, v: Tensor) { tensor.div(tensor.scale(c1, 0.0, m), tensor.scale(1.0, 0.00000001, tensor.sqrt(tensor.scale(c2, 0.0, v)))) }, m1, v1)
+    Adam(down(rate, ts, by), m1, v1, n + 1)
+  } }
+}
+// Weights for a layer of so many in and out, as large as keeps its numbers' size.
+pub fn weights(from: Int, to: Int, s: Seed) -> Tensor { tensor.scale(float.sqrt(2.0 /. float.of_int(from + to)), 0.0, tensor.normal(tensor.two(from, to), s)) }
+pub fn layer(x: Var, w: Var, more: Var) / {Learn} -> Var { add(dot(x, w), more) }

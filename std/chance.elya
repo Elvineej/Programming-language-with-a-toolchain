@@ -1,0 +1,282 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/chance: models with chance in them, and what to believe after seeing
+// something (spec 2026-12-24-elya-chance). A model is a function that performs
+// `Chance`: it draws what it does not know and says what was seen. Ways to run one:
+//
+// - `every` goes through all it could draw, when that is not endless, exactly;
+// - `guess` runs it many times and weighs each run by how well it fits;
+// - `believe` walks from run to run, staying where it fits: for the harder ones.
+
+import elya/fail
+import elya/math
+import elya/random
+
+type Dist {
+  // The middle and how far off as a rule; from, to; from a rate; a shape and a rate.
+  Normal(Float, Float), Uniform(Float, Float), Exponential(Float), Gamma(Float, Float), Beta(Float, Float),
+  // Whole numbers: 1 with this chance, else 0; 0 to n - 1; how many come at a rate; each as
+  // likely as its number says, of all of them.
+  Flip(Float), Below(Int), Poisson(Float), Among(Frozen(Float))
+}
+effect multi Chance {
+  fn draw(d: Dist) -> Float
+  // How likely what was seen is, as a logarithm.
+  fn weigh(w: Float) -> Unit
+}
+
+pub fn normal(middle: Float, off: Float) / {Chance} -> Float { fail.unless(off >. 0.0, "chance.normal: the second number must be above 0")  draw(Normal(middle, off)) }
+pub fn uniform(from: Float, to: Float) / {Chance} -> Float { fail.unless(to >. from, "chance.uniform: nothing between them")  draw(Uniform(from, to)) }
+pub fn exponential(rate: Float) / {Chance} -> Float { fail.unless(rate >. 0.0, "chance.exponential: the rate must be above 0")  draw(Exponential(rate)) }
+pub fn gamma(shape: Float, rate: Float) / {Chance} -> Float { fail.unless(shape >. 0.0 && rate >. 0.0, "chance.gamma: both must be above 0")  draw(Gamma(shape, rate)) }
+pub fn beta(a: Float, b: Float) / {Chance} -> Float { fail.unless(a >. 0.0 && b >. 0.0, "chance.beta: both must be above 0")  draw(Beta(a, b)) }
+pub fn flip(p: Float) / {Chance} -> Bool { fail.unless(p >=. 0.0 && p <=. 1.0, "chance.flip: a chance is from 0 to 1")  draw(Flip(p)) == 1.0 }
+pub fn below(n: Int) / {Chance} -> Int { fail.unless(n > 0, "chance.below: nothing to draw from")  float.truncate(draw(Below(n))) }
+pub fn poisson(rate: Float) / {Chance} -> Int { fail.unless(rate >. 0.0, "chance.poisson: the rate must be above 0")  float.truncate(draw(Poisson(rate))) }
+pub fn among(weights: Frozen(Float)) / {Chance} -> Int { fail.unless(all_of(weights, 0, 0.0) >. 0.0, "chance.among: nothing to draw from")  float.truncate(draw(Among(weights))) }
+
+// This was seen, where the model says it comes from `d`.
+pub fn saw(d: Dist, x: Float) / {Chance} -> Unit { weigh(likely(d, x)) }
+// This is so.
+pub fn sure(b: Bool) / {Chance} -> Unit { if b { Unit } else { weigh(never()) } }
+
+// ---- How likely, and drawing one ----
+
+fn never() -> Float { -1.0 /. 0.0 }
+fn all_of(ws: Frozen(Float), i: Int, t: Float) -> Float { if i == frozen.length(ws) { t } else { all_of(ws, i + 1, t +. frozen.get(ws, i)) } }
+// The logarithm of the gamma function above 0 (Lanczos).
+pub fn log_gamma(x: Float) -> Float {
+  if x <. 0.5 { math.log(3.141592653589793 /. math.sin(3.141592653589793 *. x)) -. log_gamma(1.0 -. x) } else {
+    let z = x -. 1.0
+    let s = 0.99999999999980993 +. 676.5203681218851 /. (z +. 1.0) -. 1259.1392167224028 /. (z +. 2.0) +. 771.32342877765313 /. (z +. 3.0) -. 176.61502916214059 /. (z +. 4.0) +. 12.507343278686905 /. (z +. 5.0) -. 0.13857109526572012 /. (z +. 6.0) +. 0.0000099843695780195716 /. (z +. 7.0) +. 0.00000015056327351493116 /. (z +. 8.0)
+    let t = z +. 7.5
+    0.9189385332046728 +. (z +. 0.5) *. math.log(t) -. t +. math.log(s)
+  }
+}
+fn is_whole(x: Float) -> Bool { math.floor(x) == x }
+// The logarithm of the chance of x, or of its density.
+pub fn likely(d: Dist, x: Float) -> Float {
+  match d {
+    Normal(m, s) -> { let z = (x -. m) /. s  0.0 -. 0.5 *. z *. z -. math.log(s) -. 0.9189385332046728 }
+    Uniform(a, b) -> if x >=. a && x <=. b { 0.0 -. math.log(b -. a) } else { never() }
+    Exponential(r) -> if x >=. 0.0 { math.log(r) -. r *. x } else { never() }
+    Gamma(k, r) -> if x >. 0.0 { k *. math.log(r) +. (k -. 1.0) *. math.log(x) -. r *. x -. log_gamma(k) } else { never() }
+    Beta(a, b) -> if x >. 0.0 && x <. 1.0 { (a -. 1.0) *. math.log(x) +. (b -. 1.0) *. math.log1p(0.0 -. x) +. log_gamma(a +. b) -. log_gamma(a) -. log_gamma(b) } else { never() }
+    Flip(p) -> if x == 1.0 { math.log(p) } else { if x == 0.0 { math.log1p(0.0 -. p) } else { never() } }
+    Below(n) -> if x >=. 0.0 && x <. float.of_int(n) && is_whole(x) { 0.0 -. math.log(float.of_int(n)) } else { never() }
+    Poisson(r) -> if x >=. 0.0 && is_whole(x) { x *. math.log(r) -. r -. log_gamma(x +. 1.0) } else { never() }
+    Among(ws) -> if x >=. 0.0 && x <. float.of_int(frozen.length(ws)) && is_whole(x) { math.log(frozen.get(ws, float.truncate(x)) /. all_of(ws, 0, 0.0)) } else { never() }
+  }
+}
+// Marsaglia and Tsang's, for a rate of 1.
+fn gamma_from(k: Float, s: Seed, i: Int) -> Float {
+  if k <. 1.0 { gamma_from(k +. 1.0, s, i + 1) *. math.fpow(1.0 -. random.float(s, 1000000 + i), 1.0 /. k) } else {
+    let d = k -. 1.0 /. 3.0
+    let x = random.normal(s, i)
+    let v = 1.0 +. x /. float.sqrt(9.0 *. d)
+    let v = v *. v *. v
+    if v >. 0.0 && math.log(1.0 -. random.float(s, 2000000 + i)) <. 0.5 *. x *. x +. d -. d *. v +. d *. math.log(v) { d *. v } else { gamma_from(k, s, i + 1) }
+  }
+}
+fn gone_past(ws: Frozen(Float), i: Int, t: Float) -> Int { if i == frozen.length(ws) - 1 { i } else { let u = t -. frozen.get(ws, i)  if u <. 0.0 { i } else { gone_past(ws, i + 1, u) } } }
+fn come(rate: Float, s: Seed, i: Int, t: Float) -> Int { let u = t -. math.log(1.0 -. random.float(s, i))  if u >. rate { i } else { come(rate, s, i + 1, u) } }
+// A large rate in halves: the sum of two is one of the whole.
+fn poisson_from(rate: Float, s: Seed) -> Int { if rate <. 30.0 { come(rate, s, 0, 0.0) } else { poisson_from(rate /. 2.0, random.split(s, 1)) + poisson_from(rate /. 2.0, random.split(s, 2)) } }
+pub fn drawn(d: Dist, s: Seed) -> Float {
+  match d {
+    Normal(m, w) -> m +. w *. random.normal(s, 0)
+    Uniform(a, b) -> random.between(s, 0, a, b)
+    Exponential(r) -> 0.0 -. math.log(1.0 -. random.float(s, 0)) /. r
+    Gamma(k, r) -> gamma_from(k, s, 0) /. r
+    Beta(a, b) -> { let x = gamma_from(a, random.split(s, 1), 0)  x /. (x +. gamma_from(b, random.split(s, 2), 0)) }
+    Flip(p) -> if random.chance(s, 0, p) { 1.0 } else { 0.0 }
+    Below(n) -> float.of_int(random.below(s, 0, n))
+    Poisson(r) -> float.of_int(poisson_from(r, s))
+    Among(ws) -> float.of_int(gone_past(ws, 0, random.float(s, 0) *. all_of(ws, 0, 0.0)))
+  }
+}
+
+// ---- What came out ----
+
+// Each result and its part of the whole.
+type Results(a) { ResultsEnd, Result(a, Float, Results(a)) }
+fn weight(r: Results(a), t: Float) -> Float { match r { ResultsEnd -> t  Result(_, w, m) -> weight(m, t +. w) } }
+fn weighed(r: Results(a), f: fn(a) -> Float, t: Float) -> Float { match r { ResultsEnd -> t  Result(x, w, m) -> weighed(m, f, t +. w *. f(x)) } }
+// The mean of a number of the results.
+pub fn mean(r: Results(a), f: fn(a) -> Float) -> Float { weighed(r, f, 0.0) /. weight(r, 0.0) }
+// How far off the mean it is as a rule (the standard deviation).
+pub fn off(r: Results(a), f: fn(a) -> Float) -> Float { let m = mean(r, f)  float.sqrt(mean(r, fn(x: a) { let d = f(x) -. m  d *. d })) }
+// The chance that something is so.
+pub fn chance_of(r: Results(a), f: fn(a) -> Bool) -> Float { mean(r, fn(x: a) { if f(x) { 1.0 } else { 0.0 } }) }
+// The number that this part of the results is below: 0.5 the middle, 0.05 and 0.95 around
+// nine tenths of them.
+pub fn below_which(r: Results(a), f: fn(a) -> Float, part: Float) -> Float {
+  narrowed(r, f, part *. weight(r, 0.0), least(r, f, 1.0 /. 0.0), 0.0 -. least(r, fn(x: a) { 0.0 -. f(x) }, 1.0 /. 0.0), 60)
+}
+fn least(r: Results(a), f: fn(a) -> Float, t: Float) -> Float { match r { ResultsEnd -> t  Result(x, w, m) -> least(m, f, if w >. 0.0 { math.fmin(t, f(x)) } else { t }) } }
+fn narrowed(r: Results(a), f: fn(a) -> Float, want: Float, lo: Float, hi: Float, n: Int) -> Float {
+  let m = lo +. (hi -. lo) /. 2.0
+  if n == 0 { m } else { if weighed(r, fn(x: a) { if f(x) <=. m { 1.0 } else { 0.0 } }, 0.0) >=. want { narrowed(r, f, want, lo, m, n - 1) } else { narrowed(r, f, want, m, hi, n - 1) } }
+}
+fn joined(a: Results(a), b: Results(a)) -> Results(a) { match a { ResultsEnd -> b  Result(x, w, r) -> joined(r, Result(x, w, b)) } }
+
+// ---- Every one ----
+
+// All that could come out, each with its chance after what was seen. For models that
+// draw only from `flip`, `below` and `among`.
+pub fn every(model: fn() / {Chance | e} -> a) / {| e} -> Results(a) {
+  let r = handle { model() } with multi {
+    Chance.draw(d) -> fn(w: Float, got: Results(a)) { match d {
+      Flip(p) -> { let two = resume(0.0)(w *. (1.0 -. p), got)  resume(1.0)(w *. p, two) }
+      Below(n) -> upto(fn(x: Float, v: Float, g: Results(a)) { resume(x)(v, g) }, 0, n, w /. float.of_int(n), got)
+      Among(ws) -> through(fn(x: Float, v: Float, g: Results(a)) { resume(x)(v, g) }, ws, 0, w /. all_of(ws, 0, 0.0), got)
+      _ -> fail.stop("chance.every: this model draws from endlessly many")
+    } }
+    Chance.weigh(l) -> fn(w: Float, got: Results(a)) { if l == never() { got } else { resume(Unit)(w *. math.exp(l), got) } }
+    return(x) -> fn(w: Float, got: Results(a)) { if w >. 0.0 { Result(x, w, got) } else { got } }
+  }
+  shared(r(1.0, ResultsEnd))
+}
+fn upto(go: fn(Float, Float, Results(a)) / {| e} -> Results(a), i: Int, n: Int, w: Float, got: Results(a)) / {| e} -> Results(a) { if i == n { got } else { upto(go, i + 1, n, w, go(float.of_int(i), w, got)) } }
+fn through(go: fn(Float, Float, Results(a)) / {| e} -> Results(a), ws: Frozen(Float), i: Int, w: Float, got: Results(a)) / {| e} -> Results(a) {
+  if i == frozen.length(ws) { got } else { through(go, ws, i + 1, w, if frozen.get(ws, i) >. 0.0 { go(float.of_int(i), w *. frozen.get(ws, i), got) } else { got }) }
+}
+fn shared(r: Results(a)) -> Results(a) {
+  let t = weight(r, 0.0)
+  if t >. 0.0 { divided(r, t, ResultsEnd) } else { fail.stop("chance: what was seen could not come of this model") }
+}
+fn divided(r: Results(a), t: Float, out: Results(a)) -> Results(a) { match r { ResultsEnd -> out  Result(x, w, m) -> divided(m, t, Result(x, w /. t, out)) } }
+
+// ---- Many runs ----
+
+type ChRan(a) { ChRan(a, Float) }
+fn once(model: fn() / {Chance | e} -> a, s: Seed) / {| e} -> ChRan(a) {
+  let r = handle { model() } with {
+    Chance.draw(d) -> fn(i: Int, w: Float) { resume(drawn(d, random.split(s, i)))(i + 1, w) }
+    Chance.weigh(l) -> fn(i: Int, w: Float) { resume(Unit)(i, w +. l) }
+    return(x) -> fn(i: Int, w: Float) { ChRan(x, w) }
+  }
+  r(0, 0.0)
+}
+// What the model gives, `n` times; what it saw is not looked at.
+pub fn sample(model: fn() / {Chance | e} -> a, s: Seed, n: Int) / {| e} -> Results(a) { samples(model, s, n, ResultsEnd) }
+fn samples(model: fn() / {Chance | e} -> a, s: Seed, n: Int, got: Results(a)) / {| e} -> Results(a) {
+  if n == 0 { got } else { match once(model, random.split(s, n)) { ChRan(x, _) -> samples(model, s, n - 1, Result(x, 1.0, got)) } }
+}
+// `n` runs, each weighed by how likely what was seen is in it. Good while a fair part of
+// them fits; `worth` says how many still count.
+pub fn guess(model: fn() / {Chance | e} -> a, s: Seed, n: Int) / {| e} -> Results(a) { shared(even(guesses(model, s, n, ResultsEnd))) }
+fn guesses(model: fn() / {Chance | e} -> a, s: Seed, n: Int, got: Results(a)) / {| e} -> Results(a) {
+  if n == 0 { got } else { match once(model, random.split(s, n)) { ChRan(x, w) -> guesses(model, s, n - 1, Result(x, w, got)) } }
+}
+// From logarithms, the greatest as 1.
+fn even(r: Results(a)) -> Results(a) { let top = greatest(r, never())  if top == never() { r_zero(r, ResultsEnd) } else { raised(r, top, ResultsEnd) } }
+fn greatest(r: Results(a), t: Float) -> Float { match r { ResultsEnd -> t  Result(_, w, m) -> greatest(m, if w >. t { w } else { t }) } }
+fn raised(r: Results(a), top: Float, out: Results(a)) -> Results(a) { match r { ResultsEnd -> out  Result(x, w, m) -> raised(m, top, Result(x, math.exp(w -. top), out)) } }
+fn r_zero(r: Results(a), out: Results(a)) -> Results(a) { match r { ResultsEnd -> out  Result(x, _, m) -> r_zero(m, Result(x, 0.0, out)) } }
+// How many runs of equal weight these are worth.
+pub fn worth(r: Results(a)) -> Float { let t = weight(r, 0.0)  t *. t /. squares(r, 0.0) }
+fn squares(r: Results(a), t: Float) -> Float { match r { ResultsEnd -> t  Result(_, w, m) -> squares(m, t +. w *. w) } }
+
+// ---- A walk ----
+
+// What a run drew, in order: from what, what, and how likely it was.
+type ChDraws { ChEnd, ChDrew(Dist, Float, Float, ChDraws) }
+// A run by another's draws: those still to follow; its own, last first; how many; how likely
+// all of it; how likely those it drew anew were; the place to change, and how: 0 drawn anew, 1 moved.
+type ChRun { ChRun(ChDraws, ChDraws, Int, Float, Float) }
+type ChWalk(a) { ChWalk(a, ChDraws, Int, Float, Float) }
+
+fn same_kind(d: Dist, e: Dist) -> Bool {
+  match d {
+    Normal(_, _) -> match e { Normal(_, _) -> True  _ -> False }
+    Uniform(_, _) -> match e { Uniform(_, _) -> True  _ -> False }
+    Exponential(_) -> match e { Exponential(_) -> True  _ -> False }
+    Gamma(_, _) -> match e { Gamma(_, _) -> True  _ -> False }
+    Beta(_, _) -> match e { Beta(_, _) -> True  _ -> False }
+    Flip(_) -> match e { Flip(_) -> True  _ -> False }
+    Below(n) -> match e { Below(m) -> n == m  _ -> False }
+    Poisson(_) -> match e { Poisson(_) -> True  _ -> False }
+    Among(_) -> match e { Among(_) -> True  _ -> False }
+  }
+}
+// How far numbers of this kind lie apart; 0 for whole ones.
+fn width(d: Dist) -> Float {
+  match d {
+    Normal(_, s) -> s
+    Uniform(a, b) -> (b -. a) *. 0.3
+    Exponential(r) -> 1.0 /. r
+    Gamma(k, r) -> float.sqrt(k) /. r
+    Beta(a, b) -> { let n = a +. b  float.sqrt(a *. b /. (n *. n *. (n +. 1.0))) }
+    _ -> 0.0
+  }
+}
+// A small step or a large one, the sizes evenly from a whole width to a thousandth.
+fn stepped(d: Dist, x: Float, s: Seed) -> Float { x +. width(d) *. 2.0 *. math.exp(-7.0 *. random.float(s, 7)) *. random.normal(s, 1) }
+
+fn chosen(d: Dist, st: ChRun, at: Int, moved: Bool, s: Seed) -> ChDrawn {
+  match st { ChRun(old, new, i, all, anew) -> {
+    let next = match old { ChEnd -> ChEnd  ChDrew(_, _, _, r) -> r }
+    let kept = match old { ChDrew(e, x, _, _) -> if same_kind(d, e) { ChDrawn(x, st) } else { ChNo }  _ -> ChNo }
+    match kept {
+      ChDrawn(x, _) -> if i != at || moved && width(d) >. 0.0 {
+        let y = if i == at { stepped(d, x, s) } else { x }
+        let l = likely(d, y)
+        ChDrawn(y, ChRun(next, ChDrew(d, y, l, new), i + 1, all +. l, anew))
+      } else { fresh_one(d, next, new, i, all, anew, s) }
+      ChNo -> fresh_one(d, next, new, i, all, anew, s)
+    }
+  } }
+}
+type ChDrawn { ChNo, ChDrawn(Float, ChRun) }
+fn fresh_one(d: Dist, next: ChDraws, new: ChDraws, i: Int, all: Float, anew: Float, s: Seed) -> ChDrawn {
+  let y = drawn(d, random.split(s, i + 100))
+  let l = likely(d, y)
+  ChDrawn(y, ChRun(next, ChDrew(d, y, l, new), i + 1, all +. l, anew +. l))
+}
+fn rerun(model: fn() / {Chance | e} -> a, old: ChDraws, at: Int, moved: Bool, s: Seed) / {| e} -> ChWalk(a) {
+  let r = handle { model() } with {
+    Chance.draw(d) -> fn(st: ChRun) { match chosen(d, st, at, moved, s) { ChDrawn(x, now) -> resume(x)(now)  ChNo -> resume(0.0)(st) } }
+    Chance.weigh(l) -> fn(st: ChRun) { match st { ChRun(o, n, i, all, anew) -> resume(Unit)(ChRun(o, n, i, all +. l, anew)) } }
+    return(x) -> fn(st: ChRun) { match st { ChRun(_, n, i, all, anew) -> ChWalk(x, backward(n, ChEnd), i, all, anew) } }
+  }
+  r(ChRun(old, ChEnd, 0, 0.0, 0.0))
+}
+fn backward(d: ChDraws, out: ChDraws) -> ChDraws { match d { ChEnd -> out  ChDrew(e, x, l, r) -> backward(r, ChDrew(e, x, l, out)) } }
+// How likely those draws of the old run were that the new one did not follow.
+fn left_out(old: ChDraws, new: ChDraws, i: Int, at: Int, moved: Bool, t: Float) -> Float {
+  match old { ChEnd -> t  ChDrew(d, x, l, r) -> match new {
+    ChEnd -> left_out(r, ChEnd, i + 1, at, moved, t +. l)
+    ChDrew(e, _, _, m) -> left_out(r, m, i + 1, at, moved, if same_kind(d, e) && (i != at || moved && width(e) >. 0.0) { t } else { t +. l })
+  } }
+}
+// `n` results of a walk from run to run, `apart` steps between two, after a tenth as many
+// that are not kept. In each step one draw is made anew or moved a little, and the new run
+// is kept when it fits as well, else as often as it fits less.
+pub fn believe(model: fn() / {Chance | e} -> a, s: Seed, n: Int, apart: Int) / {| e} -> Results(a) {
+  fail.unless(n > 0 && apart > 0, "chance.believe: at least one result and one step")
+  walked(model, s, start(model, s, 0), n + n / 10, apart, n, ResultsEnd)
+}
+fn start(model: fn() / {Chance | e} -> a, s: Seed, k: Int) / {| e} -> ChWalk(a) {
+  if k == 10000 { fail.stop("chance.believe: no run fits what was seen, in 10,000") } else {
+    match rerun(model, ChEnd, -1, False, random.split(s, -1 - k)) { ChWalk(x, d, m, all, anew) -> if all == never() { start(model, s, k + 1) } else { ChWalk(x, d, m, all, anew) } }
+  }
+}
+fn walked(model: fn() / {Chance | e} -> a, s: Seed, now: ChWalk(a), k: Int, apart: Int, n: Int, got: Results(a)) / {| e} -> Results(a) {
+  if k == 0 { got } else {
+    let next = steps(model, random.split(s, k), now, apart)
+    walked(model, s, next, k - 1, apart, n, if k <= n { Result(match next { ChWalk(x, _, _, _, _) -> x }, 1.0, got) } else { got })
+  }
+}
+fn steps(model: fn() / {Chance | e} -> a, s: Seed, now: ChWalk(a), k: Int) / {| e} -> ChWalk(a) {
+  if k == 0 { now } else { match now { ChWalk(x, old, m, all, w) -> if m == 0 { now } else {
+    let t = random.split(s, k)
+    let at = random.below(t, 1, m)
+    let moved = random.chance(t, 2, 0.75)
+    match rerun(model, old, at, moved, random.split(t, 3)) { ChWalk(y, new, m2, all2, anew) -> {
+      let ratio = all2 -. all +. math.log(float.of_int(m) /. float.of_int(m2)) +. left_out(old, new, 0, at, moved, 0.0) -. anew
+      let yes = all2 >. never() && math.log(1.0 -. random.float(t, 4)) <. ratio
+      steps(model, s, if yes { ChWalk(y, new, m2, all2, anew) } else { now }, k - 1)
+    } }
+  } } }
+}

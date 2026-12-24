@@ -1,0 +1,63 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// A small network learns to tell three spirals apart (docs/guide/tensors.md).
+// `elya run examples/17_learn.elya` writes learnt.png: what it says of every place, and
+// the points it learnt from.
+import elya/bytes / {IO}
+import elya/draw / {Draw}
+import elya/learn / {Learn}
+import elya/math
+import elya/random
+import elya/tensor
+
+fn arm() -> Int { 100 }
+// Point i: a hundred along each of three arms, a little off.
+fn spiral(i: Int, k: Int) -> Float {
+  let r = float.of_int(i % arm()) /. float.of_int(arm())
+  let a = float.of_int(i / arm()) *. 2.0943951023931953 +. r *. 4.2 +. 0.18 *. random.normal(random.seed(7), i)
+  r *. (if k == 0 { math.sin(a) } else { math.cos(a) })
+}
+fn net(x: Tensor, ws: Vars) / {Learn} -> Var {
+  match ws { VarAnd(w1, VarAnd(b1, VarAnd(w2, VarAnd(b2, VarAnd(w3, VarAnd(b3, _)))))) ->
+    learn.layer(learn.tanh(learn.layer(learn.tanh(learn.layer(learn.given(x), w1, b1)), w2, b2)), w3, b3)  _ -> learn.given(x) }
+}
+fn train(a: Adam, x: Tensor, right: Frozen(Int), n: Int) / {IO} -> Tensors {
+  match learn.slopes(learn.now(a), fn(ws: Vars) { learn.surprise(net(x, ws), right) }) { Learned(e, gs) -> {
+    if n % 100 == 0 { io.println(int.to_string(n) <> " steps to go, off by " <> float.to_string(e)) } else { Unit }
+    if n == 0 { learn.now(a) } else { train(learn.better(0.02, a, gs), x, right, n - 1) }
+  } }
+}
+fn colour(i: Int) -> Colour { match i { 0 -> Rgb(0.91, 0.38, 0.33)  1 -> Rgb(0.20, 0.62, 0.56)  _ -> Rgb(0.33, 0.45, 0.85) } }
+fn pale(ps: Frozen(Float), i: Int) -> Colour {
+  let part = fn(k: Int) { frozen.get(ps, i * 3 + k) }
+  let mixed = draw.mix(colour(0), draw.mix(colour(1), colour(2), part(2) /. (part(1) +. part(2) +. 0.000001)), part(1) +. part(2))
+  draw.mix(Rgb(1.0, 1.0, 1.0), mixed, 0.45)
+}
+fn dots(x: Tensor, i: Int) / {Draw} -> Unit {
+  if i == 3 * arm() { Unit } else {
+    let u = float.truncate((tensor.get(x, i, 0) +. 1.1) /. 2.2 *. 400.0)
+    let v = float.truncate((1.1 -. tensor.get(x, i, 1)) /. 2.2 *. 400.0)
+    spot(u, v, colour(i / arm()), 0)
+    dots(x, i + 1)
+  }
+}
+fn spot(u: Int, v: Int, c: Colour, k: Int) / {Draw} -> Unit { if k == 25 { Unit } else { let a = k % 5 - 2  let b = k / 5 - 2  if a * a + b * b < 6 { pixel(u + a, v + b, c) } else { Unit }  spot(u, v, c, k + 1) } }
+fn every(ps: Frozen(Float), i: Int) / {Draw} -> Unit { if i == 160000 { Unit } else { pixel(i % 400, i / 400, pale(ps, i))  every(ps, i + 1) } }
+
+pub fn main() {
+  let x = tensor.matrix(3 * arm(), 2, spiral)
+  let right = array.freeze(array.build(3 * arm(), fn(i: Int) { i / arm() }))
+  let s = random.seed(3)
+  let zero = fn(n: Int) { tensor.full(tensor.one(n), 0.0) }
+  let start = TensorAnd(tensor.scale(3.0, 0.0, learn.weights(2, 24, random.split(s, 1))), TensorAnd(zero(24), TensorAnd(learn.weights(24, 24, random.split(s, 2)), TensorAnd(zero(24), TensorAnd(learn.weights(24, 3, random.split(s, 3)), TensorAnd(zero(3), TensorsEnd))))))
+  let done = train(learn.adam(start), x, right, 400)
+  // What it says of every place.
+  let places = tensor.matrix(160000, 2, fn(i: Int, k: Int) { if k == 0 { float.of_int(i % 400) /. 400.0 *. 2.2 -. 1.1 } else { 1.1 -. float.of_int(i / 400) /. 400.0 *. 2.2 } })
+  let says = answer(done, places)
+  bytes.write_file("learnt.png", draw.png(draw.image(400, 400, fn() { every(tensor.numbers(says), 0)  dots(x, 0) })))
+  io.println("learnt.png")
+}
+fn answer(ts: Tensors, x: Tensor) -> Tensor {
+  match ts { TensorAnd(w1, TensorAnd(b1, TensorAnd(w2, TensorAnd(b2, TensorAnd(w3, TensorAnd(b3, _)))))) ->
+    tensor.softmax(tensor.add(tensor.dot(tensor.tanh(tensor.add(tensor.dot(tensor.tanh(tensor.add(tensor.dot(x, w1), b1)), w2), b2)), w3), b3))  _ -> x }
+}

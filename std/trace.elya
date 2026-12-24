@@ -1,0 +1,481 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/trace: a photo of an `elya/scene`, by following light (spec
+// 2026-12-24-elya-trace). From the eye through each point of the picture, on to
+// what is there, and from there on at random as light goes, many times over:
+// mirrors, glass, soft shadows and the light one thing throws on another come of
+// themselves. It takes seconds to minutes; `scene.render` is for moving pictures.
+//
+// On every core, and the same bytes on every machine.
+
+import elya/draw / {Draw}
+import elya/fail
+import elya/geometry
+import elya/math
+import elya/mesh / {Draw}
+import elya/scene / {Draw}
+
+// Width, height, how many times each point is followed, how wide the lens is
+// open and how far away it is sharp.
+type Film { Film(Int, Int, Int, Float, Float) }
+pub fn film(width: Int, height: Int) -> Film { fail.unless(width > 0 && height > 0, "trace.film: a picture of no size")  Film(width, height, 64, 0.0, 1.0) }
+// Four times as many leave half the grain.
+pub fn samples(n: Int, f: Film) -> Film { fail.unless(n > 0, "trace.samples: at least 1")  match f { Film(w, h, _, a, d) -> Film(w, h, n, a, d) } }
+// What is not this far away is blurred, the more the wider the lens is open.
+pub fn focus(open: Float, far: Float, f: Film) -> Film { match f { Film(w, h, n, _, _) -> Film(w, h, n, open, far) } }
+
+// ---- The scene as numbers ----
+
+// Eighteen for each triangle: a corner, the ways to the other two, which way
+// each faces; or for a ball, the first three rows of what takes it back to the ball of
+// radius 1. Which look each has, and 1 more than twice it for a ball. Five
+// for each look: its kind, its colour as light, how rough.
+linear type TrParts { TrParts(Array(Float), Array(Int), Array(Float)) }
+
+fn push3(xs: Array(Float), v: Vec3) -> Array(Float) { match v { Vec3(x, y, z) -> array.push(array.push(array.push(xs, x), y), z) } }
+fn push4(xs: Array(Float), v: Vec4) -> Array(Float) { match v { Vec4(x, y, z, w) -> array.push(array.push(array.push(array.push(xs, x), y), z), w) } }
+fn with_look(ms: Array(Float), l: Look) -> Array(Float) {
+  match l { Look(Rgb(r, g, b), k, rough) -> array.push(push3(array.push(ms, float.of_int(k)), Vec3(r *. r, g *. g, b *. b)), rough) }
+}
+fn gathered(s: Scene, m: Mat4, all: TrParts) -> TrParts {
+  match s {
+    ScenePlaced(n, t) -> gathered(t, geometry.mul(m, n), all)
+    SceneBoth(a, b) -> gathered(b, m, gathered(a, m, all))
+    SceneBall(l) -> match all { TrParts(ps, ks, ms) -> {
+      let k = array.length(ms) / 5
+      match geometry.inverse(m) { Mat4(a, b, c, _) -> TrParts(push3(push3(push4(push4(push4(ps, a), b), c), Vec3(0.0, 0.0, 0.0)), Vec3(0.0, 0.0, 0.0)), array.push(ks, k * 2 + 1), with_look(ms, l)) }
+    } }
+    SceneShape(f, l) -> match all { TrParts(ps, ks, ms) -> {
+      let k = array.length(ms) / 5
+      match mesh.moved(m, f()) { Mesh(at, ways, ts) -> match triangles(at, ways, ts, 0, k * 2, ps, ks) { TrTwo(qs, js) -> TrParts(qs, js, with_look(ms, l)) } }
+    } }
+    _ -> all
+  }
+}
+linear type TrTwo { TrTwo(Array(Float), Array(Int)) }
+fn three(borrow xs: Array(Float), i: Int) -> Vec3 { Vec3(array.get(xs, i), array.get(xs, i + 1), array.get(xs, i + 2)) }
+fn triangles(borrow at: Array(Float), borrow ways: Array(Float), borrow ts: Array(Int), i: Int, k: Int, ps: Array(Float), ks: Array(Int)) -> TrTwo {
+  if i >= array.length(ts) { TrTwo(ps, ks) } else {
+    let a = array.get(ts, i) * 3
+    let b = array.get(ts, i + 1) * 3
+    let c = array.get(ts, i + 2) * 3
+    let p = three(at, a)
+    let e = geometry.sub(three(at, b), p)
+    let f = geometry.sub(three(at, c), p)
+    // One with no area is nowhere hit.
+    if geometry.length(geometry.cross(e, f)) == 0.0 { triangles(at, ways, ts, i + 3, k, ps, ks) } else {
+      triangles(at, ways, ts, i + 3, k, push3(push3(push3(push3(push3(push3(ps, p), e), f), three(ways, a)), three(ways, b)), three(ways, c)), array.push(ks, k))
+    }
+  }
+}
+
+// ---- Boxes in boxes, to find what a ray hits ----
+
+type TrBox { TrBox(Vec3, Vec3) }
+fn least(a: Vec3, b: Vec3) -> Vec3 { match a { Vec3(x, y, z) -> match b { Vec3(p, q, r) -> Vec3(math.fmin(x, p), math.fmin(y, q), math.fmin(z, r)) } } }
+fn most(a: Vec3, b: Vec3) -> Vec3 { match a { Vec3(x, y, z) -> match b { Vec3(p, q, r) -> Vec3(math.fmax(x, p), math.fmax(y, q), math.fmax(z, r)) } } }
+fn joined(a: TrBox, b: TrBox) -> TrBox { match a { TrBox(p, q) -> match b { TrBox(r, s) -> TrBox(least(p, r), most(q, s)) } } }
+fn empty_box() -> TrBox { let far = 1.0e300  TrBox(Vec3(far, far, far), Vec3(0.0 -. far, 0.0 -. far, 0.0 -. far)) }
+fn row(borrow ps: Array(Float), i: Int) -> Vec4 { Vec4(array.get(ps, i), array.get(ps, i + 1), array.get(ps, i + 2), array.get(ps, i + 3)) }
+fn box_of(borrow ps: Array(Float), borrow ks: Array(Int), i: Int) -> TrBox {
+  let k = i * 18
+  if int.and(array.get(ks, i), 1) == 1 {
+    // Along each axis a ball reaches as far as its matrix's row is long.
+    match geometry.inverse(Mat4(row(ps, k), row(ps, k + 4), row(ps, k + 8), Vec4(0.0, 0.0, 0.0, 1.0))) { Mat4(Vec4(a, b, c, x), Vec4(d, e, f, y), Vec4(g, h, j, z), _) -> {
+      let r = Vec3(geometry.length(Vec3(a, b, c)), geometry.length(Vec3(d, e, f)), geometry.length(Vec3(g, h, j)))
+      TrBox(geometry.sub(Vec3(x, y, z), r), geometry.add(Vec3(x, y, z), r))
+    } }
+  } else {
+    let p = three(ps, k)
+    let q = geometry.add(p, three(ps, k + 3))
+    let r = geometry.add(p, three(ps, k + 6))
+    TrBox(least(p, least(q, r)), most(p, most(q, r)))
+  }
+}
+fn boxes_of(borrow ps: Array(Float), borrow ks: Array(Int), i: Int, out: Array(TrBox)) -> Array(TrBox) { if i == array.length(ks) { out } else { boxes_of(ps, ks, i + 1, array.push(out, box_of(ps, ks, i))) } }
+
+// Middles, twice as far out: only their order matters.
+fn middle(b: TrBox, axis: Int) -> Float {
+  match b { TrBox(Vec3(a, c, e), Vec3(d, f, g)) -> if axis == 0 { a +. d } else { if axis == 1 { c +. f } else { e +. g } } }
+}
+fn area(b: TrBox) -> Float { match b { TrBox(Vec3(a, c, e), Vec3(d, f, g)) -> { let x = d -. a  let y = f -. c  let z = g -. e  if x <. 0.0 { 0.0 } else { x *. y +. y *. z +. z *. x } } } }
+// The least and the most of the middles.
+type TrSpan { TrSpan(Float, Float) }
+fn span(borrow bs: Array(TrBox), borrow xs: Array(Int), i: Int, end: Int, axis: Int, s: TrSpan) -> TrSpan {
+  if i == end { s } else { let m = middle(array.get(bs, array.get(xs, i)), axis)  span(bs, xs, i + 1, end, axis, match s { TrSpan(a, b) -> TrSpan(math.fmin(a, m), math.fmax(b, m)) }) }
+}
+// Twelve bins from side to side: what is in each, and the box around it.
+fn bins() -> Int { 12 }
+fn bin(m: Float, s: TrSpan) -> Int { match s { TrSpan(a, b) -> math.clamp(float.truncate((m -. a) /. (b -. a) *. float.of_int(bins())), 0, bins() - 1) } }
+linear type TrBins { TrBins(Array(Int), Array(TrBox)) }
+fn binned(borrow bs: Array(TrBox), borrow xs: Array(Int), i: Int, end: Int, axis: Int, s: TrSpan, b: TrBins) -> TrBins {
+  if i == end { b } else { match b { TrBins(ns, ys) -> {
+    let x = array.get(bs, array.get(xs, i))
+    let k = bin(middle(x, axis), s)
+    let y = joined(array.get(ys, k), x)
+    binned(bs, xs, i + 1, end, axis, s, TrBins(array.set(ns, k, array.get(ns, k) + 1), array.set(ys, k, y)))
+  } } }
+}
+fn no_boxes(n: Int, xs: Array(TrBox)) -> Array(TrBox) { if n == 0 { xs } else { no_boxes(n - 1, array.push(xs, empty_box())) } }
+// What the parts from bin k on cost, for each k, the first first.
+type TrCosts { TrCostsEnd, TrCost(Float, Int, TrCosts) }
+fn costs(borrow b: TrBins, k: Int, y: TrBox, n: Int, out: TrCosts) -> TrCosts {
+  if k == 0 { out } else { match b { TrBins(ns, ys) -> { let z = joined(y, array.get(ys, k))  let m = n + array.get(ns, k)  costs(b, k - 1, z, m, TrCost(area(z) *. float.of_int(m), m, out)) } } }
+}
+// The axis, the first bin of the second half, and what the two cost.
+type TrCut { TrCut(Int, Int, Float) }
+fn cheapest(borrow b: TrBins, axis: Int, k: Int, y: TrBox, n: Int, right: TrCosts, best: TrCut) -> TrCut {
+  match right { TrCostsEnd -> best  TrCost(c, m, more) -> match b { TrBins(ns, ys) -> {
+    let z = joined(y, array.get(ys, k))
+    let left = n + array.get(ns, k)
+    let all = area(z) *. float.of_int(left) +. c
+    cheapest(b, axis, k + 1, z, left, more, match best { TrCut(_, _, was) -> if left > 0 && m > 0 && all <. was { TrCut(axis, k + 1, all) } else { best } })
+  } } }
+}
+fn cut(borrow bs: Array(TrBox), borrow xs: Array(Int), from: Int, end: Int, axis: Int, best: TrCut) -> TrCut {
+  if axis == 3 { best } else {
+    let s = span(bs, xs, from, end, axis, TrSpan(1.0e300, -1.0e300))
+    let next = match s { TrSpan(a, b) -> if b <=. a { best } else {
+      let b = binned(bs, xs, from, end, axis, s, TrBins(zeros(bins()), no_boxes(bins(), array.new())))
+      cheapest(b, axis, 0, empty_box(), 0, costs(b, bins() - 1, empty_box(), 0, TrCostsEnd), best)
+    } }
+    cut(bs, xs, from, end, axis + 1, next)
+  }
+}
+fn zeros(n: Int) -> Array(Int) { array.build(n, fn(i: Int) { 0 }) }
+fn numbered(n: Int) -> Array(Int) { array.build(n, fn(i: Int) { i }) }
+// Those of the first half first.
+linear type TrDealt { TrDealt(Array(Int), Int) }
+fn dealt(borrow bs: Array(TrBox), xs: Array(Int), i: Int, j: Int, axis: Int, k: Int, s: TrSpan) -> TrDealt {
+  if i == j { TrDealt(xs, i) } else {
+    let x = array.get(xs, i)
+    if bin(middle(array.get(bs, x), axis), s) < k { dealt(bs, xs, i + 1, j, axis, k, s) } else { let y = array.get(xs, j - 1)  dealt(bs, array.set(array.set(xs, i, y), j - 1, x), i, j - 1, axis, k, s) }
+  }
+}
+
+// Six numbers for each box; where to go on past it, the first part in it and how many
+// (0: the boxes inside come next, cut along this axis). The parts' order.
+linear type TrTree { TrTree(Array(Float), Array(Int), Array(Int)) }
+fn tree(borrow bs: Array(TrBox), from: Int, end: Int, t: TrTree) -> TrTree {
+  match t { TrTree(ns, ls, xs) -> {
+    let n = end - from
+    let whole = around(bs, xs, from, end, empty_box())
+    match if n <= 2 { TrCut(-1, 0, 0.0) } else { cut(bs, xs, from, end, 0, TrCut(-1, 0, 1.0e300)) } { TrCut(axis, k, cost) ->
+      if axis < 0 || n <= 6 && cost +. area(whole) >=. area(whole) *. float.of_int(n) { node(whole, from, n, TrTree(ns, ls, xs)) } else {
+        let s = span(bs, xs, from, end, axis, TrSpan(1.0e300, -1.0e300))
+        match dealt(bs, xs, from, end, axis, k, s) { TrDealt(ys, mid) -> {
+          let me = array.length(ls) / 3
+          match tree(bs, mid, end, tree(bs, from, mid, node(whole, axis, 0, TrTree(ns, ls, ys)))) { TrTree(ns2, ls2, zs) -> { let next = array.length(ls2) / 3  TrTree(ns2, array.set(ls2, me * 3, next), zs) } }
+        } }
+      }
+    }
+  } }
+}
+fn node(b: TrBox, first: Int, n: Int, t: TrTree) -> TrTree {
+  match b { TrBox(p, q) -> match t { TrTree(ns, ls, xs) -> {
+    let next = array.length(ls) / 3 + 1
+    TrTree(push3(push3(ns, p), q), array.push(array.push(array.push(ls, next), first), n), xs)
+  } } }
+}
+fn around(borrow bs: Array(TrBox), borrow xs: Array(Int), i: Int, end: Int, b: TrBox) -> TrBox { if i == end { b } else { around(bs, xs, i + 1, end, joined(b, array.get(bs, array.get(xs, i)))) } }
+
+// The ways through the boxes, one for each of the 8 ways a ray can lean, the nearer
+// half first. Eighteen for each box: the first part and how many, then for each
+// lean where to go on when the box is hit and when it is not; -1 is the end.
+fn ways(borrow ls: Array(Int), i: Int, past: Int, lean: Int, out: Array(Int)) -> Array(Int) {
+  let at = i * 18
+  let axis = array.get(ls, i * 3 + 1)
+  let n = array.get(ls, i * 3 + 2)
+  let out = array.set(array.set(out, at, axis), at + 1, n)
+  if n > 0 { array.set(array.set(out, at + 2 + lean * 2, past), at + 3 + lean * 2, past) } else {
+    let left = i + 1
+    let right = array.get(ls, left * 3)
+    let turned = int.and(int.shr(lean, axis), 1) == 1
+    let near = if turned { right } else { left }
+    let far = if turned { left } else { right }
+    let out = array.set(array.set(out, at + 2 + lean * 2, near), at + 3 + lean * 2, past)
+    ways(ls, far, past, lean, ways(ls, near, far, lean, out))
+  }
+}
+fn all_ways(borrow ls: Array(Int), lean: Int, out: Array(Int)) -> Array(Int) { if lean == 8 || array.length(ls) == 0 { out } else { all_ways(ls, lean + 1, ways(ls, 0, -1, lean, out)) } }
+
+// ---- What a ray hits first ----
+
+// How far, which part, and where in it. Everything from here on is only numbers,
+// so that every core can work on it.
+type TrHit { TrHit(Float, Int, Float, Float) }
+
+// One instruction each: here no number is NaN.
+fn lo(a: Float, b: Float) -> Float { if a <. b { a } else { b } }
+fn hi(a: Float, b: Float) -> Float { if a >. b { a } else { b } }
+fn boxed(borrow ns: Array(Float), i: Int, o: Vec3, v: Vec3, far: Float) -> Bool {
+  match o { Vec3(ox, oy, oz) -> match v { Vec3(vx, vy, vz) -> {
+    let x0 = (array.get(ns, i) -. ox) *. vx
+    let x1 = (array.get(ns, i + 3) -. ox) *. vx
+    let y0 = (array.get(ns, i + 1) -. oy) *. vy
+    let y1 = (array.get(ns, i + 4) -. oy) *. vy
+    let z0 = (array.get(ns, i + 2) -. oz) *. vz
+    let z1 = (array.get(ns, i + 5) -. oz) *. vz
+    let from = hi(hi(lo(x0, x1), lo(y0, y1)), hi(lo(z0, z1), 0.0))
+    let to = lo(lo(hi(x0, x1), hi(y0, y1)), lo(hi(z0, z1), far))
+    from <=. to *. 1.0000000001
+  } } }
+}
+fn one_part(borrow ps: Array(Float), borrow ks: Array(Int), i: Int, o: Vec3, d: Vec3, best: TrHit) -> TrHit {
+  match best { TrHit(far, _, _, _) -> {
+    let k = i * 18
+    if int.and(array.get(ks, i), 1) == 1 {
+      let a = back_to(ps, k, o, 1.0)
+      let b = back_to(ps, k, d, 0.0)
+      let q = geometry.dot(b, b)
+      let h = 0.0 -. geometry.dot(a, b) /. q
+      // From the place nearest to the middle, which keeps the digits of far balls.
+      let c = geometry.add(a, geometry.scale(h, b))
+      let s = (1.0 -. geometry.dot(c, c)) /. q
+      if s <=. 0.0 { best } else {
+        let w = float.sqrt(s)
+        if h -. w >. 0.0 { if h -. w <. far { TrHit(h -. w, i, 0.0, 0.0) } else { best } } else { if h +. w >. 0.0 && h +. w <. far { TrHit(h +. w, i, 0.0, 0.0) } else { best } }
+      }
+    } else {
+      let e = three(ps, k + 3)
+      let f = three(ps, k + 6)
+      let p = geometry.cross(d, f)
+      let det = geometry.dot(e, p)
+      if det == 0.0 { best } else {
+        let s = geometry.sub(o, three(ps, k))
+        let u = geometry.dot(s, p) /. det
+        if u <. 0.0 || u >. 1.0 { best } else {
+          let q = geometry.cross(s, e)
+          let v = geometry.dot(d, q) /. det
+          let t = geometry.dot(f, q) /. det
+          if v <. 0.0 || u +. v >. 1.0 || t <=. 0.0 || t >=. far { best } else { TrHit(t, i, u, v) }
+        }
+      }
+    }
+  } }
+}
+fn back_to(borrow ps: Array(Float), k: Int, v: Vec3, w: Float) -> Vec3 {
+  Vec3(geometry.dot(three(ps, k), v) +. w *. array.get(ps, k + 3), geometry.dot(three(ps, k + 4), v) +. w *. array.get(ps, k + 7), geometry.dot(three(ps, k + 8), v) +. w *. array.get(ps, k + 11))
+}
+// `clear`: what glows and what is of glass is passed, for the way to a lamp.
+fn parts(borrow ps: Array(Float), borrow ks: Array(Int), borrow ms: Array(Float), i: Int, end: Int, clear: Bool, o: Vec3, d: Vec3, best: TrHit) -> TrHit {
+  if i == end { best } else {
+    let pass = clear && (let_through(array.get(ms, int.shr(array.get(ks, i), 1) * 5)))
+    parts(ps, ks, ms, i + 1, end, clear, o, d, if pass { best } else { one_part(ps, ks, i, o, d, best) })
+  }
+}
+fn let_through(kind: Float) -> Bool { kind == 2.0 || kind == 4.0 }
+fn walk(borrow ns: Array(Float), borrow ls: Array(Int), borrow ps: Array(Float), borrow ks: Array(Int), borrow ms: Array(Float), i: Int, lean: Int, clear: Bool, o: Vec3, d: Vec3, v: Vec3, best: TrHit) -> TrHit {
+  // On the way to a lamp anything will do.
+  if i < 0 || clear && (match best { TrHit(_, k, _, _) -> k >= 0 }) { best } else {
+    let far = match best { TrHit(t, _, _, _) -> t }
+    let at = i * 18
+    if !boxed(ns, i * 6, o, v, far) { walk(ns, ls, ps, ks, ms, array.get(ls, at + lean + 1), lean, clear, o, d, v, best) } else {
+      let n = array.get(ls, at + 1)
+      let first = array.get(ls, at)
+      walk(ns, ls, ps, ks, ms, array.get(ls, at + lean), lean, clear, o, d, v, if n == 0 { best } else { parts(ps, ks, ms, first, first + n, clear, o, d, best) })
+    }
+  }
+}
+fn over(x: Float) -> Float { if math.fabs(x) <. 1.0e-30 { 1.0e30 } else { 1.0 /. x } }
+fn first_hit(borrow ns: Array(Float), borrow ls: Array(Int), borrow ps: Array(Float), borrow ks: Array(Int), borrow ms: Array(Float), clear: Bool, o: Vec3, d: Vec3, far: Float) -> TrHit {
+  match d { Vec3(x, y, z) -> {
+    let lean = (if x <. 0.0 { 1 } else { 0 }) + (if y <. 0.0 { 2 } else { 0 }) + (if z <. 0.0 { 4 } else { 0 })
+    walk(ns, ls, ps, ks, ms, if array.length(ls) == 0 { -1 } else { 0 }, 2 + lean * 2, clear, o, d, Vec3(over(x), over(y), over(z)), TrHit(far, -1, 0.0, 0.0))
+  } }
+}
+// Which way the part faces: its side, and as it is shaded.
+type TrFace { TrFace(Vec3, Vec3) }
+fn face(borrow ps: Array(Float), borrow ks: Array(Int), h: TrHit, p: Vec3) -> TrFace {
+  match h { TrHit(_, i, u, v) -> {
+    let k = i * 18
+    if int.and(array.get(ks, i), 1) == 1 {
+      match back_to(ps, k, p, 1.0) { Vec3(x, y, z) -> {
+        let n = geometry.normalize(geometry.add(geometry.scale(x, three(ps, k)), geometry.add(geometry.scale(y, three(ps, k + 4)), geometry.scale(z, three(ps, k + 8)))))
+        TrFace(n, n)
+      } }
+    } else {
+      let side = geometry.normalize(geometry.cross(three(ps, k + 3), three(ps, k + 6)))
+      let n = geometry.normalize(geometry.add(geometry.scale(1.0 -. u -. v, three(ps, k + 9)), geometry.add(geometry.scale(u, three(ps, k + 12)), geometry.scale(v, three(ps, k + 15)))))
+      TrFace(side, n)
+    }
+  } }
+}
+
+// ---- Chance ----
+
+fn mixed(x: Int) -> Int {
+  let a = int.wrapping_mul(int.xor(x, int.ushr(x, 30)), -4658895280553007687)
+  let b = int.wrapping_mul(int.xor(a, int.ushr(a, 27)), -7723592293110705685)
+  int.xor(b, int.ushr(b, 31))
+}
+// The k-th number from 0 to 1 of a stream.
+fn chance(s: Int, k: Int) -> Float { float.of_int(int.ushr(mixed(int.wrapping_add(s, int.wrapping_mul(k + 1, -7046029254386353131))), 11)) /. 9007199254740992.0 }
+fn part_only(x: Float) -> Float { x -. float.of_int(float.truncate(x)) }
+
+fn sideways(n: Vec3) -> Vec3 { match n { Vec3(x, _, _) -> geometry.normalize(geometry.cross(n, if math.fabs(x) <. 0.57 { Vec3(1.0, 0.0, 0.0) } else { Vec3(0.0, 1.0, 0.0) })) } }
+// Around n, x and y in a disc of radius 1 lifted onto the half ball: more often near n.
+fn around_it(n: Vec3, a: Float, b: Float, wide: Float) -> Vec3 {
+  let t = sideways(n)
+  let u = geometry.cross(n, t)
+  let r = float.sqrt(a) *. wide
+  let w = 6.283185307179586 *. b
+  geometry.add(geometry.scale(float.sqrt(math.fmax(0.0, 1.0 -. r *. r)), n), geometry.add(geometry.scale(r *. math.cos(w), t), geometry.scale(r *. math.sin(w), u)))
+}
+
+// ---- Light ----
+
+fn times(a: Vec3, b: Vec3) -> Vec3 { match a { Vec3(x, y, z) -> match b { Vec3(p, q, r) -> Vec3(x *. p, y *. q, z *. r) } } }
+// What the lamps and suns give a place that faces n: 8 numbers each, as in
+// `elya/scene`. A sun is as wide as it looks from here, a lamp a little ball.
+fn from_lamps(borrow ns: Array(Float), borrow ls: Array(Int), borrow ps: Array(Float), borrow ks: Array(Int), borrow ms: Array(Float), borrow lamps: Array(Float), i: Int, p: Vec3, n: Vec3, s: Int, sum: Vec3) -> Vec3 {
+  if i >= array.length(lamps) { sum } else {
+    let kind = array.get(lamps, i)
+    let v = three(lamps, i + 1)
+    let away = if kind == 2.0 { geometry.sub(v, p) } else { v }
+    let far = if kind == 2.0 { geometry.length(away) } else { 1.0 }
+    let straight = geometry.scale(1.0 /. (far +. 0.000001), away)
+    let d = around_it(straight, chance(s, 20 + i), chance(s, 21 + i), if kind == 2.0 { math.fmin(0.5, 0.06 *. array.get(lamps, i + 7) /. (far +. 0.000001)) } else { 0.012 })
+    let much = geometry.dot(n, d)
+    if much <=. 0.0 || kind == 3.0 { from_lamps(ns, ls, ps, ks, ms, lamps, i + 8, p, n, s, sum) } else {
+      let q = far /. array.get(lamps, i + 7)
+      let near = if kind == 2.0 { 1.0 /. (1.0 +. q *. q) } else { 1.0 }
+      let seen = match first_hit(ns, ls, ps, ks, ms, True, p, d, if kind == 2.0 { far } else { 1.0e300 }) { TrHit(_, k, _, _) -> k < 0 }
+      from_lamps(ns, ls, ps, ks, ms, lamps, i + 8, p, n, s, if seen { geometry.add(sum, geometry.scale(much *. near, three(lamps, i + 4))) } else { sum })
+    }
+  }
+}
+// The sky, and a sun straight ahead where a mirror looks at it.
+fn beyond(borrow lamps: Array(Float), i: Int, d: Vec3, sky: Vec3, straight: Bool) -> Vec3 {
+  if !straight || i >= array.length(lamps) { sky } else {
+    if array.get(lamps, i) == 1.0 && geometry.dot(d, three(lamps, i + 1)) >. 0.9995 { geometry.add(sky, geometry.scale(12.0, three(lamps, i + 4))) } else { beyond(lamps, i + 8, d, sky, straight) }
+  }
+}
+fn largest(v: Vec3) -> Float { match v { Vec3(x, y, z) -> math.fmax(x, math.fmax(y, z)) } }
+// One way of the light, backward from the eye. `rest` is what part of what comes from
+// here on gets there, `got` what has come.
+fn follow(borrow ns: Array(Float), borrow ls: Array(Int), borrow ps: Array(Float), borrow ks: Array(Int), borrow ms: Array(Float), borrow lamps: Array(Float),
+          o: Vec3, d: Vec3, sky: Vec3, s: Int, k: Int, turn: Int, straight: Bool, rest: Vec3, got: Vec3) -> Vec3 {
+  let h = first_hit(ns, ls, ps, ks, ms, False, o, d, 1.0e300)
+  match h { TrHit(t, i, _, _) -> if i < 0 { geometry.add(got, times(rest, beyond(lamps, 0, d, sky, straight))) } else {
+    let look = int.shr(array.get(ks, i), 1) * 5
+    let kind = array.get(ms, look)
+    let c = three(ms, look + 1)
+    if kind == 2.0 { geometry.add(got, times(rest, c)) } else {
+      let p = geometry.add(o, geometry.scale(t, d))
+      match face(ps, ks, h, p) { TrFace(side0, n0) -> {
+        let inside = geometry.dot(d, side0) >. 0.0
+        let side = if inside { geometry.neg(side0) } else { side0 }
+        let n1 = if geometry.dot(n0, side0) <. 0.0 { geometry.neg(n0) } else { n0 }
+        let n = if inside { geometry.neg(n1) } else { n1 }
+        // A step off the side, so as not to hit it again.
+        let off = 0.0000001 *. (1.0 +. t +. largest(Vec3(math.fabs(match p { Vec3(x, _, _) -> x }), math.fabs(match p { Vec3(_, y, _) -> y }), math.fabs(match p { Vec3(_, _, z) -> z }))))
+        let above = geometry.add(p, geometry.scale(off, side))
+        let cosine = math.fmin(1.0, math.fabs(geometry.dot(d, n)))
+        let s1 = mixed(int.wrapping_add(s, k * 977 + 13))
+        // Of the light that comes at a slant, glass and polish throw more back.
+        let e = 1.0 -. cosine
+        let edge = 0.04 +. 0.96 *. e *. e *. e *. e *. e
+        let thrown = geometry.reflect(d, n)
+        // The way on; what part of it is kept; whether it was turned like in a mirror.
+        if k >= 16 { got } else {
+          let alive = if k < 3 { 1.0 } else { math.fmin(0.95, largest(rest)) }
+          if chance(s1, 9) >=. alive { got } else {
+            let rest1 = geometry.scale(1.0 /. alive, rest)
+            if kind == 3.0 {
+              let rough = array.get(ms, look + 4)
+              let w = if rough >. 0.0 { around_it(geometry.normalize(thrown), chance(s1, 0), chance(s1, 1), math.fmin(1.0, rough)) } else { thrown }
+              // One that would go into it is thrown back out.
+              let out = if geometry.dot(w, side) <. 0.0 { geometry.reflect(w, side) } else { w }
+              follow(ns, ls, ps, ks, ms, lamps, above, out, sky, s, k + 1, turn, rough <. 0.02, times(rest1, c), got)
+            } else {
+              if kind == 4.0 {
+                let ratio = if inside { 1.5 } else { 1.0 /. 1.5 }
+                let sine = ratio *. ratio *. (1.0 -. cosine *. cosine)
+                // Out of glass at a slant it stays in.
+                let cos2 = float.sqrt(math.fmax(0.0, 1.0 -. sine))
+                let slant = if inside { 1.0 -. cos2 } else { e }
+                let back = if sine >=. 1.0 { 1.0 } else { 0.04 +. 0.96 *. slant *. slant *. slant *. slant *. slant }
+                if chance(s1, 2) <. back { follow(ns, ls, ps, ks, ms, lamps, above, thrown, sky, s, k + 1, turn, True, rest1, got) } else {
+                  let on = geometry.normalize(geometry.add(geometry.scale(ratio, d), geometry.scale(ratio *. cosine -. cos2, n)))
+                  follow(ns, ls, ps, ks, ms, lamps, geometry.add(p, geometry.scale(0.0 -. off, side)), on, sky, s, k + 1, turn, True, if inside { rest1 } else { times(rest1, c) }, got)
+                }
+              } else {
+                if kind == 1.0 && chance(s1, 3) <. edge && geometry.dot(thrown, side) >. 0.0 { follow(ns, ls, ps, ks, ms, lamps, above, thrown, sky, s, k + 1, turn, True, rest1, got) } else {
+                  let rest2 = times(rest1, c)
+                  let here = geometry.add(got, times(rest2, from_lamps(ns, ls, ps, ks, ms, lamps, 0, above, n, s1, Vec3(0.0, 0.0, 0.0))))
+                  // The first turn of each way through this point is spread evenly.
+                  let a = if k == 0 { part_only(chance(turn / 1000000 * 7919, 4) +. float.of_int(turn % 1000000) *. 0.7548776662466927) } else { chance(s1, 4) }
+                  let b = if k == 0 { part_only(chance(turn / 1000000 * 7919, 5) +. float.of_int(turn % 1000000) *. 0.5698402909980532) } else { chance(s1, 5) }
+                  let w = around_it(n, a, b, 1.0)
+                  if geometry.dot(w, side) <=. 0.0 { here } else { follow(ns, ls, ps, ks, ms, lamps, above, w, sky, s, k + 1, turn, False, rest2, here) }
+                }
+              }
+            }
+          }
+        }
+      } }
+    }
+  } }
+}
+
+// ---- The picture ----
+
+// What is brighter than a screen can show nears white and does not stop at it.
+fn shown(x: Float) -> Float { if x <. 0.6 { x } else { let z = (x -. 0.6) /. 0.4  0.6 +. 0.4 *. z /. (1.0 +. z) } }
+fn eight_bits(x: Float) -> Int { if x >=. 1.0 { 255 } else { if x >. 0.0 { float.truncate(float.sqrt(x) *. 255.0 +. 0.5) } else { 0 } } }
+fn at_most(v: Vec3, m: Float) -> Vec3 { match v { Vec3(x, y, z) -> Vec3(math.fmin(x, m), math.fmin(y, m), math.fmin(z, m)) } }
+// All the ways through one point. One that is very bright is dimmed: it would leave a
+// white speck where a thousand more would leave none.
+fn point(borrow ns: Array(Float), borrow ls: Array(Int), borrow ps: Array(Float), borrow ks: Array(Int), borrow ms: Array(Float), borrow lamps: Array(Float), i: Int, j: Int, n: Int, w: Int, h: Int,
+         eye: Vec3, right: Vec3, up: Vec3, ahead: Vec3, open: Float, far: Float, sky: Vec3, sum: Vec3) -> Vec3 {
+  if j == n { sum } else {
+    let s = mixed(int.wrapping_add(i * 4294967296, j))
+    let x = float.of_int(i % w) +. chance(s, 6)
+    let y = float.of_int(i / w) +. chance(s, 7)
+    let u = (x /. float.of_int(w) -. 0.5) *. 2.0
+    let v = (0.5 -. y /. float.of_int(h)) *. 2.0
+    let to = geometry.add(ahead, geometry.add(geometry.scale(u, right), geometry.scale(v, up)))
+    let r = open *. float.sqrt(chance(s, 10))
+    let a = 6.283185307179586 *. chance(s, 11)
+    let off = if open >. 0.0 { geometry.add(geometry.scale(r *. math.cos(a), geometry.normalize(right)), geometry.scale(r *. math.sin(a), geometry.normalize(up))) } else { Vec3(0.0, 0.0, 0.0) }
+    let d = geometry.normalize(geometry.sub(geometry.scale(far, to), off))
+    let got = follow(ns, ls, ps, ks, ms, lamps, geometry.add(eye, off), d, sky, s, 0, i % 1000000 * 1000000 + j, True, Vec3(1.0, 1.0, 1.0), Vec3(0.0, 0.0, 0.0))
+    point(ns, ls, ps, ks, ms, lamps, i, j + 1, n, w, h, eye, right, up, ahead, open, far, sky, geometry.add(sum, at_most(got, 8.0)))
+  }
+}
+
+fn seen(v: Vec3, n: Int) -> Int { match v { Vec3(r, g, b) -> { let k = 1.0 /. float.of_int(n)  eight_bits(shown(r *. k)) * 65536 + eight_bits(shown(g *. k)) * 256 + eight_bits(shown(b *. k)) } } }
+
+pub fn picture(s: Scene, c: Camera, f: Film) -> Image { taken(s, c, f, False) }
+// The same on the graphics card, where there is one that can (`gpu.build`).
+pub fn on_card(s: Scene, c: Camera, f: Film) -> Image { taken(s, c, f, True) }
+fn taken(s: Scene, c: Camera, f: Film, card: Bool) -> Image {
+  let here = geometry.identity()
+  match gathered(s, here, TrParts(array.new(), array.new(), array.new())) { TrParts(ps0, ks0, ms) -> {
+    let bs = boxes_of(ps0, ks0, 0, array.new())
+    let n = array.length(bs)
+    let none = TrTree(array.new(), array.new(), numbered(n))
+    match if n == 0 { none } else { tree(bs, 0, n, none) } { TrTree(ns, links, xs) -> {
+      let ls = all_ways(links, 0, zeros(array.length(links) * 6))
+      // The parts in the boxes' order.
+      let ps = array.build(n * 18, fn(i: Int) { array.get(ps0, array.get(xs, i / 18) * 18 + i % 18) })
+      let ks = array.build(n, fn(i: Int) { array.get(ks0, array.get(xs, i)) })
+      let lamps = scene.lights(s, here, array.new())
+      match c { Camera(eye, target, high, angle, _, _) -> match f { Film(w, h, times_each, open, far) -> {
+        let ahead = geometry.normalize(geometry.sub(target, eye))
+        let half = math.tan(angle /. 2.0)
+        let side = geometry.normalize(geometry.cross(ahead, high))
+        let up = geometry.scale(half, geometry.cross(side, ahead))
+        let right = geometry.scale(half *. float.of_int(w) /. float.of_int(h), side)
+        let sky = match scene.sky_of(s, Rgb(0.0, 0.0, 0.0)) { Rgb(r, g, b) -> Vec3(r *. r, g *. g, b *. b) }
+        let px = if card {
+          gpu.build(w * h, fn(i: Int) { seen(point(ns, ls, ps, ks, ms, lamps, i, 0, times_each, w, h, eye, right, up, ahead, open, far, sky, Vec3(0.0, 0.0, 0.0)), times_each) })
+        } else {
+          array.build(w * h, fn(i: Int) { seen(point(ns, ls, ps, ks, ms, lamps, i, 0, times_each, w, h, eye, right, up, ahead, open, far, sky, Vec3(0.0, 0.0, 0.0)), times_each) })
+        }
+        Image(w, h, px, array.build(w * h, fn(i: Int) { 1.0 }))
+      } } }
+    } }
+  } }
+}

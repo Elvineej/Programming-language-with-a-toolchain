@@ -1,0 +1,36 @@
+// Arrays that are shared (spec 2026-12-24-elya-frozen): held twice, in a value, in
+// closures, in a list, in a kernel, across a handler that resumes twice.
+type List(a) { Nil, Cons(a, List(a)) }
+type Poly { Poly(Frozen(Float), String) }
+type Pair(a) { Pair(Frozen(a), Frozen(a)) }
+effect multi Pick { fn pick() -> Bool }
+
+fn poly(xs: Array(Float), n: String) -> Poly { Poly(array.freeze(xs), n) }
+fn at(p: Poly, x: Float) -> Float { match p { Poly(cs, _) -> horner(cs, frozen.length(cs) - 1, x, 0.0) } }
+fn horner(cs: Frozen(Float), i: Int, x: Float, t: Float) -> Float { if i < 0 { t } else { horner(cs, i - 1, x, t *. x +. frozen.get(cs, i)) } }
+fn slope(p: Poly) -> Poly {
+  match p { Poly(cs, n) -> poly(array.build(frozen.length(cs) - 1, fn(i: Int) { float.of_int(i + 1) *. frozen.get(cs, i + 1) }), n <> "'") }
+}
+fn both(p: Poly, q: Poly) -> fn(Float) -> Float { fn(x: Float) { at(p, x) +. at(q, x) } }
+fn thaw(xs: Frozen(a)) -> Array(a) { array.build(frozen.length(xs), fn(i: Int) { frozen.get(xs, i) }) }
+fn names(xs: List(Poly)) -> String { match xs { Nil -> ""  Cons(Poly(cs, n), r) -> n <> int.to_string(frozen.length(cs)) <> " " <> names(r) } }
+fn total(xs: Frozen(Int), i: Int, t: Int) -> Int { if i == frozen.length(xs) { t } else { total(xs, i + 1, t + frozen.get(xs, i)) } }
+fn chosen(p: Pair(String)) / {Pick} -> String { match p { Pair(a, b) -> frozen.get(if pick() { a } else { b }, if pick() { 0 } else { 1 }) } }
+fn every(f: fn() / {Pick} -> String) -> String { handle f() with multi { Pick.pick() -> { let a = resume(True)  let b = resume(False)  a <> " " <> b }  return(x) -> x } }
+
+pub fn main() / {IO} -> Unit {
+  let p = poly(array.push(array.push(array.push(array.new(), 1.0), -2.0), 0.5), "p")
+  let q = slope(p)
+  io.println(float.to_string(at(p, 3.0)) <> " " <> float.to_string(at(q, 3.0)) <> " " <> float.to_string(both(p, q)(3.0)))
+  io.println(names(Cons(p, Cons(q, Cons(slope(q), Cons(p, Nil))))))
+  match p { Poly(cs, _) -> {
+    let mine = array.set(thaw(cs), 0, 100.0)
+    io.println(float.to_string(array.get(mine, 0)) <> " " <> float.to_string(frozen.get(cs, 0)))
+  } }
+  let table = array.freeze(array.build(1000, fn(i: Int) { i * i % 97 }))
+  let sums = array.build(2000, fn(i: Int) { frozen.get(table, i % 1000) + frozen.get(table, 999 - i % 1000) })
+  io.println(int.to_string(total(table, 0, 0)) <> " " <> int.to_string(total(array.freeze(sums), 0, 0)))
+  let words = Pair(array.freeze(array.push(array.push(array.new(), "red"), "green")), array.freeze(array.push(array.push(array.new(), "one"), "two")))
+  io.println(every(fn() { chosen(words) }))
+  io.println(int.to_string(frozen.get(table, 1000)))
+}

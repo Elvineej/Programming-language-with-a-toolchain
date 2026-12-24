@@ -65,7 +65,11 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   2026-12-24-elya-scene): `elya/scene` (a tree of things and lights; per-point light and one sun's shadows in a
   kernel), `elya/motion`. **`elya/ode`** and **`elya/symbolic`**
   (specs 2026-12-24-elya-ode, -symbolic). **`elya/physics`** (spec 2026-12-24-elya-physics,
-  guide `physics.md`, example 15). Next in phase 7: ray tracing, tensors, probabilities.
+  guide `physics.md`, example 15). **`elya/trace`** (spec
+  2026-12-24-elya-trace, example 16): photos of scenes by following light. **`Frozen(a)`** (spec 2026-12-24-elya-frozen): an array that is shared; an
+  array from Core on (`sized.erase`). With it **`elya/random`, `elya/tensor`, `elya/learn`** (spec -tensor),
+  **`elya/chance`** (-chance), **`elya/quantum`** (-quantum), **`elya/json`, `elya/runs`** (-runs). Next in phase 7:
+  the network, work on many machines, notebooks, Python, scenes from words.
 - **Values passed through are not made** (`selfhost/flat.elya`, spec 2026-12-24-elya-flat-values): functions on
   vectors and such are written out where called.
 - **`elya/fail`** (spec 2026-12-24-elya-fail): `fail.stop`, `fail.unless`, for libraries too: say what was

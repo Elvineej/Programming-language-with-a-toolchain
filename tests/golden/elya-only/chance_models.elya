@@ -1,0 +1,29 @@
+// Models with chance in them (spec 2026-12-24-elya-chance) beside the exact answers:
+// every outcome, weighed runs, and a walk, also where how many draws there are is drawn.
+import elya/chance / {Chance}
+import elya/random
+fn say(n: String, x: Float, want: Float) / {IO} -> Unit { io.println(n <> " " <> float.to_string(x) <> " want " <> float.to_string(want)) }
+type Two { Two(Float, Float) }
+fn seen(d: Dist, xs: Frozen(Float), i: Int) / {Chance} -> Unit { if i == frozen.length(xs) { Unit } else { chance.saw(d, frozen.get(xs, i))  seen(d, xs, i + 1) } }
+pub fn main() {
+  // Two dice, and their sum is above 8: a six among them?
+  let dice = chance.every(fn() { let a = chance.below(6) + 1  let b = chance.below(6) + 1  chance.sure(a + b > 8)  a == 6 || b == 6 })
+  say("dice", chance.chance_of(dice, fn(b: Bool) { b }), 0.7)
+  // A coin that gave 7 of 10: Beta(8, 4) after.
+  let coin = fn() { let p = chance.beta(1.0, 1.0)  chance.saw(Flip(p), 1.0) chance.saw(Flip(p), 1.0) chance.saw(Flip(p), 1.0) chance.saw(Flip(p), 1.0) chance.saw(Flip(p), 1.0) chance.saw(Flip(p), 1.0) chance.saw(Flip(p), 1.0) chance.saw(Flip(p), 0.0) chance.saw(Flip(p), 0.0) chance.saw(Flip(p), 0.0)  p }
+  let me = fn(p: Float) { p }
+  let g = chance.guess(coin, random.seed(1), 8000)
+  let w = chance.believe(coin, random.seed(2), 4000, 5)
+  say("coin guess", chance.mean(g, me), 8.0 /. 12.0) say("coin believe", chance.mean(w, me), 8.0 /. 12.0)
+  say("off", chance.off(w, me), 0.13074409009212268) say("q05", chance.below_which(w, me, 0.05), 0.4356258) say("worth", chance.worth(g), 0.0)
+  // A normal mean with known noise; and an unknown spread with it.
+  let xs = array.freeze(array.build(12, fn(i: Int) { 5.0 +. random.normal(random.seed(9), i) *. 2.0 }))
+  let m = chance.believe(fn() { let a = chance.normal(0.0, 10.0)  seen(Normal(a, 2.0), xs, 0)  a }, random.seed(3), 4000, 5)
+  say("mean", chance.mean(m, me), 4.892722171) say("its off", chance.off(m, me), 0.576390418)
+  // How many draws there are depends on a draw.
+  let r = chance.believe(fn() { let n = chance.below(4)  let t = sum_of(n, 0.0)  chance.saw(Normal(t, 0.5), 2.0)  float.of_int(n) }, random.seed(4), 12000, 6)
+  say("n is 0", chance.chance_of(r, fn(x: Float) { x == 0.0 }), 0.000385) say("n is 1", chance.chance_of(r, fn(x: Float) { x == 1.0 }), 0.344078) say("n is 2", chance.chance_of(r, fn(x: Float) { x == 2.0 }), 0.382594) say("n is 3", chance.chance_of(r, fn(x: Float) { x == 3.0 }), 0.272944)
+  let q = chance.believe(fn() { let k = chance.gamma(2.0, 1.0)  chance.saw(Poisson(k), 4.0)  chance.saw(Poisson(k), 6.0)  k }, random.seed(5), 4000, 5)
+  say("gamma", chance.mean(q, me), 4.0) say("off", chance.off(q, me), 1.1547005)
+}
+fn sum_of(n: Int, t: Float) / {Chance} -> Float { if n == 0 { t } else { sum_of(n - 1, t +. chance.normal(1.0, 1.0)) } }

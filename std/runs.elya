@@ -1,0 +1,147 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/runs: what was tried and how it went, kept in a file and shown as a page
+// (spec 2026-12-24-elya-runs). The work itself performs `Runs`: `note("loss", step, x)`.
+// It does not know where that goes, so the same work can be kept, printed or tested.
+
+import elya/json
+
+effect Runs { fn note(name: String, step: Int, x: Float) -> Unit }
+
+// What a run was made with, by name.
+pub fn none() -> Fields { FieldsEnd }
+pub fn with_text(name: String, s: String, fs: Fields) -> Fields { Field(name, JsonText(s), fs) }
+pub fn with_number(name: String, x: Float, fs: Fields) -> Fields { Field(name, JsonNumber(x), fs) }
+
+type RnNotes { RnEnd, RnNote(String, Int, Float, RnNotes) }
+type RnDone(a) { RnDone(a, RnNotes) }
+// The notes and the result, nothing kept.
+type Noted(a) { Noted(a, Json) }
+pub fn noted(body: fn() / {Runs | e} -> a) / {| e} -> Noted(a) {
+  let go = handle { body() } with {
+    Runs.note(n, s, x) -> fn(ns: RnNotes) { resume(Unit)(RnNote(n, s, x, ns)) }
+    return(x) -> fn(ns: RnNotes) { RnDone(x, ns) }
+  }
+  match go(RnEnd) { RnDone(x, ns) -> Noted(x, JsonObject(by_name(forward(ns, RnEnd), FieldsEnd))) }
+}
+fn forward(a: RnNotes, b: RnNotes) -> RnNotes { match a { RnEnd -> b  RnNote(n, s, x, r) -> forward(r, RnNote(n, s, x, b)) } }
+fn by_name(ns: RnNotes, got: Fields) -> Fields {
+  match ns { RnEnd -> got  RnNote(n, _, _, _) -> by_name(others(ns, n, RnEnd), at_end(got, n, JsonList(points(ns, n)))) }
+}
+fn at_end(fs: Fields, n: String, j: Json) -> Fields { match fs { FieldsEnd -> Field(n, j, FieldsEnd)  Field(m, v, r) -> Field(m, v, at_end(r, n, j)) } }
+fn others(ns: RnNotes, n: String, out: RnNotes) -> RnNotes { match ns { RnEnd -> forward(out, RnEnd)  RnNote(m, s, x, r) -> others(r, n, if m == n { out } else { RnNote(m, s, x, out) }) } }
+fn points(ns: RnNotes, n: String) -> Jsons { points_back(ns, n, JsonsEnd) }
+fn points_back(ns: RnNotes, n: String, out: Jsons) -> Jsons {
+  match ns { RnEnd -> reversed(out, JsonsEnd)  RnNote(m, s, x, r) -> points_back(r, n, if m == n { JsonAnd(JsonList(JsonAnd(JsonNumber(float.of_int(s)), JsonAnd(JsonNumber(x), JsonsEnd))), out) } else { out }) }
+}
+fn reversed(a: Jsons, b: Jsons) -> Jsons { match a { JsonsEnd -> b  JsonAnd(x, r) -> reversed(r, JsonAnd(x, b)) } }
+
+// Does the work and adds a line for it to the file: the name, when, how long it took, what
+// with, and every note.
+pub fn keep(path: String, name: String, settings: Fields, body: fn() / {Runs, IO | e} -> a) / {IO | e} -> a {
+  let from = time.now_ms()
+  match noted(body) { Noted(x, notes) -> {
+    let line = JsonObject(Field("name", JsonText(name), Field("at", JsonNumber(float.of_int(from)), Field("took", JsonNumber(float.of_int(time.now_ms() - from)), Field("with", JsonObject(settings), Field("notes", notes, FieldsEnd))))))
+    let was = if io.file_exists(path) { io.read_file(path) } else { "" }
+    io.write_file(path, was <> json.to_string(line) <> "\n")
+    x
+  } }
+}
+// Prints each note as it comes.
+pub fn printed(body: fn() / {Runs, IO | e} -> a) / {IO | e} -> a {
+  handle { body() } with { Runs.note(n, s, x) -> { io.println(int.to_string(s) <> " " <> n <> " " <> float.to_string(x))  resume(Unit) }  return(x) -> x }
+}
+
+// ---- Looking back ----
+
+// Every run of a file, the first first.
+pub fn all(path: String) / {IO} -> Jsons { let s = io.read_file(path)  lines(s, 0, 0, JsonsEnd) }
+fn lines(s: String, i: Int, from: Int, got: Jsons) -> Jsons {
+  if i == string.length(s) { reversed(if i > from { JsonAnd(json.parse(string.slice(s, from, i)), got) } else { got }, JsonsEnd) } else {
+    if string.byte_at(s, i) != 10 { lines(s, i + 1, from, got) } else { lines(s, i + 1, i + 1, if i > from { JsonAnd(json.parse(string.slice(s, from, i)), got) } else { got }) }
+  }
+}
+// What a run came to: the last of a name's notes.
+pub fn last(run: Json, name: String) -> Float { let ps = json.at(json.at(run, "notes"), name)  json.number(json.item(json.item(ps, json.count(ps) - 1), 1), 0.0 /. 0.0) }
+pub fn least(run: Json, name: String) -> Float { match json.at(json.at(run, "notes"), name) { JsonList(ps) -> least_of(ps, 0.0 /. 0.0)  _ -> 0.0 /. 0.0 } }
+fn least_of(ps: Jsons, m: Float) -> Float { match ps { JsonsEnd -> m  JsonAnd(p, r) -> { let x = json.number(json.item(p, 1), 0.0 /. 0.0)  least_of(r, if x <. m || m != m { x } else { m }) } } }
+
+// ---- As a page ----
+
+type RnNames { RnNamesEnd, RnName(String, RnNames) }
+fn has(ns: RnNames, n: String) -> Bool { match ns { RnNamesEnd -> False  RnName(m, r) -> m == n || has(r, n) } }
+fn names_in(j: Json, got: RnNames) -> RnNames { match j { JsonObject(fs) -> names_of(fs, got)  _ -> got } }
+fn names_of(fs: Fields, got: RnNames) -> RnNames { match fs { FieldsEnd -> got  Field(n, _, r) -> names_of(r, if has(got, n) { got } else { with_last(got, n) }) } }
+fn with_last(ns: RnNames, n: String) -> RnNames { match ns { RnNamesEnd -> RnName(n, RnNamesEnd)  RnName(m, r) -> RnName(m, with_last(r, n)) } }
+fn names_all(rs: Jsons, key: String, got: RnNames) -> RnNames { match rs { JsonsEnd -> got  JsonAnd(x, r) -> names_all(r, key, names_in(json.at(x, key), got)) } }
+
+// Text for a page: nothing in it is read as a tag.
+fn safe(s: String) -> String { buffer.finish(safe_from(s, 0, 0, buffer.new())) }
+fn safe_from(s: String, i: Int, from: Int, b: Buffer) -> Buffer {
+  if i == string.length(s) { buffer.push(b, string.slice(s, from, i)) } else {
+    let c = string.byte_at(s, i)
+    let e = if c == 60 { "&lt;" } else { if c == 38 { "&amp;" } else { if c == 34 { "&quot;" } else { "" } } }
+    if e == "" { safe_from(s, i + 1, from, b) } else { safe_from(s, i + 1, i + 1, buffer.push(buffer.push(b, string.slice(s, from, i)), e)) }
+  }
+}
+// Four digits that say something.
+fn short(x: Float) -> String {
+  if x -. x != 0.0 { "–" } else {
+    let a = if x <. 0.0 { 0.0 -. x } else { x }
+    if a == 0.0 { "0" } else { if a >=. 1000000.0 || a <. 0.0001 { power(x, 0) } else { trimmed(x, if a >=. 1000.0 { 1.0 } else { if a >=. 100.0 { 10.0 } else { if a >=. 10.0 { 100.0 } else { if a >=. 1.0 { 1000.0 } else { 100000.0 } } } }) } }
+  }
+}
+fn trimmed(x: Float, k: Float) -> String { let s = float.to_string(float.of_int(float.round(x *. k)) /. k)  let n = string.length(s)  if n > 2 && string.slice(s, n - 2, n) == ".0" { string.slice(s, 0, n - 2) } else { s } }
+fn power(x: Float, e: Int) -> String { let a = if x <. 0.0 { 0.0 -. x } else { x }  if a >=. 10.0 { power(x /. 10.0, e + 1) } else { if a <. 1.0 { power(x *. 10.0, e - 1) } else { trimmed(x, 100.0) <> "e" <> int.to_string(e) } } }
+fn shown(j: Json) -> String { match j { JsonNumber(x) -> short(x)  JsonText(s) -> safe(s)  JsonNull -> ""  _ -> safe(json.to_string(j)) } }
+
+fn colour(i: Int) -> String { match i % 8 { 0 -> "#2a78d6"  1 -> "#e8663d"  2 -> "#1f9d74"  3 -> "#a352c9"  4 -> "#d9a514"  5 -> "#d0447c"  6 -> "#4aa8b8"  _ -> "#7a7f87" } }
+type RnSpan { RnSpan(Float, Float, Float, Float) }
+fn seen(ps: Jsons, s: RnSpan) -> RnSpan {
+  match ps { JsonsEnd -> s  JsonAnd(p, r) -> match json.item(p, 1) { JsonNumber(y) -> { let x = json.number(json.item(p, 0), 0.0)  match s { RnSpan(a, b, c, d) -> seen(r, RnSpan(low(a, x), high(b, x), low(c, y), high(d, y))) } }  _ -> seen(r, s) } }
+}
+fn low(a: Float, b: Float) -> Float { if b <. a { b } else { a } }
+fn high(a: Float, b: Float) -> Float { if b >. a { b } else { a } }
+fn curve_of(run: Json, name: String) -> Jsons { match json.at(json.at(run, "notes"), name) { JsonList(ps) -> ps  _ -> JsonsEnd } }
+fn span_all(rs: Jsons, name: String, s: RnSpan) -> RnSpan { match rs { JsonsEnd -> s  JsonAnd(x, r) -> span_all(r, name, seen(curve_of(x, name), s)) } }
+fn one_place(x: Float) -> String { float.to_string(float.of_int(float.round(x *. 10.0)) /. 10.0) }
+fn path_of(ps: Jsons, s: RnSpan, first: Bool, b: Buffer) -> Buffer {
+  match ps { JsonsEnd -> b  JsonAnd(p, r) -> match json.item(p, 1) { JsonNumber(y) -> match s { RnSpan(x0, x1, y0, y1) -> {
+    let px = 48.0 +. (json.number(json.item(p, 0), 0.0) -. x0) /. (if x1 >. x0 { x1 -. x0 } else { 1.0 }) *. 560.0
+    let py = 210.0 -. (y -. y0) /. (if y1 >. y0 { y1 -. y0 } else { 1.0 }) *. 190.0
+    path_of(r, s, False, buffer.push(b, (if first { "M" } else { "L" }) <> one_place(px) <> " " <> one_place(py)))
+  } }  _ -> path_of(r, s, True, b) } }
+}
+fn curves(rs: Jsons, name: String, s: RnSpan, i: Int, b: Buffer) -> Buffer {
+  match rs { JsonsEnd -> b  JsonAnd(x, r) -> curves(r, name, s, i + 1, buffer.push(path_of(curve_of(x, name), s, True, buffer.push(b, "<path fill=\"none\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke=\"" <> colour(i) <> "\" d=\"")), "\"><title>" <> safe(json.text(json.at(x, "name"), "")) <> "</title></path>\n")) }
+}
+fn chart(rs: Jsons, name: String, b: Buffer) -> Buffer {
+  let far = 1.0 /. 0.0
+  match span_all(rs, name, RnSpan(far, 0.0 -. far, far, 0.0 -. far)) { RnSpan(x0, x1, y0, y1) -> {
+    let label = fn(x: String, y: String, how: String, t: String) { "<text x=\"" <> x <> "\" y=\"" <> y <> "\" text-anchor=\"" <> how <> "\">" <> t <> "</text>" }
+    let b = buffer.push(b, "<h2>" <> safe(name) <> "</h2>\n<svg viewBox=\"0 0 620 236\" role=\"img\" aria-label=\"" <> safe(name) <> "\"><path class=\"axis\" d=\"M48 20V210H608M48 115H608M48 20H608\"/>")
+    let b = buffer.push(b, label("42", "24", "end", short(y1)) <> label("42", "119", "end", short((y0 +. y1) /. 2.0)) <> label("42", "214", "end", short(y0)) <> label("48", "230", "start", short(x0)) <> label("608", "230", "end", short(x1)))
+    buffer.push(curves(rs, name, RnSpan(x0, x1, y0, y1), 0, b), "</svg>\n")
+  } }
+}
+fn charts(rs: Jsons, ns: RnNames, b: Buffer) -> Buffer { match ns { RnNamesEnd -> b  RnName(n, r) -> charts(rs, r, chart(rs, n, b)) } }
+fn heads(ns: RnNames, more: String, b: Buffer) -> Buffer { match ns { RnNamesEnd -> b  RnName(n, r) -> heads(r, more, buffer.push(b, "<th>" <> more <> safe(n) <> "</th>")) } }
+fn withs(run: Json, ns: RnNames, b: Buffer) -> Buffer { match ns { RnNamesEnd -> b  RnName(n, r) -> withs(run, r, buffer.push(b, "<td>" <> shown(json.at(json.at(run, "with"), n)) <> "</td>")) } }
+fn lasts(run: Json, ns: RnNames, b: Buffer) -> Buffer { match ns { RnNamesEnd -> b  RnName(n, r) -> lasts(run, r, buffer.push(b, "<td class=\"n\">" <> short(last(run, n)) <> "</td>")) } }
+fn table_rows(rs: Jsons, ws: RnNames, ns: RnNames, i: Int, b: Buffer) -> Buffer {
+  match rs { JsonsEnd -> b  JsonAnd(x, r) -> {
+    let b = buffer.push(b, "<tr><td><i style=\"background:" <> colour(i) <> "\"></i>" <> safe(json.text(json.at(x, "name"), "")) <> "</td>")
+    let b = lasts(x, ns, withs(x, ws, b))
+    table_rows(r, ws, ns, i + 1, buffer.push(b, "<td class=\"n\">" <> short(json.number(json.at(x, "took"), 0.0) /. 1000.0) <> " s</td></tr>\n"))
+  } }
+}
+// All the runs as one page: a table, and a chart for each name.
+pub fn page(title: String, rs: Jsons) -> String {
+  let ws = names_all(rs, "with", RnNamesEnd)
+  let ns = names_all(rs, "notes", RnNamesEnd)
+  let b = buffer.push(buffer.new(), "<!doctype html>\n<html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>" <> safe(title) <> "</title>\n<style>:root{color-scheme:light dark;--line:light-dark(#d9dde3,#343a43)}body{font:16px/1.5 system-ui,sans-serif;max-width:900px;margin:32px auto;padding:0 16px;background:light-dark(#fff,#15181d);color:light-dark(#1b1f24,#e7e9ec)}h1{font-size:28px;margin:0 0 16px}h2{font-size:17px;margin:32px 0 4px}div{overflow-x:auto}table{border-collapse:collapse;min-width:100%}th,td{text-align:left;padding:6px 14px 6px 0;border-bottom:1px solid var(--line);white-space:nowrap}th{font-weight:600}.n{font-variant-numeric:tabular-nums}i{display:inline-block;width:10px;height:10px;border-radius:5px;margin-right:8px}svg{width:100%;height:auto;font-size:11px;fill:currentColor}.axis{fill:none;stroke:var(--line)}</style>\n<h1>" <> safe(title) <> "</h1>\n<div><table><tr><th>run</th>")
+  let b = buffer.push(heads(ns, "last ", heads(ws, "", b)), "<th>took</th></tr>\n")
+  buffer.finish(charts(rs, ns, buffer.push(table_rows(rs, ws, ns, 0, b), "</table></div>\n")))
+}
+// Writes the page for a file of runs.
+pub fn report(path: String, html: String) / {IO} -> Unit { io.write_file(html, page(path, all(path))) }

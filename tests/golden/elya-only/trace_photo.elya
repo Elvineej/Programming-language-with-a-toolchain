@@ -1,0 +1,38 @@
+// A photo by following light (spec 2026-12-24-elya-trace): what is on the card and
+// on the cores alike; white things in even white light, which must not be seen.
+import elya/draw / {Draw}
+import elya/geometry
+import elya/mesh / {Draw}
+import elya/scene
+import elya/trace
+
+fn white(k: Int) -> Look { let w = Rgb(1.0, 1.0, 1.0)  match k { 0 -> scene.matte(w)  1 -> scene.shiny(w)  2 -> scene.metal(w, 0.0)  _ -> scene.metal(w, 0.4) } }
+type Seen { Seen(Int, Int, Int) }
+// The least and the most, and all of it as one number.
+fn over(borrow px: Array(Int), i: Int, s: Seen) -> Seen {
+  if i == array.length(px) { s } else { match s { Seen(a, b, h) -> { let v = array.get(px, i)  over(px, i + 1, Seen(if v < a { v } else { a }, if v > b { v } else { b }, int.wrapping_add(int.wrapping_mul(h, 1000003), v))) } } }
+}
+fn say(what: String, i: Image) / {IO} -> Unit { match i { Image(_, _, px, _) -> match over(px, 0, Seen(16777216, 0, 0)) { Seen(a, b, h) -> io.println(what <> " " <> int.to_string(a) <> " " <> int.to_string(b) <> " " <> int.to_string(h)) } } }
+fn furnace(k: Int) / {IO} -> Unit {
+  if k == 4 { Unit } else {
+    let two = scene.both(scene.at(-0.6, 0.0, 0.0, scene.sized(0.5, 0.8, 0.6, scene.ball(white(k)))), scene.at(0.6, 0.0, 0.0, scene.turned(Vec3(1.0, 1.0, 0.0), 0.6, scene.box(white(k)))))
+    say("white room", trace.picture(scene.both(scene.sky(Rgb(0.7, 0.7, 0.7)), two), mesh.camera(Vec3(0.0, 0.3, 2.6), Vec3(0.0, 0.0, 0.0)), trace.samples(16, trace.film(24, 16))))
+    furnace(k + 1)
+  }
+}
+fn things() -> Scene {
+  let light = scene.both(scene.sky(Rgb(0.4, 0.5, 0.7)), scene.both(scene.sun(Vec3(-1.0, 1.5, 0.9), Rgb(0.8, 0.7, 0.6)), scene.at(1.5, 1.8, 1.0, scene.both(scene.lamp(Rgb(1.0, 0.6, 0.3), 1.5), scene.sized(0.1, 0.1, 0.1, scene.ball(scene.glowing(Rgb(1.5, 1.0, 0.6))))))))
+  let ground = scene.sized(12.0, 1.0, 12.0, scene.floor(scene.shiny(Rgb(0.6, 0.6, 0.5))))
+  let glass = scene.at(-0.8, 0.7, 0.8, scene.sized(0.7, 0.7, 0.7, scene.ball(scene.glass(Rgb(1.0, 0.9, 0.8)))))
+  let ring = scene.at(0.9, 0.4, 0.4, scene.turned(Vec3(1.0, 0.0, 0.0), 0.4, scene.sized(0.6, 0.6, 0.6, scene.ring(0.35, scene.matte(Rgb(0.8, 0.3, 0.3))))))
+  let can = scene.at(0.0, 0.8, -1.2, scene.sized(0.5, 0.8, 0.5, scene.cylinder(scene.metal(Rgb(0.9, 0.8, 0.6), 0.1))))
+  scene.both(scene.both(light, ground), scene.both(glass, scene.both(ring, can)))
+}
+pub fn main() {
+  furnace(0)
+  let c = mesh.camera(Vec3(0.3, 1.8, 4.5), Vec3(0.0, 0.6, 0.0))
+  let f = trace.focus(0.04, 4.0, trace.samples(6, trace.film(48, 32)))
+  say("cores", trace.picture(things(), c, f))
+  say("card", trace.on_card(things(), c, f))
+  say("nothing", trace.picture(scene.sky(Rgb(0.5, 0.5, 0.5)), c, f))
+}

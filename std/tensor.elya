@@ -1,0 +1,291 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/tensor: numbers in up to four directions, and arithmetic on all of them at
+// once (spec 2026-12-24-elya-tensor). A tensor never changes, so it can be held in
+// many places; every operation gives a new one, made on every core when it is large.
+//
+// A size has four parts, the last two rows and columns: `one(n)` is 1, 1, 1, n. Two
+// tensors go together when each part of their sizes is the same or 1; what is 1 is used
+// again for every one of the other's.
+
+import elya/fail
+import elya/math
+import elya/random
+
+type Size { Size(Int, Int, Int, Int) }
+type Tensor { Tensor(Size, Frozen(Float)) }
+
+// ---- Sizes ----
+
+pub fn one(n: Int) -> Size { Size(1, 1, 1, n) }
+pub fn two(rows: Int, cols: Int) -> Size { Size(1, 1, rows, cols) }
+pub fn three(a: Int, rows: Int, cols: Int) -> Size { Size(1, a, rows, cols) }
+pub fn four(a: Int, b: Int, rows: Int, cols: Int) -> Size { Size(a, b, rows, cols) }
+pub fn count(s: Size) -> Int { match s { Size(a, b, c, d) -> a * b * c * d } }
+pub fn same_size(s: Size, t: Size) -> Bool { match s { Size(a, b, c, d) -> match t { Size(e, f, g, h) -> a == e && b == f && c == g && d == h } } }
+pub fn size_text(s: Size) -> String {
+  match s { Size(a, b, c, d) -> (if a > 1 { int.to_string(a) <> " x " } else { "" }) <> (if a > 1 || b > 1 { int.to_string(b) <> " x " } else { "" }) <> (if a > 1 || b > 1 || c > 1 { int.to_string(c) <> " x " } else { "" }) <> int.to_string(d) }
+}
+fn larger(what: String, s: Size, t: Size) -> Size {
+  match s { Size(a, b, c, d) -> match t { Size(e, f, g, h) -> {
+    if fits(a, e) && fits(b, f) && fits(c, g) && fits(d, h) { Size(math.max(a, e), math.max(b, f), math.max(c, g), math.max(d, h)) } else {
+      fail.stop("tensor." <> what <> ": " <> size_text(s) <> " and " <> size_text(t) <> " do not go together")
+    }
+  } } }
+}
+fn fits(a: Int, b: Int) -> Bool { a == b || a == 1 || b == 1 }
+
+// ---- Making them ----
+
+// From its numbers, the last part of the size counting fastest.
+pub fn of_array(s: Size, xs: Array(Float)) -> Tensor {
+  fail.unless(count(s) == array.length(xs), "tensor.of_array: " <> int.to_string(array.length(xs)) <> " numbers for " <> size_text(s))
+  Tensor(s, array.freeze(xs))
+}
+pub fn build(s: Size, f: fn(Int) -> Float) -> Tensor { Tensor(s, array.freeze(array.build(count(s), f))) }
+pub fn matrix(rows: Int, cols: Int, f: fn(Int, Int) -> Float) -> Tensor { build(two(rows, cols), fn(k: Int) { f(k / cols, k % cols) }) }
+pub fn full(s: Size, x: Float) -> Tensor { Tensor(s, array.freeze(array.build(count(s), fn(i: Int) { x }))) }
+pub fn number(x: Float) -> Tensor { full(one(1), x) }
+// Around 0, as far off as 1 on average.
+pub fn normal(s: Size, r: Seed) -> Tensor { Tensor(s, array.freeze(array.build(count(s), fn(i: Int) { random.normal(r, i) }))) }
+
+pub fn size(a: Tensor) -> Size { match a { Tensor(s, _) -> s } }
+pub fn numbers(a: Tensor) -> Frozen(Float) { match a { Tensor(_, xs) -> xs } }
+pub fn at(a: Tensor, i: Int, j: Int, k: Int, l: Int) -> Float {
+  match a { Tensor(Size(p, q, r, s), xs) -> {
+    fail.unless(i >= 0 && i < p && j >= 0 && j < q && k >= 0 && k < r && l >= 0 && l < s, "tensor.at: no such place in " <> size_text(size(a)))
+    frozen.get(xs, ((i * q + j) * r + k) * s + l)
+  } }
+}
+pub fn get(a: Tensor, row: Int, col: Int) -> Float { at(a, 0, 0, row, col) }
+// The only number of a tensor of one.
+pub fn value(a: Tensor) -> Float { match a { Tensor(s, xs) -> { fail.unless(count(s) == 1, "tensor.value: it has " <> size_text(s) <> " numbers")  frozen.get(xs, 0) } } }
+
+// ---- One number each from two ----
+
+fn put_together(op: Int, x: Float, y: Float) -> Float {
+  if op == 0 { x +. y } else { if op == 1 { x -. y } else { if op == 2 { x *. y } else { if op == 3 { x /. y } else { if op == 4 { if x <. y { x } else { y } } else { if op == 5 { if x >. y { x } else { y } } else { if x >. y { 1.0 } else { 0.0 } } } } } } }
+}
+// Where number k of the larger size is in one of size s: a part of 1 stays at 0.
+fn placed(k: Int, b: Int, c: Int, d: Int, s0: Int, s1: Int, s2: Int, s3: Int) -> Int { k / (b * c * d) * s0 + k / (c * d) % b * s1 + k / d % c * s2 + k % d * s3 }
+fn step(part: Int, rest: Int) -> Int { if part == 1 { 0 } else { rest } }
+fn from_two(what: String, op: Int, a: Tensor, b: Tensor) -> Tensor {
+  match a { Tensor(s, xs) -> match b { Tensor(t, ys) ->
+    if same_size(s, t) { Tensor(s, array.freeze(array.build(count(s), fn(k: Int) { put_together(op, frozen.get(xs, k), frozen.get(ys, k)) }))) } else {
+      let z = larger(what, s, t)
+      match z { Size(_, z1, z2, z3) -> match s { Size(a0, a1, a2, a3) -> match t { Size(b0, b1, b2, b3) -> {
+        let i0 = step(a0, a1 * a2 * a3)
+        let i1 = step(a1, a2 * a3)
+        let i2 = step(a2, a3)
+        let i3 = step(a3, 1)
+        let j0 = step(b0, b1 * b2 * b3)
+        let j1 = step(b1, b2 * b3)
+        let j2 = step(b2, b3)
+        let j3 = step(b3, 1)
+        Tensor(z, array.freeze(array.build(count(z), fn(k: Int) { put_together(op, frozen.get(xs, placed(k, z1, z2, z3, i0, i1, i2, i3)), frozen.get(ys, placed(k, z1, z2, z3, j0, j1, j2, j3))) })))
+      } } } }
+    }
+  } }
+}
+pub fn add(a: Tensor, b: Tensor) -> Tensor { from_two("add", 0, a, b) }
+pub fn sub(a: Tensor, b: Tensor) -> Tensor { from_two("sub", 1, a, b) }
+// Number by number; `dot` is the product of matrices.
+pub fn mul(a: Tensor, b: Tensor) -> Tensor { from_two("mul", 2, a, b) }
+pub fn div(a: Tensor, b: Tensor) -> Tensor { from_two("div", 3, a, b) }
+pub fn least(a: Tensor, b: Tensor) -> Tensor { from_two("least", 4, a, b) }
+pub fn most(a: Tensor, b: Tensor) -> Tensor { from_two("most", 5, a, b) }
+// 1 where a is the larger, else 0.
+pub fn above(a: Tensor, b: Tensor) -> Tensor { from_two("above", 6, a, b) }
+
+// ---- One from one ----
+
+fn changed(op: Int, x: Float) -> Float {
+  if op == 0 { if x >. 0.0 { x } else { 0.0 } } else { if op == 1 { math.exp(x) } else { if op == 2 { math.log(x) } else { if op == 3 { math.tanh(x) } else {
+  if op == 4 { if x >=. 0.0 { 1.0 /. (1.0 +. math.exp(0.0 -. x)) } else { let e = math.exp(x)  e /. (1.0 +. e) } } else { if op == 5 { float.sqrt(x) } else { if op == 6 { x *. x } else { if op == 7 { math.fabs(x) } else {
+  if op == 8 { math.sin(x) } else { math.cos(x) } } } } } } } } }
+}
+fn from_one(op: Int, a: Tensor) -> Tensor { match a { Tensor(s, xs) -> Tensor(s, array.freeze(array.build(count(s), fn(k: Int) { changed(op, frozen.get(xs, k)) }))) } }
+pub fn relu(a: Tensor) -> Tensor { from_one(0, a) }
+pub fn exp(a: Tensor) -> Tensor { from_one(1, a) }
+pub fn log(a: Tensor) -> Tensor { from_one(2, a) }
+pub fn tanh(a: Tensor) -> Tensor { from_one(3, a) }
+pub fn sigmoid(a: Tensor) -> Tensor { from_one(4, a) }
+pub fn sqrt(a: Tensor) -> Tensor { from_one(5, a) }
+pub fn square(a: Tensor) -> Tensor { from_one(6, a) }
+pub fn abs(a: Tensor) -> Tensor { from_one(7, a) }
+pub fn sin(a: Tensor) -> Tensor { from_one(8, a) }
+pub fn cos(a: Tensor) -> Tensor { from_one(9, a) }
+// Any function, on one core.
+pub fn map(f: fn(Float) -> Float, a: Tensor) -> Tensor { match a { Tensor(s, xs) -> build(s, fn(k: Int) { f(frozen.get(xs, k)) }) } }
+// x times each, and y more.
+pub fn scale(x: Float, y: Float, a: Tensor) -> Tensor { match a { Tensor(s, xs) -> Tensor(s, array.freeze(array.build(count(s), fn(k: Int) { x *. frozen.get(xs, k) +. y }))) } }
+
+// ---- The same numbers in another size ----
+
+pub fn reshape(s: Size, a: Tensor) -> Tensor {
+  match a { Tensor(t, xs) -> { fail.unless(count(s) == count(t), "tensor.reshape: " <> size_text(t) <> " is not as many as " <> size_text(s))  Tensor(s, xs) } }
+}
+// Rows for columns.
+pub fn transpose(a: Tensor) -> Tensor {
+  match a { Tensor(Size(p, q, r, c), xs) -> { let n = r * c  Tensor(Size(p, q, c, r), array.freeze(array.build(p * q * n, fn(k: Int) { frozen.get(xs, k / n * n + k % r * c + k % n / r) }))) } }
+}
+// `n` rows from row `from` on; `cols` the same of columns.
+pub fn rows(from: Int, n: Int, a: Tensor) -> Tensor {
+  match a { Tensor(Size(p, q, r, c), xs) -> {
+    fail.unless(from >= 0 && n >= 0 && from + n <= r, "tensor.rows: " <> int.to_string(from) <> " to " <> int.to_string(from + n) <> " of " <> int.to_string(r))
+    let m = n * c
+    Tensor(Size(p, q, n, c), array.freeze(array.build(p * q * m, fn(k: Int) { frozen.get(xs, k / m * (r * c) + k % m + from * c) })))
+  } }
+}
+pub fn cols(from: Int, n: Int, a: Tensor) -> Tensor { transpose(rows(from, n, transpose(a))) }
+// Row w(0), row w(1) ... of a: for a batch, or the words of a sentence.
+pub fn pick(w: Frozen(Int), a: Tensor) -> Tensor {
+  match a { Tensor(Size(p, q, r, c), xs) -> {
+    fail.unless(p * q == 1, "tensor.pick: from rows and columns only")
+    Tensor(two(frozen.length(w), c), array.freeze(array.build(frozen.length(w) * c, fn(k: Int) { frozen.get(xs, frozen.get(w, k / c) * c + k % c) })))
+  } }
+}
+// b's rows under a's.
+pub fn under(a: Tensor, b: Tensor) -> Tensor {
+  match a { Tensor(Size(p, q, r, c), xs) -> match b { Tensor(Size(p2, q2, r2, c2), ys) -> {
+    fail.unless(p * q == 1 && p2 * q2 == 1 && c == c2, "tensor.under: " <> size_text(size(a)) <> " and " <> size_text(size(b)) <> " have not the same columns")
+    let n = r * c
+    Tensor(two(r + r2, c), array.freeze(array.build(n + r2 * c, fn(k: Int) { if k < n { frozen.get(xs, k) } else { frozen.get(ys, k - n) } })))
+  } } }
+}
+
+// ---- Fewer from many ----
+
+fn sum_from(xs: Frozen(Float), i: Int, by: Int, n: Int, t: Float) -> Float { if n == 0 { t } else { sum_from(xs, i + by, by, n - 1, t +. frozen.get(xs, i)) } }
+fn most_from(xs: Frozen(Float), i: Int, by: Int, n: Int, best: Float) -> Float { if n == 0 { best } else { let x = frozen.get(xs, i)  most_from(xs, i + by, by, n - 1, if x >. best { x } else { best }) } }
+fn place_from(xs: Frozen(Float), i: Int, k: Int, n: Int, best: Int, x: Float) -> Int { if k == n { best } else { let y = frozen.get(xs, i + k)  if y >. x { place_from(xs, i, k + 1, n, k, y) } else { place_from(xs, i, k + 1, n, best, x) } } }
+// In blocks of 256, so that a million small errors do not add up.
+fn total(xs: Frozen(Float), i: Int, t: Float) -> Float { if i >= frozen.length(xs) { t } else { total(xs, i + 256, t +. sum_from(xs, i, 1, math.min(256, frozen.length(xs) - i), 0.0)) } }
+pub fn sum(a: Tensor) -> Tensor { match a { Tensor(_, xs) -> number(total(xs, 0, 0.0)) } }
+pub fn mean(a: Tensor) -> Tensor { match a { Tensor(s, xs) -> number(total(xs, 0, 0.0) /. float.of_int(count(s))) } }
+// Along one of the four parts (0 the first, 3 the columns), which is 1 then.
+fn along(part: Int, a: Tensor, highest: Bool) -> Tensor {
+  match a { Tensor(Size(p, q, r, c), xs) -> {
+    let n = if part == 0 { p } else { if part == 1 { q } else { if part == 2 { r } else { c } } }
+    let by = if part == 0 { q * r * c } else { if part == 1 { r * c } else { if part == 2 { c } else { 1 } } }
+    let s = if part == 0 { Size(1, q, r, c) } else { if part == 1 { Size(p, 1, r, c) } else { if part == 2 { Size(p, q, 1, c) } else { Size(p, q, r, 1) } } }
+    Tensor(s, array.freeze(array.build(count(s), fn(k: Int) { let i = k / by * by * n + k % by  if highest { most_from(xs, i, by, n, frozen.get(xs, i)) } else { sum_from(xs, i, by, n, 0.0) } })))
+  } }
+}
+pub fn sum_along(part: Int, a: Tensor) -> Tensor { along(part, a, False) }
+pub fn most_along(part: Int, a: Tensor) -> Tensor { along(part, a, True) }
+// The column with the largest number of each row.
+pub fn best(a: Tensor) -> Frozen(Int) { match a { Tensor(Size(p, q, r, c), xs) -> array.freeze(array.build(p * q * r, fn(k: Int) { place_from(xs, k * c, 1, c, 0, frozen.get(xs, k * c)) })) } }
+// Summed down to a size that it went together with.
+pub fn down_to(s: Size, a: Tensor) -> Tensor {
+  match s { Size(p, q, r, c) -> {
+    let a = match size(a) { Size(n, _, _, _) -> if p == 1 && n > 1 { sum_along(0, a) } else { a } }
+    let a = match size(a) { Size(_, n, _, _) -> if q == 1 && n > 1 { sum_along(1, a) } else { a } }
+    let a = match size(a) { Size(_, _, n, _) -> if r == 1 && n > 1 { sum_along(2, a) } else { a } }
+    match size(a) { Size(_, _, _, n) -> if c == 1 && n > 1 { sum_along(3, a) } else { a } }
+  } }
+}
+// Each row as chances that add up to 1, larger numbers likelier.
+pub fn softmax(a: Tensor) -> Tensor {
+  let e = exp(sub(a, most_along(3, a)))
+  div(e, sum_along(3, e))
+}
+
+// ---- Matrices ----
+
+fn row_by_row(xs: Frozen(Float), i: Int, ys: Frozen(Float), j: Int, n: Int, a: Float, b: Float, c: Float, d: Float) -> Float {
+  if n >= 4 {
+    row_by_row(xs, i + 4, ys, j + 4, n - 4, a +. frozen.get(xs, i) *. frozen.get(ys, j), b +. frozen.get(xs, i + 1) *. frozen.get(ys, j + 1), c +. frozen.get(xs, i + 2) *. frozen.get(ys, j + 2), d +. frozen.get(xs, i + 3) *. frozen.get(ys, j + 3))
+  } else { if n == 0 { (a +. b) +. (c +. d) } else { row_by_row(xs, i + 1, ys, j + 1, n - 1, a +. frozen.get(xs, i) *. frozen.get(ys, j), b, c, d) } }
+}
+// The product of matrices, for each of the first two parts of the sizes.
+pub fn dot(a: Tensor, b: Tensor) -> Tensor {
+  match a { Tensor(Size(p, q, r, n), xs) -> match transpose(b) { Tensor(Size(p2, q2, c, m), ys) -> {
+    fail.unless(n == m && fits(p, p2) && fits(q, q2), "tensor.dot: " <> size_text(size(a)) <> " by " <> size_text(size(b)))
+    let z0 = math.max(p, p2)
+    let z1 = math.max(q, q2)
+    let i0 = step(p, q)
+    let i1 = step(q, 1)
+    let j0 = step(p2, q2)
+    let j1 = step(q2, 1)
+    let rc = r * c
+    Tensor(Size(z0, z1, r, c), array.freeze(array.build(z0 * z1 * rc, fn(k: Int) {
+      let t = k / rc
+      let u = t / z1
+      let v = t % z1
+      row_by_row(xs, ((u * i0 + v * i1) * r + k % rc / c) * n, ys, ((u * j0 + v * j1) * c + k % c) * n, n, 0.0, 0.0, 0.0, 0.0)
+    })))
+  } } }
+}
+
+// ---- Pictures: size (how many, colours, rows, columns) ----
+
+fn seen(xs: Frozen(Float), i: Int, rows: Int, cols: Int, y: Int, x: Int) -> Float { if y < 0 || x < 0 || y >= rows || x >= cols { 0.0 } else { frozen.get(xs, i + y * cols + x) } }
+fn window(xs: Frozen(Float), i: Int, colours: Int, rows: Int, cols: Int, y: Int, x: Int, ws: Frozen(Float), j: Int, h: Int, w: Int, k: Int, t: Float) -> Float {
+  if k == colours * h * w { t } else {
+    let c = k / (h * w)
+    window(xs, i, colours, rows, cols, y, x, ws, j, h, w, k + 1, t +. frozen.get(ws, j + k) *. seen(xs, i + c * rows * cols, rows, cols, y + k / w % h, x + k % w))
+  }
+}
+// Each filter of `w` (how many, colours, rows, columns) slid over each picture, with
+// `edge` rows and columns of zeros around it.
+pub fn conv(a: Tensor, w: Tensor, edge: Int) -> Tensor {
+  match a { Tensor(Size(n, colours, rows, cols), xs) -> match w { Tensor(Size(m, c2, h, wide), ws) -> {
+    let r = rows + 2 * edge - h + 1
+    let c = cols + 2 * edge - wide + 1
+    fail.unless(colours == c2 && r > 0 && c > 0, "tensor.conv: " <> size_text(size(a)) <> " with filters " <> size_text(size(w)))
+    let one_of = colours * rows * cols
+    let filter = colours * h * wide
+    Tensor(Size(n, m, r, c), array.freeze(array.build(n * m * r * c, fn(k: Int) {
+      window(xs, k / (m * r * c) * one_of, colours, rows, cols, k / c % r - edge, k % c - edge, ws, k / (r * c) % m * filter, h, wide, 0, 0.0)
+    })))
+  } } }
+}
+// What `conv`'s result asks of the pictures and of the filters: for a derivative.
+fn back_to(gs: Frozen(Float), i: Int, m: Int, r: Int, c: Int, y: Int, x: Int, ws: Frozen(Float), j: Int, filter: Int, h: Int, w: Int, k: Int, t: Float) -> Float {
+  if k == m * h * w { t } else {
+    let o = k / (h * w)
+    back_to(gs, i, m, r, c, y, x, ws, j, filter, h, w, k + 1, t +. frozen.get(ws, j + o * filter + k % (h * w)) *. seen(gs, i + o * r * c, r, c, y - k / w % h, x - k % w))
+  }
+}
+pub fn conv_back(g: Tensor, w: Tensor, edge: Int, s: Size) -> Tensor {
+  match g { Tensor(Size(_, m, r, c), gs) -> match w { Tensor(Size(_, colours, h, wide), ws) -> match s { Size(n, _, rows, cols) ->
+    Tensor(s, array.freeze(array.build(count(s), fn(k: Int) {
+      back_to(gs, k / (colours * rows * cols) * m * r * c, m, r, c, k / cols % rows + edge, k % cols + edge, ws, k / (rows * cols) % colours * h * wide, colours * h * wide, h, wide, 0, 0.0)
+    })))
+  } } }
+}
+fn all_places(xs: Frozen(Float), i: Int, by: Int, rows: Int, cols: Int, y: Int, x: Int, gs: Frozen(Float), j: Int, gby: Int, r: Int, c: Int, k: Int, n: Int, t: Float) -> Float {
+  if k == n * r * c { t } else {
+    let p = k / (r * c)
+    all_places(xs, i, by, rows, cols, y, x, gs, j, gby, r, c, k + 1, n, t +. frozen.get(gs, j + p * gby + k % (r * c)) *. seen(xs, i + p * by, rows, cols, y + k / c % r, x + k % c))
+  }
+}
+pub fn conv_filters(g: Tensor, a: Tensor, edge: Int, s: Size) -> Tensor {
+  match g { Tensor(Size(n, m, r, c), gs) -> match a { Tensor(Size(_, colours, rows, cols), xs) -> match s { Size(_, _, h, w) ->
+    Tensor(s, array.freeze(array.build(count(s), fn(k: Int) {
+      all_places(xs, k / (h * w) % colours * rows * cols, colours * rows * cols, rows, cols, k / w % h - edge, k % w - edge, gs, k / (colours * h * w) * r * c, m * r * c, r, c, 0, n, 0.0)
+    })))
+  } } }
+}
+// Every square of k by k as its mean.
+pub fn pool(k: Int, a: Tensor) -> Tensor {
+  match a { Tensor(Size(p, q, r, c), xs) -> {
+    fail.unless(k > 0 && r % k == 0 && c % k == 0, "tensor.pool: " <> size_text(size(a)) <> " in squares of " <> int.to_string(k))
+    let r2 = r / k
+    let c2 = c / k
+    Tensor(Size(p, q, r2, c2), array.freeze(array.build(p * q * r2 * c2, fn(i: Int) { square_of(xs, i / (r2 * c2) * r * c + i / c2 % r2 * k * c + i % c2 * k, c, k, 0, 0.0) /. float.of_int(k * k) })))
+  } }
+}
+fn square_of(xs: Frozen(Float), i: Int, c: Int, k: Int, n: Int, t: Float) -> Float { if n == k * k { t } else { square_of(xs, i, c, k, n + 1, t +. frozen.get(xs, i + n / k * c + n % k)) } }
+// Every number as a square of k by k.
+pub fn spread(k: Int, a: Tensor) -> Tensor {
+  match a { Tensor(Size(p, q, r, c), xs) -> Tensor(Size(p, q, r * k, c * k), array.freeze(array.build(p * q * r * k * c * k, fn(i: Int) { frozen.get(xs, i / (r * k * c * k) * r * c + i / (c * k) % (r * k) / k * c + i % (c * k) / k) }))) }
+}
+
+// ---- As text ----
+
+pub fn to_string(a: Tensor) -> String { match a { Tensor(Size(p, q, r, c), xs) -> planes(xs, p * q, r, c, 0) } }
+fn planes(xs: Frozen(Float), n: Int, r: Int, c: Int, i: Int) -> String { if i == n { "" } else { (if i > 0 { "\n" } else { "" }) <> lines(xs, r, c, i * r * c, 0) <> planes(xs, n, r, c, i + 1) } }
+fn lines(xs: Frozen(Float), r: Int, c: Int, from: Int, i: Int) -> String { if i == r { "" } else { row_text(xs, from + i * c, c, 0) <> "\n" <> lines(xs, r, c, from, i + 1) } }
+fn row_text(xs: Frozen(Float), from: Int, c: Int, j: Int) -> String { if j == c { "" } else { (if j > 0 { " " } else { "" }) <> float.to_string(frozen.get(xs, from + j)) <> row_text(xs, from, c, j + 1) } }

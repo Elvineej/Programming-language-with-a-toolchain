@@ -1,0 +1,27 @@
+// JSON read and written (spec 2026-12-24-elya-json), and what is wrong with a text.
+import elya/json
+import elya/runs / {Runs, IO}
+fn both_ways(s: String) / {IO} -> Unit { match json.read(s) { JsonRead(j) -> io.println(json.to_string(j))  JsonWrong(w, i) -> io.println("at " <> int.to_string(i) <> ": " <> w) } }
+fn work(k: Int) / {Runs} -> Int { note("loss", k, 1.0 /. float.of_int(k + 1))  if k % 2 == 0 { note("rate", k, 0.5) } else { Unit }  if k == 4 { k } else { work(k + 1) } }
+pub fn main() / {IO} -> Unit {
+  both_ways(" {\"a\" : [1, -2.5e3, 1e-7, true, false , null, []], \"b\": {}, \"\": \"x\"} ")
+  both_ways("\"\\u00e9 \\ud83d\\ude00 \\n \\\\ \\/ \\u0001 \\ud800 é\"")
+  both_ways("[1, 2")
+  both_ways("{\"a\" 1}")
+  both_ways("[1,]")
+  both_ways("01")
+  both_ways("\"\\x\"")
+  both_ways("[] []")
+  let j = json.parse("{\"a\": [1, {\"b\": \"deep\"}], \"a2\": 3, \"a\": [5, {\"b\": \"last\"}]}")
+  io.println(json.text(json.at(json.item(json.at(j, "a"), 1), "b"), "?") <> " " <> json.text(json.at(j, "none"), "?") <> " " <> int.to_string(json.count(json.at(j, "a"))) <> " " <> float.to_string(json.number(json.at(j, "a2"), 0.0)))
+  match runs.noted(fn() { work(0) }) { Noted(x, notes) -> {
+    io.println(int.to_string(x) <> " " <> json.to_string(notes))
+    let run = JsonObject(Field("name", JsonText("one <b>"), Field("took", JsonNumber(1500.0), Field("with", JsonObject(runs.with_number("wide", 24.0, runs.none())), Field("notes", notes, FieldsEnd)))))
+    io.println(float.to_string(runs.last(run, "loss")) <> " " <> float.to_string(runs.least(run, "loss")) <> " " <> float.to_string(runs.last(run, "nothing")))
+    io.println(runs.page("Runs & more", JsonAnd(run, JsonsEnd)))
+  } }
+  runs.printed(fn() { work(3) })
+  io.println(string.of_code(65) <> string.of_code(233) <> string.of_code(8364) <> string.of_code(128512))
+  json.parse("{")
+  Unit
+}
