@@ -24,6 +24,7 @@
 #pragma comment(lib, "shell32.lib")
 #endif
 #else
+#include <dirent.h>
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -877,6 +878,171 @@ int64_t elya_start(elya_entry_fn entry) {
     return elya_entry_result;
 }
 #endif
+
+/* For the compiler itself (`elya fmt`, `elya add`; spec 2026-12-24-elya-format): what is in a folder,
+ * one to a line in the order of its bytes, a folder with `/` after its name; "" where there is none.
+ * The text is the caller's to copy before the next call. */
+static int elya_by_name(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+const char *elya_list_dir(const char *path) {
+    static char *text = NULL;
+    char **names = NULL;
+    size_t n = 0, room = 0, bytes = 1;
+    free(text);
+    text = NULL;
+#ifdef _WIN32
+    size_t len = strlen(path);
+    char *all = (char *)malloc(len + 3);
+    if (!all) {
+        return "";
+    }
+    memcpy(all, path, len);
+    memcpy(all + len, "/*", 3);
+    wchar_t *w = elya_wide_path(all);
+    free(all);
+    WIN32_FIND_DATAW d;
+    HANDLE h = w ? FindFirstFileW(w, &d) : INVALID_HANDLE_VALUE;
+    free(w);
+    if (h == INVALID_HANDLE_VALUE) {
+        return "";
+    }
+    do {
+        char name[1100];
+        int dir = (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        /* A link elsewhere is not followed. */
+        if ((d.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 && dir) {
+            continue;
+        }
+        if (!WideCharToMultiByte(CP_UTF8, 0, d.cFileName, -1, name, 1090, NULL, NULL)) {
+            continue;
+        }
+#else
+    DIR *h = opendir(path);
+    struct dirent *d;
+    if (!h) {
+        return "";
+    }
+    while ((d = readdir(h)) != NULL) {
+        char name[1100];
+        struct stat st;
+        size_t a = strlen(path), b = strlen(d->d_name);
+        if (b > 1090) {
+            continue;
+        }
+        char *full = (char *)malloc(a + b + 2);
+        if (!full) {
+            break;
+        }
+        memcpy(full, path, a);
+        full[a] = '/';
+        memcpy(full + a + 1, d->d_name, b + 1);
+        int seen = lstat(full, &st) == 0;
+        /* A link to a file is that file; one to a folder is not followed. */
+        if (seen && S_ISLNK(st.st_mode)) {
+            seen = stat(full, &st) == 0 && !S_ISDIR(st.st_mode);
+        }
+        free(full);
+        if (!seen) {
+            continue;
+        }
+        int dir = S_ISDIR(st.st_mode);
+        memcpy(name, d->d_name, b + 1);
+#endif
+        if (!strcmp(name, ".") || !strcmp(name, "..") || strchr(name, '\n')) {
+            continue;
+        }
+        size_t k = strlen(name);
+        if (dir) {
+            name[k++] = '/';
+            name[k] = 0;
+        }
+        if (n == room) {
+            size_t more = room ? room * 2 : 64;
+            char **grown = (char **)realloc(names, more * sizeof(char *));
+            if (!grown) {
+                break;
+            }
+            names = grown;
+            room = more;
+        }
+        names[n] = (char *)malloc(k + 1);
+        if (!names[n]) {
+            break;
+        }
+        memcpy(names[n++], name, k + 1);
+        bytes += k + 1;
+#ifdef _WIN32
+    } while (FindNextFileW(h, &d));
+    FindClose(h);
+#else
+    }
+    closedir(h);
+#endif
+    if (n) {
+        qsort(names, n, sizeof(char *), elya_by_name);
+    }
+    text = (char *)malloc(bytes);
+    size_t at = 0;
+    for (size_t i = 0; i < n; i++) {
+        size_t k = strlen(names[i]);
+        if (text) {
+            memcpy(text + at, names[i], k);
+            text[at + k] = '\n';
+            at += k + 1;
+        }
+        free(names[i]);
+    }
+    free(names);
+    if (!text) {
+        return "";
+    }
+    text[at] = 0;
+    return text;
+}
+/* 1 where the path is a folder. */
+int64_t elya_is_dir(const char *path) { return elya_path_is_dir(path) ? 1 : 0; }
+/* The folder and those it is in, made where they are not. 1 where it is there afterwards. */
+int64_t elya_make_dir(const char *path) {
+    size_t n = strlen(path);
+    char *p = (char *)malloc(n + 1);
+    if (!p) {
+        return 0;
+    }
+    memcpy(p, path, n + 1);
+    for (size_t i = 1; i <= n; i++) {
+        if (p[i] == '/' || p[i] == '\\' || p[i] == 0) {
+#ifndef _WIN32
+            if (p[i] == '\\') {
+                continue;
+            }
+#endif
+            char c = p[i];
+            p[i] = 0;
+#ifdef _WIN32
+            wchar_t *w = elya_wide_path(p);
+            if (w) {
+                CreateDirectoryW(w, NULL);
+                free(w);
+            }
+#else
+            mkdir(p, 0777);
+#endif
+            p[i] = c;
+        }
+    }
+    free(p);
+    return elya_path_is_dir(path) ? 1 : 0;
+}
+/* An empty folder taken away. */
+int64_t elya_remove_dir(const char *path) {
+#ifdef _WIN32
+    wchar_t *w = elya_wide_path(path);
+    int ok = w && RemoveDirectoryW(w);
+    free(w);
+    return ok;
+#else
+    return rmdir(path) == 0;
+#endif
+}
 
 /* `io.os` (spec 2026-11-28-elya-io-os D3). */
 const char *elya_platform_os(void) {

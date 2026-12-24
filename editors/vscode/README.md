@@ -10,6 +10,8 @@ extension, open a `.elya` file, and it does the rest:
 - **Suggestions** for the library and your own functions, with what they are for. A module that
   is not imported yet is imported when you choose from it.
 - **Point at a name** to see its type; Ctrl+click to go to where it is made; the outline of a file.
+- **Format Document** puts spaces and indents right (`Shift+Alt+F`, or each time you save, with
+  `editor.formatOnSave`).
 - **Run** with ▷, with F5, or above `main`.
 
 ![Suggestions, types and errors](https://raw.githubusercontent.com/Elvineej/Programming-language-with-a-toolchain/main/docs/guide/editor.png)

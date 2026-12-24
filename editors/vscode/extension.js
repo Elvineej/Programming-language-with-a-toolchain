@@ -28,6 +28,26 @@ const waiting = new Map();
 const running = new Map();
 let mirror;
 
+// ---- Format Document (`elya fmt -`, spec 2026-12-24-elya-format) ----
+
+async function format(doc) {
+  if (!elya) await find();
+  if (!elya) return [];
+  const text = doc.getText();
+  return new Promise((done) => {
+    const child = cp.execFile(elya.path, ["fmt", "-"], { timeout: 20000, maxBuffer: 1 << 28, windowsHide: true }, (err, out, said) => {
+      if (err) {
+        const why = /^usage:/m.test(said || "") ? `Format Document needs Elya 0.3 or newer; this is ${elya.version}.` : `Not formatted: ${(said || String(err.message)).trim()}`;
+        vscode.window.setStatusBarMessage(`$(warning) ${why}`, 8000);
+        return done([]);
+      }
+      done(out === text ? [] : [vscode.TextEdit.replace(new vscode.Range(doc.positionAt(0), doc.positionAt(text.length)), out)]);
+    });
+    child.stdin.on("error", () => {});
+    child.stdin.end(text);
+  });
+}
+
 // ---- Where Elya is ----
 
 function isFile(p) { try { return fs.statSync(p).isFile(); } catch (e) { return false; } }
@@ -440,6 +460,7 @@ function activate(context) {
   S.push(problems, bar,
     vscode.languages.registerHoverProvider(on, hover),
     vscode.languages.registerDefinitionProvider(on, definition),
+    vscode.languages.registerDocumentFormattingEditProvider(on, { provideDocumentFormattingEdits: format }),
     vscode.languages.registerCompletionItemProvider(on, completion, ".", "/"),
     vscode.languages.registerSignatureHelpProvider(on, signature, "(", ","),
     vscode.languages.registerDocumentSymbolProvider(on, outline),

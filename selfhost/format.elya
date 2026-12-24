@@ -1,0 +1,161 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+//
+// `elya fmt` (spec 2026-12-24-elya-format): the words and remarks of a program, each on the line it
+// was on, with the spaces between them and before them made regular. What stands on which line is
+// the writer's; a program that would not have the same words afterwards is left alone.
+
+import lex / {IO}
+
+// A word or a remark: its kind (the lexer's; 100 a `//` remark, 101 a `/* */` one), its text, how many
+// line ends stand before it, and how many blanks right before it.
+type FmPiece { FmPiece(Int, String, Int, Int) }
+
+fn byte(s: String, i: Int) -> Int { if i < string.length(s) { string.byte_at(s, i) } else { 0 - 1 } }
+fn to_eol(s: String, i: Int) -> Int { if i >= string.length(s) || string.byte_at(s, i) == 10 { i } else { to_eol(s, i + 1) } }
+fn to_shut(s: String, i: Int) -> Int { if i + 1 >= string.length(s) { string.length(s) } else { if string.byte_at(s, i) == 42 && string.byte_at(s, i + 1) == 47 { i + 2 } else { to_shut(s, i + 1) } } }
+fn no_end(s: String, n: Int) -> String {
+  if n > 0 && (string.byte_at(s, n - 1) == 32 || string.byte_at(s, n - 1) == 9 || string.byte_at(s, n - 1) == 13) { no_end(s, n - 1) } else { string.slice(s, 0, n) }
+}
+type FmGap { FmGap(Array(FmPiece), Int, Int) }
+// What stands between two words: remarks, and the line ends and blanks before the next word.
+fn gap(s: String, i: Int, end: Int, lines: Int, blanks: Int, out: Array(FmPiece)) -> FmGap {
+  if i >= end { FmGap(out, lines, blanks) } else {
+    let c = string.byte_at(s, i)
+    if c == 10 { gap(s, i + 1, end, lines + 1, 0, out) } else {
+      if c == 47 && byte(s, i + 1) == 47 {
+        let e = to_eol(s, i)
+        gap(s, e, end, 0, 0, array.push(out, FmPiece(100, no_end(string.slice(s, i, e), e - i), lines, blanks)))
+      } else {
+        if c == 47 && byte(s, i + 1) == 42 {
+          let e = to_shut(s, i + 2)
+          gap(s, e, end, 0, 0, array.push(out, FmPiece(101, string.slice(s, i, e), lines, blanks)))
+        } else { gap(s, i + 1, end, lines, blanks + 1, out) }
+      }
+    }
+  }
+}
+fn all(s: String, borrow ts: Array(Token), i: Int, from: Int, out: Array(FmPiece)) -> Array(FmPiece) {
+  if i == array.length(ts) { match gap(s, from, string.length(s), 0, 0, out) { FmGap(o, _, _) -> o } } else {
+    match array.get(ts, i) {
+      Token(kind, a, b, _) -> match gap(s, from, a, 0, 0, out) {
+        FmGap(o, lines, blanks) -> all(s, ts, i + 1, b, array.push(o, FmPiece(kind, string.slice(s, a, b), lines, blanks)))
+      }
+    }
+  }
+}
+type FmRead { FmRead(Array(FmPiece), Bool) }
+fn pieces(s: String) -> FmRead {
+  match lex.lex(s) { Lexed(ts, ds) -> { let good = array.length(ds) == 0  FmRead(all(s, ts, 0, 0, array.new()), good) } }
+}
+
+// ---- What a word is ----
+
+fn is_open(k: Int) -> Bool { k == 59 || k == 61 || k == 63 }
+fn is_shut(k: Int) -> Bool { k == 60 || k == 62 || k == 64 }
+fn is_remark(k: Int) -> Bool { k >= 100 }
+// Between two values: `+`, `==`, `->`, `=`, `|` and so on.
+fn is_between(k: Int) -> Bool { (k >= 26 && k <= 44) || (k >= 46 && k <= 53) }
+// A word that something follows in the same breath.
+fn leads(k: Int, w: String) -> Bool {
+  (k >= 3 && k <= 20) || (k == 24 && (match w {
+    "as" -> True  "where" -> True  "borrow" -> True  "forall" -> True  "class" -> True  "instance" -> True  "extern" -> True
+    "must" -> True  "unit" -> True  "gives" -> True  _ -> False }))
+}
+// The end of a value, after which another word begins something new.
+fn ends_value(k: Int, w: String) -> Bool { !leads(k, w) && (k <= 2 || (k >= 21 && k <= 25) || is_shut(k)) }
+
+// ---- Writing ----
+
+// The bracket: the indent of the line it opened on, that of what stands in it, and whether it is a
+// row's, `/ {IO}`.
+type FmOpen { FmOpen(Int, Int, Bool) }
+type FmOpens { FmOpensEnd, FmOpenAnd(FmOpen, FmOpens) }
+// What came before: the word's kind and text, whether it stands for one value alone (`-x`); the one
+// before that; the indent of this line; whether the line is an import; whether a `forall` waits for its dot.
+type FmWas { FmWas(Int, String, Bool, Int, Int, Bool, Bool) }
+
+fn spaces(n: Int, b: Buffer) -> Buffer { if n <= 0 { b } else { spaces(n - 1, buffer.push(b, " ")) } }
+fn in_row(o: FmOpens) -> Bool { match o { FmOpenAnd(FmOpen(_, _, r), _) -> r  _ -> False } }
+// The blanks between two words on a line.
+fn between(k: Int, w: String, sole: Bool, before: Int, imports: Bool, waits: Bool, n: Int, t: String, had: Int, after: Int, o: FmOpens) -> Int {
+  if n == 100 { if had < 1 { 1 } else { had } } else {
+  if n == 101 || k == 101 { if had < 1 { 0 } else { 1 } } else {
+  if n == 57 || n == 58 { 0 } else {
+  if n == 56 || n == 45 || k == 45 { 0 } else {
+  if k == 56 { if waits { 1 } else { 0 } } else {
+  if k == 61 && n == 62 { 0 } else {
+  if in_row(o) && (k == 61 || n == 62) { 0 } else {
+  if k == 59 || k == 63 || n == 60 || n == 64 { 0 } else {
+  if sole { 0 } else {
+  if imports && (k == 49 && n != 61 || n == 49 && after != 61) { 0 } else {
+  if n == 63 { 0 } else {
+  if n == 59 {
+    // A call, or a type with what it is of. After a block it may be either: as it was.
+    if k == 4 || k == 19 || k == 24 && !leads(k, w) || k == 25 || k == 60 || k == 64 { 0 } else { if k == 24 || k == 62 || k <= 2 || k >= 21 && k <= 23 { if had > 0 { 1 } else { 0 } } else { 1 } }
+  } else {
+  if ends_value(k, w) && !is_between(n) && n != 61 && n != 62 && n != 8 && n != 17 && !(n == 24 && (t == "as" || t == "where")) && !(k == 2 && n == 4 && before == 24) { 2 } else { 1 }
+  } } } } } } } } } } } }
+}
+fn step(borrow ps: Array(FmPiece), i: Int, nl: String, o: FmOpens, was: FmWas, b: Buffer) -> Buffer {
+  if i == array.length(ps) { b } else {
+    match array.get(ps, i) { FmPiece(n, t, lines, had) -> match was { FmWas(k, w, sole, before, indent, imports, waits) -> {
+      let fresh = lines > 0 || i == 0
+      let real = if is_remark(k) { before } else { k }
+      // The line's indent: that of the bracket's line and a step more; the bracket's own for the one that shuts it.
+      let own = match o { FmOpensEnd -> 0  FmOpenAnd(FmOpen(at, inner, _), _) -> if is_shut(n) { at } else { inner } }
+      // A line that goes on with what the last one began.
+      let goes = !is_remark(n) && !is_shut(n) && i > 0 && ((is_between(real) && !(real == 49 && imports)) || (is_between(n) && n != 47 && n != 27) || n == 56 || (n == 24 && t == "where"))
+      // (After `match x { A ->` the line is already a step in.)
+      let at = if fresh { if goes && indent >= own { own + 2 } else { own } } else { indent }
+      // `-` and `!` before one value. (`-1 -> x` on a line of its own, or after two blanks, is a case.)
+      let after = if i + 1 < array.length(ps) { match array.get(ps, i + 1) { FmPiece(m, _, _, _) -> m } } else { 0 - 1 }
+      let next = if i + 1 < array.length(ps) { match array.get(ps, i + 1) { FmPiece(_, _, l, h) -> l == 0 && h == 0 } } else { False }
+      let alone = n == 54 || (n == 47 || n == 27) && (i == 0 || !ends_value(real, if is_remark(k) { "" } else { w }) || next && (fresh || had > 1))
+      let b = if fresh {
+        let gap = if lines > 1 && i > 0 && !is_open(k) && !is_shut(n) { nl <> nl } else { if i == 0 { "" } else { nl } }
+        spaces(at, buffer.push(b, gap))
+      } else { spaces(if alone && ends_value(k, w) { 2 } else { between(k, w, sole, before, imports, waits, n, t, had, after, o) }, b) }
+      // What is after a list's end stands to the line that the list began on.
+      let at = if n == 60 || n == 64 { match o { FmOpenAnd(FmOpen(a, _, _), _) -> a  _ -> at } } else { at }
+      let row = n == 61 && real == 49
+      // Rows that go on after `f(a,` stand two steps in, so that they are not taken for its block.
+      let hangs = n != 61 && i + 1 < array.length(ps) && (match array.get(ps, i + 1) { FmPiece(m, _, l, _) -> l == 0 && !is_remark(m) })
+      let o = if is_open(n) { FmOpenAnd(FmOpen(at, if hangs { at + 4 } else { at + 2 }, row), o) } else { if is_shut(n) { match o { FmOpenAnd(_, r) -> r  _ -> o } } else { o } }
+      let imports = if n == 6 { True } else { imports && !fresh }
+      let waits = if n == 24 && t == "forall" { True } else { waits && k != 56 }
+      step(ps, i + 1, nl, o, if is_remark(n) { FmWas(n, t, False, real, at, imports, waits) } else { FmWas(n, t, alone, real, at, imports, waits) }, buffer.push(b, t))
+    } } }
+  }
+}
+// The same words, each still at the beginning of a line or not.
+fn same(borrow a: Array(FmPiece), borrow b: Array(FmPiece), i: Int) -> Bool {
+  if i == array.length(a) { i == array.length(b) } else {
+    i < array.length(b) && (match array.get(a, i) { FmPiece(k, t, l, _) -> match array.get(b, i) { FmPiece(n, u, m, _) -> k == n && t == u && (i == 0 || (l > 0) == (m > 0)) } }) && same(a, b, i + 1)
+  }
+}
+type FmKinds { FmNoKind, FmKindAnd(Int, FmKinds) }
+fn balanced(borrow ps: Array(FmPiece), i: Int, o: FmKinds) -> Bool {
+  if i == array.length(ps) { match o { FmNoKind -> True  _ -> False } } else {
+    match array.get(ps, i) { FmPiece(k, _, _, _) -> if is_open(k) { balanced(ps, i + 1, FmKindAnd(k, o)) } else { if is_shut(k) { match o { FmKindAnd(x, r) -> x + 1 == k && balanced(ps, i + 1, r)  _ -> False } } else { balanced(ps, i + 1, o) } } }
+  }
+}
+// The line ends are those of the first line.
+fn has_cr(s: String, i: Int) -> Bool { i < string.length(s) && (if string.byte_at(s, i) == 10 { i > 0 && string.byte_at(s, i - 1) == 13 } else { has_cr(s, i + 1) }) }
+// The program in its regular form; or why it is left as it is.
+type Formatted { Formatted(String), NotFormatted(String) }
+pub fn format(s: String) -> Formatted {
+  match pieces(s) { FmRead(ps, good) ->
+    if !good { NotFormatted("it has something that is no word of Elya: `elya check` says where") } else {
+      if !balanced(ps, 0, FmNoKind) { NotFormatted("a bracket is missing or one too many: `elya check` says where") } else {
+        if array.length(ps) == 0 { Formatted("") } else {
+          let nl = if has_cr(s, 0) { "\r\n" } else { "\n" }
+          let t = buffer.finish(buffer.push(step(ps, 0, nl, FmOpensEnd, FmWas(0 - 1, "", False, 0 - 1, 0, False, False), buffer.new()), nl))
+          match pieces(t) { FmRead(qs, fine) ->
+            if fine && same(ps, qs, 0) { Formatted(t) } else { NotFormatted("its form would change what it says, which is a mistake in `elya fmt`: please report it") }
+          }
+        }
+      }
+    }
+  }
+}

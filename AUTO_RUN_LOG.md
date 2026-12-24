@@ -1291,3 +1291,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-24: pictures on things, faint things, arrays in shaders; `elya/skeleton`; pills, solids and joints in `elya/physics`, `elya/hull`; Elya in Jupyter, and pages to and from `.ipynb`.
 - 2026-12-24: Elya installs with no other compiler (zig beside it), a program path with a space on Windows, and VS Code: errors as you type, suggestions with imports, types, definitions, F5, an Install button. Version 0.2.1.
 - 2026-12-24: `elya/input`: asking a question and reading the answer, asked again when it is not one.
+- 2026-12-24: `elya fmt`, and Format Document in VS Code.

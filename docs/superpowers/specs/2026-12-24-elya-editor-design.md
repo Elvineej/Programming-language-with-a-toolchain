@@ -18,4 +18,4 @@ Checks: `test.js` (2,100: the library is read whole, each import offered is righ
 in VS Code 1.151: typing, suggestions, hints, hover, definitions into the library, quick fixes, files not saved, ▷, F5,
 a path with a space and a quote, installing.
 
-Not here: renaming, finding uses, formatting, a debugger.
+Not here: renaming, finding uses.

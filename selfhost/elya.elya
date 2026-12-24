@@ -30,6 +30,7 @@ import affine / {IO}
 import core / {IO}
 import board / {IO}
 import parts / {IO}
+import format / {IO}
 
 type Opts { Opts(String, String, String, String) }
 
@@ -47,6 +48,9 @@ fn usage() -> String {
     "  elya check <file.elya>                Check a program without building it.\n" <>
     "  elya <pass> --dump <file.elya>        A pass's dump: parse, resolve, check, exhaust,\n" <>
     "                                        affine, core (--dump-full: parse to exhaust).\n" <>
+    "  elya fmt [--check] [<file or folder>...]\n" <>
+    "                                        Put programs into their regular form (--check: only\n" <>
+    "                                        say which are not; -: from standard input to output).\n" <>
     "  elya notebook <file.md> [--run] [--port <n>] [--to <file.ipynb>]\n  elya notebook --jupyter\n" <>
     "                                        Text and code that runs, in the browser\n" <>
     "                                        (--run: run every cell and save, no browser).\n" <>
@@ -577,11 +581,70 @@ type Cmds { End2, Cons2(String, Cmds) }
 fn compile_all(cs: Cmds) -> Int { match cs { End2 -> 0  Cons2(c, rest) -> { let st = io.run(c)
   if st != 0 { st } else { compile_all(rest) } } } }
 fn command() -> String { if io.arg_count() == 0 { "" } else { io.arg(0) } }
+// ---- elya fmt (spec 2026-12-24-elya-format) ----
+
+extern "elya_list_dir" fn c_list_dir(path: String) -> String
+extern "elya_is_dir" fn c_is_dir(path: String) -> Int
+// Each file: 0 it was in its form, 1 it is now (or is not, with --check), 2 it was left alone.
+type Fmt { Fmt(Int, Int, Int) }
+fn fmt_file(p: String, check: Bool, f: Fmt) -> Fmt {
+  match f { Fmt(same, new, bad) -> {
+    let s = io.read_file(p)
+    match format.format(s) {
+      NotFormatted(w) -> { io.eprintln(p <> ": " <> w)  Fmt(same, new, bad + 1) }
+      Formatted(t) -> if t == s { Fmt(same + 1, new, bad) } else {
+        let _ = if check { Unit } else { io.write_file(p, t) }
+        io.println(p)
+        Fmt(same, new + 1, bad)
+      }
+    }
+  } }
+}
+fn fmt_names(dir: String, names: String, from: Int, i: Int, check: Bool, f: Fmt) -> Fmt {
+  if i >= string.length(names) { f } else {
+    if string.byte_at(names, i) != 10 { fmt_names(dir, names, from, i + 1, check, f) } else {
+      let n = string.slice(names, from, i)
+      let p = if dir == "." { n } else { dir <> "/" <> n }
+      let g = if string.byte_at(n, 0) == 46 { f } else {
+        if ends_with(n, "/") { fmt_path(string.slice(p, 0, string.length(p) - 1), check, f) } else { if ends_with(n, ".elya") { fmt_file(p, check, f) } else { f } }
+      }
+      fmt_names(dir, names, i + 1, i + 1, check, g)
+    }
+  }
+}
+fn fmt_path(p: String, check: Bool, f: Fmt) -> Fmt {
+  if c_is_dir(p) == 1 { fmt_names(p, c_list_dir(p), 0, 0, check, f) } else {
+    if io.file_exists(p) { fmt_file(p, check, f) } else { match f { Fmt(same, new, bad) -> { io.eprintln("error: there is no file or folder `" <> p <> "`")  Fmt(same, new, bad + 1) } } }
+  }
+}
+fn fmt_args(i: Int, check: Bool, f: Fmt) -> Fmt { if i >= io.arg_count() { f } else { fmt_args(i + 1, check, if io.arg(i) == "--check" { f } else { fmt_path(io.arg(i), check, f) }) } }
+fn has_arg(i: Int, a: String) -> Bool { i < io.arg_count() && (io.arg(i) == a || has_arg(i + 1, a)) }
+fn fmt_flags(i: Int, n: Int) -> Int { if i >= io.arg_count() { n } else { if io.arg(i) == "--check" { fmt_flags(i + 1, n) } else { if starts_flag(io.arg(i)) { 0 - 1 } else { fmt_flags(i + 1, n + 1) } } } }
+fn fmt() -> Int {
+  if io.arg_count() == 2 && io.arg(1) == "-" {
+    match format.format(io.read_stdin()) {
+      NotFormatted(w) -> { io.eprintln(w)  1 }
+      Formatted(t) -> { let _ = if t == "" { Unit } else { io.println(string.slice(t, 0, string.length(t) - 1)) }  0 }
+    }
+  } else {
+    let n = fmt_flags(1, 0)
+    let check = has_arg(1, "--check")
+    if n < 0 { io.eprintln("usage: elya fmt [--check] [<file or folder>...], or elya fmt -")  2 } else {
+      match (if n == 0 { fmt_path(".", check, Fmt(0, 0, 0)) } else { fmt_args(1, check, Fmt(0, 0, 0)) }) { Fmt(same, new, bad) -> {
+        let one = fn(k: Int, a: String, b: String) { int.to_string(k) <> (if k == 1 { a } else { b }) }
+        io.println(if check { one(new, " file is", " files are") <> " not in the regular form, " <> int.to_string(same) <> (if same == 1 { " is" } else { " are" }) } else { one(new, " file", " files") <> " changed, " <> int.to_string(same) <> (if same == 1 { " was" } else { " were" }) <> " in the regular form already" })
+        if bad > 0 || (check && new > 0) { 1 } else { 0 }
+      } }
+    }
+  }
+}
+
 pub fn main() / {IO} {
   let c = command()
   io.exit(if is_dump() { dump(c, io.arg(1) == "--dump-full", io.arg(2)) } else {
     if c == "run" && io.arg_count() > 1 && (io.arg(1) == "--record" || io.arg(1) == "--replay") { traced() } else {
     if c == "notebook" { notebook() } else {
+    if c == "fmt" { fmt() } else {
     if io.arg_count() == 1 && (c == "help" || c == "--help") { say(usage())
     0 } else { if io.arg_count() == 1 && c == "--version" {
     io.println("elya " <> version())
@@ -606,7 +669,7 @@ pub fn main() / {IO} {
     } else {
       match build(Opts(file, flag_value(2, "-o", stem(file) <> (if target() == "wasm32" { ".wasm" } else { if target() != "host" { ".elf" } else { if io.os() == "windows" { ".exe" } else { "" } } })), flag_value(2, "--runtime", default_runtime()), flag_value(2, "--std", default_std())), False, has_flag(2, "--dump")) { Made(status, _) -> status }
     } }
-  } } } } } } } } })
+  } } } } } } } } } })
 }
 // `elya notebook` (spec 2026-12-24-elya-notebook): a program of the library's,
 // built once and kept beside the runtime, as the JIT's is. It is given this
