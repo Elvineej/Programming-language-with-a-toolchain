@@ -412,7 +412,7 @@ fn builtin(cx: RfC, m: String, n: String, vs: List(RfV), fs: List(PvF), st: RfS,
   let z = prove.number(0)
   if q == "string.length" || q == "array.length" || q == "buffer.length" { length_of(x, fs, st) } else {
   if q == "io.exit" { known(cx, a, b, "", if runs(cx) { Cons(PvFalse, fs) } else { fs }, st) } else {
-  let key = if m == "string" || (m == "array" && n != "update") || m == "int" || m == "float" { q <> "(" <> vkeys(vs) <> ")" } else { "" }
+  let key = if m == "string" || (m == "array" && n != "update" && n != "build") || m == "int" || m == "float" { q <> "(" <> vkeys(vs) <> ")" } else { "" }
   match known(cx, a, b, key, fs, st) { RfR(v, fs1, st1) ->
     if q == "array.new" || q == "buffer.new" { sized(v, number_v(0), PvTrue, fs1, st1) } else {
     if q == "array.push" { match length_of(x, fs1, st1) { RfR(k, fs2, st2) -> sized(v, RfInt(prove.plus(lin(k), prove.number(1))), PvTrue, fs2, st2) } } else {

@@ -485,6 +485,31 @@ static int64_t *packed_alloc(int64_t tag, int64_t cap, int64_t w) {
 
 void *elya_array_new_w(int64_t tag, int64_t w) { return packed_alloc(tag, ELYA_ARRAY_FIRST, w); }
 
+/* An array with room for `n` elements of `w` bytes, none in it yet (spec
+ * 2026-12-24-elya-kernels). */
+void *elya_array_room(int64_t tag, int64_t n, int64_t w) {
+    int64_t cap = n < ELYA_ARRAY_FIRST ? ELYA_ARRAY_FIRST : n;
+    if (cap > INT64_MAX / 16) {
+        cap = INT64_MAX / 16; /* more than there is: the allocator says so */
+    }
+    return packed_alloc(tag, cap, w);
+}
+
+/* `array` with room for `more` elements after its own. */
+void *elya_array_grow(void *array, int64_t more, int64_t w) {
+    int64_t *a = (int64_t *)array;
+    if (more <= a[2] - a[1]) {
+        return a;
+    }
+    int64_t want = more > INT64_MAX / 16 - a[1] ? INT64_MAX / 16 : a[1] + more;
+    elya_gc_push(array);
+    int64_t *grown = packed_alloc(a[0], want, w);
+    elya_gc_pop();
+    memcpy(&grown[3], &a[3], (size_t)(a[1] * w));
+    grown[1] = a[1];
+    return grown;
+}
+
 static void packed_put(int64_t *a, int64_t i, int64_t x, int64_t w) {
     unsigned char *d = (unsigned char *)&a[3];
     if (w == 4) {
@@ -3025,6 +3050,7 @@ void elya_mmio_write(int64_t width, int64_t addr, int64_t value) {
 
 #ifndef ELYA_FREESTANDING
 #include "platform_hosted.c"
+#include "kernel.c"
 #else
 /* ---- freestanding (D3): a board gives `elya_platform_write` and
  * `elya_platform_exit` (and the collector's region, `elya_heap_init`); what

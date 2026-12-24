@@ -1,0 +1,13 @@
+// An element that stops the program: the first that would, with its own word,
+// though later ones were being made (and one of them never ends).
+fn spin(n: Int) -> Int { if n == 0 { 0 } else { spin(n + 1 - 1) } }
+fn work(k: Int, t: Int) -> Int { if k == 0 { t } else { work(k - 1, int.wrapping_mul(t, 31) % 1009 + k) } }
+fn element(i: Int, borrow a: Array(Int)) -> Int {
+  if i == 90000 { spin(1) } else { if i == 70000 { array.get(a, i) } else { if i > 80000 { work(20, i) / (i - i) } else { work(20, i) } } }
+}
+pub fn main() {
+  let a = array.build(10, fn(i) { i })
+  io.println("before")
+  let xs = array.build(100000, fn(i) { element(i, a) })
+  io.println(int.to_string(array.get(xs, 5)))
+}

@@ -1,0 +1,6 @@
+// Its elements are made in any order, so its function is pure.
+effect Ask { fn ask(n: Int) -> Int }
+pub fn main() {
+  let b = handle { array.build(3, fn(i) { ask(i) }) } with { Ask.ask(n) -> resume(n) }
+  io.println(int.to_string(array.get(b, 2)))
+}

@@ -1,0 +1,44 @@
+// `array.build(n, f)` (spec 2026-12-24-elya-kernels): on every core where `f`
+// is a kernel, and as a loop where it is not; the same array either way.
+import elya/math
+type Cx { Cx(Float, Float) }
+type Shape { Dot, Disc(Float), Box(Int, Float) }
+type Tree { Leaf, Node(Tree, Int, Tree) }
+fn mul(a: Cx, b: Cx) -> Cx { match a { Cx(x, y) -> match b { Cx(u, v) -> Cx(x *. u -. y *. v, x *. v +. y *. u) } } }
+fn plus(a: Cx, b: Cx) -> Cx { match a { Cx(x, y) -> match b { Cx(u, v) -> Cx(x +. u, y +. v) } } }
+fn size2(a: Cx) -> Float { match a { Cx(x, y) -> x *. x +. y *. y } }
+fn escape(z: Cx, c: Cx, k: Int) -> Int { if k == 60 || size2(z) >. 4.0 { k } else { escape(plus(mul(z, z), c), c, k + 1) } }
+fn shape(i: Int) -> Shape { if i % 3 == 0 { Dot } else { if i % 3 == 1 { Disc(float.of_int(i)) } else { Box(i, 0.5) } } }
+fn area(s: Shape) -> Float { match s { Dot -> 0.0  Disc(r) -> 3.0 *. r *. r  Box(2, h) -> h  Box(w, h) -> float.of_int(w) *. h } }
+fn total(borrow xs: Array(Int), i: Int, t: Int) -> Int { if i == array.length(xs) { t } else { total(xs, i + 1, (t * 31 + array.get(xs, i)) % 1000000007) } }
+fn sum(borrow xs: Array(Float), i: Int, t: Float) -> Float { if i == array.length(xs) { t } else { sum(xs, i + 1, t +. array.get(xs, i)) } }
+fn sum32(borrow xs: Array(Float32), i: Int, t: Float32) -> Float32 { if i == array.length(xs) { t } else { sum32(xs, i + 1, t +. array.get(xs, i)) } }
+fn trues(borrow xs: Array(Bool), i: Int, t: Int) -> Int { if i == array.length(xs) { t } else { trues(xs, i + 1, if array.get(xs, i) { t + 1 } else { t }) } }
+fn grow(n: Int, t: Tree) -> Tree { if n == 0 { t } else { grow(n - 1, Node(t, n, Leaf)) } }
+fn deep(t: Tree) -> Int { match t { Leaf -> 0  Node(l, _, r) -> 1 + deep(l) + deep(r) } }
+fn depths(borrow xs: Array(Tree), i: Int, t: Int) -> Int { if i == array.length(xs) { t } else { depths(xs, i + 1, t * 10 + deep(array.get(xs, i))) } }
+// A matrix by a matrix: rows made one by one, each on every core.
+fn cell(borrow a: Array(Float), borrow b: Array(Float), n: Int, r: Int, c: Int, k: Int, t: Float) -> Float { if k == n { t } else { cell(a, b, n, r, c, k + 1, t +. array.get(a, r * n + k) *. array.get(b, k * n + c)) } }
+fn square(i: Int) -> Int { i * i }
+fn made(n: Int, f: fn(Int) -> a) -> Array(a) { array.build(n, f) }
+pub fn main() {
+  let w = 300
+  let m = array.build(w * w, fn(i) { escape(Cx(0.0, 0.0), Cx(float.of_int(i % w) /. 120.0 -. 2.0, float.of_int(i / w) /. 120.0 -. 1.25), 0) })
+  io.println(int.to_string(total(m, 0, 0)))
+  io.println(float.to_string(sum(array.build(2000, fn(i) { area(shape(i)) }), 0, 0.0)))
+  let n = 60
+  let a = array.build(n * n, fn(i) { float.of_int(i % 13) -. 6.0 })
+  let b = array.build(n * n, fn(i) { float.of_int(i % 7) *. 0.25 })
+  let c = array.build(n * n, fn(i) { cell(a, b, n, i / n, i % n, 0, 0.0) })
+  io.println(float.to_string(sum(c, 0, 0.0)) <> " " <> float.to_string(array.get(c, 1234)))
+  let half = float32.of_float(0.5)
+  io.println(float32.to_string(sum32(array.build(3000, fn(i) { float32.sqrt(float32.of_float(float.of_int(i))) *. half }), 0, half)))
+  io.println(int.to_string(trues(array.build(5000, fn(i) { int.and(i, 5) == 5 || i % 11 == 0 }), 0, 0)))
+  io.println(int.to_string(total(array.build(1000, square), 0, 0)) <> " " <> int.to_string(total(made(1000, square), 0, 0)))
+  io.println(array.get(array.build(4, fn(i) { "text " <> int.to_string(i) }), 3))
+  io.println(int.to_string(depths(array.build(5, fn(i) { grow(i, Leaf) }), 0, 0)))
+  let rows = array.build(3, fn(y) { array.build(4, fn(x) { x * y + array.length(b) }) })
+  io.println(int.to_string(total(array.get(rows, 2), 0, 0)))
+  io.println(int.to_string(array.length(array.build(0, square))) <> int.to_string(array.length(array.build(0 - 9, square))))
+  io.println(float.to_string(sum(array.build(1500, fn(i) { math.sin(float.of_int(i)) }), 0, 0.0)))
+}

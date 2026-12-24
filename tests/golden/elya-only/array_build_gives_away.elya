@@ -1,0 +1,7 @@
+// The function runs many times: it may borrow `a`, not give it away.
+fn bump(xs: Array(Int)) -> Array(Int) { array.set(xs, 0, 1) }
+pub fn main() {
+  let a = array.push(array.new(), 5)
+  let b = array.build(3, fn(i) { array.length(bump(a)) + i })
+  io.println(int.to_string(array.get(b, 0)))
+}

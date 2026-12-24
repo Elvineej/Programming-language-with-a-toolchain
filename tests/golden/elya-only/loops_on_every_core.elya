@@ -1,0 +1,24 @@
+// Loops whose turns do not depend on one another (spec 2026-12-24-elya-kernels
+// N6): filling, changing in place, adding up; and ones that only look so.
+fn fill(i: Int, n: Int, acc: Array(Int)) -> Array(Int) { if i >= n { acc } else { fill(i + 1, n, array.push(acc, int.xor(i * 7, 5) % 1000)) } }
+fn change(xs: Array(Int), i: Int, k: Int) -> Array(Int) { if i == 5000 { xs } else { let x = array.get(xs, i)  change(array.set(xs, i, x * k + i), i + 1, k) } }
+fn add(borrow xs: Array(Int), i: Int, t: Int) -> Int { if i < array.length(xs) { add(xs, i + 1, t + array.get(xs, i)) } else { t } }
+fn from(borrow xs: Array(Int), i: Int, k: Int, t: Int) -> Int { if i != array.length(xs) { from(xs, i + 1, k, k * array.get(xs, i) + t) } else { t } }
+// Each turn reads what the one before wrote.
+fn running(xs: Array(Int), i: Int) -> Array(Int) { if i == array.length(xs) { xs } else { let x = array.get(xs, i - 1)  let y = array.get(xs, i)  running(array.set(xs, i, x + y), i + 1) } }
+fn doubling(i: Int, n: Int, acc: Array(Int)) -> Array(Int) { if i == n { acc } else { let x = array.get(acc, i / 2)  doubling(i + 1, n, array.push(acc, x + 1)) } }
+fn mixed(i: Int, n: Int, t: Int) -> Int { if i == n { t } else { mixed(i + 1, n, t + (t % 3) + i) } }
+fn hash(borrow xs: Array(Int), i: Int, h: Int) -> Int { if i == array.length(xs) { h } else { hash(xs, i + 1, (h * 31 + array.get(xs, i)) % 1000000007) } }
+pub fn main() {
+  let xs = change(fill(0, 5000, array.push(array.new(), 77)), 0, 3)
+  io.println(int.to_string(array.length(xs)) <> " " <> int.to_string(add(xs, 0, 0)) <> " " <> int.to_string(from(xs, 9, 0 - 2, 1000)))
+  io.println(int.to_string(hash(xs, 0, 0)))
+  let ys = running(xs, 1)
+  io.println(int.to_string(hash(ys, 0, 0)) <> " " <> int.to_string(array.get(ys, 5000)))
+  io.println(int.to_string(hash(doubling(1, 3000, array.push(array.new(), 1)), 0, 0)))
+  io.println(int.to_string(mixed(0, 4000, 1)))
+  // Out of range on the way, though not at the end: the loop's own answer.
+  let up = array.build(2000, fn(i) { if i < 1000 { 4611686018427387904 / 500 } else { 0 - 4611686018427387904 / 500 } })
+  io.println(int.to_string(add(up, 0, 0 - 9223372036854775807)))
+  io.println(int.to_string(add(up, 0, 5)))
+}

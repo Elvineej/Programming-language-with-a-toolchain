@@ -3351,6 +3351,15 @@ fn array_update(s: St, args: List(Sp(Expr)), cs: Int, ce: Int, start: Int, end: 
     match call_with(record(s2, cs, ce, want), want, args, start, end, env, amb) { R(t, s3) -> R(match t { TErr -> TErr  _ -> xs }, s3) }
   } } }
 }
+// `array.build(n, f)`: `f(0)` to `f(n - 1)`, each made on its own, so `f` is
+// pure; `gpu.build` the same (spec 2026-12-24-elya-kernels).
+fn array_build(s: St, args: List(Sp(Expr)), cs: Int, ce: Int, start: Int, end: Int, env: List(Entry), amb: Int) -> R(Ty) {
+  match fresh(s) { R(a, s1) -> {
+    let xs = TCon("Array", Cons(a, Nil))
+    let want = TFn(Cons(TB(0), Cons(TFn(Cons(TB(0), Nil), pure_row(), a), Nil)), pure_row(), xs)
+    match call_with(record(s1, cs, ce, want), want, args, start, end, env, amb) { R(t, s3) -> R(match t { TErr -> TErr  _ -> xs }, s3) }
+  } }
+}
 // Whether the element this reads stays where it is.
 fn lent_get(s: St, a: Int, b: Int) -> R(Bool) { match get_af(s) { R(Af(Facts(_, _, _, _, given, _), _, _, _, _, _, _), s2) -> R(match kv_get(given, skey(a, b)) { Yes(0) -> True  _ -> False }, s2) } }
 fn array_call(s: St, n: String, args: List(Sp(Expr)), cs: Int, ce: Int, start: Int, end: Int, env: List(Entry), amb: Int) -> R(Ty) {
@@ -3515,7 +3524,7 @@ fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: In
       }
       _ -> R(TB(0), diag_l(s, "E0400", "`int.of_size` takes a size of the function's signature by its name, `int.of_size(n)`", start, end, "not a size's name"))
     }
-    Sp(EQualified(m, n), cs, ce) -> if m == "array" && n == "update" { array_update(s, args, cs, ce, start, end, env, amb) } else { if m == "array" && (n == "new" || n == "push" || n == "set" || n == "get" || n == "length") { array_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "region" && (n == "begin" || n == "finish" || n == "pin" || n == "unpin") { arena_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "buffer" && (n == "new" || n == "push" || n == "finish" || n == "length") { buffer_call(s, n, args, cs, ce, start, end, env, amb) } else { match host_signature(m, n) {
+    Sp(EQualified(m, n), cs, ce) -> if (m == "array" || m == "gpu") && n == "build" { array_build(s, args, cs, ce, start, end, env, amb) } else { if m == "array" && n == "update" { array_update(s, args, cs, ce, start, end, env, amb) } else { if m == "array" && (n == "new" || n == "push" || n == "set" || n == "get" || n == "length") { array_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "region" && (n == "begin" || n == "finish" || n == "pin" || n == "unpin") { arena_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "buffer" && (n == "new" || n == "push" || n == "finish" || n == "length") { buffer_call(s, n, args, cs, ce, start, end, env, amb) } else { match host_signature(m, n) {
       // The host's builtins perform `IO` (`type_builtin_call`).
       Sig(params, ret) -> match infer_args(s, args, env, Nil, amb) {
         R(ts, s2) -> {
@@ -3533,7 +3542,7 @@ fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: In
           }
         }
       } }
-    } } } } }
+    } } } } } }
     Sp(EVar(name), cs, ce) -> match ctor_arity(s, name) {
       R(k, s1) -> if k >= 0 {
         match infer_args(s1, args, env, Nil, amb) { R(ts, s2) -> ctor_call(s2, name, k, args, ts, start, end, env) }

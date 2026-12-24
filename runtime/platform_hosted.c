@@ -24,6 +24,7 @@
 #pragma comment(lib, "shell32.lib")
 #endif
 #else
+#include <dlfcn.h>
 #include <pthread.h>
 #include <spawn.h>
 #include <sys/wait.h>
@@ -198,6 +199,128 @@ void elya_platform_join(void *thread) {
     free(t);
 }
 
+/* A thread that is not joined: whether it began. */
+int elya_platform_start(void (*f)(void *), void *arg) {
+    ElyaThread *t = (ElyaThread *)elya_platform_spawn(f, arg);
+    if (!t) {
+        return 0;
+    }
+    /* `t` is the thread's too, so it is not freed: a few words. */
+#ifdef _WIN32
+    CloseHandle(t->t);
+#else
+    pthread_detach(t->t);
+#endif
+    return 1;
+}
+
+/* Waiting until something is so, which another thread makes so and tells. */
+typedef struct {
+#ifdef _WIN32
+    CRITICAL_SECTION m;
+    CONDITION_VARIABLE c;
+#else
+    pthread_mutex_t m;
+    pthread_cond_t c;
+#endif
+} ElyaSignal;
+void *elya_platform_signal(void) {
+    ElyaSignal *s = (ElyaSignal *)malloc(sizeof *s);
+    if (s) {
+#ifdef _WIN32
+        InitializeCriticalSection(&s->m);
+        InitializeConditionVariable(&s->c);
+#else
+        pthread_mutex_init(&s->m, NULL);
+        pthread_cond_init(&s->c, NULL);
+#endif
+    }
+    return s;
+}
+void elya_platform_wake(void *signal) {
+    ElyaSignal *s = (ElyaSignal *)signal;
+#ifdef _WIN32
+    EnterCriticalSection(&s->m);
+    WakeAllConditionVariable(&s->c);
+    LeaveCriticalSection(&s->m);
+#else
+    pthread_mutex_lock(&s->m);
+    pthread_cond_broadcast(&s->c);
+    pthread_mutex_unlock(&s->m);
+#endif
+}
+/* One less, told: what waits for 0 may then end the signal. */
+void elya_platform_less(void *signal, int64_t *n) {
+    ElyaSignal *s = (ElyaSignal *)signal;
+#ifdef _WIN32
+    EnterCriticalSection(&s->m);
+    --*n;
+    WakeAllConditionVariable(&s->c);
+    LeaveCriticalSection(&s->m);
+#else
+    pthread_mutex_lock(&s->m);
+    --*n;
+    pthread_cond_broadcast(&s->c);
+    pthread_mutex_unlock(&s->m);
+#endif
+}
+void elya_platform_wait(void *signal, int (*so)(void *), void *arg) {
+    ElyaSignal *s = (ElyaSignal *)signal;
+#ifdef _WIN32
+    EnterCriticalSection(&s->m);
+    while (!so(arg)) {
+        SleepConditionVariableCS(&s->c, &s->m, INFINITE);
+    }
+    LeaveCriticalSection(&s->m);
+#else
+    pthread_mutex_lock(&s->m);
+    while (!so(arg)) {
+        pthread_cond_wait(&s->c, &s->m);
+    }
+    pthread_mutex_unlock(&s->m);
+#endif
+}
+void elya_platform_signal_end(void *signal) {
+    ElyaSignal *s = (ElyaSignal *)signal;
+#ifdef _WIN32
+    DeleteCriticalSection(&s->m);
+#else
+    pthread_mutex_destroy(&s->m);
+    pthread_cond_destroy(&s->c);
+#endif
+    free(s);
+}
+
+/* How many threads can run at once here. */
+int64_t elya_platform_cores(void) {
+#ifdef _WIN32
+    SYSTEM_INFO i;
+    GetSystemInfo(&i);
+    return (int64_t)i.dwNumberOfProcessors;
+#else
+    long n = sysconf(_SC_NPROCESSORS_ONLN);
+    return n < 1 ? 1 : (int64_t)n;
+#endif
+}
+
+/* A library of the system's, by either name, or NULL; and a name in it. */
+void *elya_platform_library(const char *name, const char *other) {
+#ifdef _WIN32
+    HMODULE m = LoadLibraryA(name);
+    return (void *)(m || !other ? m : LoadLibraryA(other));
+#else
+    void *m = dlopen(name, RTLD_NOW | RTLD_LOCAL);
+    return m || !other ? m : dlopen(other, RTLD_NOW | RTLD_LOCAL);
+#endif
+}
+void *elya_platform_symbol(void *library, const char *name) {
+#ifdef _WIN32
+    return (void *)(uintptr_t)GetProcAddress((HMODULE)library, name);
+#else
+    return dlsym(library, name);
+#endif
+}
+
 int64_t elya_platform_now_us(void) {
 #ifdef _WIN32
     LARGE_INTEGER n, f;
@@ -349,8 +472,15 @@ char **elya_platform_args(int argc, char **argv, int *count) {
         }
     }
     LocalFree(wide);
+#ifdef ELYA_JIT
+    /* The command line is the program that runs this one's: its own name is
+     * the second. */
+    *count = n - 1;
+    return utf8 + 1;
+#else
     *count = n;
     return utf8;
+#endif
 }
 #else
 void *elya_platform_path_open(const char *path) { return fopen(path, "rb"); }

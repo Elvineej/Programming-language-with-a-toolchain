@@ -461,6 +461,10 @@ static JxUnit jx_unit(int i, int lines, int first) {
     return u;
 }
 
+/* Whether the unit has a kernel (spec 2026-12-24-elya-kernels): called once,
+ * for many elements, so it is compiled well at once. */
+static int jx_has_kernel = 0;
+
 /* What the unit's texts name but do not define: written once each. */
 static void jx_needs(JxOut *o, JxUnit *u, int i, int first) {
     jx_know_refs(i);
@@ -505,6 +509,7 @@ static void jx_needs(JxOut *o, JxUnit *u, int i, int first) {
         }
         u->has[r] |= 2;
         if (y->kind == JX_HELPER) {
+            jx_has_kernel |= first && y->name.n > 12 && memcmp(y->name.at, "elya_kernel_", 12) == 0;
             jx_put(o, y->text.at, y->text.n);
             jx_puts(o, "\n");
             jx_needs(o, u, r, first);
@@ -529,7 +534,8 @@ typedef struct {
     JxRef machine;
     const char *passes;
 } JxTier;
-static JxTier jx_tiers[2];
+/* Quickly, well on the second thread, and well on the program's own. */
+static JxTier jx_tiers[3];
 static JxRef jx_jit, jx_lib;
 static char *jx_triple;
 static int64_t jx_compiled[2] = {0, 0}, jx_units[2] = {0, 0}, jx_us[2] = {0, 0};
@@ -580,6 +586,7 @@ void *elya_jit_need(int32_t slot) {
     JxOut o = {NULL, 0, 0};
     char name[600];
     jx_puts(&o, JX_HEAD);
+    jx_has_kernel = 0;
     for (int k = 0; k < u.n; k++) {
         JxName *x = &jx_names[u.in[k]];
         /* Defined as `f$1`; every mention of `f` is its stub. */
@@ -595,7 +602,7 @@ void *elya_jit_need(int32_t slot) {
         jx_state[x->slot] |= 2;
         jx_needs(&o, &u, u.in[k], 1);
     }
-    jx_compile(o.s, o.n, 0);
+    jx_compile(o.s, o.n, jx_has_kernel ? 2 : 0);
     for (int k = 0; k < u.n; k++) {
         JxName *x = &jx_names[u.in[k]];
         jx_versioned(name, sizeof name, x, 0);
@@ -853,7 +860,9 @@ int main(int argc, char **argv) {
     if (argc < 2) {
         jx_fail("no program", NULL);
     }
-    FILE *f = fopen(argv[1], "rb");
+    int count = 0;
+    char **args = elya_platform_args(argc - 1, argv + 1, &count);
+    FILE *f = count > 0 ? (FILE *)elya_platform_path_open(args[0]) : NULL;
     if (!f) {
         jx_fail("cannot read", argv[1]);
     }
@@ -879,7 +888,8 @@ int main(int argc, char **argv) {
     jx_read(text);
     jx_tiers[0].machine = jx_machine(0);
     jx_tiers[1].machine = jx_machine(2);
-    jx_tiers[1].passes = "default<O2>";
+    jx_tiers[2].machine = jx_machine(2);
+    jx_tiers[1].passes = jx_tiers[2].passes = "default<O2>";
     jx_check(jx_OrcCreateLLJIT(&jx_jit, jx_OrcCreateLLJITBuilder()), "beginning");
     jx_lib = jx_OrcLLJITGetMainJITDylib(jx_jit);
     jx_define_runtime();

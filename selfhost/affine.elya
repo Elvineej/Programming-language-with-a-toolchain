@@ -239,6 +239,11 @@ fn r_expr(r: RS, e: Sp(Expr)) -> RS {
       let names = param_names(params)
       unbind_n(r_block(bind_all(r_expr(r_expr(r, xs), i), names), body), len(names))
     }
+    // It runs many times, but only there: what it only borrows is borrowed there.
+    Sp(ECall(Sp(EQualified(_, "build"), _, _), Cons(n, Cons(Sp(ELambda(params, Sp(body, _, _)), _, _), Nil))), _, _) -> {
+      let names = param_names(params)
+      unbind_n(r_block(bind_all(r_expr(r, n), names), body), len(names))
+    }
     Sp(ECall(callee, args), _, _) -> r_exprs(r_expr(r, callee), args)
     Sp(ELambda(params, body), a, b) -> match r {
       RS(sc, d, fr, ba, t) -> {
@@ -584,6 +589,8 @@ fn c_expr(cs: CS, e: Sp(Expr)) -> CR {
     Sp(EVar(_), a, b) -> occurrence(cs, key(a, b), False)
     Sp(ECall(Sp(EQualified("array", "update"), _, _), Cons(xs, Cons(i, Cons(Sp(ELambda(ps, body), _, _), Nil)))), _, _) -> match c_expr(cs, xs) {
       CR(fa, cs2) -> match c_expr(cs2, i) { CR(fi, cs3) -> match c_lambda(cs3, ps, body) { CR(fb, cs4) -> CR(add(add(fa, fi), fb), cs4) } } }
+    Sp(ECall(Sp(EQualified(_, "build"), _, _), Cons(n, Cons(Sp(ELambda(ps, body), a, b), Nil))), _, _) -> match c_expr(cs, n) {
+      CR(fa, cs2) -> match c_lambda(cs2, ps, body) { CR(fb, cs3) -> CR(add(fa, scale_many(fb, WClosure(key(a, b)))), cs3) } }
     Sp(ECall(callee, args), _, _) -> {
       let first = match callee {
         Sp(EVar(_), a, b) -> occurrence(cs, key(a, b), True)
@@ -710,6 +717,7 @@ fn o_expr(o: OS, e: Sp(Expr), g: List(KV)) -> OR {
     }
     Sp(ECall(Sp(EQualified("array", "update"), _, _), Cons(xs, Cons(i, Cons(Sp(ELambda(_, Sp(body, _, _)), _, _), Nil)))), _, _) -> match o_args(o, Nil, Cons(xs, Cons(i, Nil)), 0, g, Nil, Nil) {
       OA(g1, o1, _, given) -> match o_list(o1, rev(given), g1) { OR(g2, o2) -> o_block(o2, body, g2) } }
+    Sp(ECall(Sp(EQualified(_, "build"), _, _), Cons(n, Cons(Sp(ELambda(_, Sp(body, _, _)), _, _), Nil))), _, _) -> match o_expr(o, n, g) { OR(g1, o1) -> o_block(o1, body, g1) }
     // A binding given as an argument is given away when the call is made,
     // after the call's other arguments, before its borrows take place.
     Sp(ECall(callee, args), _, _) -> match o_expr(o, callee, g) {

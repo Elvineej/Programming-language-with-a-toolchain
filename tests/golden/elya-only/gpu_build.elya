@@ -1,0 +1,17 @@
+// `gpu.build` (spec 2026-12-24-elya-kernels N5): on a card where there is one,
+// else on the cores; the answer is the same to the last bit.
+fn wave(x: Float32, k: Int, t: Float32) -> Float32 { if k == 0 { t } else { wave(x *. x -. float32.of_float(0.75), k - 1, t +. x /. float32.of_float(3.0)) } }
+fn mix(h: Int, k: Int) -> Int { if k == 0 { h } else { mix(int.xor(int.wrapping_mul(h, 6364136223846793005), int.ushr(h, 29)), k - 1) } }
+fn hash(borrow xs: Array(Int), i: Int, h: Int) -> Int { if i == array.length(xs) { h } else { hash(xs, i + 1, int.xor(int.wrapping_mul(h, 31), array.get(xs, i))) } }
+fn sum32(borrow xs: Array(Float32), i: Int, t: Float32) -> Float32 { if i == array.length(xs) { t } else { sum32(xs, i + 1, t +. array.get(xs, i)) } }
+fn sum(borrow xs: Array(Float), i: Int, t: Float) -> Float { if i == array.length(xs) { t } else { sum(xs, i + 1, t +. array.get(xs, i)) } }
+pub fn main() {
+  let seeds = array.build(500, fn(i) { i * i - 40000 })
+  io.println(int.to_string(hash(gpu.build(20000, fn(i) { mix(array.get(seeds, i % 500) + i, 20) }), 0, 7)))
+  io.println(float32.to_string(sum32(gpu.build(9000, fn(i) { wave(float32.of_float(float.of_int(i) /. 9000.0), 30, float32.of_float(0.0)) }), 0, float32.of_float(0.0))))
+  let half = 0.5
+  io.println(float.to_string(sum(gpu.build(4000, fn(i) { float.sqrt(float.of_int(i) *. half) /. 7.0 }), 0, 0.0)))
+  io.println(int.to_string(hash(gpu.build(3000, fn(i) { (i - 1500) / 7 * 3 + (i - 1500) % 7 + float.round(float.of_int(i) /. 3.0) }), 0, 1)))
+  io.println(int.to_string(array.length(gpu.build(0, fn(i) { i }))))
+  io.println(int.to_string(hash(gpu.build(100, fn(i) { 100 / (i - 50) }), 0, 1)))
+}

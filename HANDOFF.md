@@ -57,6 +57,9 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   the program's IR as text and compiles through LLVM's C interface, loaded when it runs. It reads
   the shapes `emit.elya` writes (`define tailcc`, helpers `define internal` without `tailcc`, private
   constants): a new kind of line there needs `jx_read`. `ELYA_JIT_OFTEN=2`, `ELYA_JIT_STATS=1`.
+- **Kernels** (spec 2026-12-24-elya-kernels): `array.build`, `gpu.build`, and loops found to be the same,
+  in `selfhost/kernel.elya` (IR for the cores, OpenCL C for a card) and `runtime/kernel.c`. A new
+  scalar builtin may be added to `built_in` there in both languages. `ELYA_KERNELS=0` is the plain loop.
 - **Borrows** (spec 2026-12-23-elya-borrows): `match borrow m`, `let borrow r = array.get(g, i)`,
   parts of a `borrow` parameter borrowed; arrays of linear values, `array.update`. In
   `affine.elya` a part's owner is in `outer` (plus 2), and a read of it is the owner's.

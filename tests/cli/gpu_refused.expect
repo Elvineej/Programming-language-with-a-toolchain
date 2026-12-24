@@ -1,0 +1,13 @@
+status 0 stdout 318 stderr 0
+elya: build: unsupported `gpu.build`: `go` calls itself other than last
+gpu: status 1
+2
+array: status 0
+elya: build: unsupported `gpu.build`: its elements are not numbers
+gpu: status 1
+2
+array: status 0
+elya: build: unsupported `gpu.build`: its function is not known where it is called
+gpu: status 1
+3
+array: status 0

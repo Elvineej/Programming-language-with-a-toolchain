@@ -107,6 +107,12 @@ jobs:
         if: runner.os == 'Linux'
         run: ELYA_JIT_OFTEN=2 sh scripts/golden.sh "$PWD/out/elya/bin/elya" --jit
 
+      - name: Kernels, on each number of threads and in OpenCL (Linux; spec 2026-12-24-elya-kernels)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -yq pocl-opencl-icd ocl-icd-libopencl1
+          sh scripts/kernels.sh "$PWD/out/elya/bin/elya"
+
       - name: The runtime's Float128 against libquadmath (Linux; spec 2026-12-19-elya-float128)
         if: runner.os == 'Linux'
         run: sh scripts/float128.sh 1000000 10000

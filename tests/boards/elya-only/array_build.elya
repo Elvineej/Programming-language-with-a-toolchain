@@ -1,0 +1,8 @@
+// On a board `array.build` and `gpu.build` are loops (spec 2026-12-24-elya-kernels N7).
+fn total(borrow xs: Array(Int), i: Int, t: Int) -> Int { if i == array.length(xs) { t } else { total(xs, i + 1, t + array.get(xs, i)) } }
+pub fn main() {
+  let a = array.build(600, fn(i) { i * i % 101 })
+  io.println(int.to_string(total(a, 0, 0)))
+  io.println(int.to_string(total(gpu.build(100, fn(i) { array.get(a, i) - i }), 0, 0)))
+  io.println(array.get(array.build(3, fn(i) { "row " <> int.to_string(i) }), 2))
+}
