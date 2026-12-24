@@ -7,12 +7,17 @@
 #   ELYA_HOME=...         where to install (default: %LOCALAPPDATA%\elya)
 #   ELYA_ARCHIVE=path     install from a local archive instead (its .sha256
 #                         must sit beside it); for testing and offline use
+#   ELYA_TOOLCHAIN=own    bring the C compiler even where clang works already;
+#                         `none`: never bring it
 #
 # It downloads elya-<version>-windows-x86_64.zip and its .sha256, checks the
 # SHA-256, unpacks to ELYA_HOME, and adds ELYA_HOME\bin to your user PATH.
-# Elya compiles to native code through clang, which must be installed too
-# (e.g. winget install LLVM.LLVM).
+# Elya makes programs through a C compiler. Where there is no working clang, it brings
+# one: zig (MIT license, about 100 MB, from the Python package index), kept in
+# ELYA_HOME\toolchain. Nothing else is needed.
 $ErrorActionPreference = 'Stop'
+# The bar makes Windows PowerShell's downloads many times slower.
+$ProgressPreference = 'SilentlyContinue'
 
 $Repo = 'Elvineej/Programming-language-with-a-toolchain'
 $HomeDir = if ($env:ELYA_HOME) { $env:ELYA_HOME } else { Join-Path $env:LOCALAPPDATA 'elya' }
@@ -62,6 +67,8 @@ try {
     if (Test-Path "$HomeDir.old") { Remove-Item "$HomeDir.old" -Recurse -Force }
     if (Test-Path $HomeDir) { Move-Item $HomeDir "$HomeDir.old" }
     Move-Item (Join-Path $unpack 'elya') $HomeDir
+    # The C compiler it brought before is still good.
+    if (Test-Path "$HomeDir.old\toolchain") { Move-Item "$HomeDir.old\toolchain" (Join-Path $HomeDir 'toolchain') }
     if (Test-Path "$HomeDir.old") { Remove-Item "$HomeDir.old" -Recurse -Force }
     Say "installed to $HomeDir"
 } finally {
@@ -102,13 +109,65 @@ function Test-Clang {
     } catch { return $false } finally { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-if (-not (Get-Command clang -ErrorAction SilentlyContinue)) {
-    Say 'NOT READY: clang is missing. Install LLVM, then run this script again:'
-    Say '  winget install LLVM.LLVM'
-} elseif (-not (Test-Clang)) {
-    Say 'NOT READY: clang cannot build a C program here. On Windows it needs the C++ Build Tools (free, a few GB):'
-    Say '  winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"'
-    Say 'then run this script again.'
-} else {
+# The C compiler Elya brings (spec 2026-12-24-elya-toolchain).
+$ZigVersion = '0.17.1'
+$ZigUrl = 'https://files.pythonhosted.org/packages/c8/6c/2013114fa780f0cf490cdc98bdd5bf7dce706a5dbd86e50ec4132cf7d4b1/ziglang-0.17.1-py3-none-win_amd64.whl'
+$ZigSha = '69c3dfc3aff6a297ec4017aa904782c0e450eb988982d7f675d83edce27526fb'
+$Tool = Join-Path $HomeDir 'toolchain'
+function Get-Toolchain {
+    $mark = Join-Path $Tool 'version.txt'
+    if ((Test-Path $mark) -and ((Get-Content $mark -Raw).Trim() -eq $ZigVersion)) { return }
+    if (Test-Path $Tool) { Remove-Item $Tool -Recurse -Force }
+    $file = Join-Path ([IO.Path]::GetTempPath()) ("elya-zig-" + [Guid]::NewGuid() + '.zip')
+    try {
+        Say 'downloading the C compiler that Elya uses (about 100 MB, once)'
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        try { Invoke-WebRequest $ZigUrl -OutFile $file -UseBasicParsing } catch { Die "could not download $ZigUrl" }
+        if ((Get-FileHash $file -Algorithm SHA256).Hash.ToLower() -ne $ZigSha) { Die 'SHA-256 check failed for the C compiler: not installing it' }
+        Say 'unpacking it'
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $skip = '^lib/(libcxx|libcxxabi|libtsan|docs|libc/(wasi|darwin|netbsd|freebsd|openbsd|musl|glibc))/|^lib/libc/include/(?!any-windows-any/)'
+        $root = [IO.Path]::GetFullPath($Tool) + [IO.Path]::DirectorySeparatorChar
+        $zip = [IO.Compression.ZipFile]::OpenRead($file)
+        try {
+            foreach ($e in $zip.Entries) {
+                if (-not $e.FullName.StartsWith('ziglang/') -or $e.FullName.EndsWith('/')) { continue }
+                $name = $e.FullName.Substring(8)
+                if ($name -match $skip) { continue }
+                $to = [IO.Path]::GetFullPath((Join-Path $Tool $name))
+                if (-not $to.StartsWith($root)) { Die "the archive names a file outside its folder: $name" }
+                [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($to)) | Out-Null
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $to, $true)
+            }
+        } finally { $zip.Dispose() }
+        Set-Content -Path $mark -Value $ZigVersion -Encoding ascii
+    } finally { Remove-Item $file -Force -ErrorAction SilentlyContinue }
+}
+
+# A program made and run with what is here now: what `elya run` will do.
+function Test-Elya {
+    $ErrorActionPreference = 'Continue'
+    $dir = Join-Path ([IO.Path]::GetTempPath()) ("elya-try-" + [Guid]::NewGuid())
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    try {
+        $f = Join-Path $dir 'hello.elya'
+        [IO.File]::WriteAllText($f, "pub fn main() { io.println(`"it works`") }`n")
+        $script:said = (& (Join-Path $bin 'elya.exe') run $f 2>&1 | Out-String).Trim()
+        return ($script:said -eq 'it works')
+    } catch { $script:said = "$_"; return $false } finally { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+$own = $env:ELYA_TOOLCHAIN
+if ($own -eq 'own' -or ($own -ne 'none' -and (Test-Path $Tool)) -or
+    ($own -ne 'none' -and -not ((Get-Command clang -ErrorAction SilentlyContinue) -and (Test-Clang)))) {
+    Get-Toolchain
+}
+Say 'making a first program (the first time takes a minute or two)'
+if (Test-Elya) {
     Say "ready: run 'elya run hello.elya'"
+} else {
+    Say 'NOT READY: Elya could not make a program here. It said:'
+    Write-Host $said
+    if ($own -eq 'none') { Say 'Without ELYA_TOOLCHAIN=none this script brings a C compiler of its own.' }
+    exit 1
 }
