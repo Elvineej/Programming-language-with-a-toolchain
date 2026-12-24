@@ -56,7 +56,7 @@ elya=$1
 case $elya in /*) ;; *) elya="$PWD/$elya" ;; esac
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-host='io\.read_file\|io\.write_file\|io\.file_exists\|io\.read_stdin\|io\.arg\|io\.run\|io\.os\|io\.exe_path\|io\.set_env\|io\.remove_file\|time\.\|mmio\.\|irq\.\|extern \|elya/disk\|elya/bytes'
+host='io\.read_file\|io\.write_file\|io\.file_exists\|io\.read_stdin\|io\.arg\|io\.run\|io\.os\|io\.exe_path\|io\.set_env\|io\.remove_file\|time\.\|mmio\.\|irq\.\|extern \|elya/disk\|elya/bytes\|elya/window'
 (cd "$root/tests/golden" && for f in ./*.elya ./elya-only/*.elya; do
     [ -e "$f" ] || continue
     e="${f%.elya}.expect"

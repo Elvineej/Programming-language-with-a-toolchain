@@ -1066,6 +1066,9 @@ static void gc_rescan(void) {
     gc_overflow = 0;
 }
 
+#ifdef __wasm__
+extern void *elya_page_next; /* runtime/boards/wasm32/board.c */
+#endif
 static void gc_mark(int minor) {
     if (minor) {
         for (int64_t i = 0; i < gc_n_wrote; i++) {
@@ -1077,6 +1080,10 @@ static void gc_mark(int minor) {
     for (int64_t i = 0; i < gc_shadow_top; i++) {
         gc_gray_push(gc_shadow[i]);
     }
+#ifdef __wasm__
+    /* What the page runs next (spec 2026-12-24-elya-window N4). */
+    gc_gray_push(elya_page_next);
+#endif
     for (int64_t *b = gc_scratch_held; b; b = (int64_t *)(intptr_t)b[2]) {
         gc_gray_push(b);
     }

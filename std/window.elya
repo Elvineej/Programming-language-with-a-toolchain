@@ -1,0 +1,79 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/window: a window that a drawing moves in (spec 2026-12-24-elya-window),
+// on Windows, on Linux and, as a canvas, on a web page.
+
+import elya/draw / {Draw}
+import elya/fail
+
+extern "elya_window_open" fn c_open(title: String, width: Int, height: Int) -> Int
+extern "elya_window_next" fn c_next() -> Int
+extern "elya_window_input" fn c_input(k: Int) -> Int
+extern "elya_window_show" fn c_show(xs: Array(Int)) -> Array(Int)
+extern "elya_window_close" fn c_close()
+
+// What there is to know for one frame: seconds since the last, where the mouse
+// is in the image, its buttons, the keys held and those held the frame before.
+type Frame { Frame(Float, Int, Int, Int, Int, Int) }
+
+// Opens a window with an image of `width` by `height` in it. Sixty times a
+// second `step` is given what the last one gave (`start` at first) and the
+// frame, draws the image anew, and gives what the next is to have. It ends when
+// the window is closed. On a page it does not wait: what comes after `run` is
+// done before the first frame, so put it last.
+pub fn run(title: String, width: Int, height: Int, start: a, step: fn(a, Frame) / {Draw, IO} -> a) / {IO} -> Unit {
+  fail.unless(width > 0 && height > 0, "window: an image of " <> int.to_string(width) <> " by " <> int.to_string(height))
+  if c_open(title, width, height) == 1 { frames(width, height, start, step, time.now_ms(), 0) } else {
+    let now = time.now_ms()
+    time.later(fn() { page(width, height, start, step, now, 0) })
+  }
+}
+
+fn frame(before: Int, now: Int, held: Int) / {IO} -> Frame {
+  // A program that was held up does not jump: a tenth of a second at most.
+  let ms = if now - before > 100 { 100 } else { now - before }
+  Frame(float.of_int(ms) /. 1000.0, c_input(0), c_input(1), c_input(2), c_input(3), held)
+}
+fn keys(f: Frame) -> Int { match f { Frame(_, _, _, _, k, _) -> k } }
+fn one(width: Int, height: Int, s: a, step: fn(a, Frame) / {Draw, IO} -> a, f: Frame) / {IO} -> a {
+  match draw.drawn(width, height, fn() { step(s, f) }) { Drawn(i, next) -> {
+    let ys = c_show(match i { Image(_, _, px, _) -> px })
+    if array.length(ys) == 0 { next } else { next }
+  } }
+}
+fn frames(width: Int, height: Int, s: a, step: fn(a, Frame) / {Draw, IO} -> a, before: Int, held: Int) / {IO} -> Unit {
+  if c_next() == 0 { c_close() } else {
+    let now = time.now_ms()
+    let f = frame(before, now, held)
+    frames(width, height, one(width, height, s, step, f), step, now, keys(f))
+  }
+}
+fn page(width: Int, height: Int, s: a, step: fn(a, Frame) / {Draw, IO} -> a, before: Int, held: Int) / {IO} -> Unit {
+  let now = time.now_ms()
+  let f = frame(before, now, held)
+  let next = one(width, height, s, step, f)
+  time.later(fn() { page(width, height, next, step, now, keys(f)) })
+}
+
+// ---- The frame ----
+
+pub fn seconds(f: Frame) -> Float { match f { Frame(t, _, _, _, _, _) -> t } }
+// Where the mouse is, in points of the image from the left and the top.
+pub fn mouse_x(f: Frame) -> Int { match f { Frame(_, x, _, _, _, _) -> x } }
+pub fn mouse_y(f: Frame) -> Int { match f { Frame(_, _, y, _, _, _) -> y } }
+// Whether the mouse's left, or right, button is down.
+pub fn left_button(f: Frame) -> Bool { match f { Frame(_, _, _, b, _, _) -> int.and(b, 1) == 1 } }
+pub fn right_button(f: Frame) -> Bool { match f { Frame(_, _, _, b, _, _) -> int.and(b, 2) == 2 } }
+
+fn place(name: String) -> Int {
+  let c = if string.length(name) == 1 { string.byte_at(name, 0) } else { 0 }
+  if c >= 97 && c <= 122 { c - 97 } else { if c >= 48 && c <= 57 { c - 22 } else {
+  if name == "left" { 36 } else { if name == "right" { 37 } else { if name == "up" { 38 } else { if name == "down" { 39 } else {
+  if name == "space" { 40 } else { if name == "enter" { 41 } else { if name == "escape" { 42 } else { if name == "shift" { 43 } else {
+  if name == "control" { 44 } else { if name == "tab" { 45 } else { if name == "backspace" { 46 } else { fail.stop("window: no key is called `" <> name <> "`") } } } } } } } } } } } } }
+}
+// Whether a key is down: "a" to "z", "0" to "9", "left", "right", "up", "down",
+// "space", "enter", "escape", "shift", "control", "tab", "backspace".
+pub fn held(f: Frame, key: String) -> Bool { match f { Frame(_, _, _, _, k, _) -> int.and(int.shr(k, place(key)), 1) == 1 } }
+// Whether it went down since the last frame.
+pub fn pressed(f: Frame, key: String) -> Bool { match f { Frame(_, _, _, _, k, b) -> int.and(int.shr(int.and(k, int.xor(b, -1)), place(key)), 1) == 1 } }

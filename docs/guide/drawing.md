@@ -50,6 +50,58 @@ pub fn main() {
 
 A shape is made of arrays, so it has one owner. Make it inside the function that draws.
 
+## A window
+
+`elya/window` opens a window and draws in it sixty times a second. The same program works on Windows, on
+Linux, and on a web page. `examples/13_window.elya` is a scene you can turn, with the mouse and the keys:
+
+```
+elya run examples/13_window.elya
+```
+
+```elya
+import elya/draw / {Draw}
+import elya/window / {Draw, IO}
+
+pub fn main() {
+  window.run("Dot", 320, 200, 10.0, fn(x: Float, f: Frame) {
+    clear(Rgb(0.0, 0.0, 0.2))
+    pixel(float.round(x), 100, Rgb(1.0, 1.0, 1.0))
+    if window.held(f, "right") { x +. 60.0 *. window.seconds(f) } else { x }
+  })
+}
+```
+
+`window.run(title, width, height, start, step)`: `step` gets what the last frame gave (`start` at first), draws
+the whole image anew, and gives what the next frame gets. Nothing else is kept, so all that changes is in
+that value. It ends when the window is closed.
+
+| What `step` can ask the frame | |
+|---|---|
+| `window.seconds(f)` | time since the last frame: move things by this much |
+| `window.held(f, "left")` | a key is down |
+| `window.pressed(f, "space")` | a key went down just now |
+| `window.mouse_x(f)`, `window.mouse_y(f)` | where the mouse is, in points of the image |
+| `window.left_button(f)`, `window.right_button(f)` | |
+
+Keys: `a` to `z`, `0` to `9`, `left`, `right`, `up`, `down`, `space`, `enter`, `escape`, `shift`, `control`, `tab`,
+`backspace`.
+
+**On a page**: `elya build game.elya --target wasm32`, put `web.mjs` ([WebAssembly](webassembly.md)) and
+`game.wasm` beside this, and serve the folder:
+
+```html
+<canvas id="game"></canvas>
+<script type="module">
+  import { run } from "./web.mjs";
+  run("game.wasm", { canvas: document.getElementById("game") });
+</script>
+```
+
+There, what comes after `window.run` in your program is done before the first frame, so put `run` last.
+
+The processor draws, not the graphics card: 640 by 360 is quick, a whole large screen is not.
+
 ## Somewhere else
 
 As `Draw` is an effect, your own handler can send a drawing anywhere. This one draws only the sides of the

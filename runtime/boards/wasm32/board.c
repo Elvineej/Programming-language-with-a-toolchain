@@ -11,6 +11,12 @@ __attribute__((import_module("elya"), import_name("write"))) void elya_host_writ
 __attribute__((import_module("elya"), import_name("exit"))) void elya_host_exit(int code);
 __attribute__((import_module("elya"), import_name("now_ms"))) double elya_host_now_ms(void);
 
+/* A window is a canvas of the page's (spec 2026-12-24-elya-window N4). A module
+ * asks for these only when its program has one. */
+__attribute__((import_module("elya"), import_name("open"))) void elya_host_open(const char *title, int w, int h);
+__attribute__((import_module("elya"), import_name("show"))) void elya_host_show(const int64_t *px, int w, int h);
+__attribute__((import_module("elya"), import_name("input"))) double elya_host_input(int k);
+
 void elya_heap_init(void *base, size_t bytes);
 /* The generated `main` takes the arguments; WebAssembly gives none. */
 int main(int argc, char **argv);
@@ -38,6 +44,38 @@ int elya_platform_irq(int op, int64_t n) {
     return -2;
 }
 
+/* What `time.later` left to be run once the program has given way to the page. */
+void *elya_page_next;
+static void (*page_call)(void *);
+void elya_time_later(void *f, void (*call)(void *)) {
+    elya_page_next = f;
+    page_call = call;
+}
+void elya_gc_push(void *root);
+void elya_gc_pop(void);
+/* One frame: what was left to be run, which may leave more. Whether it did. */
+__attribute__((export_name("elya_frame"))) int elya_wasm_frame(void) {
+    void *f = elya_page_next;
+    if (f) {
+        elya_gc_push(f);
+        elya_page_next = 0;
+        page_call(f);
+        elya_gc_pop();
+    }
+    return elya_page_next != 0;
+}
+static int64_t page_w, page_h;
+int64_t elya_window_open(const char *title, int64_t w, int64_t h) {
+    page_w = w;
+    page_h = h;
+    elya_host_open(title, (int)w, (int)h);
+    return 0;
+}
+int64_t elya_window_next(void) { return 1; }
+int64_t elya_window_input(int64_t k) { return (int64_t)elya_host_input((int)k); }
+void elya_window_show(const int64_t *xs) { elya_host_show(xs, (int)page_w, (int)page_h); }
+void elya_window_close(void) {}
+
 extern unsigned char __heap_base[];
 
 /* The heap: a gibibyte of the module's memory past its data and stack. */
@@ -51,7 +89,11 @@ __attribute__((export_name("_start"))) void elya_wasm_start(void) {
     }
     size_t base = ((size_t)__heap_base + 15u) & ~(size_t)15u;
     elya_heap_init((void *)base, want - base);
-    elya_platform_exit(main(0, 0));
+    int code = main(0, 0);
+    if (elya_page_next && code == 0) {
+        return; /* the page goes on with elya_frame */
+    }
+    elya_platform_exit(code);
 }
 
 /* The 128-bit product the overflow checks use (compiler-rt's, which a

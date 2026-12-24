@@ -36,13 +36,16 @@ pub fn blank(width: Int, height: Int) -> Image {
   Image(width, height, array.build(width * height, fn(i: Int) { 0 }), array.build(width * height, fn(i: Int) { 1.0 }))
 }
 // What `body` draws on a black image. Whatever else it performs it still does.
-pub fn image(width: Int, height: Int, body: fn() / {Draw | e} -> Unit) / {| e} -> Image {
+pub fn image(width: Int, height: Int, body: fn() / {Draw | e} -> Unit) / {| e} -> Image { match drawn(width, height, body) { Drawn(i, _) -> i } }
+// The same with what `body` gives.
+type Drawn(a) { Drawn(Image, a) }
+pub fn drawn(width: Int, height: Int, body: fn() / {Draw | e} -> a) / {| e} -> Drawn(a) {
   let run = handle { body() } with {
     Draw.clear(c) -> fn(s: Image) { resume(Unit)(cleared(s, packed(c))) }
     Draw.triangle(a, b, c) -> fn(s: Image) { resume(Unit)(filled(s, a, b, c)) }
     Draw.line(a, b) -> fn(s: Image) { resume(Unit)(lined(s, a, b)) }
     Draw.pixel(x, y, c) -> fn(s: Image) { resume(Unit)(dotted(s, x, y, packed(c))) }
-    return(_) -> fn(s: Image) { s }
+    return(x) -> fn(s: Image) { Drawn(s, x) }
   }
   run(blank(width, height))
 }

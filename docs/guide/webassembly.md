@@ -24,6 +24,10 @@ are in the module's `memory`), `exit(code)`, which must not return (throw
 from it), and `now_ms()`, the clock. It exports `memory` and `_start`,
 which runs the program. `run.mjs` is a complete example.
 
+A program with a window ([drawing](drawing.md)) asks for three more, `open(title, width, height)`,
+`show(pixels, width, height)` and `input(k)`, and its `_start` comes back. The host then calls the export
+`elya_frame` for each frame, as long as that gives 1. `web.mjs` does all this.
+
 ## In a browser
 
 `web.mjs`, beside `run.mjs`, runs a module in a page. Serve it and the

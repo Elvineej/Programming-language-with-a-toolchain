@@ -1,0 +1,44 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// A window with shapes that turn (docs/guide/drawing.md). The arrows turn the
+// view, up and down bring it nearer and farther, space stops and starts the
+// shapes, and the ball goes where the mouse is.
+import elya/draw / {Draw}
+import elya/geometry
+import elya/math
+import elya/mesh / {Draw}
+import elya/window / {Draw, IO}
+
+// The shapes' angle, whether they turn, the view's angle and how far it is.
+type World { World(Float, Bool, Float, Float) }
+
+fn next(w: World, f: Frame) -> World {
+  match w { World(a, turning, view, far) -> {
+    let t = window.seconds(f)
+    let side = (if window.held(f, "right") { 1.0 } else { 0.0 }) -. (if window.held(f, "left") { 1.0 } else { 0.0 })
+    let away = (if window.held(f, "down") { 1.0 } else { 0.0 }) -. (if window.held(f, "up") { 1.0 } else { 0.0 })
+    World(if turning { a +. t } else { a }, if window.pressed(f, "space") { !turning } else { turning },
+      view +. 1.5 *. t *. side, math.fmin(14.0, math.fmax(4.0, far +. 5.0 *. t *. away)))
+  } }
+}
+fn paint(c: Colour) -> fn(Vec3, Vec3) -> Colour { fn(p: Vec3, n: Vec3) { mesh.lit(c, Vec3(2.0, 4.0, 3.0), n) } }
+fn show(w: World, f: Frame) / {Draw} -> Unit {
+  match w { World(a, _, view, far) -> {
+    clear(Rgb(0.09, 0.10, 0.14))
+    let eye = mesh.orbit(mesh.camera(Vec3(0.0, far *. 0.4, far), Vec3(0.0, 0.0, 0.0)), view)
+    let sight = mesh.view(eye, 16.0 /. 9.0)
+    let box = mesh.cube()
+    let ring = mesh.torus(0.3, 36, 18)
+    let ball = mesh.sphere(24)
+    let up = Vec3(0.0, 1.0, 0.0)
+    mesh.draw(box, geometry.mul(geometry.rotation(geometry.turn(Vec3(0.4, 1.0, 0.2), a)), geometry.scaling(Vec3(1.4, 1.4, 1.4))), sight, paint(Rgb(0.30, 0.65, 0.95)))
+    mesh.draw(ring, geometry.mul(geometry.rotation(geometry.turns(geometry.turn(up, 0.0 -. a *. 0.7), geometry.turn(Vec3(1.0, 0.0, 0.0), 1.2))), geometry.scaling(Vec3(2.2, 2.2, 2.2))), sight, paint(Rgb(0.98, 0.78, 0.25)))
+    let x = (float.of_int(window.mouse_x(f)) /. 640.0 -. 0.5) *. 6.0
+    let y = (0.5 -. float.of_int(window.mouse_y(f)) /. 360.0) *. 3.4
+    mesh.draw(ball, geometry.mul(geometry.translation(Vec3(x, y, 0.0)), geometry.scaling(Vec3(0.35, 0.35, 0.35))), sight,
+      paint(if window.left_button(f) { Rgb(0.45, 0.90, 0.45) } else { Rgb(0.95, 0.35, 0.30) }))
+  } }
+}
+pub fn main() {
+  window.run("Elya", 640, 360, World(0.6, True, 0.3, 7.0), fn(w: World, f: Frame) { show(w, f)  next(w, f) })
+}

@@ -60,7 +60,9 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   `elya/complex`, `elya/interval`, `elya/dual`, and `elya/bigfloat` (spec 2026-12-24-elya-bigfloat),
   in Elya alone; `elya/matrix` and `elya/geometry` (spec 2026-12-24-elya-matrices).
 - **Drawing** (spec 2026-12-24-elya-draw): `elya/draw` (the `Draw` effect, an image, PNG), `elya/mesh`,
-  `elya/bytes`. Next in phase 7: the browser (G5), then G6, ODE solvers, symbolic maths.
+  `elya/bytes`. **A window** (spec 2026-12-24-elya-window): `elya/window`, `runtime/window.c` (Win32, X11,
+  found while running), `web.mjs` (a canvas). `ELYA_HEADLESS=n` for tests. Next in phase 7: G6 (a tree
+  of shapes, lights, shadows, movement), ODE solvers, symbolic maths.
 - **`elya/fail`** (spec 2026-12-24-elya-fail): `fail.stop`, `fail.unless`, for libraries too: say what was
   wrong instead of dividing by zero.
 - **Stages** (spec 2026-12-24-elya-stages): `code.of`, `code.splice`; `selfhost/levels.elya` (names),

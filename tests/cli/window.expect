@@ -1,0 +1,15 @@
+status 0 stdout 102 stderr 39
+before
+0
+300
+after 45000150000
+status 0
+built
+before
+after 45000150000
+0
+300
+status 0
+before
+status 1
+elya: window: only on a page (web.mjs)

@@ -25,5 +25,5 @@ without its labels). Golden: `handler_row_written`.
 
 960 by 540, 5 shapes, 8,000 triangles: 43 ms; its PNG 70 ms.
 
-Not here: pictures on surfaces, see-through colours, smoothed sides, a window (G4,
-G5), shadows and a tree of shapes (G6).
+Not here: pictures on surfaces, see-through colours, smoothed sides, a graphics
+card (G4), shadows and a tree of shapes (G6).
