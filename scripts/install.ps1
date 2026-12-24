@@ -105,7 +105,7 @@ function Test-Clang {
         $c = Join-Path $dir 't.c'
         Set-Content -Path $c -Encoding ascii -Value "#include <stdio.h>`nint main(void) { return puts(`"ok`") < 0; }"
         & clang $c -o (Join-Path $dir 't.exe') 2>&1 | Out-Null
-        return ($LASTEXITCODE -eq 0)
+        return (($LASTEXITCODE -eq 0) -and (Test-Path (Join-Path $dir 't.exe')))
     } catch { return $false } finally { Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
@@ -163,7 +163,13 @@ if ($own -eq 'own' -or ($own -ne 'none' -and (Test-Path $Tool)) -or
     Get-Toolchain
 }
 Say 'making a first program (the first time takes a minute or two)'
-if (Test-Elya) {
+$works = Test-Elya
+if (-not $works -and $own -ne 'none' -and -not (Test-Path $Tool)) {
+    # The clang here is not good enough after all.
+    Get-Toolchain
+    $works = Test-Elya
+}
+if ($works) {
     Say "ready: run 'elya run hello.elya'"
 } else {
     Say 'NOT READY: Elya could not make a program here. It said:'
