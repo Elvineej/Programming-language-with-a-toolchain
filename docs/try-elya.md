@@ -10,16 +10,7 @@ Mac download yet.
 
 ### Windows
 
-In PowerShell, install LLVM and Microsoft's C++ Build Tools. Both are free;
-the Build Tools are a few GB. Skip them if you already have Visual Studio
-with C++.
-
-```powershell
-winget install LLVM.LLVM
-winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-```
-
-Then install Elya:
+In PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/Elvineej/Programming-language-with-a-toolchain/main/scripts/install.ps1 | iex
@@ -28,18 +19,17 @@ irm https://raw.githubusercontent.com/Elvineej/Programming-language-with-a-toolc
 ### Linux
 
 ```sh
-sudo apt install clang lld        # Debian, Ubuntu
 curl -fsSL https://raw.githubusercontent.com/Elvineej/Programming-language-with-a-toolchain/main/scripts/install.sh | sh
 ```
 
-The script ends with `ready`, or with `NOT READY` and what is missing. Open a
+The script brings all that Elya needs, about 100 MB. It ends with `ready`, or with `NOT READY` and what went wrong. Open a
 new terminal, and `elya --version` should answer.
 
-### Editor (optional)
+### Or all of it from VS Code
 
 Download [elya-vscode.vsix](https://github.com/Elvineej/Programming-language-with-a-toolchain/releases/latest/download/elya-vscode.vsix).
-In VS Code open Extensions, then `…`, then *Install from VSIX…*. It colours
-`.elya` files, underlines errors and adds a Run button.
+In VS Code open Extensions, then `…`, then *Install from VSIX…*. Open a file that ends in `.elya`: it offers to install
+Elya. Then errors are underlined as you type, `io.` shows what there is, and ▷ or F5 runs the program.
 
 ## 2. Your first program
 

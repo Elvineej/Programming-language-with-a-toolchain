@@ -8,8 +8,13 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
 - **The order now (the maintainer, 2026-12-23):** phases 1 to 6 of the roadmap page
   are done (2026-12-24). Now release **v0.2.0**: once `main` is green, the maintainer
   tags it and publishes the draft. Then phase 7, the libraries.
-- **Testers**: `docs/try-elya.md`; the install scripts build a C program with clang
-  and say `NOT READY` and why; a release carries `elya-vscode.vsix`.
+- **Testers**: `docs/try-elya.md`; the install scripts make a first
+  program and say `NOT READY` and why; where no clang works they bring zig (spec 2026-12-24-elya-toolchain), which
+  `elya.elya`'s `cc` takes before clang; a release carries `elya-vscode.vsix`.
+- **The editor** (spec 2026-12-24-elya-editor; the maintainer, 2026-12-24: "In vs code should work exactly like u install
+  python"): `editors/vscode`, its knowledge of programs in `language.js` (`test.js`), types and errors from `check --dump-full`,
+  `builtins.json` from `tools/builtins.js` (run it when a builtin or a library module is added). To be put into the
+  Marketplace, which needs the maintainer's account.
 - **Rust is retired (2026-12-19, spec 2026-12-19-elya-no-rust; the maintainer:
   "i dont want use it in rust i want it self host it like a normal laugage like
   python and rust", and yes to deleting all the Rust code).** The repository is

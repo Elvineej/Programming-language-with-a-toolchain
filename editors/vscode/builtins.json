@@ -1,0 +1,578 @@
+{
+ "builtins": {
+  "array.build": [
+   "fn(Int, fn(Int) / {e} -> a) / {e} -> Array(a)",
+   "An array of this length; the function gives each element from its number, which starts at 0."
+  ],
+  "array.freeze": [
+   "fn(Array(a)) -> Frozen(a)",
+   "The array as one that can be shared and no longer changed."
+  ],
+  "array.get": [
+   "fn(Array(a), Int) -> a",
+   "The element with this number, from 0."
+  ],
+  "array.length": [
+   "fn(Array(a)) -> Int",
+   "How many elements there are."
+  ],
+  "array.new": [
+   "fn() -> Array(a)",
+   "An array with nothing in it."
+  ],
+  "array.push": [
+   "fn(Array(a), a) -> Array(a)",
+   "The array with one more at its end."
+  ],
+  "array.set": [
+   "fn(Array(a), Int, a) -> Array(a)",
+   "The array with this element changed, in place."
+  ],
+  "array.update": [
+   "fn(Array(a), Int, fn(a) / {e} -> a) / {e} -> Array(a)",
+   "The array with this element as the function makes it."
+  ],
+  "bfloat16.of_bits": [
+   "fn(Int) -> BFloat16",
+   ""
+  ],
+  "bfloat16.of_float": [
+   "fn(Float) -> BFloat16",
+   "The nearest number of 16 (as machine learning has them) bits."
+  ],
+  "bfloat16.sqrt": [
+   "fn(BFloat16) -> BFloat16",
+   "The square root."
+  ],
+  "bfloat16.to_bits": [
+   "fn(BFloat16) -> Int",
+   ""
+  ],
+  "bfloat16.to_float": [
+   "fn(BFloat16) -> Float",
+   "The number as a `Float`."
+  ],
+  "bfloat16.to_string": [
+   "fn(BFloat16) -> String",
+   "The number as text."
+  ],
+  "buffer.finish": [
+   "fn(Buffer) -> String",
+   "The buffer as a `String`."
+  ],
+  "buffer.length": [
+   "fn(Buffer) -> Int",
+   "How many bytes the buffer has."
+  ],
+  "buffer.new": [
+   "fn() -> Buffer",
+   "A text that grows: add to it with `buffer.push`."
+  ],
+  "buffer.push": [
+   "fn(Buffer, String) -> Buffer",
+   "The buffer with this text at its end."
+  ],
+  "code.of": [
+   "fn(fn() -> a) -> Code(a)",
+   "What the function gives, worked out when the program is built."
+  ],
+  "code.splice": [
+   "fn(Code(a)) -> a",
+   "The code, put here."
+  ],
+  "columns.build": [
+   "fn(Int, fn(Int) -> a) -> Columns(a)",
+   "A table of records kept field by field, which is quicker to go through."
+  ],
+  "columns.get": [
+   "fn(Columns(a), Int) -> a",
+   "The record with this number, from 0."
+  ],
+  "columns.length": [
+   "fn(Columns(a)) -> Int",
+   "How many records there are."
+  ],
+  "float.derivative": [
+   "fn(fn(Float) -> Float, Float) -> Float",
+   "The slope of a function at a place, worked out exactly by the compiler."
+  ],
+  "float.gradient": [
+   "fn(fn(Array(Float)) -> Float, Array(Float)) -> Array(Float)",
+   "All the slopes of a function of many numbers, in one pass."
+  ],
+  "float.of_bits": [
+   "fn(Int) -> Float",
+   "The number with these 64 bits."
+  ],
+  "float.of_int": [
+   "fn(Int) -> Float",
+   "A whole number as a `Float`."
+  ],
+  "float.parse": [
+   "fn(String) -> Float",
+   "The number that a text says; not a number (`x != x`) when it says none."
+  ],
+  "float.round": [
+   "fn(Float) -> Int",
+   "The nearest whole number."
+  ],
+  "float.sqrt": [
+   "fn(Float) -> Float",
+   "The square root."
+  ],
+  "float.to_bits": [
+   "fn(Float) -> Int",
+   "The number's 64 bits."
+  ],
+  "float.to_string": [
+   "fn(Float) -> String",
+   "The number as text, with as few digits as give it back exactly."
+  ],
+  "float.truncate": [
+   "fn(Float) -> Int",
+   "The whole number without what is after the point."
+  ],
+  "float.value": [
+   "fn(Float(u)) -> Float",
+   "The number without its unit."
+  ],
+  "float.with_unit": [
+   "fn(Float) -> Float(u)",
+   "The number with the unit that is wanted there."
+  ],
+  "float128.high": [
+   "fn(Float128) -> Int",
+   ""
+  ],
+  "float128.low": [
+   "fn(Float128) -> Int",
+   ""
+  ],
+  "float128.of_float": [
+   "fn(Float) -> Float128",
+   "The nearest number of 128 bits."
+  ],
+  "float128.of_halves": [
+   "fn(Int, Int) -> Float128",
+   ""
+  ],
+  "float128.of_int": [
+   "fn(Int) -> Float128",
+   ""
+  ],
+  "float128.sqrt": [
+   "fn(Float128) -> Float128",
+   "The square root."
+  ],
+  "float128.to_float": [
+   "fn(Float128) -> Float",
+   "The number as a `Float`."
+  ],
+  "float128.to_string": [
+   "fn(Float128) -> String",
+   "The number as text."
+  ],
+  "float16.of_bits": [
+   "fn(Int) -> Float16",
+   ""
+  ],
+  "float16.of_float": [
+   "fn(Float) -> Float16",
+   "The nearest number of 16 bits."
+  ],
+  "float16.sqrt": [
+   "fn(Float16) -> Float16",
+   "The square root."
+  ],
+  "float16.to_bits": [
+   "fn(Float16) -> Int",
+   ""
+  ],
+  "float16.to_float": [
+   "fn(Float16) -> Float",
+   "The number as a `Float`."
+  ],
+  "float16.to_string": [
+   "fn(Float16) -> String",
+   "The number as text."
+  ],
+  "float32.of_bits": [
+   "fn(Int) -> Float32",
+   ""
+  ],
+  "float32.of_float": [
+   "fn(Float) -> Float32",
+   "The nearest number of 32 bits."
+  ],
+  "float32.sqrt": [
+   "fn(Float32) -> Float32",
+   "The square root."
+  ],
+  "float32.to_bits": [
+   "fn(Float32) -> Int",
+   ""
+  ],
+  "float32.to_float": [
+   "fn(Float32) -> Float",
+   "The number as a `Float`."
+  ],
+  "float32.to_string": [
+   "fn(Float32) -> String",
+   "The number as text."
+  ],
+  "frozen.get": [
+   "fn(Frozen(a), Int) -> a",
+   "The element with this number, from 0."
+  ],
+  "frozen.length": [
+   "fn(Frozen(a)) -> Int",
+   "How many elements there are."
+  ],
+  "gpu.build": [
+   "fn(Int, fn(Int) -> a) -> Array(a)",
+   "As `array.build`, worked out by the graphics card where there is one, else by every core."
+  ],
+  "int.and": [
+   "fn(Int, Int) -> Int",
+   "Bit by bit: 1 where both have 1."
+  ],
+  "int.of_size": [
+   "fn(size) -> Int",
+   "A size that is part of a type, as a number."
+  ],
+  "int.or": [
+   "fn(Int, Int) -> Int",
+   "Bit by bit: 1 where either has 1."
+  ],
+  "int.shl": [
+   "fn(Int, Int) -> Int",
+   "Moves the bits to the left by the second number."
+  ],
+  "int.shr": [
+   "fn(Int, Int) -> Int",
+   "Moves the bits to the right, keeping the sign."
+  ],
+  "int.to_string": [
+   "fn(Int) -> String",
+   "The number as text."
+  ],
+  "int.ushr": [
+   "fn(Int, Int) -> Int",
+   "Moves the bits to the right, 0 coming in."
+  ],
+  "int.wrapping_add": [
+   "fn(Int, Int) -> Int",
+   "`+` that goes round at 64 bits instead of stopping the program."
+  ],
+  "int.wrapping_mul": [
+   "fn(Int, Int) -> Int",
+   "`*` that goes round at 64 bits instead of stopping the program."
+  ],
+  "int.wrapping_sub": [
+   "fn(Int, Int) -> Int",
+   "`-` that goes round at 64 bits instead of stopping the program."
+  ],
+  "int.xor": [
+   "fn(Int, Int) -> Int",
+   "Bit by bit: 1 where they differ."
+  ],
+  "io.arg": [
+   "fn(Int) / {IO} -> String",
+   "What was given to the program after `--`: `io.arg(0)` is the first."
+  ],
+  "io.arg_count": [
+   "fn() / {IO} -> Int",
+   "How many arguments the program was given."
+  ],
+  "io.eprintln": [
+   "fn(String) / {IO} -> Unit",
+   "Prints the text to the error output and goes to the next line."
+  ],
+  "io.exe_path": [
+   "fn() / {IO} -> String",
+   "Where this program's own file is."
+  ],
+  "io.exit": [
+   "fn(Int) / {IO} -> Unit",
+   "Ends the program with this status: 0 for all well."
+  ],
+  "io.file_exists": [
+   "fn(String) / {IO} -> Bool",
+   "Whether there is a file with this path."
+  ],
+  "io.os": [
+   "fn() / {IO} -> String",
+   "`windows`, `linux` or `macos`."
+  ],
+  "io.println": [
+   "fn(String) / {IO} -> Unit",
+   "Prints the text and goes to the next line."
+  ],
+  "io.read_file": [
+   "fn(String) / {IO} -> String",
+   "The whole of a text file. The program stops if it is not there: see `io.file_exists`."
+  ],
+  "io.read_line": [
+   "fn() / {IO} -> String",
+   "Waits for a line typed by the user and gives it, without its end."
+  ],
+  "io.read_stdin": [
+   "fn() / {IO} -> String",
+   "Everything there is on the input, to its end."
+  ],
+  "io.remove_file": [
+   "fn(String) / {IO} -> Unit",
+   "Removes a file, for good."
+  ],
+  "io.run": [
+   "fn(String) / {IO} -> Int",
+   "Runs another program and gives its status. The program and each argument are on a line of their own."
+  ],
+  "io.set_env": [
+   "fn(String, String) / {IO} -> Unit",
+   "Sets an environment variable for this program and those it runs."
+  ],
+  "io.write_file": [
+   "fn(String, String) / {IO} -> Unit",
+   "Writes a text file: its path, then its text. What was in it goes."
+  ],
+  "irq.disable": [
+   "fn(Int) / {IO} -> Unit",
+   "Keeps this interrupt from coming, on a board."
+  ],
+  "irq.enable": [
+   "fn(Int) / {IO} -> Unit",
+   "Lets this interrupt come, on a board."
+  ],
+  "irq.pending": [
+   "fn() / {IO} -> Int",
+   "The interrupt that came, on a board."
+  ],
+  "mmio.read16": [
+   "fn(Int) / {IO} -> Int",
+   "The 16-bit register at this address, on a board."
+  ],
+  "mmio.read32": [
+   "fn(Int) / {IO} -> Int",
+   "The 32-bit register at this address, on a board."
+  ],
+  "mmio.read8": [
+   "fn(Int) / {IO} -> Int",
+   "The 8-bit register at this address, on a board."
+  ],
+  "mmio.write16": [
+   "fn(Int, Int) / {IO} -> Unit",
+   "Writes the 16-bit register at an address, on a board."
+  ],
+  "mmio.write32": [
+   "fn(Int, Int) / {IO} -> Unit",
+   "Writes the 32-bit register at an address, on a board."
+  ],
+  "mmio.write8": [
+   "fn(Int, Int) / {IO} -> Unit",
+   "Writes the 8-bit register at an address, on a board."
+  ],
+  "op.decode": [
+   "fn(Op(a / {e}), String) -> a",
+   "In a handler of any effect: an answer from its text."
+  ],
+  "op.encode": [
+   "fn(Op(a / {e}), a) -> String",
+   "In a handler of any effect: an answer as text."
+  ],
+  "op.name": [
+   "fn(Op(a / {e})) -> String",
+   "In a handler of any effect: the operation's name."
+  ],
+  "op.perform": [
+   "fn(Op(a / {e})) / {e} -> a",
+   "In a handler of any effect: has the one outside do it."
+  ],
+  "op.show": [
+   "fn(Op(a / {e})) -> String",
+   "In a handler of any effect: the operation with what it was given."
+  ],
+  "string.byte_at": [
+   "fn(String, Int) -> Int",
+   "The byte at this place, from 0."
+  ],
+  "string.length": [
+   "fn(String) -> Int",
+   "How many bytes the text has."
+  ],
+  "string.of_code": [
+   "fn(Int) -> String",
+   "The character with this code point."
+  ],
+  "string.slice": [
+   "fn(String, Int, Int) -> String",
+   "The part of the text from one byte up to, not including, another."
+  ],
+  "time.now_ms": [
+   "fn() / {IO} -> Int",
+   "The time, in milliseconds since 1970."
+  ],
+  "time.sleep_ms": [
+   "fn(Int) / {IO} -> Unit",
+   "Waits this many milliseconds."
+  ],
+  "vector.abs": [
+   "fn(Vector(a, n)) -> Vector(a, n)",
+   "Each number without its sign."
+  ],
+  "vector.get": [
+   "fn(Vector(a, n), Int) -> a",
+   "The number at this place."
+  ],
+  "vector.load": [
+   "fn(Array(a), Int) -> Vector(a, n)",
+   "The numbers of an array from this place on."
+  ],
+  "vector.max": [
+   "fn(Vector(a, n), Vector(a, n)) -> Vector(a, n)",
+   "The larger at each place."
+  ],
+  "vector.min": [
+   "fn(Vector(a, n), Vector(a, n)) -> Vector(a, n)",
+   "The smaller at each place."
+  ],
+  "vector.of": [
+   "fn(a, …) -> Vector(a, n)",
+   "A vector of these numbers, worked on together by the processor."
+  ],
+  "vector.set": [
+   "fn(Vector(a, n), Int, a) -> Vector(a, n)",
+   "The vector with one number changed."
+  ],
+  "vector.splat": [
+   "fn(a) -> Vector(a, n)",
+   "A vector with this number everywhere."
+  ],
+  "vector.sqrt": [
+   "fn(Vector(a, n)) -> Vector(a, n)",
+   "Each number's square root."
+  ],
+  "vector.store": [
+   "fn(Array(a), Int, Vector(a, n)) -> Array(a)",
+   "The array with the vector's numbers from this place on."
+  ],
+  "vector.sum": [
+   "fn(Vector(a, n)) -> a",
+   "All its numbers added."
+  ],
+  "vector.where_equal": [
+   "fn(Vector(a, n), Vector(a, n), Vector(a, n), Vector(a, n)) -> Vector(a, n)",
+   "Where the first two are the same, the third's number; else the fourth's."
+  ],
+  "vector.where_less": [
+   "fn(Vector(a, n), Vector(a, n), Vector(a, n), Vector(a, n)) -> Vector(a, n)",
+   "Where the first is less than the second, the third's number; else the fourth's."
+  ]
+ },
+ "grants": {
+  "algebra": [],
+  "arena": [],
+  "async": [
+   "Async"
+  ],
+  "async_host": [
+   "IO"
+  ],
+  "bigfloat": [],
+  "bigint": [],
+  "bytes": [
+   "IO"
+  ],
+  "chance": [
+   "Chance"
+  ],
+  "clock": [
+   "WallClock"
+  ],
+  "complex": [],
+  "console": [
+   "Console"
+  ],
+  "disk": [
+   "IO"
+  ],
+  "draw": [
+   "Draw"
+  ],
+  "dual": [],
+  "fail": [],
+  "files": [
+   "Files"
+  ],
+  "geometry": [],
+  "host": [
+   "IO"
+  ],
+  "hull": [],
+  "imagine": [
+   "IO"
+  ],
+  "interval": [],
+  "json": [],
+  "learn": [
+   "Learn"
+  ],
+  "many": [
+   "Many",
+   "IO"
+  ],
+  "map": [],
+  "math": [],
+  "matrix": [],
+  "mesh": [
+   "Draw"
+  ],
+  "motion": [],
+  "net": [
+   "IO"
+  ],
+  "notebook": [
+   "IO"
+  ],
+  "ode": [],
+  "physics": [],
+  "picture": [
+   "IO"
+  ],
+  "piece": [],
+  "pinned": [
+   "IO"
+  ],
+  "python": [
+   "IO"
+  ],
+  "quantum": [
+   "Quantum"
+  ],
+  "random": [],
+  "rational": [],
+  "replay": [],
+  "runs": [
+   "IO",
+   "Runs"
+  ],
+  "scene": [],
+  "shader": [
+   "IO"
+  ],
+  "shaped": [
+   "Learn"
+  ],
+  "shown": [
+   "IO"
+  ],
+  "skeleton": [],
+  "stiff": [],
+  "symbolic": [],
+  "tensor": [],
+  "trace": [],
+  "window": [
+   "IO"
+  ]
+ }
+}

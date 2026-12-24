@@ -1,15 +1,32 @@
 # Elya for VS Code
 
-Support for the [Elya](https://github.com/Elvineej/Programming-language-with-a-toolchain)
-language in `.elya` files:
+[Elya](https://github.com/Elvineej/Programming-language-with-a-toolchain) is a small language that
+compiles to fast native programs and says in a function's type what it may do. Install this
+extension, open a `.elya` file, and it does the rest:
 
-- syntax colours: keywords, types and effects, strings, numbers, builtins
-  such as `io.println`, comments;
-- brackets, auto-closing, `//` comments with Ctrl+/;
-- `elya check` run when a file is opened or saved, its errors and warnings
-  underlined and listed in the Problems panel;
-- **Elya: Run this file** (the ▷ button in the editor's title bar) runs it
-  in a terminal.
+- **Installs Elya** when it is not there: one click, nothing else needed (64-bit Windows and Linux
+  on Intel and AMD processors).
+- **Errors as you type**, with quick fixes such as adding an import.
+- **Suggestions** for the library and your own functions, with what they are for. A module that
+  is not imported yet is imported when you choose from it.
+- **Point at a name** to see its type; Ctrl+click to go to where it is made; the outline of a file.
+- **Run** with ▷, with F5, or above `main`.
 
-It needs `elya` on the PATH (the install script puts it there), or the
-setting `elya.path` naming it.
+![Suggestions, types and errors](https://raw.githubusercontent.com/Elvineej/Programming-language-with-a-toolchain/main/docs/guide/editor.png)
+
+```elya
+pub fn main() {
+  io.println("Hello from Elya!")
+}
+```
+
+New here? **Help → Welcome → Get started with Elya**, or the
+[guide](https://github.com/Elvineej/Programming-language-with-a-toolchain/blob/main/docs/guide/README.md).
+
+| Setting | |
+|---|---|
+| `elya.check` | look for errors while you type (`onType`), when a file is saved (`onSave`), or `never` |
+| `elya.path` | another Elya than the one that is found |
+
+There is no step-by-step debugger yet: F5 runs the program. Elya is free for personal, study and hobby
+use; see the license.

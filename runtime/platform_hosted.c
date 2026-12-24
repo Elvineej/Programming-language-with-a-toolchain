@@ -567,10 +567,15 @@ int64_t elya_platform_run(char *const *argv) {
         return -1;
     }
     int ok = 1;
+    /* The file as it is; its name in the command line quoted as the rest,
+     * or a folder with a space in it makes two arguments. */
+    wchar_t *file = NULL;
     for (size_t i = 0; i < n && ok; i++) {
         wchar_t *w = elya_wide_path(argv[i]);
-        wide[i] = w ? (i == 0 ? w : elya_quote_arg(w)) : NULL;
-        if (w && i > 0) {
+        wide[i] = w ? elya_quote_arg(w) : NULL;
+        if (i == 0) {
+            file = w;
+        } else {
             free(w);
         }
         ok = wide[i] != NULL;
@@ -579,7 +584,7 @@ int64_t elya_platform_run(char *const *argv) {
     if (ok) {
         fflush(NULL);
         errno = 0;
-        status = _wspawnvp(_P_WAIT, wide[0], (const wchar_t *const *)wide);
+        status = _wspawnvp(_P_WAIT, file, (const wchar_t *const *)wide);
         elya_run_errno = errno;
     } else {
         elya_run_errno = EINVAL;
@@ -587,6 +592,7 @@ int64_t elya_platform_run(char *const *argv) {
     for (size_t i = 0; i < n; i++) {
         free(wide[i]);
     }
+    free(file);
     free(wide);
     return status < 0 ? -1 : (int64_t)status;
 }

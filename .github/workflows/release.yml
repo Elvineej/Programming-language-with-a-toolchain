@@ -161,24 +161,50 @@ jobs:
             ELYA_ARCHIVE="$PWD/$a" ELYA_HOME="$RUNNER_TEMP/elya-installed" sh scripts/install.sh
             exe="$RUNNER_TEMP/elya-installed/bin/elya"
           fi
-          out="$("$exe" run examples/01_hello.elya)"
+          out="$("$exe" run examples/01_hello.elya | tr -d '\r')"
           echo "$out"
           case "$out" in "Hello, Elya!"*) ;; *) echo "the installed compiler did not run 01_hello"; exit 1 ;; esac
 
-      - name: The install script says when clang cannot build
+      - name: Where no clang works, the install script brings a C compiler (spec 2026-12-24-elya-toolchain)
         run: |
           for f in dist/*.tar.gz dist/*.zip; do [ -f "$f" ] && a="$f"; done
           mkdir -p no-clang
           if [ "$RUNNER_OS" = Windows ]; then
             printf '@exit /b 1\r\n' > no-clang/clang.cmd
-            said="$(PATH="$PWD/no-clang:$PATH" ELYA_ARCHIVE="$(cygpath -w "$PWD/$a")" ELYA_HOME="$(cygpath -w "$RUNNER_TEMP/elya-installed")" \
-              pwsh -NoProfile -File scripts/install.ps1)"
+            home="$RUNNER_TEMP/with space/elya"
+            PATH="$PWD/no-clang:$PATH" ELYA_ARCHIVE="$(cygpath -w "$PWD/$a")" ELYA_HOME="$(cygpath -w "$home")" \
+              powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1
+            exe="$home/bin/elya.exe"
           else
             printf '#!/bin/sh\nexit 1\n' > no-clang/clang && chmod +x no-clang/clang
-            said="$(PATH="$PWD/no-clang:$PATH" ELYA_ARCHIVE="$PWD/$a" ELYA_HOME="$RUNNER_TEMP/elya-installed" sh scripts/install.sh)"
+            home="$RUNNER_TEMP/with space/elya"
+            PATH="$PWD/no-clang:$PATH" ELYA_NO_PATH=1 ELYA_ARCHIVE="$PWD/$a" ELYA_HOME="$home" sh scripts/install.sh
+            exe="$home/bin/elya"
           fi
-          echo "$said"
-          case "$said" in *"NOT READY: clang cannot build"*) ;; *) echo "a broken clang was not reported"; exit 1 ;; esac
+          [ -d "$home/toolchain" ] || { echo "it brought no compiler"; exit 1; }
+          bad=0
+          for t in physics_joints tensor_singles picture_looks own_names algebra stiff bending record_arrays; do
+            x="tests/golden/elya-only/$t.expect"
+            tail -n +2 "$x" | head -c "$(head -1 "$x" | cut -d' ' -f4)" > want.txt
+            PATH="$PWD/no-clang:$PATH" "$exe" run "tests/golden/elya-only/$t.elya" | tr -d '\r' > got.txt || true
+            if cmp want.txt got.txt; then echo "$t same"; else bad=1; fi
+          done
+          PATH="$PWD/no-clang:$PATH" "$exe" build examples/01_hello.elya --target wasm32 -o hello.wasm
+          node runtime/boards/wasm32/run.mjs hello.wasm
+          exit $bad
+
+      - name: On a bare Ubuntu, with nothing but curl and unzip (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          for f in dist/*.tar.gz; do a="$f"; done
+          docker run --rm -v "$PWD:/repo:ro" -e ELYA_ARCHIVE="/repo/$a" ubuntu:24.04 sh -c '
+            apt-get update -q > /dev/null && apt-get install -yq curl unzip > /dev/null 2>&1
+            sh /repo/scripts/install.sh && . ~/.profile && cp /repo/examples/01_hello.elya /tmp/ && elya run /tmp/01_hello.elya'
+
+      - name: What the editor knows of programs (spec 2026-12-24-elya-editor)
+        run: |
+          ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
+          node editors/vscode/test.js "$PWD/out/elya/bin/elya$ext"
 
       - name: The VS Code extension, for the release (Linux)
         if: runner.os == 'Linux'

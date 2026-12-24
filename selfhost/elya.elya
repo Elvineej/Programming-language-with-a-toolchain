@@ -35,7 +35,7 @@ type Opts { Opts(String, String, String, String) }
 
 // The version, as the workspace's Cargo.toml has it (the release workflow
 // checks the two agree, and that a tag `v<version>` names this one).
-fn version() -> String { "0.2.0" }
+fn version() -> String { "0.2.1" }
 fn usage() -> String {
   "usage: elya <command> [options]\n\nCommands:\n" <>
     "  elya run <file.elya> [-- <args>...]   Build a program and run it.\n" <>
@@ -87,6 +87,28 @@ fn default_std() -> String { beside("lib/std", "host.elya", "std") }
 // The boards' files (spec 2026-12-12-elya-board-targets B1): a release's
 // `lib/boards`, else the repository's.
 fn default_boards() -> String { beside("lib/boards", "common/mem.c", "runtime/boards") }
+// The C compiler (spec 2026-12-24-elya-toolchain): the one `ELYA_CC` names, else the one that came with
+// Elya (`toolchain/zig`, which is clang with the headers and libraries of every system), else
+// the computer's clang. `cc` is for this computer's programs; `bare_cc` for those of others, which
+// have no library.
+extern "getenv" fn c_getenv(name: String) -> String
+fn own_zig() -> String {
+  let bin = dir_of(io.exe_path())
+  let z = dir_of(bin) <> "/toolchain/zig" <> (if io.os() == "windows" { ".exe" } else { "" })
+  if bin == "" || !io.file_exists(z) { "" } else { z }
+}
+fn cc() -> String {
+  let named = c_getenv("ELYA_CC")
+  if named != "" { named } else { let z = own_zig()  if z == "" { "clang" } else { zig_kept(z)
+    z <> "\ncc\n-fno-sanitize=undefined" } }
+}
+fn bare_cc() -> String { let z = own_zig()  if z == "" || c_getenv("ELYA_CC") != "" { "clang" } else { z <> "\nclang\n-isystem\n" <> dir_of(z) <> "/lib/include" } }
+fn wasm_ld() -> String { let z = own_zig()  if z == "" || c_getenv("ELYA_CC") != "" { "wasm-ld" } else { z <> "\nwasm-ld" } }
+// What it keeps for the next time goes beside it, not into a folder of zig's own.
+fn zig_kept(z: String) -> Unit {
+  if c_getenv("ZIG_GLOBAL_CACHE_DIR") == "" { io.set_env("ZIG_GLOBAL_CACHE_DIR", dir_of(z) <> "/cache") } else { Unit }
+  if c_getenv("ZIG_LOCAL_CACHE_DIR") == "" { io.set_env("ZIG_LOCAL_CACHE_DIR", dir_of(z) <> "/cache") } else { Unit }
+}
 fn beside(sub: String, mark: String, dflt: String) -> String {
   let bin = dir_of(io.exe_path())
   if bin == "" { dflt } else {
@@ -180,7 +202,7 @@ fn made(o: Opts, quiet: Bool, dump: Bool, check: Bool) -> Made {
                       io.write_file(ll, ir)
                       if quiet && has_flag(2, "--jit") { Made(jit_host(ir, runtime, out), held) } else {
                       let rt = runtime_object(runtime)
-                      let status = io.run("clang\n-w\n" <> (if has_flag(2, "--quick") { "-O0" } else { "-O2" }) <> (if has_flag(2, "--native") { "\n-march=native" } else { "" }) <> "\n" <> ll <> "\n" <> (if rt == "" { runtime <> "/runtime.c" } else { rt }) <> "\n-o\n" <> out <> link_flags(io.os()))
+                      let status = io.run(cc() <> "\n-w\n" <> (if has_flag(2, "--quick") { "-O0" } else { "-O2" }) <> (if has_flag(2, "--native") { "\n-march=native" } else { "" }) <> "\n" <> ll <> "\n" <> (if rt == "" { runtime <> "/runtime.c" } else { rt }) <> "\n-o\n" <> out <> link_flags(io.os()))
                       if status == 0 { if quiet { Made(0, held) } else { io.println("built " <> out)
                         Made(0, "") } } else { failed(status) } } }
                     }
@@ -199,7 +221,7 @@ fn made(o: Opts, quiet: Bool, dump: Bool, check: Bool) -> Made {
 // runtime, and is told the names of the functions the back end calls by a
 // header of them. The status, 0 when it is there.
 fn jit_file(ir: String, runtime: String) -> String {
-  let key = "-w -O2 jit " <> io.os() <> "\n" <> jit_names(ir, 0, "") <> files_text(runtime, Cons("jit.c", Cons("runtime.c", Cons("gc.c", Cons("float_fmt.c", Cons("float_parse.c", Cons("float128.c", Cons("kernel.c", Cons("window.c", Cons("opengl.c", Cons("net.c", Cons("disk.c", Cons("platform_hosted.c", Nil)))))))))))))
+  let key = "-w -O2 jit " <> cc() <> io.os() <> "\n" <> jit_names(ir, 0, "") <> files_text(runtime, Cons("jit.c", Cons("runtime.c", Cons("gc.c", Cons("float_fmt.c", Cons("float_parse.c", Cons("float128.c", Cons("kernel.c", Cons("window.c", Cons("opengl.c", Cons("net.c", Cons("disk.c", Cons("platform_hosted.c", Nil)))))))))))))
   runtime <> "/jit-" <> hex16(fnv(key, 0, 0 - 3750763034362895579)) <> (if io.os() == "windows" { ".exe" } else { "" })
 }
 fn jit_host(ir: String, runtime: String, out: String) -> Int {
@@ -214,7 +236,7 @@ fn jit_host(ir: String, runtime: String, out: String) -> Int {
     let names = out <> ".jit.h"
     io.write_file(names, jit_names(ir, 0, ""))
     let flags = if io.os() == "linux" { "\n-no-pie\n-pthread\n-ldl\n-Wl,--no-as-needed\n-lm" } else { if io.os() == "windows" { "" } else { "\n-pthread\n-lm" } }
-    let clang = "clang\n-w\n-O2\n-I.\n-include\nstddef.h\n-DELYA_JIT_NAMES=\"" <> slashes(names, 0, 0) <> "\"\n" <> runtime <> "/jit.c" <> flags <> "\n-o\n"
+    let clang = cc() <> "\n-w\n-O2\n-I.\n-include\nstddef.h\n-DELYA_JIT_NAMES=\"" <> slashes(names, 0, 0) <> "\"\n" <> runtime <> "/jit.c" <> flags <> "\n-o\n"
     let status = io.run(clang <> out <> ".jit")
     if status == 0 { settle_as(out <> ".jit", host) } else { Unit }
     io.remove_file(names)
@@ -240,7 +262,7 @@ fn slashes(p: String, i: Int, from: Int) -> String {
   if i >= string.length(p) { string.slice(p, from, i) } else { if string.byte_at(p, i) == 92 { string.slice(p, from, i) <> "/" <> slashes(p, i + 1, i + 1) } else { slashes(p, i + 1, from) } }
 }
 fn failed(status: Int) -> Made {
-  io.eprintln("elya: build: clang exited " <> int.to_string(status) <> (if io.os() == "windows" { "\nelya: if clang cannot find `stdio.h` or a linker, install Visual Studio's C++ Build Tools (docs/try-elya.md)" } else { "" }))
+  io.eprintln("elya: build: the C compiler exited " <> int.to_string(status) <> (if own_zig() == "" { "\nelya: when there is no working clang here, run Elya's install script again: it brings a compiler with it (docs/try-elya.md)" } else { "" }))
   Made(1, "")
 }
 // `--incremental` (spec 2026-12-23-elya-incremental): each part of the program
@@ -256,7 +278,7 @@ fn in_parts(ir: String, out: String, runtime: String) -> Int {
       let list = objs <> rt <> link_flags(io.os()) <> "\n"
       let was = if io.file_exists(out <> ".parts") { io.read_file(out <> ".parts") } else { "" }
       // Always linked: `out` may be another build's by now.
-      let linked = io.run("clang\n-w\n" <> objs <> rt <> "\n-o\n" <> out <> link_flags(io.os()))
+      let linked = io.run(cc() <> "\n-w\n" <> objs <> rt <> "\n-o\n" <> out <> link_flags(io.os()))
       if linked == 0 { drop_old(was, 0, list, out)
         io.write_file(out <> ".parts", list)
         0 } else { linked }
@@ -271,7 +293,7 @@ fn part_objects(ps: List(String), out: String, flags: String, acc: String) -> Ob
       let ll = out <> ".part.ll"
       io.write_file(ll, p)
       // One that failed is not left to be taken next time.
-      let status = io.run("clang\n-w\n" <> flags <> "\n-c\n" <> ll <> "\n-o\n" <> o)
+      let status = io.run(cc() <> "\n-w\n" <> flags <> "\n-c\n" <> ll <> "\n-o\n" <> o)
       if status != 0 { if io.file_exists(o) { io.remove_file(o) } else { Unit }
         Objs(status, acc) } else { io.remove_file(ll)
         part_objects(rest, out, flags, acc <> o <> "\n") }
@@ -304,12 +326,12 @@ fn has_line(s: String, i: Int, l: String) -> Bool { if i >= string.length(s) { F
 // IR and a link (1.7 s to 0.2 s for hello). Where the folder will not take
 // it, "" and the runtime's source as before.
 fn runtime_object(runtime: String) -> String {
-  let key = "-w -O2 -c " <> io.os() <> "\n" <> files_text(runtime, Cons("runtime.c", Cons("gc.c", Cons("float_fmt.c", Cons("float_parse.c", Cons("float128.c", Cons("kernel.c", Cons("window.c", Cons("opengl.c", Cons("net.c", Cons("disk.c", Cons("platform_hosted.c", Nil))))))))))))
+  let key = "-w -O2 -c " <> cc() <> io.os() <> "\n" <> files_text(runtime, Cons("runtime.c", Cons("gc.c", Cons("float_fmt.c", Cons("float_parse.c", Cons("float128.c", Cons("kernel.c", Cons("window.c", Cons("opengl.c", Cons("net.c", Cons("disk.c", Cons("platform_hosted.c", Nil))))))))))))
   let o = runtime <> "/runtime-" <> hex16(fnv(key, 0, 0 - 3750763034362895579)) <> ".o"
   if io.file_exists(o) { o } else {
     // Made under another name first: another `elya` may be looking for it.
     let own = o <> "." <> int.to_string(time.now_ms()) <> ".o"
-    if io.run("clang\n-w\n-O2\n-c\n" <> runtime <> "/runtime.c\n-o\n" <> own) == 0 { settle_as(own, o)
+    if io.run(cc() <> "\n-w\n-O2\n-c\n" <> runtime <> "/runtime.c\n-o\n" <> own) == 0 { settle_as(own, o)
       if io.file_exists(o) { o } else { "" } } else { "" }
   }
 }
@@ -472,15 +494,15 @@ fn for_wasm(text: String, out: String, runtime: String) -> Made {
   let ll = out <> ".ll"
   io.write_file(ll, text)
   let dir = default_boards()
-  let cc = "clang\n--target=wasm32-unknown-unknown\n-mtail-call\n-O2\n-w\n-c\n"
+  let cc = bare_cc() <> "\n--target=wasm32-unknown-unknown\n-mtail-call\n-O2\n-w\n-c\n"
   let c = "-DELYA_FREESTANDING\n-ffreestanding\n-nostdlib\n-fshort-enums\n"
   let st = compile_all(Cons2(cc <> ll <> "\n-o\n" <> out <> ".o",
     Cons2(cc <> c <> runtime <> "/runtime.c\n-o\n" <> out <> ".runtime.o",
     Cons2(cc <> c <> dir <> "/common/mem.c\n-o\n" <> out <> ".mem.o",
     Cons2(cc <> c <> dir <> "/wasm32/board.c\n-o\n" <> out <> ".board.o", End2)))))
-  if st != 0 { io.eprintln("elya: build: clang exited " <> int.to_string(st))
+  if st != 0 { io.eprintln("elya: build: the C compiler exited " <> int.to_string(st))
     Made(1, "") } else {
-    let status = io.run("wasm-ld\n--no-entry\n-z\nstack-size=268435456\n-o\n" <> out <> "\n" <> out <> ".o\n" <> out <> ".runtime.o\n" <> out <> ".mem.o\n" <> out <> ".board.o" <> link_args(2))
+    let status = io.run(wasm_ld() <> "\n--no-entry\n-z\nstack-size=268435456\n-o\n" <> out <> "\n" <> out <> ".o\n" <> out <> ".runtime.o\n" <> out <> ".mem.o\n" <> out <> ".board.o" <> link_args(2))
     if status == 0 { io.println("built " <> out)
       Made(0, "") } else { io.eprintln("elya: build: the link exited " <> int.to_string(status))
       Made(1, "") }
@@ -532,14 +554,14 @@ fn for_board(ir: String, out: String, runtime: String) -> Made {
       let ll = out <> ".ll"
       io.write_file(ll, text)
       let dir = default_boards()
-      let cc = if b == "cortex-m3" { "clang\n--target=thumbv7m-none-eabi\n-mcpu=cortex-m3\n-mfloat-abi=soft" } else { "clang\n--target=riscv32-unknown-elf\n-march=rv32imac\n-mabi=ilp32" }
+      let cc = if b == "cortex-m3" { bare_cc() <> "\n--target=thumbv7m-none-eabi\n-mcpu=cortex-m3\n-mfloat-abi=soft" } else { bare_cc() <> "\n--target=riscv32-unknown-elf\n-march=rv32imac\n-mabi=ilp32" }
       let c = "\n-DELYA_FREESTANDING\n-ffreestanding\n-nostdlib\n-O2\n-fshort-enums\n-w\n-c\n"
       let st = compile_all(Cons2(cc <> "\n-O2\n-w\n-c\n" <> ll <> "\n-o\n" <> out <> ".o",
         Cons2(cc <> c <> runtime <> "/runtime.c\n-o\n" <> out <> ".runtime.o",
         Cons2(cc <> c <> dir <> "/common/mem.c\n-o\n" <> out <> ".mem.o",
         Cons2(cc <> c <> (if board_io() == "uart" { "-DELYA_BOARD_UART\n" } else { "" }) <> dir <> "/" <> b <> "/board.c\n-o\n" <> out <> ".board.o",
         Cons2(cc <> "\n-c\n" <> dir <> "/" <> b <> "/startup.s\n-o\n" <> out <> ".startup.o", End2))))))
-      if st != 0 { io.eprintln("elya: build: clang exited " <> int.to_string(st))
+      if st != 0 { io.eprintln("elya: build: the C compiler exited " <> int.to_string(st))
         Made(1, "") } else {
         let gcc = if b == "cortex-m3" { "arm-none-eabi-gcc\n-mcpu=cortex-m3\n-mthumb" } else { "riscv64-unknown-elf-gcc\n-march=rv32imac\n-mabi=ilp32" }
         let status = io.run(gcc <> "\n-nostdlib\n-Wl,-z,noexecstack\n-T\n" <> dir <> "/" <> b <> "/link.ld\n-o\n" <> out <> "\n" <>

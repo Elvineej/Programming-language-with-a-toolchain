@@ -8,10 +8,16 @@
 #   ELYA_HOME=~/.elya     where to install (default: $HOME/.elya)
 #   ELYA_ARCHIVE=path     install from a local archive instead (its .sha256
 #                         must sit beside it); for testing and offline use
+#   ELYA_NO_PATH=1        do not add it to your PATH, say how instead
+#   ELYA_TOOLCHAIN=own    bring the C compiler even where clang works already;
+#                         `none`: never bring it
 #
 # It downloads elya-<version>-linux-x86_64.tar.gz and its .sha256, checks the
-# SHA-256, unpacks to $ELYA_HOME, and prints the line to put on your PATH.
-# Elya compiles to native code through clang, which must be installed too.
+# SHA-256, unpacks to $ELYA_HOME, and puts $ELYA_HOME/bin on your PATH (~/.profile,
+# and ~/.bashrc and ~/.zshrc where they are).
+# Elya makes programs through a C compiler. Where there is no working clang, it
+# brings one: zig (MIT license, about 100 MB, from the Python package index), kept
+# in $ELYA_HOME/toolchain. Nothing else is needed.
 set -eu
 
 REPO="Elvineej/Programming-language-with-a-toolchain"
@@ -31,19 +37,20 @@ command -v tar > /dev/null || die "tar is needed to unpack the download"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
+if command -v curl > /dev/null; then
+  get() { curl -fsSL "$1" -o "$2"; }
+elif command -v wget > /dev/null; then
+  get() { wget -q "$1" -O "$2"; }
+else
+  get() { die "curl or wget is needed to download Elya"; }
+fi
+
 if [ -n "${ELYA_ARCHIVE:-}" ]; then
   [ -f "$ELYA_ARCHIVE" ] || die "no such archive: $ELYA_ARCHIVE"
   [ -f "$ELYA_ARCHIVE.sha256" ] || die "no checksum beside it: $ELYA_ARCHIVE.sha256"
   archive="$(basename "$ELYA_ARCHIVE")"
   cp "$ELYA_ARCHIVE" "$ELYA_ARCHIVE.sha256" "$tmp/"
 else
-  if command -v curl > /dev/null; then
-    get() { curl -fsSL "$1" -o "$2"; }
-  elif command -v wget > /dev/null; then
-    get() { wget -q "$1" -O "$2"; }
-  else
-    die "curl or wget is needed to download Elya"
-  fi
   version="${ELYA_VERSION:-}"
   if [ -z "$version" ]; then
     get "https://api.github.com/repos/$REPO/releases/latest" "$tmp/latest.json" \
@@ -71,24 +78,90 @@ mkdir -p "$(dirname "$HOME_DIR")"
 rm -rf "$HOME_DIR.old"
 [ -e "$HOME_DIR" ] && mv "$HOME_DIR" "$HOME_DIR.old"
 mv "$tmp/unpack/elya" "$HOME_DIR"
+# The C compiler it brought before is still good.
+[ -d "$HOME_DIR.old/toolchain" ] && mv "$HOME_DIR.old/toolchain" "$HOME_DIR/toolchain"
 rm -rf "$HOME_DIR.old"
 say "installed to $HOME_DIR"
 
-# clang needs the C library's headers and a linker too: build a program and see.
-works=no
-if command -v clang > /dev/null; then
-  check="$(mktemp -d)"
-  printf '#include <stdio.h>\nint main(void) { return puts("ok") < 0; }\n' > "$check/t.c"
-  if clang "$check/t.c" -o "$check/t" > /dev/null 2>&1; then works=yes; fi
-  rm -rf "$check"
-  [ "$works" = yes ] || say "NOT READY: clang cannot build a C program here; install the C library's headers and a linker (e.g. apt install clang lld libc6-dev)"
-else
-  say "NOT READY: clang is missing; install it (e.g. apt install clang lld)"
+# The C compiler Elya brings (spec 2026-12-24-elya-toolchain).
+ZIG=0.17.1
+ZIG_URL=https://files.pythonhosted.org/packages/59/e3/2a34676370a11c36b7cd04ffb2439c1089c0530cf4b01408c77cf7f8d9c3/ziglang-0.17.1-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.musllinux_1_1_x86_64.whl
+ZIG_SHA=ea6cc5d87b033cf0aedfbc8f9549a908cae6c50ac31f1698188fa48a74524b54
+tool="$HOME_DIR/toolchain"
+toolchain() {
+  [ "$(cat "$tool/version.txt" 2> /dev/null)" = "$ZIG" ] && return 0
+  if command -v unzip > /dev/null; then
+    unpack() { unzip -q "$1" 'ziglang/*' -d "$2"; }
+  elif command -v python3 > /dev/null; then
+    unpack() { (cd "$2" && python3 -I -m zipfile -e "$1" .); }
+  elif command -v bsdtar > /dev/null; then
+    unpack() { bsdtar -xf "$1" -C "$2"; }
+  else
+    say "NOT READY: there is no clang here, and unzip or python3 is needed to unpack the C compiler Elya brings"
+    say "install one of them (e.g. apt install unzip), then run this script again"
+    exit 1
+  fi
+  say "downloading the C compiler that Elya uses (about 100 MB, once)"
+  get "$ZIG_URL" "$tmp/zig.zip" || die "could not download $ZIG_URL"
+  printf '%s  %s\n' "$ZIG_SHA" "$tmp/zig.zip" | sha256sum -c > /dev/null 2>&1 || die "SHA-256 check failed for the C compiler: not installing it"
+  say "unpacking it"
+  mkdir "$tmp/zig"
+  unpack "$tmp/zig.zip" "$tmp/zig"
+  lib="$tmp/zig/ziglang/lib"
+  # What is for other systems goes.
+  rm -rf "$lib/libcxx" "$lib/libcxxabi" "$lib/libtsan" "$lib/docs" "$lib/libc/mingw" "$lib/libc/wasi" \
+    "$lib/libc/darwin" "$lib/libc/netbsd" "$lib/libc/freebsd" "$lib/libc/openbsd"
+  for d in "$lib"/libc/include/*; do
+    case "${d##*/}" in any-linux-any|x86-linux-any|x86-linux-gnu|generic-glibc) ;; *) rm -rf "$d" ;; esac
+  done
+  chmod +x "$tmp/zig/ziglang/zig"
+  rm -rf "$tool"
+  mv "$tmp/zig/ziglang" "$tool"
+  echo "$ZIG" > "$tool/version.txt"
+}
+clang_works() {
+  command -v clang > /dev/null || return 1
+  printf '#include <stdio.h>\nint main(void) { return puts("ok") < 0; }\n' > "$tmp/t.c"
+  clang "$tmp/t.c" -o "$tmp/t" > /dev/null 2>&1 && [ -x "$tmp/t" ]
+}
+case "${ELYA_TOOLCHAIN:-}" in
+  own) toolchain ;;
+  none) ;;
+  *) if [ -d "$tool" ] || ! clang_works; then toolchain; fi ;;
+esac
+
+# A program made and run with what is here now: what `elya run` will do.
+say "making a first program (the first time takes a while)"
+printf 'pub fn main() { io.println("it works") }\n' > "$tmp/hello.elya"
+try() { said="$("$HOME_DIR/bin/elya" run "$tmp/hello.elya" 2>&1)" || true; }
+try
+if [ "$said" != "it works" ] && [ "${ELYA_TOOLCHAIN:-}" != none ] && [ ! -d "$tool" ]; then
+  # The clang here is not good enough after all.
+  toolchain
+  try
+fi
+if [ "$said" != "it works" ]; then
+  say "NOT READY: Elya could not make a program here. It said:"
+  printf '%s\n' "$said"
+  [ "${ELYA_TOOLCHAIN:-}" != none ] || say "Without ELYA_TOOLCHAIN=none this script brings a C compiler of its own."
+  exit 1
 fi
 
+# An editor that waits for it looks for this.
+"$HOME_DIR/bin/elya" --version | head -1 > "$HOME_DIR/ready.txt"
 case ":$PATH:" in
-  *":$HOME_DIR/bin:"*) [ "$works" = no ] || say "ready: run 'elya run hello.elya'" ;;
-  *) say "add Elya to your PATH, e.g. in ~/.profile:"
-     printf '\n  export PATH="%s/bin:$PATH"\n\n' "$HOME_DIR"
-     [ "$works" = no ] || say "then it is ready: run 'elya run hello.elya'" ;;
+  *":$HOME_DIR/bin:"*) say "ready: run 'elya run hello.elya'" ;;
+  *) line="export PATH=\"$HOME_DIR/bin:\$PATH\""
+     if [ -n "${ELYA_NO_PATH:-}" ]; then
+       say "add Elya to your PATH:"
+       printf '\n  %s\n\n' "$line"
+     else
+       # ~/.profile is for a new login, the others for a new terminal.
+       for f in "$HOME/.profile" "$HOME/.bashrc" "$HOME/.zshrc"; do
+         [ -f "$f" ] || [ "$f" = "$HOME/.profile" ] || continue
+         grep -qsF "$HOME_DIR/bin" "$f" || printf '\n# Elya\n%s\n' "$line" >> "$f"
+       done
+       say "added $HOME_DIR/bin to your PATH (open a new terminal to use it)"
+     fi
+     say "ready: run 'elya run hello.elya'" ;;
 esac

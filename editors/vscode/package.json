@@ -1,40 +1,257 @@
 {
   "name": "elya",
   "displayName": "Elya",
-  "description": "The Elya language: syntax colours, brackets and comments, and `elya check` errors in the Problems panel.",
-  "version": "0.1.1",
+  "description": "The Elya language: installs Elya for you, shows errors as you type, suggestions, types and definitions, and runs programs with a click or F5.",
+  "version": "0.2.1",
   "publisher": "elvineej",
   "license": "SEE LICENSE IN LICENSE.md",
-  "repository": { "type": "git", "url": "https://github.com/Elvineej/Programming-language-with-a-toolchain" },
-  "engines": { "vscode": "^1.75.0" },
-  "categories": ["Programming Languages", "Linters"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Elvineej/Programming-language-with-a-toolchain"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters",
+    "Snippets"
+  ],
   "main": "./extension.js",
-  "activationEvents": [],
+  "activationEvents": [
+    "onCommand:elya.install",
+    "onDebugResolve:elya"
+  ],
   "contributes": {
-    "languages": [{
-      "id": "elya",
-      "aliases": ["Elya", "elya"],
-      "extensions": [".elya"],
-      "configuration": "./language-configuration.json"
-    }],
-    "grammars": [{
-      "language": "elya",
-      "scopeName": "source.elya",
-      "path": "./syntaxes/elya.tmLanguage.json"
-    }],
+    "languages": [
+      {
+        "id": "elya",
+        "aliases": [
+          "Elya",
+          "elya"
+        ],
+        "extensions": [
+          ".elya"
+        ],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./file.svg",
+          "dark": "./file.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "elya",
+        "scopeName": "source.elya",
+        "path": "./syntaxes/elya.tmLanguage.json"
+      }
+    ],
     "commands": [
-      { "command": "elya.run", "title": "Elya: Run this file", "icon": "$(play)" },
-      { "command": "elya.check", "title": "Elya: Check this file" }
+      {
+        "command": "elya.run",
+        "title": "Run Elya File",
+        "category": "Elya",
+        "icon": "$(play)"
+      },
+      {
+        "command": "elya.new",
+        "title": "New Elya File",
+        "category": "Elya"
+      },
+      {
+        "command": "elya.install",
+        "title": "Install or Update Elya",
+        "category": "Elya"
+      },
+      {
+        "command": "elya.check",
+        "title": "Check This File",
+        "category": "Elya"
+      },
+      {
+        "command": "elya.menu",
+        "title": "Menu",
+        "category": "Elya"
+      }
     ],
     "menus": {
-      "editor/title/run": [{ "command": "elya.run", "when": "resourceLangId == elya" }]
+      "editor/title/run": [
+        {
+          "command": "elya.run",
+          "when": "resourceLangId == elya",
+          "group": "navigation@0"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "elya.run",
+          "when": "resourceLangId == elya",
+          "group": "0_run@0"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "elya.run",
+          "when": "resourceExtname == .elya",
+          "group": "0_run@0"
+        }
+      ],
+      "file/newFile": [
+        {
+          "command": "elya.new"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "elya.check",
+          "when": "resourceLangId == elya"
+        },
+        {
+          "command": "elya.menu",
+          "when": "false"
+        }
+      ]
     },
     "configuration": {
       "title": "Elya",
       "properties": {
-        "elya.path": { "type": "string", "default": "elya", "description": "The elya compiler to run (a path, or a name on the PATH)." },
-        "elya.checkOnSave": { "type": "boolean", "default": true, "description": "Run `elya check` when an Elya file is opened or saved, and show its errors in the Problems panel." }
+        "elya.path": {
+          "type": "string",
+          "default": "elya",
+          "scope": "machine-overridable",
+          "markdownDescription": "The Elya compiler, when it should be another than the one that is found: a path, or a name on the PATH."
+        },
+        "elya.std": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Where the standard library is, when it is not beside the compiler."
+        },
+        "elya.check": {
+          "type": "string",
+          "enum": [
+            "onType",
+            "onSave",
+            "never"
+          ],
+          "default": "onType",
+          "enumDescriptions": [
+            "While you type.",
+            "When a file is opened or saved.",
+            "Not at all."
+          ],
+          "description": "When to look for errors."
+        }
+      }
+    },
+    "keybindings": [],
+    "snippets": [
+      {
+        "language": "elya",
+        "path": "./snippets.json"
+      }
+    ],
+    "breakpoints": [],
+    "debuggers": [
+      {
+        "type": "elya",
+        "label": "Elya",
+        "languages": [
+          "elya"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "The Elya file to run.",
+                "default": "${file}"
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "elya",
+            "request": "launch",
+            "name": "Run this Elya file",
+            "program": "${file}"
+          }
+        ]
+      }
+    ],
+    "walkthroughs": [
+      {
+        "id": "start",
+        "title": "Get started with Elya",
+        "description": "Install Elya, write a program and run it.",
+        "steps": [
+          {
+            "id": "install",
+            "title": "Install Elya",
+            "description": "It takes a few minutes and brings all it needs.\n[Install Elya](command:elya.install)",
+            "media": {
+              "markdown": "walkthrough/install.md"
+            },
+            "completionEvents": [
+              "onCommand:elya.install"
+            ]
+          },
+          {
+            "id": "new",
+            "title": "Write a program",
+            "description": "A program begins at `pub fn main()`.\n[New Elya file](command:elya.new)",
+            "media": {
+              "markdown": "walkthrough/write.md"
+            },
+            "completionEvents": [
+              "onCommand:elya.new"
+            ]
+          },
+          {
+            "id": "run",
+            "title": "Run it",
+            "description": "Press ▷ at the top right, or F5. What it prints is in the terminal.\n[Run](command:elya.run)",
+            "media": {
+              "markdown": "walkthrough/run.md"
+            },
+            "completionEvents": [
+              "onCommand:elya.run"
+            ]
+          }
+        ]
+      }
+    ],
+    "configurationDefaults": {
+      "[elya]": {
+        "editor.tabSize": 2,
+        "editor.insertSpaces": true,
+        "editor.detectIndentation": false
       }
     }
+  },
+  "icon": "icon.png",
+  "galleryBanner": {
+    "color": "#1f3a34",
+    "theme": "dark"
+  },
+  "keywords": [
+    "elya",
+    "effects",
+    "functional",
+    "native",
+    "compiler"
+  ],
+  "homepage": "https://github.com/Elvineej/Programming-language-with-a-toolchain#readme",
+  "bugs": {
+    "url": "https://github.com/Elvineej/Programming-language-with-a-toolchain/issues"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "It runs the compiler on the files of the folder."
+    },
+    "virtualWorkspaces": false
   }
 }

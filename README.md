@@ -8,7 +8,7 @@ for microcontrollers (Cortex-M3, RISC-V) and for WebAssembly.
 
 Elya is **self-hosting**: its compiler is written in Elya
 ([`selfhost/`](selfhost/)) and builds itself. Each release is built by the
-previous release's compiler; nothing else is needed but clang.
+previous release's compiler; nothing else is needed.
 
 The language is grown in reviewed vertical slices: brainstorm → spec → plan →
 implement. Design specs and implementation plans live under
@@ -24,16 +24,7 @@ program's, drawn with its own library ([drawing](docs/guide/drawing.md)):
 
 New here? [Try Elya](docs/try-elya.md) goes from nothing to your own program.
 
-Elya compiles to native code through clang, so install that first:
-`apt install clang lld` on Debian/Ubuntu; on Windows LLVM and the C++ Build
-Tools (the C headers and libraries clang needs there):
-
-```powershell
-winget install LLVM.LLVM
-winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-```
-
-Then:
+In VS Code, install the extension ([below](#in-vs-code)), open a `.elya` file and press **Install**. Or in a terminal:
 
 ```sh
 # Linux x86_64: installs to ~/.elya
@@ -49,14 +40,17 @@ Both download the latest release, check its SHA-256 and unpack it;
 `ELYA_VERSION=v0.1.0` picks a given release. Or download the archive from the
 Releases page and unzip it yourself.
 
+Nothing else is needed: where there is no working clang, the script brings a C compiler of its own
+([zig](https://ziglang.org), about 100 MB, once), kept in Elya's folder.
+
 ### In VS Code
 
-`editors/vscode` is an extension for `.elya` files: syntax colours, brackets
-and comments, `elya check`'s errors in the Problems panel when a file is
-opened or saved, and a ▷ button that runs the file. Download
-[elya-vscode.vsix](https://github.com/Elvineej/Programming-language-with-a-toolchain/releases/latest/download/elya-vscode.vsix)
-and install it from Extensions → … → Install from VSIX
-(`sh scripts/vscode.sh` packages it from the source).
+![Suggestions, types and errors in VS Code](docs/guide/editor.png)
+
+Download [elya-vscode.vsix](https://github.com/Elvineej/Programming-language-with-a-toolchain/releases/latest/download/elya-vscode.vsix)
+and install it from Extensions → … → Install from VSIX. It installs Elya when it is not there, shows errors
+as you type, suggests what could come next and imports it, tells the type of what you point at, goes to where a name
+is made (Ctrl+click), and runs programs with ▷ or F5 ([more](editors/vscode/README.md)).
 
 ## Use
 
@@ -98,7 +92,7 @@ called through `extern fn` ([guide](docs/guide/c.md)).
 The repository is Elya: the compiler ([`selfhost/`](selfhost/)), its runtime
 in C ([`runtime/`](runtime/), with the boards' files in `runtime/boards/`)
 and the standard library ([`std/`](std/)). Building it needs an `elya` to
-start from (a release, installed as above) and clang:
+start from (a release, installed as above):
 
 ```sh
 sh scripts/bootstrap.sh ~/.elya out   # three stages, then checks the fixed point

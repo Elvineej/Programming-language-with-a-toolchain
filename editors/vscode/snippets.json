@@ -1,0 +1,85 @@
+{
+ "main": {
+  "prefix": "main",
+  "body": [
+   "pub fn main() {",
+   "\t$0",
+   "}"
+  ],
+  "description": "Where a program begins"
+ },
+ "fn": {
+  "prefix": "fn",
+  "body": [
+   "fn ${1:name}(${2:x: Int}) -> ${3:Int} {",
+   "\t$0",
+   "}"
+  ],
+  "description": "A function"
+ },
+ "match": {
+  "prefix": "match",
+  "body": [
+   "match ${1:x} {",
+   "\t${2:_} -> $0",
+   "}"
+  ],
+  "description": "By what a value is"
+ },
+ "if": {
+  "prefix": "if",
+  "body": [
+   "if ${1:x == 0} {",
+   "\t$2",
+   "} else {",
+   "\t$0",
+   "}"
+  ],
+  "description": "One or the other"
+ },
+ "type": {
+  "prefix": "type",
+  "body": [
+   "type ${1:Name} { ${2:One(Int)}, ${3:None} }"
+  ],
+  "description": "A type and what makes it"
+ },
+ "effect": {
+  "prefix": "effect",
+  "body": [
+   "effect ${1:Ask} {",
+   "\tfn ${2:ask}() -> ${3:Int}",
+   "}"
+  ],
+  "description": "An effect and its operations"
+ },
+ "handle": {
+  "prefix": "handle",
+  "body": [
+   "handle { ${1:body()} } with {",
+   "\t${2:Ask.ask()} -> resume(${3:1})",
+   "\treturn(x) -> x",
+   "}"
+  ],
+  "description": "Says what a body's operations do"
+ },
+ "print": {
+  "prefix": "print",
+  "body": [
+   "io.println(${1:\"$2\"})$0"
+  ],
+  "description": "Prints a line"
+ },
+ "loop": {
+  "prefix": "loop",
+  "body": [
+   "fn ${1:each}(i: Int, n: Int) / {IO} -> Unit {",
+   "\tif i == n { Unit } else {",
+   "\t\t$0",
+   "\t\t${1:each}(i + 1, n)",
+   "\t}",
+   "}"
+  ],
+  "description": "A function that calls itself, as a loop"
+ }
+}
