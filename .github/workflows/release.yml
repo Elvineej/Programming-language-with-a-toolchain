@@ -205,6 +205,7 @@ jobs:
         run: |
           ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
           node editors/vscode/test.js "$PWD/out/elya/bin/elya$ext"
+          node editors/vscode/debugger.test.js "$PWD/out/elya/bin/elya$ext"
 
       - name: The VS Code extension, for the release (Linux)
         if: runner.os == 'Linux'

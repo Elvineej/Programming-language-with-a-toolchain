@@ -12,7 +12,8 @@ extension, open a `.elya` file, and it does the rest:
 - **Point at a name** to see its type; Ctrl+click to go to where it is made; the outline of a file.
 - **Format Document** puts spaces and indents right (`Shift+Alt+F`, or each time you save, with
   `editor.formatOnSave`).
-- **Run** with ▷, with F5, or above `main`.
+- **Run** with ▷ or Ctrl+F5.
+- **Debug** with F5: breakpoints, a line at a time, the value of every name.
 
 ![Suggestions, types and errors](https://raw.githubusercontent.com/Elvineej/Programming-language-with-a-toolchain/main/docs/guide/editor.png)
 
@@ -30,5 +31,5 @@ New here? **Help → Welcome → Get started with Elya**, or the
 | `elya.check` | look for errors while you type (`onType`), when a file is saved (`onSave`), or `never` |
 | `elya.path` | another Elya than the one that is found |
 
-There is no step-by-step debugger yet: F5 runs the program. Elya is free for personal, study and hobby
+Elya is free for personal, study and hobby
 use; see the license.

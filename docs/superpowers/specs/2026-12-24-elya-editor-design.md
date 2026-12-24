@@ -12,7 +12,7 @@ Date: 2026-12-24. Status: done; not in the Marketplace yet.
   built-in functions' types.
 - **E4, Elya is found** by the setting, the PATH, then where the install script puts it, since an editor that was open then has the old
   PATH. If it is nowhere, one button runs the script in a terminal; `ready.txt` says that it is done.
-- **E5, F5** runs the program as ▷ does, in the terminal: there is no debugger behind it.
+- **E5, F5** debugs (spec 2026-12-24-elya-debugger); Ctrl+F5 runs the program as ▷ does, in the terminal.
 
 Checks: `test.js` (2,100: the library is read whole, each import offered is right, places in bytes and UTF-16), and by hand
 in VS Code 1.151: typing, suggestions, hints, hover, definitions into the library, quick fixes, files not saved, ▷, F5,

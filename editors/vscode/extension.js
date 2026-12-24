@@ -11,6 +11,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const L = require("./language.js");
+const { Session } = require("./debugger.js");
 
 const WINDOWS = process.platform === "win32";
 const REPO = "https://raw.githubusercontent.com/Elvineej/Programming-language-with-a-toolchain/main/";
@@ -418,7 +419,7 @@ const fixes = {
 const lens = {
   provideCodeLenses(doc) {
     const s = program(doc).symbols.find((x) => x.kind === "fn" && x.name === "main" && x.pub);
-    return s ? [new vscode.CodeLens(new vscode.Range(doc.positionAt(s.start), doc.positionAt(s.start)), { title: "$(play) Run", command: "elya.run" })] : [];
+    return s ? [new vscode.CodeLens(new vscode.Range(doc.positionAt(s.start), doc.positionAt(s.start)), { title: "$(play) Run", command: "elya.run" }), new vscode.CodeLens(new vscode.Range(doc.positionAt(s.start), doc.positionAt(s.start)), { title: "Debug", command: "elya.debug" })] : [];
   },
 };
 let terminal;
@@ -439,6 +440,38 @@ async function run(uri) {
   const q = (s) => (power ? "'" + s.replace(/'/g, "''") + "'" : WINDOWS && /^cmd/.test(shell) ? '"' + s + '"' : "'" + s.replace(/'/g, "'\\''") + "'");
   const simple = (s) => (/^[\w./:\\-]+$/.test(s) && !(shell === "bash.exe" && s.includes("\\")) ? s : null);
   terminal.sendText((simple(elya.name) || (power ? "& " : "") + q(elya.name)) + " run " + (simple(file) || q(file)));
+}
+// ---- F5 (spec 2026-12-24-elya-debugger); Ctrl+F5 runs a program as the button does ----
+
+const since = (v, a, b) => { const m = /^(\d+)\.(\d+)/.exec(v || ""); return !!m && (+m[1] > a || (+m[1] === a && +m[2] >= b)); };
+async function debugged(folder, config) {
+  const asks = config.program && !/\$\{/.test(config.program) ? vscode.Uri.file(config.program) : undefined;
+  if (config.noDebug) { run(asks); return undefined; }
+  const doc = asks ? await vscode.workspace.openTextDocument(asks) : (vscode.window.activeTextEditor || {}).document;
+  if (!doc || doc.languageId !== "elya") { vscode.window.showInformationMessage("Open an Elya file (.elya) to debug it."); return undefined; }
+  if (!elya && !(await find())) { asked = false; offer(); return undefined; }
+  if (!since(elya.version, 0, 3)) {
+    vscode.window.showInformationMessage(`Stepping through a program needs Elya 0.3 or newer; this is ${elya.version}, so it is only run.`, "Update Elya").then((x) => { if (x) install(); });
+    run(asks);
+    return undefined;
+  }
+  if (doc.isUntitled || doc.isDirty) { if (!(await doc.save())) return undefined; }
+  const now = (vscode.window.activeTextEditor || {}).document;
+  return { ...config, type: "elya", request: "launch", name: config.name || "Elya", program: (doc.isUntitled && now ? now : doc).uri.fsPath, internalConsoleOptions: config.internalConsoleOptions || "neverOpen" };
+}
+// What is wrong with the program is said before a terminal opens for it.
+function begin(launch) {
+  const cwd = launch.cwd || path.dirname(launch.program);
+  const file = path.relative(cwd, launch.program) || launch.program;
+  return new Promise((done) => cp.execFile(elya.path, ["check", file], { cwd, timeout: 60000, maxBuffer: 1 << 28, windowsHide: true }, (err) => {
+    if (err && err.code === 1) { vscode.commands.executeCommand("workbench.actions.view.problems"); done({ wrong: "There are errors in the program: they are under Problems." }); return; }
+    done({ command: [elya.path, "debug", file, ...((launch.args || []).length ? ["--", ...launch.args] : [])], cwd, env: launch.env });
+  }));
+}
+function adapter() {
+  const out = new vscode.EventEmitter();
+  const s = new Session((m) => out.fire(m), begin);
+  return { onDidSendMessage: out.event, handleMessage: (m) => s.handle(m), dispose: () => { s.kill(); s.end(); out.dispose(); } };
 }
 async function create() {
   const d = await vscode.workspace.openTextDocument({ language: "elya", content: 'pub fn main() {\n  io.println("Hello from Elya!")\n}\n' });
@@ -479,10 +512,12 @@ function activate(context) {
     vscode.commands.registerCommand("elya.install", install),
     vscode.commands.registerCommand("elya.new", create),
     vscode.commands.registerCommand("elya.menu", menu),
-    // F5 and Ctrl+F5: a program is run as by the button.
-    vscode.debug.registerDebugConfigurationProvider("elya", {
-      resolveDebugConfiguration(folder, config) { const p = config && config.program; run(p && !/\$\{/.test(p) ? vscode.Uri.file(p) : undefined); return undefined; },
-    }));
+    vscode.commands.registerCommand("elya.debug", async (uri) => {
+      if (uri && uri.fsPath) await vscode.window.showTextDocument(uri);
+      return vscode.debug.startDebugging(undefined, { type: "elya", request: "launch", name: "Debug this Elya file" });
+    }),
+    vscode.debug.registerDebugConfigurationProvider("elya", { resolveDebugConfiguration: debugged }),
+    vscode.debug.registerDebugAdapterDescriptorFactory("elya", { createDebugAdapterDescriptor: () => new vscode.DebugAdapterInlineImplementation(adapter()) }));
   find().then((e) => { if (!e && vscode.workspace.textDocuments.some((d) => d.languageId === "elya")) offer(); vscode.workspace.textDocuments.forEach((d) => check(d, 0)); });
 }
 function deactivate() { for (const c of running.values()) c.kill(); if (mirror) fs.rmSync(mirror, { recursive: true, force: true }); }

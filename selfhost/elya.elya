@@ -36,13 +36,15 @@ type Opts { Opts(String, String, String, String) }
 
 // The version, as the workspace's Cargo.toml has it (the release workflow
 // checks the two agree, and that a tag `v<version>` names this one).
-fn version() -> String { "0.2.1" }
+fn version() -> String { "0.3.0" }
 fn usage() -> String {
   "usage: elya <command> [options]\n\nCommands:\n" <>
     "  elya run <file.elya> [-- <args>...]   Build a program and run it.\n" <>
     "  elya run --record <trace> <file.elya> [-- <args>...]\n" <>
     "                                        Run, recording the host's answers.\n" <>
     "  elya run --replay <trace> <file.elya> Run again from a recorded trace.\n" <>
+    "  elya debug <file.elya> [-- <args>...] Run a program a line at a time: see its values,\n" <>
+    "                                        stop where you like (docs/guide/debugging.md).\n" <>
     "  elya build <file.elya> [-o <out>] [--target host|cortex-m3|riscv32|esp8266|wasm32]\n" <>
     "                                        Compile and link a program.\n" <>
     "  elya check <file.elya>                Check a program without building it.\n" <>
@@ -145,6 +147,7 @@ fn flags_ok(i: Int, end: Int, c: String) -> Bool {
     }
   }
 }
+fn runs(c: String) -> Bool { c == "run" || c == "debug" }
 fn has_flag(i: Int, flag: String) -> Bool { if i >= args_end(0) { False } else { io.arg(i) == flag || has_flag(i + 1, flag) } }
 fn say(s: String) -> Unit { if string.length(s) == 0 { Unit } else { io.println(string.slice(s, 0, string.length(s) - 1)) } }
 // The same on stderr, where diagnostics, warnings and errors go, as Rust's
@@ -195,7 +198,7 @@ fn made(o: Opts, quiet: Bool, dump: Bool, check: Bool) -> Made {
                 }
                 if ebad || abad || gbad { Made(1, "") } else { if check { io.println("ok")
                   Made(0, "") } else {
-                  match emit.compile(refine.without(m), recs, target() == "host" || target() == "wasm32", target() == "host", target() == "host" && has_flag(2, "--incremental"), has_flag(2, "--quick")) {
+                  match (if debugs() { emit.compile_debug(refine.without(m), recs, True, files, std) } else { emit.compile(refine.without(m), recs, target() == "host" || target() == "wasm32", target() == "host", target() == "host" && has_flag(2, "--incremental"), has_flag(2, "--quick")) }) {
                     NotBuilt(w) -> { io.eprintln("elya: build: unsupported " <> w)
                       Made(1, "") }
                     BuiltIr(ir) -> if target() != "host" { for_board(ir, out, runtime) } else {
@@ -206,7 +209,7 @@ fn made(o: Opts, quiet: Bool, dump: Bool, check: Bool) -> Made {
                       io.write_file(ll, ir)
                       if quiet && has_flag(2, "--jit") { Made(jit_host(ir, runtime, out), held) } else {
                       let rt = runtime_object(runtime)
-                      let status = io.run(cc() <> "\n-w\n" <> (if has_flag(2, "--quick") { "-O0" } else { "-O2" }) <> (if has_flag(2, "--native") { "\n-march=native" } else { "" }) <> "\n" <> ll <> "\n" <> (if rt == "" { runtime <> "/runtime.c" } else { rt }) <> "\n-o\n" <> out <> link_flags(io.os()))
+                      let status = io.run(cc() <> "\n-w\n" <> (if has_flag(2, "--quick") || debugs() { "-O0" } else { "-O2" }) <> (if has_flag(2, "--native") { "\n-march=native" } else { "" }) <> "\n" <> ll <> "\n" <> (if rt == "" { (if debugs() { "-DELYA_DEBUGGED\n" } else { "" }) <> runtime <> "/runtime.c" } else { rt }) <> "\n-o\n" <> out <> link_flags(io.os()))
                       if status == 0 { if quiet { Made(0, held) } else { io.println("built " <> out)
                         Made(0, "") } } else { failed(status) } } }
                     }
@@ -274,7 +277,7 @@ fn failed(status: Int) -> Made {
 // and flags; one that is there already is taken as it is. `<out>.parts` lists
 // them, so those no longer used are removed.
 fn in_parts(ir: String, out: String, runtime: String) -> Int {
-  let flags = (if has_flag(2, "--quick") { "-O0" } else { "-O2" }) <> (if has_flag(2, "--native") { "\n-march=native" } else { "" })
+  let flags = (if has_flag(2, "--quick") || debugs() { "-O0" } else { "-O2" }) <> (if has_flag(2, "--native") { "\n-march=native" } else { "" })
   let rt0 = runtime_object(runtime)
   let rt = if rt0 == "" { runtime <> "/runtime.c" } else { rt0 }
   match part_objects(parts.split(ir), out, flags, "") {
@@ -329,13 +332,16 @@ fn has_line(s: String, i: Int, l: String) -> Bool { if i >= string.length(s) { F
 // is a new object. Reused while it exists: a program's build is then its own
 // IR and a link (1.7 s to 0.2 s for hello). Where the folder will not take
 // it, "" and the runtime's source as before.
+// (A program for `elya debug` has a runtime of its own, with debug.c in it.)
+fn debugs() -> Bool { command() == "debug" }
 fn runtime_object(runtime: String) -> String {
-  let key = "-w -O2 -c " <> cc() <> io.os() <> "\n" <> files_text(runtime, Cons("runtime.c", Cons("gc.c", Cons("float_fmt.c", Cons("float_parse.c", Cons("float128.c", Cons("kernel.c", Cons("window.c", Cons("opengl.c", Cons("net.c", Cons("disk.c", Cons("platform_hosted.c", Nil))))))))))))
+  let flag = if debugs() { "-DELYA_DEBUGGED\n" } else { "" }
+  let key = "-w -O2 -c " <> flag <> cc() <> io.os() <> "\n" <> files_text(runtime, Cons("runtime.c", Cons("gc.c", Cons("float_fmt.c", Cons("float_parse.c", Cons("float128.c", Cons("kernel.c", Cons("window.c", Cons("opengl.c", Cons("net.c", Cons("disk.c", Cons("platform_hosted.c", if debugs() { Cons("debug.c", Nil) } else { Nil }))))))))))))
   let o = runtime <> "/runtime-" <> hex16(fnv(key, 0, 0 - 3750763034362895579)) <> ".o"
   if io.file_exists(o) { o } else {
     // Made under another name first: another `elya` may be looking for it.
     let own = o <> "." <> int.to_string(time.now_ms()) <> ".o"
-    if io.run(cc() <> "\n-w\n-O2\n-c\n" <> runtime <> "/runtime.c\n-o\n" <> own) == 0 { settle_as(own, o)
+    if io.run(cc() <> "\n-w\n-O2\n-c\n" <> flag <> runtime <> "/runtime.c\n-o\n" <> own) == 0 { settle_as(own, o)
       if io.file_exists(o) { o } else { "" } } else { "" }
   }
 }
@@ -650,7 +656,7 @@ pub fn main() / {IO} {
     io.println("elya " <> version())
     io.println("Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).")
     io.println("Licensed under the PolyForm Strict License 1.0.0.")
-    0 } else { if args_end(0) < 2 || (c != "build" && c != "run" && c != "check") || (c != "run" && args_end(0) < io.arg_count()) || !flags_ok(2, args_end(0), c) {
+    0 } else { if args_end(0) < 2 || (c != "build" && !runs(c) && c != "check") || (!runs(c) && args_end(0) < io.arg_count()) || !flags_ok(2, args_end(0), c) {
     esay(usage())
     2
   } else {
@@ -660,7 +666,7 @@ pub fn main() / {IO} {
       io.eprintln("error: `--board-io " <> board_io() <> "`: a board's output is `semihosting` (the default) or `uart`, with --target cortex-m3 or riscv32")
       2 } else { if c != "build" && target() != "host" { io.eprintln("error: `--target " <> target() <> "` builds only: a board program runs under QEMU (docs/boards.md)")
       2 } else {
-    if c == "run" { if newline_arg(args_end(0) + 1) { io.eprintln("error: a program argument with a newline in it is not supported yet")
+    if runs(c) { if newline_arg(args_end(0) + 1) { io.eprintln("error: a program argument with a newline in it is not supported yet")
       2 } else { run(file) } } else { if c == "check" {
       // Rust's `elya check` on a file it cannot read: status 2.
       if !io.file_exists(file) { io.eprintln("error: cannot read " <> file)

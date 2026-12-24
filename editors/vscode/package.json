@@ -2,7 +2,7 @@
   "name": "elya",
   "displayName": "Elya",
   "description": "The Elya language: installs Elya for you, shows errors as you type, suggestions, types and definitions, and runs programs with a click or F5.",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "elvineej",
   "license": "SEE LICENSE IN LICENSE.md",
   "repository": {
@@ -55,6 +55,12 @@
         "icon": "$(play)"
       },
       {
+        "command": "elya.debug",
+        "title": "Debug Elya File",
+        "category": "Elya",
+        "icon": "$(debug-alt)"
+      },
+      {
         "command": "elya.new",
         "title": "New Elya File",
         "category": "Elya"
@@ -81,6 +87,11 @@
           "command": "elya.run",
           "when": "resourceLangId == elya",
           "group": "navigation@0"
+        },
+        {
+          "command": "elya.debug",
+          "when": "resourceLangId == elya",
+          "group": "navigation@1"
         }
       ],
       "editor/context": [
@@ -152,7 +163,11 @@
         "path": "./snippets.json"
       }
     ],
-    "breakpoints": [],
+    "breakpoints": [
+      {
+        "language": "elya"
+      }
+    ],
     "debuggers": [
       {
         "type": "elya",
@@ -165,8 +180,30 @@
             "properties": {
               "program": {
                 "type": "string",
-                "description": "The Elya file to run.",
+                "description": "The Elya file to debug.",
                 "default": "${file}"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The program's arguments.",
+                "default": []
+              },
+              "cwd": {
+                "type": "string",
+                "description": "The folder that the program runs in: its own, if this is not set."
+              },
+              "env": {
+                "type": "object",
+                "description": "More for the program's environment.",
+                "default": {}
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Stop before the program's first line.",
+                "default": false
               }
             }
           }
@@ -175,7 +212,7 @@
           {
             "type": "elya",
             "request": "launch",
-            "name": "Run this Elya file",
+            "name": "Debug this Elya file",
             "program": "${file}"
           }
         ]

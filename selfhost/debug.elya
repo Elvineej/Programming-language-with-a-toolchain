@@ -1,0 +1,310 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+//
+// `elya debug` (spec 2026-12-24-elya-debugger): each statement of the program's own functions first
+// tells the runtime (`runtime/debug.c`) that it is about to be done; where that says to stop, the
+// names that can be seen there are shown and the person is waited for. Over the monomorphic Core, so
+// each type is known: a function is made for each that shows it.
+
+import parse / {IO}
+import check / {IO}
+import core / {IO}
+import mono / {IO}
+import resolve / {IO}
+
+// The types to show, each with its function's name; those still to write.
+type DbTys { DbTEnd, DbT(String, String, Ty, DbTys) }
+type DbVars { DbVEnd, DbV(String, Ty, DbVars) }
+// The next stop's number; the stops' lines, last first; the types with a function, how many, and those to write.
+type DbS { DbS(Int, Buffer, DbTys, Int, DbTys) }
+type DbE { DbE(CExpr, DbS) }
+type DbEs { DbEs(List(CExpr), DbS) }
+type DbArms { DbArms(List(CArm), DbS) }
+type DbCls { DbCls(List(CClause), DbS) }
+type DbFs { DbFs(List(CFn), DbS) }
+type DbName { DbName(String, DbS) }
+// The file that a place is in: its number, its first byte's place, its end; and whether it is the program's own.
+type DbFiles { DbFEnd, DbF(Int, Int, Int, Bool, DbFiles) }
+// The types' declarations; the names of those used at most once; the files.
+type DbCx { DbCx(List(CType), List(CGeneric), List(String), DbFiles) }
+// Where: the function's name as it is shown, the names that can be seen, whether this is its first stop,
+// the line of the stop just before (0: none).
+type DbAt { DbAt(String, DbVars, Bool, Int) }
+
+fn db_rev(xs: List(a), acc: List(a)) -> List(a) { match xs { Nil -> acc  Cons(x, r) -> db_rev(r, Cons(x, acc)) } }
+fn db_has(xs: List(String), n: String) -> Bool { match xs { Nil -> False  Cons(x, r) -> x == n || db_has(r, n) } }
+
+// ---- Core, made here ----
+
+fn mk(t: Ty, k: CKind) -> CExpr { CExpr(0, 0, t, k) }
+fn whole(n: Int) -> CExpr { mk(TB(0), KLit(LInt(n))) }
+fn text(s: String) -> CExpr { mk(TB(3), KLit(LStr(s))) }
+fn nothing() -> CExpr { mk(TB(4), KLit(LUnit)) }
+fn one(x: CExpr) -> List(CExpr) { Cons(x, Nil) }
+fn asks(n: String, t: Ty, xs: List(CExpr)) -> CExpr { mk(t, KBuiltin("$extern.elya_debug_" <> n, xs)) }
+fn puts(s: String) -> CExpr { asks("put", TB(4), one(text(s))) }
+fn then(a: CExpr, b: CExpr) -> CExpr { match b { CExpr(_, _, t, _) -> mk(t, KLet("_", a, b)) } }
+fn same(a: CExpr, n: Int) -> CExpr { mk(TB(2), KPrim("Eq", Cons(a, one(whole(n))))) }
+fn when(c: CExpr, a: CExpr) -> CExpr { mk(TB(4), KIf(c, a, nothing())) }
+
+// ---- What a type is made of ----
+
+fn as_given(t: Ty, args: List(Ty)) -> Ty {
+  match t {
+    TVar(i) -> nth_ty(args, i, t)
+    TCon(n, ts) -> TCon(n, all_given(ts, args))
+    TFn(ps, r, b) -> TFn(all_given(ps, args), r, as_given(b, args))
+    _ -> t
+  }
+}
+fn all_given(ts: List(Ty), args: List(Ty)) -> List(Ty) { match ts { Nil -> Nil  Cons(t, r) -> Cons(as_given(t, args), all_given(r, args)) } }
+fn nth_ty(ts: List(Ty), i: Int, dflt: Ty) -> Ty { match ts { Nil -> dflt  Cons(t, r) -> if i == 0 { t } else { nth_ty(r, i - 1, dflt) } } }
+fn fields_given(cs: List(CCtor), args: List(Ty)) -> List(CCtor) { match cs { Nil -> Nil  Cons(CCtor(n, ts), r) -> Cons(CCtor(n, all_given(ts, args)), fields_given(r, args)) } }
+// The constructors of a declared type, their fields as they are here; none for another.
+fn made_of(cx: DbCx, t: Ty) -> List(CCtor) {
+  match cx { DbCx(ts, gs, _, _) -> match t { TCon(n, args) -> match plain(ts, n) { Nil -> general(gs, n, args)  cs -> cs }  _ -> Nil } }
+}
+fn plain(ts: List(CType), n: String) -> List(CCtor) { match ts { Nil -> Nil  Cons(CType(m, cs), r) -> if m == n { cs } else { plain(r, n) } } }
+fn general(gs: List(CGeneric), n: String, args: List(Ty)) -> List(CCtor) { match gs { Nil -> Nil  Cons(CGeneric(m, _, cs), r) -> if m == n { fields_given(cs, args) } else { general(r, n, args) } } }
+// Whether a value of the type is used up by its use: what is changed in place.
+fn used_up(cx: DbCx, t: Ty, seen: List(String), deep: Int) -> Bool {
+  match t {
+    TCon(n, _) -> n == "Array" || n == "Buffer" || (match cx { DbCx(_, _, ls, _) -> db_has(ls, n) }) ||
+      (deep < 8 && !db_has(seen, n) && any_used_up(cx, made_of(cx, t), Cons(n, seen), deep + 1))
+    TFn(_, _, _) -> False
+    _ -> False
+  }
+}
+fn any_used_up(cx: DbCx, cs: List(CCtor), seen: List(String), deep: Int) -> Bool { match cs { Nil -> False  Cons(CCtor(_, ts), r) -> some_used_up(cx, ts, seen, deep) || any_used_up(cx, r, seen, deep) } }
+fn some_used_up(cx: DbCx, ts: List(Ty), seen: List(String), deep: Int) -> Bool { match ts { Nil -> False  Cons(t, r) -> used_up(cx, t, seen, deep) || some_used_up(cx, r, seen, deep) } }
+
+// ---- The names in a pattern, and those an expression uses ----
+
+fn seen_too(vs: DbVars, n: String, t: Ty) -> DbVars { if n == "_" || n == "" || string.byte_at(n, 0) == 36 { vs } else { DbV(n, t, vs) } }
+fn in_pattern(cx: DbCx, p: CPat, t: Ty, vs: DbVars) -> DbVars {
+  match p {
+    QVar(n) -> seen_too(vs, n, t)
+    QCtor(n, ps) -> match ctor_fields(made_of(cx, t), n) { ts -> in_patterns(cx, ps, ts, vs) }
+    QGadt(_, _, q) -> in_pattern(cx, q, t, vs)
+    _ -> vs
+  }
+}
+fn ctor_fields(cs: List(CCtor), n: String) -> List(Ty) { match cs { Nil -> Nil  Cons(CCtor(m, ts), r) -> if m == n { ts } else { ctor_fields(r, n) } } }
+fn in_patterns(cx: DbCx, ps: List(CPat), ts: List(Ty), vs: DbVars) -> DbVars {
+  match ps { Nil -> vs  Cons(p, r) -> match ts { Nil -> vs  Cons(t, u) -> in_patterns(cx, r, u, in_pattern(cx, p, t, vs)) } }
+}
+fn in_params(ps: List(CParam), vs: DbVars) -> DbVars { match ps { Nil -> vs  Cons(CParam(n, t), r) -> in_params(r, seen_too(vs, n, t)) } }
+fn uses(e: CExpr, n: String) -> Bool {
+  match e { CExpr(_, _, _, k) -> match k {
+    KLit(_) -> False
+    KVar(m) -> m == n
+    KApp(f, xs) -> uses(f, n) || some_use(xs, n)
+    KBuiltin(_, xs) -> some_use(xs, n)
+    KCtor(_, xs) -> some_use(xs, n)
+    KPrim(_, xs) -> some_use(xs, n)
+    KLambda(ps, b) -> !names_it(ps, n) && uses(b, n)
+    KLet(m, v, b) -> uses(v, n) || (m != n && uses(b, n))
+    KIf(c, a, b) -> uses(c, n) || uses(a, n) || uses(b, n)
+    KMatch(s, arms) -> uses(s, n) || arms_use(arms, n)
+    KHandle(b, _, cls, ret) -> uses(b, n) || clauses_use(cls, n) || (match ret { No -> False  Yes(CRet(m, r)) -> m != n && uses(r, n) })
+    KResume(v) -> uses(v, n)
+    KPerform(_, _, _, xs) -> some_use(xs, n)
+  } }
+}
+fn some_use(xs: List(CExpr), n: String) -> Bool { match xs { Nil -> False  Cons(x, r) -> uses(x, n) || some_use(r, n) } }
+fn names_it(ps: List(CParam), n: String) -> Bool { match ps { Nil -> False  Cons(CParam(m, _), r) -> m == n || names_it(r, n) } }
+fn pat_names_it(p: CPat, n: String) -> Bool { match p { QVar(m) -> m == n  QCtor(_, ps) -> pats_name_it(ps, n)  QGadt(_, _, q) -> pat_names_it(q, n)  _ -> False } }
+fn pats_name_it(ps: List(CPat), n: String) -> Bool { match ps { Nil -> False  Cons(p, r) -> pat_names_it(p, n) || pats_name_it(r, n) } }
+fn arms_use(arms: List(CArm), n: String) -> Bool { match arms { Nil -> False  Cons(CArm(p, b), r) -> (!pat_names_it(p, n) && uses(b, n)) || arms_use(r, n) } }
+fn clauses_use(cs: List(CClause), n: String) -> Bool { match cs { Nil -> False  Cons(CClause(_, _, ps, b), r) -> (!names_it(ps, n) && uses(b, n)) || clauses_use(r, n) } }
+
+// ---- Showing a value ----
+
+fn shower(s: DbS, t: Ty) -> DbName {
+  let key = mono.key_of(t)
+  match s { DbS(n, rows, ts, k, todo) -> match find_ty(ts, key) {
+    "" -> { let f = "$show" <> int.to_string(k)  DbName(f, DbS(n, rows, DbT(key, f, t, ts), k + 1, DbT(key, f, t, todo))) }
+    f -> DbName(f, DbS(n, rows, ts, k, todo))
+  } }
+}
+fn find_ty(ts: DbTys, key: String) -> String { match ts { DbTEnd -> ""  DbT(k, f, _, r) -> if k == key { f } else { find_ty(r, key) } } }
+// A value's text goes to the runtime piece by piece, which says when it has enough.
+fn shows(s: DbS, t: Ty, v: CExpr) -> DbE {
+  match t {
+    TB(0) -> DbE(asks("int", TB(4), one(v)), s)
+    TB(1) -> DbE(asks("float", TB(4), one(v)), s)
+    TB(2) -> DbE(mk(TB(4), KIf(v, puts("True"), puts("False"))), s)
+    TB(3) -> DbE(asks("string", TB(4), Cons(v, one(mk(TB(0), KBuiltin("string.length", one(v)))))), s)
+    TB(4) -> DbE(puts("Unit"), s)
+    TB(6) -> DbE(asks("put", TB(4), one(mk(TB(3), KBuiltin("float32.to_string", one(v))))), s)
+    TB(7) -> DbE(asks("put", TB(4), one(mk(TB(3), KBuiltin("float16.to_string", one(v))))), s)
+    TB(8) -> DbE(asks("put", TB(4), one(mk(TB(3), KBuiltin("bfloat16.to_string", one(v))))), s)
+    TB(9) -> DbE(asks("put", TB(4), one(mk(TB(3), KBuiltin("float128.to_string", one(v))))), s)
+    TFn(_, _, _) -> DbE(puts("a function"), s)
+    TCon("Buffer", _) -> DbE(puts("a buffer"), s)
+    TCon("Vector", _) -> DbE(puts("a vector"), s)
+    TCon(_, _) -> match shower(s, t) { DbName(f, s1) -> DbE(mk(TB(4), KApp(mk(TFn(Cons(t, Nil), Row(Nil, RClosed), TB(4)), KVar(f)), one(v))), s1) }
+    _ -> DbE(puts("?"), s)
+  }
+}
+fn room(e: CExpr) -> CExpr { when(same(asks("room", TB(0), Nil), 1), e) }
+fn write_shows(cx: DbCx, s: DbS, acc: List(CFn)) -> DbFs {
+  match s { DbS(n, rows, ts, k, todo) -> match todo {
+    DbTEnd -> DbFs(acc, DbS(n, rows, ts, k, todo))
+    DbT(_, f, t, r) -> match show_fn(cx, DbS(n, rows, ts, k, r), f, t) { DbFs(fs, s1) -> write_shows(cx, s1, db_onto(fs, acc)) }
+  } }
+}
+fn db_onto(xs: List(a), ys: List(a)) -> List(a) { match xs { Nil -> ys  Cons(x, r) -> Cons(x, db_onto(r, ys)) } }
+fn show_fn(cx: DbCx, s: DbS, f: String, t: Ty) -> DbFs {
+  let v = mk(t, KVar("v"))
+  match t {
+    TCon("Array", Cons(e, Nil)) -> {
+      let i = mk(TB(0), KVar("i"))
+      let n = mk(TB(0), KBuiltin("array.length", one(v)))
+      match shows(s, e, mk(e, KBuiltin("array.get", Cons(v, one(i))))) { DbE(item, s1) -> {
+        let each = f <> "each"
+        let next = mk(TB(4), KApp(mk(TFn(Cons(t, Cons(TB(0), Nil)), Row(Nil, RClosed), TB(4)), KVar(each)), Cons(v, one(mk(TB(0), KPrim("Add", Cons(i, one(whole(1)))))))))
+        let body = when(mk(TB(2), KPrim("Lt", Cons(i, one(n)))), room(then(mk(TB(4), KIf(same(i, 0), nothing(), puts(", "))), then(item, next))))
+        let first = then(puts("["), then(mk(TB(4), KApp(mk(TFn(Cons(t, Cons(TB(0), Nil)), Row(Nil, RClosed), TB(4)), KVar(each)), Cons(v, one(whole(0))))), puts("]")))
+        DbFs(Cons(CFn(f, Cons(CParam("v", t), Nil), first), Cons(CFn(each, Cons(CParam("v", t), Cons(CParam("i", TB(0)), Nil)), body), Nil)), s1)
+      } }
+    }
+    _ -> match made_of(cx, t) {
+      Nil -> { let word = match t { TCon(n, _) -> n  _ -> "?" }  DbFs(Cons(CFn(f, Cons(CParam("v", t), Nil), puts("a value of type " <> word)), Nil), s) }
+      cs -> match ctor_arms(s, cs, Nil) { DbArms(arms, s1) -> DbFs(Cons(CFn(f, Cons(CParam("v", t), Nil), room(mk(TB(4), KMatch(v, arms)))), Nil), s1) }
+    }
+  }
+}
+fn ctor_arms(s: DbS, cs: List(CCtor), acc: List(CArm)) -> DbArms {
+  match cs {
+    Nil -> DbArms(db_rev(acc, Nil), s)
+    Cons(CCtor(n, ts), r) -> match ts {
+      Nil -> ctor_arms(s, r, Cons(CArm(QCtor(n, Nil), puts(shown_name(n))), acc))
+      _ -> match ctor_items(s, ts, 0) { DbE(items, s1) -> ctor_arms(s1, r, Cons(CArm(QCtor(n, item_names(ts, 0)), then(puts(shown_name(n) <> "("), then(items, puts(")")))), acc)) }
+    }
+  }
+}
+fn item_names(ts: List(Ty), i: Int) -> List(CPat) { match ts { Nil -> Nil  Cons(_, r) -> Cons(QVar("x" <> int.to_string(i)), item_names(r, i + 1)) } }
+fn ctor_items(s: DbS, ts: List(Ty), i: Int) -> DbE {
+  match ts {
+    Nil -> DbE(nothing(), s)
+    Cons(t, r) -> match shows(s, t, mk(t, KVar("x" <> int.to_string(i)))) { DbE(x, s1) -> match ctor_items(s1, r, i + 1) { DbE(more, s2) -> DbE(if i == 0 { then(x, more) } else { then(puts(", "), then(x, more)) }, s2) } }
+  }
+}
+// The name as it was written: without the module's, and without what later passes put after it.
+fn shown_name(n: String) -> String { cut_name(n, 0, 0) }
+fn cut_name(n: String, i: Int, from: Int) -> String {
+  if i == string.length(n) { string.slice(n, from, i) } else {
+    let c = string.byte_at(n, i)
+    if (c == 36 || c == 46 && starts_at(n, i, ".spec.")) && i > from { string.slice(n, from, i) } else { cut_name(n, i + 1, if c == 46 || c == 47 { i + 1 } else { from }) }
+  }
+}
+fn starts_at(s: String, i: Int, w: String) -> Bool { i + string.length(w) <= string.length(s) && string.slice(s, i, i + string.length(w)) == w }
+
+// ---- Stops ----
+
+fn file_at(fs: DbFiles, at: Int) -> DbFiles { match fs { DbFEnd -> DbFEnd  DbF(_, from, to, _, r) -> if at >= from && at <= to { fs } else { file_at(r, at) } } }
+// The line, from 0 over all the files, that byte `at` is on.
+fn line_at(borrow ls: Array(Int), at: Int, lo: Int, hi: Int) -> Int {
+  if hi - lo <= 1 { lo } else { let m = (lo + hi) / 2  if array.get(ls, m) <= at { line_at(ls, at, m, hi) } else { line_at(ls, at, lo, m) } }
+}
+// The nearest 40: each stop has the code that shows them.
+fn locals(cx: DbCx, s: DbS, vs: DbVars, left: Int, rest: CExpr, done: List(String), acc: CExpr) -> DbE {
+  if left == 0 { DbE(acc, s) } else { match vs {
+    DbVEnd -> DbE(acc, s)
+    DbV(n, t, r) -> if db_has(done, n) || (used_up(cx, t, Nil, 0) && !uses(rest, n)) { locals(cx, s, r, left, rest, Cons(n, done), acc) } else {
+      match shows(s, t, mk(t, KVar(n))) { DbE(x, s1) -> locals(cx, s1, r, left - 1, rest, Cons(n, done), then(asks("local", TB(4), one(text(shown_local(n)))), then(x, acc))) }
+    }
+  } }
+}
+fn shown_local(n: String) -> String { cut_name(n, 0, 0) }
+// A place where the program can stop, before `e` is done.
+fn stop(borrow ls: Array(Int), cx: DbCx, s: DbS, w: DbAt, a: Int, e: CExpr, rest: CExpr) -> DbE {
+  match w { DbAt(f, vs, first, _) -> match cx { DbCx(_, _, _, files) -> match file_at(files, a) {
+    DbF(i, from, _, True, _) -> {
+      let line = line_at(ls, a, 0, array.length(ls)) - line_at(ls, from, 0, array.length(ls)) + 1
+      match locals(cx, s, vs, 40, rest, Nil, asks("wait", TB(4), Nil)) { DbE(show, DbS(n, rows, ts, k, todo)) -> {
+        let row = int.to_string(i) <> " " <> int.to_string(line) <> (if first { " 1 " } else { " 0 " }) <> f <> "\n"
+        DbE(then(when(same(asks("at", TB(0), one(whole(n))), 1), show), e), DbS(n + 1, buffer.push(rows, row), ts, k, todo))
+      } }
+    }
+    _ -> DbE(e, s)
+  } } }
+}
+fn line_of(borrow ls: Array(Int), a: Int) -> Int { line_at(ls, a, 0, array.length(ls)) + 1 }
+fn own_place(cx: DbCx, a: Int, b: Int) -> Bool { b > a && (match cx { DbCx(_, _, _, files) -> match file_at(files, a) { DbF(_, _, _, own, _) -> own  _ -> False } }) }
+
+// `e` where a statement stands: a stop, then itself.
+fn stmt(borrow ls: Array(Int), cx: DbCx, s: DbS, w: DbAt, e: CExpr) -> DbE {
+  match w { DbAt(f, vs, first, before) -> match e { CExpr(a, b, t, k) -> {
+    let start = match k { KLet(_, CExpr(c, d, _, _), _) -> if own_place(cx, c, d) { c } else { a }  _ -> a }
+    let line = if own_place(cx, start, start + 1) { line_of(ls, start) } else { 0 }
+    // One on a line is enough, as long as nothing stands between.
+    if line == 0 || (line == before && !first) { inside(ls, cx, s, w, e) } else {
+      match inside(ls, cx, s, DbAt(f, vs, False, line), e) { DbE(x, s1) -> stop(ls, cx, s1, w, start, x, e) }
+    }
+  } } }
+}
+// What `e` is made of; its branches are statements again.
+fn inside(borrow ls: Array(Int), cx: DbCx, s: DbS, w: DbAt, e: CExpr) -> DbE {
+  match w { DbAt(f, vs, _, line) -> match e { CExpr(a, b, t, k) -> match k {
+    KLet(n, v, body) -> match v { CExpr(_, _, vt, _) -> match inside(ls, cx, s, w, v) { DbE(v1, s1) -> match stmt(ls, cx, s1, DbAt(f, seen_too(vs, n, vt), False, line), body) { DbE(b1, s2) -> DbE(CExpr(a, b, t, KLet(n, v1, b1)), s2) } } }
+    KIf(c, x, y) -> match inside(ls, cx, s, w, c) { DbE(c1, s1) -> match stmt(ls, cx, s1, w, x) { DbE(x1, s2) -> match stmt(ls, cx, s2, w, y) { DbE(y1, s3) -> DbE(CExpr(a, b, t, KIf(c1, x1, y1)), s3) } } }
+    KMatch(x, arms) -> match x { CExpr(_, _, xt, _) -> match inside(ls, cx, s, w, x) { DbE(x1, s1) -> match in_arms(ls, cx, s1, w, xt, arms, Nil) { DbArms(as1, s2) -> DbE(CExpr(a, b, t, KMatch(x1, as1)), s2) } } }
+    KLambda(ps, body) -> match stmt(ls, cx, s, DbAt("fn in " <> f, in_params(ps, vs), True, 0), body) { DbE(b1, s1) -> DbE(CExpr(a, b, t, KLambda(ps, b1)), s1) }
+    KApp(g, xs) -> match inside(ls, cx, s, w, g) { DbE(g1, s1) -> match in_all(ls, cx, s1, w, xs, Nil) { DbEs(ys, s2) -> DbE(CExpr(a, b, t, KApp(g1, ys)), s2) } }
+    KBuiltin(n, xs) -> match in_all(ls, cx, s, w, xs, Nil) { DbEs(ys, s1) -> DbE(CExpr(a, b, t, KBuiltin(n, ys)), s1) }
+    KCtor(n, xs) -> match in_all(ls, cx, s, w, xs, Nil) { DbEs(ys, s1) -> DbE(CExpr(a, b, t, KCtor(n, ys)), s1) }
+    KPrim(n, xs) -> match in_all(ls, cx, s, w, xs, Nil) { DbEs(ys, s1) -> DbE(CExpr(a, b, t, KPrim(n, ys)), s1) }
+    KPerform(ef, op, u, xs) -> match in_all(ls, cx, s, w, xs, Nil) { DbEs(ys, s1) -> DbE(CExpr(a, b, t, KPerform(ef, op, u, ys)), s1) }
+    KResume(x) -> match inside(ls, cx, s, w, x) { DbE(x1, s1) -> DbE(CExpr(a, b, t, KResume(x1)), s1) }
+    KHandle(body, m, cls, ret) -> match body { CExpr(_, _, bt, _) -> match stmt(ls, cx, s, w, body) { DbE(b1, s1) -> match in_clauses(ls, cx, s1, w, cls, Nil) { DbCls(cs1, s2) -> match ret {
+      No -> DbE(CExpr(a, b, t, KHandle(b1, m, cs1, No)), s2)
+      Yes(CRet(n, r)) -> match stmt(ls, cx, s2, DbAt(f, seen_too(vs, n, bt), False, 0), r) { DbE(r1, s3) -> DbE(CExpr(a, b, t, KHandle(b1, m, cs1, Yes(CRet(n, r1)))), s3) }
+    } } } }
+    _ -> DbE(e, s)
+  } } }
+}
+fn in_all(borrow ls: Array(Int), cx: DbCx, s: DbS, w: DbAt, xs: List(CExpr), acc: List(CExpr)) -> DbEs {
+  match xs { Nil -> DbEs(db_rev(acc, Nil), s)  Cons(x, r) -> match inside(ls, cx, s, w, x) { DbE(y, s1) -> in_all(ls, cx, s1, w, r, Cons(y, acc)) } }
+}
+fn in_arms(borrow ls: Array(Int), cx: DbCx, s: DbS, w: DbAt, t: Ty, arms: List(CArm), acc: List(CArm)) -> DbArms {
+  match w { DbAt(f, vs, first, line) -> match arms {
+    Nil -> DbArms(db_rev(acc, Nil), s)
+    Cons(CArm(p, body), r) -> match stmt(ls, cx, s, DbAt(f, in_pattern(cx, p, t, vs), False, line), body) { DbE(b1, s1) -> in_arms(ls, cx, s1, w, t, r, Cons(CArm(p, b1), acc)) }
+  } }
+}
+fn in_clauses(borrow ls: Array(Int), cx: DbCx, s: DbS, w: DbAt, cs: List(CClause), acc: List(CClause)) -> DbCls {
+  match w { DbAt(f, vs, _, _) -> match cs {
+    Nil -> DbCls(db_rev(acc, Nil), s)
+    Cons(CClause(ef, op, ps, body), r) -> match stmt(ls, cx, s, DbAt(shown_name(ef) <> "." <> op <> " in " <> f, in_params(ps, vs), True, 0), body) { DbE(b1, s1) -> in_clauses(ls, cx, s1, w, r, Cons(CClause(ef, op, ps, b1), acc)) }
+  } }
+}
+fn in_fns(borrow ls: Array(Int), cx: DbCx, s: DbS, fs: List(CFn), acc: List(CFn)) -> DbFs {
+  match fs {
+    Nil -> DbFs(db_rev(acc, Nil), s)
+    Cons(CFn(n, ps, body), r) -> match stmt(ls, cx, s, DbAt(shown_name(n), in_params(ps, DbVEnd), True, 0), body) { DbE(b1, s1) -> in_fns(ls, cx, s1, r, Cons(CFn(n, ps, b1), acc)) }
+  }
+}
+
+// ---- The module ----
+
+fn files_of(fs: RvFiles, std: String, i: Int, base: Int) -> DbFiles {
+  match fs { RvFEnd -> DbFEnd  RvF(n, t, r) -> DbF(i, base, base + string.length(t), !starts_at(n, 0, std <> "/"), files_of(r, std, i + 1, base + string.length(t) + 1)) }
+}
+fn file_rows(fs: RvFiles, b: Buffer) -> Buffer { match fs { RvFEnd -> b  RvF(n, _, r) -> file_rows(r, buffer.push(buffer.push(buffer.push(b, "F "), n), "\n")) } }
+fn lines_in(t: String, i: Int, base: Int, ls: Array(Int)) -> Array(Int) { if i == string.length(t) { ls } else { lines_in(t, i + 1, base, if string.byte_at(t, i) == 10 { array.push(ls, base + i + 1) } else { ls }) } }
+fn lines_of(fs: RvFiles, base: Int, ls: Array(Int)) -> Array(Int) { match fs { RvFEnd -> ls  RvF(_, t, r) -> lines_of(r, base + string.length(t) + 1, lines_in(t, 0, base, array.push(ls, base))) } }
+fn used_once(ds: List(Sp(Decl)), acc: List(String)) -> List(String) { match ds { Nil -> acc  Cons(Sp(d, _, _), r) -> used_once(r, match d { DType(n, _, True, _) -> Cons(n, acc)  _ -> acc }) } }
+fn begun(fs: List(CFn), table: String) -> List(CFn) {
+  match fs { Nil -> Nil  Cons(CFn(n, ps, b), r) -> if n == "main" { Cons(CFn(n, ps, then(asks("begin", TB(4), one(text(table))), b)), r) } else { Cons(CFn(n, ps, b), begun(r, table)) } }
+}
+pub fn run(m: CModule, ds: List(Sp(Decl)), files: RvFiles, std: String) -> CModule {
+  match m { CModule(ts, gs, fs) -> {
+    let ls = lines_of(files, 0, array.new())
+    let cx = DbCx(ts, gs, used_once(ds, Nil), files_of(files, std, 0, 0))
+    match in_fns(ls, cx, DbS(0, file_rows(files, buffer.new()), DbTEnd, 0, DbTEnd), fs, Nil) { DbFs(fs1, s) -> match write_shows(cx, s, Nil) {
+      DbFs(shs, DbS(_, rows, _, _, _)) -> CModule(ts, gs, db_onto(shs, begun(fs1, buffer.finish(rows))))
+    } }
+  } }
+}

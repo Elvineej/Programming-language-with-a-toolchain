@@ -11,6 +11,8 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
 - **Testers**: `docs/try-elya.md`; the install scripts make a first
   program and say `NOT READY` and why; where no clang works they bring zig (spec 2026-12-24-elya-toolchain), which
   `elya.elya`'s `cc` takes before clang; a release carries `elya-vscode.vsix`.
+- **`elya debug`** (spec 2026-12-24-elya-debugger): `selfhost/debug.elya` puts a stop before each statement, `runtime/debug.c` decides and talks,
+  `editors/vscode/debugger.js` is VS Code's side.
 - **`elya fmt`** (spec 2026-12-24-elya-format, `selfhost/format.elya`): the writer's lines, regular blanks and indents; it
   leaves a file alone rather than change a word. The repository itself is not reformatted at one go.
 - **`elya/input`**: what the person types, asked for (`line`, `whole`, `number`, `yes`); the testers' first program uses it.

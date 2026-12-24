@@ -96,6 +96,11 @@ void elya_platform_init(void) {
 /* stdout buffered as the C library buffers it (flushed at exit and before a
  * failure's line); stderr as it comes. */
 void elya_platform_write(int stream, const char *bytes, size_t n) {
+#ifdef ELYA_DEBUGGED
+    if (stream != 1) {
+        dbg_hears(bytes, n);
+    }
+#endif
     fwrite(bytes, 1, n, stream == 1 ? stdout : stderr);
 }
 
@@ -110,6 +115,9 @@ void elya_platform_exit(int code) {
     fflush(NULL);
     _exit(code);
 #else
+#ifdef ELYA_DEBUGGED
+    dbg_leaving(code);
+#endif
     exit(code);
 #endif
 }
@@ -785,6 +793,9 @@ int64_t elya_start(elya_entry_fn entry) {
     WaitForSingleObject(t, INFINITE);
     CloseHandle(t);
     elya_trace_finish();
+#ifdef ELYA_DEBUGGED
+    dbg_leaving(0);
+#endif
     return elya_entry_result;
 }
 #else
@@ -875,6 +886,9 @@ int64_t elya_start(elya_entry_fn entry) {
     pthread_attr_destroy(&attr);
     pthread_join(t, NULL);
     elya_trace_finish();
+#ifdef ELYA_DEBUGGED
+    dbg_leaving(0);
+#endif
     return elya_entry_result;
 }
 #endif

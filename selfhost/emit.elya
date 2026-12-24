@@ -13,6 +13,7 @@
 import parse / {IO}
 import check / {IO}
 import core / {IO}
+import debug / {IO}
 import mono / {IO}
 import rank / {IO}
 import derive / {IO}
@@ -3301,6 +3302,24 @@ pub fn compile(m: Module, recs: List(Rec), static: Bool, threads: Bool, room: Bo
         Outside(w) -> NotBuilt(w)
         InStage -> match kernel.shaders(flat.lent(pm)) { NoKernels(w) -> NotBuilt(w)  Kernels(sm, _) -> match kernel.run(inline_module(sm), threads) { NoKernels(w) -> NotBuilt(w)  Kernels(km, text) -> BuiltIr(emit_module(km, text, static, room, quick)) } }
       } }
+    }
+  }
+}
+
+// For `elya debug` (spec 2026-12-24-elya-debugger): each statement asks whether to stop (`debug.run`), and
+// what would move or merge statements is left out.
+pub fn compile_debug(m: Module, recs: List(Rec), static: Bool, files: RvFiles, std: String) -> EBuilt {
+  match core.lower_typed(m, recs) {
+    Refused(w) -> NotBuilt(w)
+    Ok(cm) -> match prepared(core.effects(m), sized.sizes(m), cm) {
+      ZSpecRefused(w) -> NotBuilt(w)
+      ZSpec(pm) -> match kernel.shaders(flat.lent(pm)) {
+        NoKernels(w) -> NotBuilt(w)
+        Kernels(sm, _) -> {
+          let dm = layout.run(match m { Module(_, ds) -> debug.run(sm, ds, files, std) })
+          match check_module(dm) { Outside(w) -> NotBuilt(w)  InStage -> match kernel.run(dm, False) { NoKernels(w) -> NotBuilt(w)  Kernels(km, text) -> BuiltIr(emit_module(km, text, static, False, True)) } }
+        }
+      }
     }
   }
 }

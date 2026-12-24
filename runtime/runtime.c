@@ -27,6 +27,13 @@ __attribute__((used)) const char elya_watermark[] =
 
 /* ---- the platform layer (D1) ---- */
 
+#ifdef ELYA_DEBUGGED
+/* A program built for `elya debug` (debug.c): what it says last, and its end. */
+static char dbg_said[600];
+static void dbg_hears(const char *s, size_t n);
+static void dbg_leaving(int code);
+#endif
+
 /* Bytes out: stream 1 is the program's output, 2 its failures. */
 void elya_platform_write(int stream, const char *bytes, size_t n);
 /* What stream 1 holds is out before a failure's line. */
@@ -2469,6 +2476,9 @@ void elya_io_exit(int64_t status) {
         io_fail(&m);
     }
     elya_platform_flush();
+#ifdef ELYA_DEBUGGED
+    dbg_said[0] = 0; /* asked for: no failure */
+#endif
     elya_platform_exit((int)status);
 }
 
@@ -3197,6 +3207,9 @@ void elya_mmio_write(int64_t width, int64_t addr, int64_t value) {
 #include "disk.c"
 #include "window.c"
 #include "net.c"
+#ifdef ELYA_DEBUGGED
+#include "debug.c"
+#endif
 #else
 /* ---- freestanding (D3): a board gives `elya_platform_write` and
  * `elya_platform_exit` (and the collector's region, `elya_heap_init`); what
