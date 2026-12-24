@@ -1,0 +1,485 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/physics: solid things that fall, hit, slide and come to rest (spec
+// 2026-12-24-elya-physics). Metres, kilograms and seconds; y is up.
+//
+// A world is a value: `step` gives what it is a moment later. The same world and
+// the same steps give the same, bit for bit, on every machine.
+
+import elya/fail
+import elya/geometry
+import elya/math
+
+type PhShape { PhBall(Float), PhBlock(Vec3), PhGround }
+// Its shape; one over its mass, and over what it takes to turn it around each of
+// its own axes, 0 for what nothing moves; how it bounces and grips; where it is,
+// how it is turned, its speed and its spin.
+type Body { Body(PhShape, Float, Vec3, Float, Float, Vec3, Quat, Vec3, Vec3) }
+// What pulls on all, the bodies, and how hard those that touch were pushing: the
+// next step begins with that, so that a pile stands.
+type World { World(Vec3, Bodies, PhHeld) }
+// Two bodies, the arm from the second's middle, the three pushes.
+type PhHeld { PhHeldEnd, PhHold(Int, Vec3, Float, Float, Float, PhHeld) }
+type Bodies { BodiesEnd, BodyAnd(Body, Bodies) }
+
+fn none() -> Vec3 { Vec3(0.0, 0.0, 0.0) }
+
+// ---- Making bodies: at the origin, at rest ----
+
+pub fn ball(radius: Float, mass: Float) -> Body {
+  fail.unless(radius >. 0.0 && mass >. 0.0, "physics.ball: the radius and the mass must be above 0")
+  let i = 2.5 /. (mass *. radius *. radius)
+  Body(PhBall(radius), 1.0 /. mass, Vec3(i, i, i), 0.3, 0.6, none(), geometry.no_turn(), none(), none())
+}
+// As wide, high and deep as this.
+pub fn block(x: Float, y: Float, z: Float, mass: Float) -> Body {
+  fail.unless(x >. 0.0 && y >. 0.0 && z >. 0.0 && mass >. 0.0, "physics.block: the sizes and the mass must be above 0")
+  let k = 12.0 /. mass
+  Body(PhBlock(Vec3(x /. 2.0, y /. 2.0, z /. 2.0)), 1.0 /. mass, Vec3(k /. (y *. y +. z *. z), k /. (x *. x +. z *. z), k /. (x *. x +. y *. y)), 0.1, 0.6, none(), geometry.no_turn(), none(), none())
+}
+// All that is below y = 0, without an end. `turned` makes a slope of it.
+pub fn ground() -> Body { Body(PhGround, 0.0, none(), 0.3, 0.8, none(), geometry.no_turn(), none(), none()) }
+
+pub fn at(x: Float, y: Float, z: Float, b: Body) -> Body { match b { Body(s, m, i, e, g, _, q, v, w) -> Body(s, m, i, e, g, Vec3(x, y, z), q, v, w) } }
+pub fn turned(q: Quat, b: Body) -> Body { match b { Body(s, m, i, e, g, p, r, v, w) -> Body(s, m, i, e, g, p, geometry.turns(q, r), v, w) } }
+pub fn moving(v: Vec3, b: Body) -> Body { match b { Body(s, m, i, e, g, p, q, _, w) -> Body(s, m, i, e, g, p, q, v, w) } }
+// Around this axis, as many radians a second as it is long.
+pub fn spinning(w: Vec3, b: Body) -> Body { match b { Body(s, m, i, e, g, p, q, v, _) -> Body(s, m, i, e, g, p, q, v, w) } }
+// 0 stays where it falls, 1 comes back as fast as it came.
+pub fn bouncy(e: Float, b: Body) -> Body { match b { Body(s, m, i, _, g, p, q, v, w) -> Body(s, m, i, e, g, p, q, v, w) } }
+// 0 is ice, 1 rubber.
+pub fn grip(g: Float, b: Body) -> Body { match b { Body(s, m, i, e, _, p, q, v, w) -> Body(s, m, i, e, g, p, q, v, w) } }
+// Moved by nothing, however hard it is hit.
+pub fn fixed(b: Body) -> Body { match b { Body(s, _, _, e, g, p, q, _, _) -> Body(s, 0.0, none(), e, g, p, q, none(), none()) } }
+
+// ---- The world ----
+
+pub fn world() -> World { World(Vec3(0.0, -9.81, 0.0), BodiesEnd, PhHeldEnd) }
+pub fn gravity(v: Vec3, w: World) -> World { match w { World(_, bs, m) -> World(v, bs, m) } }
+// With one more body, after the others: the first is number 0.
+pub fn with_body(w: World, b: Body) -> World { match w { World(g, bs, m) -> World(g, last(bs, b), m) } }
+fn last(bs: Bodies, b: Body) -> Bodies { match bs { BodiesEnd -> BodyAnd(b, BodiesEnd)  BodyAnd(c, r) -> BodyAnd(c, last(r, b)) } }
+pub fn count(w: World) -> Int { match w { World(_, bs, _) -> count_of(bs, 0) } }
+fn count_of(bs: Bodies, n: Int) -> Int { match bs { BodiesEnd -> n  BodyAnd(_, r) -> count_of(r, n + 1) } }
+pub fn body(w: World, i: Int) -> Body { match w { World(_, bs, _) -> nth(bs, i) } }
+fn nth(bs: Bodies, i: Int) -> Body { match bs { BodiesEnd -> fail.stop("physics: there is no such body")  BodyAnd(b, r) -> if i == 0 { b } else { nth(r, i - 1) } } }
+// Body `i` as `f` changes it.
+pub fn change(w: World, i: Int, f: fn(Body) -> Body) -> World { match w { World(g, bs, m) -> World(g, changed(bs, i, f), m) } }
+fn changed(bs: Bodies, i: Int, f: fn(Body) -> Body) -> Bodies {
+  match bs { BodiesEnd -> fail.stop("physics: there is no such body")  BodyAnd(b, r) -> if i == 0 { BodyAnd(f(b), r) } else { BodyAnd(b, changed(r, i - 1, f)) } }
+}
+
+pub fn place(b: Body) -> Vec3 { match b { Body(_, _, _, _, _, p, _, _, _) -> p } }
+pub fn turn(b: Body) -> Quat { match b { Body(_, _, _, _, _, _, q, _, _) -> q } }
+pub fn speed(b: Body) -> Vec3 { match b { Body(_, _, _, _, _, _, _, v, _) -> v } }
+pub fn spin(b: Body) -> Vec3 { match b { Body(_, _, _, _, _, _, _, _, w) -> w } }
+// Puts a shape of `elya/scene` or `elya/mesh` where the body is, as large as it
+// is: a `ball` for a ball, a `box` for a block, a `floor` for the ground.
+pub fn matrix(b: Body) -> Mat4 {
+  match b { Body(s, _, _, _, _, p, q, _, _) -> geometry.mul(geometry.translation(p), geometry.mul(geometry.rotation(q), geometry.scaling(match s {
+    PhBall(r) -> Vec3(r, r, r)  PhBlock(h) -> geometry.scale(2.0, h)  PhGround -> Vec3(1.0, 1.0, 1.0) }))) }
+}
+// The energy of its moving and turning, in joules.
+pub fn energy(b: Body) -> Float {
+  match b { Body(_, m, i, _, _, _, q, v, w) -> if m == 0.0 { 0.0 } else {
+    match geometry.turned(geometry.turn_back(q), w) { Vec3(x, y, z) -> match i { Vec3(a, b, c) -> 0.5 *. (geometry.dot(v, v) /. m +. x *. x /. a +. y *. y /. b +. z *. z /. c) } }
+  } }
+}
+// Struck by so much (newtons times seconds) at a place in the world.
+pub fn struck(much: Vec3, where: Vec3, b: Body) -> Body {
+  match b { Body(s, m, i, e, g, p, q, v, w) -> Body(s, m, i, e, g, p, q, geometry.add(v, geometry.scale(m, much)), geometry.add(w, eased(i, q, geometry.cross(geometry.sub(where, p), much)))) }
+}
+// What a twist does to a spin.
+fn eased(i: Vec3, q: Quat, t: Vec3) -> Vec3 {
+  match i { Vec3(a, b, c) -> match geometry.turned(geometry.turn_back(q), t) { Vec3(x, y, z) -> geometry.turned(q, Vec3(a *. x, b *. y, c *. z)) } }
+}
+
+// ---- What touches what ----
+
+// Two bodies, a place, the way out of the first into the second, how deep they
+// are in one another
+// (less than 0 when they do not quite touch yet: those less than a centimetre
+// apart are held too, so that a corner does not come and go).
+type Hits { HitsEnd, Hit(Int, Int, Vec3, Vec3, Float, Hits) }
+
+fn nearly() -> Float { -0.01 }
+fn axis(q: Quat, i: Int) -> Vec3 { geometry.turned(q, if i == 0 { Vec3(1.0, 0.0, 0.0) } else { if i == 1 { Vec3(0.0, 1.0, 0.0) } else { Vec3(0.0, 0.0, 1.0) } }) }
+fn part(v: Vec3, i: Int) -> Float { match v { Vec3(x, y, z) -> if i == 0 { x } else { if i == 1 { y } else { z } } } }
+fn sign(x: Float) -> Float { if x <. 0.0 { -1.0 } else { 1.0 } }
+fn go(p: Vec3, k: Float, v: Vec3) -> Vec3 { geometry.add(p, geometry.scale(k, v)) }
+
+fn touching(a: Int, b: Int, x: Body, y: Body, hs: Hits) -> Hits {
+  match x { Body(s, m, _, _, _, p, q, _, _) -> match y { Body(t, n, _, _, _, o, r, _, _) ->
+    if m == 0.0 && n == 0.0 { hs } else {
+      match s {
+        PhGround -> match t { PhBall(k) -> ground_ball(a, b, p, axis(q, 1), o, k, hs)  PhBlock(h) -> corners(a, b, p, axis(q, 1), o, r, h, 0, hs)  PhGround -> hs }
+        PhBall(j) -> match t { PhGround -> touching(b, a, y, x, hs)  PhBall(k) -> balls(a, b, p, j, o, k, hs)  PhBlock(_) -> touching(b, a, y, x, hs) }
+        PhBlock(g) -> match t { PhGround -> touching(b, a, y, x, hs)  PhBall(k) -> block_ball(a, b, p, q, g, o, k, hs)  PhBlock(h) -> blocks(a, b, p, q, g, o, r, h, hs) }
+      }
+    }
+  } }
+}
+fn ground_ball(a: Int, b: Int, p: Vec3, n: Vec3, o: Vec3, k: Float, hs: Hits) -> Hits {
+  let d = k -. geometry.dot(geometry.sub(o, p), n)
+  if d >. nearly() { Hit(a, b, go(o, d /. 2.0 -. k, n), n, d, hs) } else { hs }
+}
+fn corners(a: Int, b: Int, p: Vec3, n: Vec3, o: Vec3, r: Quat, h: Vec3, i: Int, hs: Hits) -> Hits {
+  if i == 8 { hs } else {
+    let side = fn(bit: Int, x: Float) { if int.and(i, bit) == 0 { x } else { 0.0 -. x } }
+    let c = geometry.add(o, geometry.turned(r, match h { Vec3(x, y, z) -> Vec3(side(1, x), side(2, y), side(4, z)) }))
+    let d = 0.0 -. geometry.dot(geometry.sub(c, p), n)
+    corners(a, b, p, n, o, r, h, i + 1, if d >. nearly() { Hit(a, b, go(c, d /. 2.0, n), n, d, hs) } else { hs })
+  }
+}
+fn balls(a: Int, b: Int, p: Vec3, j: Float, o: Vec3, k: Float, hs: Hits) -> Hits {
+  let v = geometry.sub(o, p)
+  let far = geometry.length(v)
+  let d = j +. k -. far
+  if d <=. nearly() { hs } else {
+    let n = if far == 0.0 { Vec3(0.0, 1.0, 0.0) } else { geometry.scale(1.0 /. far, v) }
+    Hit(a, b, go(p, j -. d /. 2.0, n), n, d, hs)
+  }
+}
+fn within(x: Float, h: Float) -> Float { math.fmax(0.0 -. h, math.fmin(h, x)) }
+fn block_ball(a: Int, b: Int, p: Vec3, q: Quat, g: Vec3, o: Vec3, k: Float, hs: Hits) -> Hits {
+  let v = geometry.turned(geometry.turn_back(q), geometry.sub(o, p))
+  match v { Vec3(x, y, z) -> match g { Vec3(gx, gy, gz) -> {
+    let near = Vec3(within(x, gx), within(y, gy), within(z, gz))
+    let out = geometry.sub(v, near)
+    let far = geometry.length(out)
+    if far >. 0.0 {
+      let d = k -. far
+      if d <=. nearly() { hs } else { let n = geometry.turned(q, geometry.scale(1.0 /. far, out))  Hit(a, b, go(geometry.add(p, geometry.turned(q, near)), 0.0 -. d /. 2.0, n), n, d, hs) }
+    } else {
+      // Its middle is inside: out by the nearest side.
+      let dx = gx -. math.fabs(x)
+      let dy = gy -. math.fabs(y)
+      let dz = gz -. math.fabs(z)
+      let i = if dx <. dy && dx <. dz { 0 } else { if dy <. dz { 1 } else { 2 } }
+      let n = geometry.scale(sign(part(v, i)), axis(q, i))
+      let d = k +. math.fmin(dx, math.fmin(dy, dz))
+      Hit(a, b, go(o, (d -. k) /. 2.0, n), n, d, hs)
+    }
+  } } }
+}
+
+// Two blocks: along which of 15 ways they are least deep in one another (the
+// sides' three each and the edges' nine); none where one way parts them.
+type PhWay { PhWay(Int, Vec3, Float), PhApart }
+fn reach(q: Quat, h: Vec3, n: Vec3) -> Float {
+  match h { Vec3(x, y, z) -> x *. math.fabs(geometry.dot(axis(q, 0), n)) +. y *. math.fabs(geometry.dot(axis(q, 1), n)) +. z *. math.fabs(geometry.dot(axis(q, 2), n)) }
+}
+fn way(k: Int, q: Quat, g: Vec3, r: Quat, h: Vec3, v: Vec3, best: PhWay) -> PhWay {
+  if k == 15 { best } else {
+    let l = if k < 3 { axis(q, k) } else { if k < 6 { axis(r, k - 3) } else { geometry.cross(axis(q, (k - 6) / 3), axis(r, (k - 6) % 3)) } }
+    let size = geometry.length(l)
+    // Two edges that lie the same way have none between them.
+    if size <. 0.001 { way(k + 1, q, g, r, h, v, best) } else {
+      let u = geometry.scale(1.0 /. size, l)
+      let along = geometry.dot(v, u)
+      let d = reach(q, g, u) +. reach(r, h, u) -. math.fabs(along)
+      if d <=. nearly() { PhApart } else {
+        let n = if along <. 0.0 { geometry.neg(u) } else { u }
+        way(k + 1, q, g, r, h, v, match best { PhApart -> PhWay(k, n, d)  PhWay(_, _, e) ->
+          // Sides before edges, and the first before the second, unless clearly
+          // less deep: so that what lies flat stays with its side.
+          if d <. (if k < 3 { e } else { e *. 0.95 -. 0.001 }) { PhWay(k, n, d) } else { best } })
+      }
+    }
+  }
+}
+fn blocks(a: Int, b: Int, p: Vec3, q: Quat, g: Vec3, o: Vec3, r: Quat, h: Vec3, hs: Hits) -> Hits {
+  let v = geometry.sub(o, p)
+  if geometry.length(v) >. geometry.length(g) +. geometry.length(h) -. nearly() { hs } else {
+    match way(0, q, g, r, h, v, PhApart) {
+      PhApart -> hs
+      PhWay(k, n, d) ->
+        if k < 3 { on_side(a, b, True, p, q, g, k, n, o, r, h, hs) } else {
+          if k < 6 { on_side(a, b, False, o, r, h, k - 3, geometry.neg(n), p, q, g, hs) } else { edges(a, b, p, q, g, (k - 6) / 3, o, r, h, (k - 6) % 3, n, d, hs) }
+        }
+    }
+  }
+}
+type PhFace { PhFaceEnd, PhPoint(Vec3, PhFace) }
+// The other's side that faces this one's, cut to it; what is left of it below
+// the side touches. `n` is out of the first one here.
+fn on_side(a: Int, b: Int, first: Bool, p: Vec3, q: Quat, g: Vec3, k: Int, n: Vec3, o: Vec3, r: Quat, h: Vec3, hs: Hits) -> Hits {
+  let i = facing(r, n)
+  let s = 0.0 -. sign(geometry.dot(axis(r, i), n))
+  let c = go(o, s *. part(h, i), axis(r, i))
+  let j1 = (i + 1) % 3
+  let j2 = (i + 2) % 3
+  let e1 = geometry.scale(part(h, j1), axis(r, j1))
+  let e2 = geometry.scale(part(h, j2), axis(r, j2))
+  let whole = PhPoint(geometry.add(c, geometry.add(e1, e2)), PhPoint(geometry.add(c, geometry.sub(e2, e1)), PhPoint(geometry.sub(c, geometry.add(e1, e2)), PhPoint(geometry.add(c, geometry.sub(e1, e2)), PhFaceEnd))))
+  let k1 = (k + 1) % 3
+  let k2 = (k + 2) % 3
+  let cut = clip(clip(clip(clip(whole, p, axis(q, k1), part(g, k1)), p, geometry.neg(axis(q, k1)), part(g, k1)), p, axis(q, k2), part(g, k2)), p, geometry.neg(axis(q, k2)), part(g, k2))
+  below(a, b, first, cut, p, n, part(g, k), hs)
+}
+fn facing(r: Quat, n: Vec3) -> Int {
+  let x = math.fabs(geometry.dot(axis(r, 0), n))
+  let y = math.fabs(geometry.dot(axis(r, 1), n))
+  let z = math.fabs(geometry.dot(axis(r, 2), n))
+  if x >=. y && x >=. z { 0 } else { if y >=. z { 1 } else { 2 } }
+}
+fn below(a: Int, b: Int, first: Bool, f: PhFace, p: Vec3, n: Vec3, h: Float, hs: Hits) -> Hits {
+  match f { PhFaceEnd -> hs  PhPoint(c, more) -> {
+    let d = h -. geometry.dot(geometry.sub(c, p), n)
+    below(a, b, first, more, p, n, h, if d >. nearly() { Hit(a, b, go(c, d /. 2.0, n), if first { n } else { geometry.neg(n) }, d, hs) } else { hs })
+  } }
+}
+// What of a face is within h of p along u.
+fn clip(f: PhFace, p: Vec3, u: Vec3, h: Float) -> PhFace { match f { PhFaceEnd -> f  PhPoint(c, _) -> clipped(end_of(f, c), f, p, u, h) } }
+fn end_of(f: PhFace, c: Vec3) -> Vec3 { match f { PhFaceEnd -> c  PhPoint(d, r) -> end_of(r, d) } }
+fn clipped(from: Vec3, f: PhFace, p: Vec3, u: Vec3, h: Float) -> PhFace {
+  match f { PhFaceEnd -> PhFaceEnd  PhPoint(c, more) -> {
+    let x = h -. geometry.dot(geometry.sub(from, p), u)
+    let y = h -. geometry.dot(geometry.sub(c, p), u)
+    let rest = clipped(c, more, p, u, h)
+    let kept = if y >=. 0.0 { PhPoint(c, rest) } else { rest }
+    if x >=. 0.0 && y <. 0.0 || x <. 0.0 && y >=. 0.0 { PhPoint(geometry.lerp(from, c, x /. (x -. y)), kept) } else { kept }
+  } }
+}
+fn edges(a: Int, b: Int, p: Vec3, q: Quat, g: Vec3, i: Int, o: Vec3, r: Quat, h: Vec3, j: Int, n: Vec3, d: Float, hs: Hits) -> Hits {
+  let c = edge(p, q, g, i, n)
+  let e = edge(o, r, h, j, geometry.neg(n))
+  let u = axis(q, i)
+  let v = axis(r, j)
+  // Where the two lines are nearest to one another.
+  let w = geometry.sub(e, c)
+  let k = geometry.dot(u, v)
+  let s = (geometry.dot(w, u) -. k *. geometry.dot(w, v)) /. (1.0 -. k *. k)
+  Hit(a, b, go(go(c, s, u), 0.0 -. d /. 2.0, n), n, d, hs)
+}
+// The middle of the edge along axis i that is farthest toward n.
+fn edge(p: Vec3, q: Quat, g: Vec3, i: Int, n: Vec3) -> Vec3 {
+  let toward = fn(j: Int, c: Vec3) { let u = axis(q, j)  go(c, sign(geometry.dot(u, n)) *. part(g, j), u) }
+  toward((i + 1) % 3, toward((i + 2) % 3, p))
+}
+
+// ---- Pushing apart ----
+
+// One way in which two bodies push one another at a place: the way, what a push
+// does to either's spin, and the speed that a push of 1 gives.
+type PhPush { PhPush(Vec3, Vec3, Vec3, Float) }
+// Two bodies, the arms from their middles, straight and two sideways pushes, the
+// speed wanted to come apart, the speed it bounces with, the grip.
+type PhTouch { PhTouch(Int, Int, Vec3, Vec3, PhPush, PhPush, PhPush, Float, Float, Float) }
+
+fn a_push(n: Vec3, x: Body, y: Body, ra: Vec3, rb: Vec3) -> PhPush {
+  match x { Body(_, m, i, _, _, _, q, _, _) -> match y { Body(_, k, j, _, _, _, r, _, _) -> {
+    let ta = geometry.cross(ra, n)
+    let tb = geometry.cross(rb, n)
+    let ea = eased(i, q, ta)
+    let eb = eased(j, r, tb)
+    PhPush(n, ea, eb, 1.0 /. (m +. k +. geometry.dot(ta, ea) +. geometry.dot(tb, eb)))
+  } } }
+}
+fn sideways(n: Vec3) -> Vec3 { match n { Vec3(x, y, z) -> geometry.normalize(geometry.cross(n, if math.fabs(x) <. 0.57 { Vec3(1.0, 0.0, 0.0) } else { Vec3(0.0, 1.0, 0.0) })) } }
+// The touches, and what each begins with.
+type PhMade { PhMade(Array(PhTouch), Array(Float)) }
+fn pair_key(a: Int, b: Int) -> Int { math.min(a, b) * 1000000000 + math.max(a, b) }
+// Both lists have the later pairs first.
+fn from_pair(k: Int, held: PhHeld) -> PhHeld { match held { PhHeldEnd -> held  PhHold(l, _, _, _, _, r) -> if l > k { from_pair(k, r) } else { held } } }
+fn same_touch(k: Int, arm: Vec3, held: PhHeld) -> Vec3 {
+  match held { PhHeldEnd -> none()  PhHold(l, was, x, y, z, r) -> if l != k { none() } else {
+    let d = geometry.sub(was, arm)
+    if geometry.dot(d, d) <. 0.01 *. geometry.dot(arm, arm) { Vec3(x, y, z) } else { same_touch(k, arm, r) }
+  } }
+}
+fn touches(hs: Hits, borrow bs: Array(Body), h: Float, held: PhHeld, made: PhMade) -> PhMade {
+  match hs { HitsEnd -> made  Hit(a, b, c, n, d, r) -> {
+    let x = array.get(bs, a)
+    let y = array.get(bs, b)
+    let ra = geometry.sub(c, place(x))
+    let rb = geometry.sub(c, place(y))
+    let t1 = sideways(n)
+    let t2 = geometry.cross(n, t1)
+    let coming = 0.0 -. geometry.dot(n, geometry.sub(geometry.add(speed(y), geometry.cross(spin(y), rb)), geometry.add(speed(x), geometry.cross(spin(x), ra))))
+    let here = from_pair(pair_key(a, b), held)
+    match x { Body(_, _, _, e, g, _, _, _, _) -> match y { Body(_, _, _, f, k, _, _, _, _) -> {
+      // A little depth is left, so that what rests goes on touching.
+      let apart = if d <. 0.0 { d /. h } else { math.fmin(3.0, soft_rate(h) *. math.fmax(0.0, d -. 0.002)) }
+      let back = if coming >. 0.5 { math.fmax(e, f) *. coming } else { 0.0 }
+      // What comes fast is not slowed before it is there, or it would not bounce.
+      if d <. 0.0 && coming >. 0.5 { touches(r, bs, h, here, made) } else {
+      let t = PhTouch(a, b, ra, rb, a_push(n, x, y, ra, rb), a_push(t1, x, y, ra, rb), a_push(t2, x, y, ra, rb), apart, back, float.sqrt(g *. k))
+      touches(r, bs, h, here, match made { PhMade(ts, js) -> match same_touch(pair_key(a, b), rb, here) { Vec3(p, q, u) -> PhMade(array.push(ts, t), array.push(array.push(array.push(js, p), q), u)) } })
+      }
+    } } }
+  } }
+}
+fn kept(borrow ts: Array(PhTouch), borrow js: Array(Float), i: Int, out: PhHeld) -> PhHeld {
+  if i < 0 { out } else { match array.get(ts, i) { PhTouch(a, b, _, rb, _, _, _, _, _, _) ->
+    kept(ts, js, i - 1, PhHold(pair_key(a, b), rb, array.get(js, i * 3), array.get(js, i * 3 + 1), array.get(js, i * 3 + 2), out))
+  } }
+}
+// The bodies' speeds and spins, and how hard each touch has pushed so far.
+type PhNow { PhNow(Array(Vec3), Array(Vec3), Array(Float)) }
+fn meeting(borrow vs: Array(Vec3), borrow ws: Array(Vec3), a: Int, b: Int, ra: Vec3, rb: Vec3, n: Vec3) -> Float {
+  geometry.dot(n, geometry.sub(geometry.add(array.get(vs, b), geometry.cross(array.get(ws, b), rb)), geometry.add(array.get(vs, a), geometry.cross(array.get(ws, a), ra))))
+}
+// A push of `k` more.
+fn pushed(vs: Array(Vec3), ws: Array(Vec3), js: Array(Float), borrow ms: Array(Float), i: Int, a: Int, b: Int, p: PhPush, k: Float, total: Float) -> PhNow {
+  match p { PhPush(n, ea, eb, _) -> {
+    let va = go(array.get(vs, a), 0.0 -. k *. array.get(ms, a), n)
+    let vb = go(array.get(vs, b), k *. array.get(ms, b), n)
+    let wa = go(array.get(ws, a), 0.0 -. k, ea)
+    let wb = go(array.get(ws, b), k, eb)
+    PhNow(array.set(array.set(vs, a, va), b, vb), array.set(array.set(ws, a, wa), b, wb), array.set(js, i, total))
+  } }
+}
+fn rubbed(now: PhNow, borrow ms: Array(Float), i: Int, a: Int, b: Int, ra: Vec3, rb: Vec3, p: PhPush, most: Float) -> PhNow {
+  match now { PhNow(vs, ws, js) -> match p { PhPush(n, _, _, m) -> {
+    let j = array.get(js, i)
+    let to = within(j -. m *. meeting(vs, ws, a, b, ra, rb, n), most)
+    pushed(vs, ws, js, ms, i, a, b, p, to -. j, to)
+  } } }
+}
+// A spring that swings 30 times a second, damped ten times over: what part of a
+// push it gives back, and how fast it parts what is a metre too deep.
+fn soft_part(h: Float) -> Float { let o = 188.5 *. h  1.0 /. (1.0 +. o *. (20.0 +. o)) }
+fn soft_rate(h: Float) -> Float { 188.5 /. (20.0 +. 188.5 *. h) }
+// Every touch once: up from the first, or down from the last.
+fn round_of(now: PhNow, borrow ts: Array(PhTouch), borrow ms: Array(Float), i: Int, by: Int, soft: Float) -> PhNow {
+  if i < 0 || i >= array.length(ts) { now } else {
+    match array.get(ts, i) { PhTouch(a, b, ra, rb, p, s1, s2, want, back, g) -> {
+      let held = match now { PhNow(vs, ws, js) -> match p { PhPush(n, _, _, m) -> {
+        let j = array.get(js, i * 3)
+        let v = meeting(vs, ws, a, b, ra, rb, n)
+        // While it parts them, a push gives a little, as a stiff spring does.
+        let to = math.fmax(0.0, if soft >. 0.0 && back == 0.0 && want >=. 0.0 { j *. (1.0 -. soft) +. (1.0 -. soft) *. m *. (want -. v) } else { j +. m *. ((if back == 0.0 { math.fmin(want, 0.0) } else { back }) -. v) })
+        pushed(vs, ws, js, ms, i * 3, a, b, p, to -. j, to)
+      } } }
+      // What it rubs with is no more than its grip on how hard it pushes.
+      let most = match borrow held { PhNow(_, _, js) -> g *. array.get(js, i * 3) }
+      let once = rubbed(held, ms, i * 3 + 1, a, b, ra, rb, s1, most)
+      round_of(rubbed(once, ms, i * 3 + 2, a, b, ra, rb, s2, most), ts, ms, i + by, by, soft)
+    } }
+  }
+}
+// As hard as they pushed before, to begin with.
+fn begun(now: PhNow, borrow ts: Array(PhTouch), borrow ms: Array(Float), i: Int) -> PhNow {
+  if i >= array.length(ts) { now } else {
+    match array.get(ts, i) { PhTouch(a, b, _, _, p, s1, s2, _, _, _) -> begun(again(again(again(now, ms, i * 3, a, b, p), ms, i * 3 + 1, a, b, s1), ms, i * 3 + 2, a, b, s2), ts, ms, i + 1) }
+  }
+}
+fn again(now: PhNow, borrow ms: Array(Float), i: Int, a: Int, b: Int, p: PhPush) -> PhNow {
+  match now { PhNow(vs, ws, js) -> { let j = array.get(js, i)  pushed(vs, ws, js, ms, i, a, b, p, j, j) } }
+}
+fn rounds(now: PhNow, borrow ts: Array(PhTouch), borrow ms: Array(Float), k: Int, soft: Float) -> PhNow {
+  if k == 0 { now } else {
+    rounds(if k % 2 == 0 { round_of(now, ts, ms, 0, 1, soft) } else { round_of(now, ts, ms, array.length(ts) - 1, -1, soft) }, ts, ms, k - 1, soft)
+  }
+}
+
+// ---- A step ----
+
+type PhPairs { PhPairsEnd, PhPair(Int, Int, PhPairs) }
+// How far it reaches from its middle, and may within the step.
+fn size(b: Body, h: Float) -> Float {
+  match b { Body(s, _, _, _, _, _, _, v, _) -> (match s { PhBall(r) -> r  PhBlock(e) -> geometry.length(e)  PhGround -> 0.0 }) +. h *. geometry.length(v) }
+}
+fn endless(b: Body) -> Bool { match b { Body(PhGround, _, _, _, _, _, _, _, _) -> True  _ -> False } }
+// Those near enough to touch before the step is over.
+fn pairs(borrow bs: Array(Body), h: Float, i: Int, j: Int, out: PhPairs) -> PhPairs {
+  if i < 0 { out } else {
+    if j <= i { pairs(bs, h, i - 1, array.length(bs) - 1, out) } else {
+      let a = array.get(bs, i)
+      let b = array.get(bs, j)
+      let near = match a { Body(_, m, _, _, _, p, _, _, _) -> match b { Body(_, n, _, _, _, o, _, _, _) ->
+        if m == 0.0 && n == 0.0 { False } else { if endless(a) || endless(b) { True } else {
+          let d = geometry.sub(o, p)
+          let far = size(a, h) +. size(b, h) +. 10.0 *. h *. h +. 0.02
+          geometry.dot(d, d) <. far *. far
+        } }
+      } }
+      pairs(bs, h, i, j - 1, if near { PhPair(i, j, out) } else { out })
+    }
+  }
+}
+fn all_hits(ps: PhPairs, borrow bs: Array(Body), out: Hits) -> Hits {
+  match ps { PhPairsEnd -> out  PhPair(a, b, r) -> all_hits(r, bs, touching(a, b, array.get(bs, a), array.get(bs, b), out)) }
+}
+
+fn pulled(g: Vec3, h: Float, b: Body) -> Body { match b { Body(s, m, i, e, k, p, q, v, w) -> if m == 0.0 { b } else { Body(s, m, i, e, k, p, q, go(v, h, g), w) } } }
+// Moved and turned for so long with nothing touching it. What goes on turning
+// keeps its angular momentum; the spin itself changes as the body turns.
+fn drifted(b: Body, h: Float) -> Body {
+  match b { Body(s, m, i, e, g, p, q, v, w) -> if m == 0.0 { b } else {
+    let much = geometry.length(w)
+    let to = go(p, h, v)
+    if much == 0.0 { Body(s, m, i, e, g, to, q, v, w) } else {
+      match s {
+        PhBlock(_) -> {
+          let l = weighed(i, q, w)
+          let half = eased(i, by_spin(w, h /. 2.0, q), l)
+          let r = by_spin(half, h, q)
+          Body(s, m, i, e, g, to, r, v, eased(i, r, l))
+        }
+        _ -> Body(s, m, i, e, g, to, by_spin(w, h, q), v, w)
+      }
+    }
+  } }
+}
+fn by_spin(w: Vec3, h: Float, q: Quat) -> Quat { even(geometry.turns(geometry.turn(w, h *. geometry.length(w)), q)) }
+fn even(q: Quat) -> Quat { match q { Quat(x, y, z, w) -> { let k = 1.0 /. float.sqrt(x *. x +. y *. y +. z *. z +. w *. w)  Quat(k *. x, k *. y, k *. z, k *. w) } } }
+// The twist that gives a spin.
+fn weighed(i: Vec3, q: Quat, w: Vec3) -> Vec3 {
+  match i { Vec3(a, b, c) -> match geometry.turned(geometry.turn_back(q), w) { Vec3(x, y, z) -> geometry.turned(q, Vec3(x /. a, y /. b, z /. c)) } }
+}
+
+type PhStep { PhStep(Array(Body), PhHeld) }
+fn part_step(was: PhStep, ps: PhPairs, g: Vec3, h: Float) -> PhStep {
+  match was { PhStep(bs, held) -> {
+    let falling = each(bs, 0, fn(b: Body) { pulled(g, h, b) })
+    match all_hits(ps, falling, HitsEnd) {
+      HitsEnd -> PhStep(each(falling, 0, fn(b: Body) { drifted(b, h) }), PhHeldEnd)
+      hs -> match touches(hs, falling, h, held, PhMade(array.new(), array.new())) { PhMade(ts, js) -> {
+        let n = array.length(falling)
+        let ms = array.build(n, fn(i: Int) { match array.get(falling, i) { Body(_, m, _, _, _, _, _, _, _) -> m } })
+        let vs = array.build(n, fn(i: Int) { speed(array.get(falling, i)) })
+        let ws = array.build(n, fn(i: Int) { spin(array.get(falling, i)) })
+        let now = rounds(begun(PhNow(vs, ws, js), ts, ms, 0), ts, ms, 4, soft_part(h))
+        // The speed that parts what was too deep moves them, and is then taken back.
+        let there = moved(falling, now, 0, h)
+        match rounds(now, ts, ms, 2, 0.0) { PhNow(us, xs, ks) -> PhStep(settle(there, us, xs, 0), kept(ts, ks, array.length(ts) - 1, PhHeldEnd)) }
+      } }
+    }
+  } }
+}
+fn each(bs: Array(Body), i: Int, f: fn(Body) -> Body) -> Array(Body) {
+  if i >= array.length(bs) { bs } else { let b = array.get(bs, i)  each(array.set(bs, i, f(b)), i + 1, f) }
+}
+fn with_speed(b: Body, v: Vec3, w: Vec3) -> Body { match b { Body(s, m, i, e, g, p, q, _, _) -> Body(s, m, i, e, g, p, q, v, w) } }
+fn moved(bs: Array(Body), borrow now: PhNow, i: Int, h: Float) -> Array(Body) {
+  match now { PhNow(vs, ws, _) -> if i >= array.length(bs) { bs } else {
+    let b = with_speed(array.get(bs, i), array.get(vs, i), array.get(ws, i))
+    moved(array.set(bs, i, drifted(b, h)), now, i + 1, h)
+  } }
+}
+fn settle(bs: Array(Body), borrow vs: Array(Vec3), borrow ws: Array(Vec3), i: Int) -> Array(Body) {
+  if i >= array.length(bs) { bs } else { let b = array.get(bs, i)  settle(array.set(bs, i, with_speed(b, array.get(vs, i), array.get(ws, i))), vs, ws, i + 1) }
+}
+
+// The world `h` seconds later: 1/60 for a picture's. It goes there in parts of
+// no more than 1/240.
+pub fn step(w: World, h: Float) -> World {
+  fail.unless(h >. 0.0, "physics.step: the time must be above 0")
+  match w { World(g, list, held) -> {
+    let n = math.max(1, float.truncate(math.ceil(h *. 240.0 -. 0.000001)))
+    let bs = filled(list, array.new())
+    let ps = pairs(bs, h, array.length(bs) - 1, 0, PhPairsEnd)
+    match parts(PhStep(bs, held), ps, g, h /. float.of_int(n), n) { PhStep(done, now) -> World(g, listed(done, array.length(done) - 1, BodiesEnd), now) }
+  } }
+}
+fn parts(s: PhStep, ps: PhPairs, g: Vec3, h: Float, n: Int) -> PhStep { if n == 0 { s } else { parts(part_step(s, ps, g, h), ps, g, h, n - 1) } }
+fn filled(l: Bodies, bs: Array(Body)) -> Array(Body) { match l { BodiesEnd -> bs  BodyAnd(b, r) -> filled(r, array.push(bs, b)) } }
+fn listed(borrow bs: Array(Body), i: Int, out: Bodies) -> Bodies { if i < 0 { out } else { listed(bs, i - 1, BodyAnd(array.get(bs, i), out)) } }
+// n steps.
+pub fn steps(w: World, h: Float, n: Int) -> World { if n <= 0 { w } else { steps(step(w, h), h, n - 1) } }
+
+// Whether two bodies touch: to make a sound, or count a goal.
+pub fn touch(w: World, i: Int, j: Int) -> Bool { deep(touching(0, 1, body(w, i), body(w, j), HitsEnd)) }
+fn deep(hs: Hits) -> Bool { match hs { HitsEnd -> False  Hit(_, _, _, _, d, r) -> d >. -0.003 || deep(r) } }

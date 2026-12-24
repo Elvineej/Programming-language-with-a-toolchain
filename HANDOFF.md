@@ -64,7 +64,10 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   found while running), `web.mjs` (a canvas). `ELYA_HEADLESS=n` for tests. **Scenes** (spec
   2026-12-24-elya-scene): `elya/scene` (a tree of things and lights; per-point light and one sun's shadows in a
   kernel), `elya/motion`. **`elya/ode`** and **`elya/symbolic`**
-  (specs 2026-12-24-elya-ode, -symbolic). Next in phase 7: physics, ray tracing, tensors.
+  (specs 2026-12-24-elya-ode, -symbolic). **`elya/physics`** (spec 2026-12-24-elya-physics,
+  guide `physics.md`, example 15). Next in phase 7: ray tracing, tensors, probabilities.
+- **Values passed through are not made** (`selfhost/flat.elya`, spec 2026-12-24-elya-flat-values): functions on
+  vectors and such are written out where called.
 - **`elya/fail`** (spec 2026-12-24-elya-fail): `fail.stop`, `fail.unless`, for libraries too: say what was
   wrong instead of dividing by zero.
 - **Stages** (spec 2026-12-24-elya-stages): `code.of`, `code.splice`; `selfhost/levels.elya` (names),

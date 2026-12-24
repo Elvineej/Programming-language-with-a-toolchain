@@ -1,0 +1,48 @@
+// Things that fall, slide, roll, bounce and stand (spec 2026-12-24-elya-physics),
+// beside what is worked out by hand; then a wall and a ball thrown at it.
+import elya/geometry
+import elya/math
+import elya/physics
+fn f(x: Float) -> String { float.to_string(float.of_int(float.round(x *. 10000.0)) /. 10000.0) }
+fn v(a: Vec3) -> String { match a { Vec3(x, y, z) -> f(x) <> " " <> f(y) <> " " <> f(z) } }
+fn say(what: String, got: Float, want: Float) / {IO} -> Unit { io.println(what <> ": " <> f(got) <> "  by hand " <> f(want)) }
+fn x_of(a: Vec3) -> Float { match a { Vec3(x, _, _) -> x } }
+fn y_of(a: Vec3) -> Float { match a { Vec3(_, y, _) -> y } }
+fn highest(w: World, n: Int, up: Float) -> Float { if n == 0 { up } else { highest(physics.step(w, 1.0 /. 240.0), n - 1, math.fmax(up, y_of(physics.place(physics.body(w, 1))))) } }
+fn block() -> Body { physics.block(1.0, 0.5, 1.0, 2.0) }
+fn on(g: Body, b: Body) -> World { physics.with_body(physics.with_body(physics.world(), g), b) }
+fn slope(t: Float, k: Float) -> Body { physics.grip(k, physics.turned(geometry.turn(Vec3(0.0, 0.0, 1.0), 0.0 -. t), physics.ground())) }
+fn lie(t: Float, up: Float, b: Body) -> Body { physics.turned(geometry.turn(Vec3(0.0, 0.0, 1.0), 0.0 -. t), physics.at(up *. math.sin(t), up *. math.cos(t), 0.0, b)) }
+fn wall(w: World, i: Int) -> World { if i == 12 { w } else { wall(physics.with_body(w, physics.at(float.of_int(i % 3) *. 1.02, 0.25 +. 0.5 *. float.of_int(i / 3), 0.0, block())), i + 1) } }
+fn all_energy(w: World, i: Int, e: Float) -> Float { if i == physics.count(w) { e } else { all_energy(w, i + 1, e +. physics.energy(physics.body(w, i))) } }
+pub fn main() / {IO} -> Unit {
+  let s = 1.0 /. 60.0
+  let slid = physics.steps(on(physics.grip(0.4, physics.ground()), physics.grip(0.4, physics.moving(Vec3(4.0, 0.0, 0.0), physics.at(0.0, 0.25, 0.0, block())))), s, 300)
+  say("block slides", x_of(physics.place(physics.body(slid, 1))), 16.0 /. (2.0 *. 0.4 *. 9.81))
+  let down = physics.steps(on(slope(0.5, 0.3), physics.grip(0.3, lie(0.5, 0.25, block()))), s, 120)
+  say("down a slope", geometry.length(physics.speed(physics.body(down, 1))), 2.0 *. 9.81 *. (math.sin(0.5) -. 0.3 *. math.cos(0.5)))
+  let stays = physics.steps(on(slope(0.5, 0.6), physics.grip(0.6, lie(0.5, 0.25, block()))), s, 600)
+  say("held on it", geometry.distance(physics.place(physics.body(stays, 1)), Vec3(0.25 *. math.sin(0.5), 0.25 *. math.cos(0.5), 0.0)), 0.0)
+  let roll = physics.steps(on(slope(0.3, 0.6), lie(0.3, 0.5, physics.ball(0.5, 3.0))), s, 120)
+  say("ball rolls down", geometry.length(physics.speed(physics.body(roll, 1))), 2.0 *. 9.81 *. math.sin(0.3) *. 5.0 /. 7.0)
+  let spun = physics.steps(on(physics.ground(), physics.spinning(Vec3(0.0, 0.0, -10.0), physics.at(0.0, 0.5, 0.0, physics.ball(0.5, 1.0)))), s, 120)
+  say("spinning ball set down", x_of(physics.speed(physics.body(spun, 1))), 5.0 *. 2.0 /. 7.0)
+  let b = on(physics.ground(), physics.bouncy(0.8, physics.at(0.0, 2.5, 0.0, physics.ball(0.5, 1.0))))
+  say("bounces to", highest(physics.steps(b, 1.0 /. 240.0, 170), 240, 0.0), 0.5 +. 2.0 *. 0.64)
+  let free = physics.gravity(Vec3(0.0, 0.0, 0.0), physics.world())
+  let hit = physics.steps(physics.with_body(physics.with_body(free, physics.bouncy(1.0, physics.moving(Vec3(3.0, 0.0, 0.0), physics.ball(0.5, 2.0)))), physics.bouncy(1.0, physics.at(3.0, 0.0, 0.0, physics.ball(0.5, 1.0)))), s, 120)
+  say("struck head on, first", x_of(physics.speed(physics.body(hit, 0))), 1.0)
+  say("struck head on, second", x_of(physics.speed(physics.body(hit, 1))), 4.0)
+  let t = physics.with_body(free, physics.spinning(Vec3(0.01, 5.0, 0.02), physics.block(1.0, 0.6, 0.2, 1.0)))
+  let u = physics.steps(t, s, 600)
+  io.println("free spin " <> v(physics.spin(physics.body(u, 0))) <> " energy " <> f(physics.energy(physics.body(t, 0))) <> " " <> f(physics.energy(physics.body(u, 0))))
+  let up = physics.steps(wall(physics.with_body(physics.world(), physics.ground()), 0), s, 120)
+  io.println("a wall stands: " <> f(y_of(physics.place(physics.body(up, 12)))) <> ", energy " <> f(all_energy(up, 0, 0.0)))
+  let ball = physics.moving(Vec3(0.0, 1.0, -12.0), physics.at(1.0, 1.2, 3.0, physics.ball(0.4, 5.0)))
+  let down = physics.steps(physics.with_body(up, ball), s, 240)
+  io.println("thrown at: " <> f(y_of(physics.place(physics.body(down, 8)))) <> ", " <> (if physics.touch(down, 0, 8) { "on the ground" } else { "not on the ground" }))
+  let kept = physics.change(down, 13, fn(b: Body) { physics.moving(Vec3(0.0, 9.81, 0.0), b) })
+  io.println(f(y_of(physics.speed(physics.body(physics.step(kept, 0.5), 13)))))
+  physics.block(1.0, 0.0, 1.0, 1.0)
+  Unit
+}

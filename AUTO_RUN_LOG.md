@@ -1281,3 +1281,4 @@ below is left for the next run except the "computed callee" note.
 - 2026-12-24: `elya/window`: a window on Windows, Linux and a page; `time.later`.
 - 2026-12-24: Scenes: `elya/scene` (lights, shadows, highlights), `elya/motion`; kernels read values of one shape from around them.
 - 2026-12-24: `elya/ode` (differential equations) and `elya/symbolic` (expressions, derivatives, integrals, solving).
+- 2026-12-24: `elya/physics` (solid bodies); values of one constructor that are only passed through are not made (4 times as fast there).

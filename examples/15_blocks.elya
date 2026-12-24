@@ -1,0 +1,67 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// A wall of blocks and a heavy ball (docs/guide/physics.md).
+// `elya run examples/15_blocks.elya` opens a window: space throws a ball, r
+// builds the wall again, the arrows go round. With `-- picture.png` after it, it
+// keeps the moment after the throw as a file.
+import elya/bytes / {IO}
+import elya/draw / {Draw}
+import elya/geometry
+import elya/mesh / {Draw}
+import elya/physics
+import elya/scene
+import elya/window / {Draw, IO}
+
+// Number 0 is the ground, 1 to 24 the blocks; the rest are balls.
+fn wall(w: World, i: Int) -> World {
+  if i == 24 { w } else {
+    let row = i / 4
+    let x = float.of_int(i % 4) *. 1.02 -. 1.53 +. (if row % 2 == 0 { 0.0 } else { 0.5 }) -. 0.25
+    wall(physics.with_body(w, physics.at(x, 0.25 +. 0.5 *. float.of_int(row), 0.0, physics.block(1.0, 0.5, 0.5, 1.0))), i + 1)
+  }
+}
+fn start() -> World { wall(physics.with_body(physics.world(), physics.ground()), 0) }
+fn thrown(w: World, a: Float) -> World {
+  let from = geometry.turned(geometry.turn(Vec3(0.0, 1.0, 0.0), a), Vec3(0.6, 1.2, 5.5))
+  let way = geometry.sub(Vec3(0.0, 1.9, 0.0), from)
+  physics.with_body(w, physics.moving(geometry.scale(2.6, way), match from { Vec3(x, y, z) -> physics.at(x, y, z, physics.ball(0.45, 6.0)) }))
+}
+
+fn colour(i: Int) -> Colour {
+  if i > 24 { Rgb(0.20, 0.24, 0.32) } else {
+    match (i + i / 4) % 4 { 0 -> Rgb(0.88, 0.42, 0.30)  1 -> Rgb(0.95, 0.72, 0.32)  2 -> Rgb(0.36, 0.62, 0.70)  _ -> Rgb(0.80, 0.80, 0.76) }
+  }
+}
+fn things(w: World, i: Int) -> Scene {
+  if i >= physics.count(w) { scene.nothing() } else {
+    let look = if i > 24 { scene.shiny(colour(i)) } else { scene.matte(colour(i)) }
+    scene.both(scene.placed(physics.matrix(physics.body(w, i)), if i > 24 { scene.ball(look) } else { scene.box(look) }), things(w, i + 1))
+  }
+}
+fn all(w: World) -> Scene {
+  let ground = scene.sized(24.0, 1.0, 24.0, scene.floor(scene.matte(Rgb(0.58, 0.62, 0.56))))
+  let light = scene.both(scene.sky(Rgb(0.74, 0.84, 0.92)), scene.sun(Vec3(-1.0, 1.6, 1.2), Rgb(0.95, 0.90, 0.80)))
+  scene.both(scene.both(light, ground), things(w, 1))
+}
+fn view(a: Float) -> Camera { mesh.lens(mesh.orbit(mesh.camera(Vec3(0.0, 3.0, 7.5), Vec3(0.0, 1.0, 0.0)), a), 0.8) }
+
+// The world, the view's angle, the time not stepped yet, and whether space was down.
+type Now { Now(World, Float, Float, Bool) }
+fn onward(w: World, left: Float) -> Now { if left <. 1.0 /. 60.0 { Now(w, 0.0, left, False) } else { onward(physics.step(w, 1.0 /. 60.0), left -. 1.0 /. 60.0) } }
+pub fn main() {
+  if io.arg_count() > 0 {
+    let picture = scene.render(all(physics.steps(thrown(start(), 0.5), 1.0 /. 60.0, 42)), view(0.5), 640, 360)
+    bytes.write_file(io.arg(0), draw.png(picture))
+  } else {
+    window.images("Elya: blocks", 640, 360, Now(start(), 0.5, 0.0, False), fn(n: Now, f: Frame) {
+      match n { Now(w, a, left, was) -> {
+        let s = window.seconds(f)
+        let turn = (if window.held(f, "right") { s } else { 0.0 }) -. (if window.held(f, "left") { s } else { 0.0 })
+        let space = window.held(f, "space")
+        let w = if window.held(f, "r") { start() } else { if space && !was { thrown(w, a) } else { w } }
+        match onward(w, float_min(left +. s, 0.1)) { Now(next, _, rest, _) -> Drawn(scene.render(all(next), view(a), 640, 360), Now(next, a +. turn, rest, space)) }
+      } }
+    })
+  }
+}
+fn float_min(x: Float, y: Float) -> Float { if x <. y { x } else { y } }
