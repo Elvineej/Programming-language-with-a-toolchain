@@ -1,0 +1,60 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// A picture that is a function of the place and the time, worked out for each point by the
+// graphics card (docs/guide/shaders.md): hills under an evening sky, found by walking along
+// each point's line of sight until it meets the ground. Move the mouse to look around.
+import elya/draw / {Draw}
+import elya/geometry
+import elya/math
+import elya/shader / {IO, Draw}
+import elya/window / {IO, Draw}
+
+fn wave(x: Float, z: Float, k: Float) -> Float { math.sin(x *. k +. 1.3 *. math.sin(z *. k *. 0.7)) *. math.cos(z *. k *. 0.9 +. k) }
+fn ground(x: Float, z: Float) -> Float {
+  1.1 *. wave(x, z, 0.35) +. 0.45 *. wave(z, x, 0.9) +. 0.16 *. wave(x, z, 2.3) +. 0.05 *. wave(z, x, 5.7)
+}
+// How far along a sight the ground is, or 60 for the sky.
+fn walk(eye: Vec3, d: Vec3, t: Float, n: Int) -> Float {
+  if n == 0 || t >. 60.0 { 60.0 } else {
+    match geometry.add(eye, geometry.scale(t, d)) { Vec3(x, y, z) -> {
+      let gap = y -. ground(x, z)
+      if gap <. 0.002 *. t { t } else { walk(eye, d, t +. gap *. 0.5 +. 0.005, n - 1) }
+    } }
+  }
+}
+fn sky(d: Vec3, sun: Vec3) -> Colour {
+  match d { Vec3(_, y, _) -> {
+    let s = math.fmax(0.0, geometry.dot(d, sun))
+    let low = draw.mix(Rgb(0.98, 0.62, 0.36), Rgb(0.24, 0.32, 0.56), math.fmin(1.0, float.sqrt(math.fmax(0.0, y)) *. 1.5))
+    draw.mix(low, Rgb(1.0, 0.93, 0.75), math.fmin(1.0, math.fpow(s, 700.0) *. 4.0 +. math.fpow(s, 9.0) *. 0.45))
+  } }
+}
+fn seen(eye: Vec3, d: Vec3, sun: Vec3) -> Colour {
+  let t = walk(eye, d, 0.05, 220)
+  if t >=. 60.0 { sky(d, sun) } else {
+    match geometry.add(eye, geometry.scale(t, d)) { Vec3(x, y, z) -> {
+      let e = 0.004 +. 0.002 *. t
+      let up = geometry.normalize(Vec3(ground(x -. e, z) -. ground(x +. e, z), 2.0 *. e, ground(x, z -. e) -. ground(x, z +. e)))
+      let light = math.fmax(0.0, geometry.dot(up, sun))
+      let grass = draw.mix(Rgb(0.20, 0.26, 0.13), Rgb(0.42, 0.34, 0.22), math.fmin(1.0, math.fmax(0.0, y *. 0.7 +. 0.4)))
+      let lit = draw.shade(grass, 0.55 +. 2.2 *. light)
+      draw.mix(lit, sky(Vec3(0.0, 0.03, -1.0), sun), 1.0 -. math.exp(0.0 -. t *. t *. 0.0016))
+    } }
+  }
+}
+fn hills(t: Float, turn: Float, lift: Float) -> Shader {
+  let sun = geometry.normalize(Vec3(0.62, 0.26, -1.0))
+  let z = 0.0 -. t *. 0.8
+  let eye = Vec3(0.0, math.fmax(ground(0.0, z), ground(0.0, z -. 0.6)) +. 0.75, z)
+  let side = geometry.turn(Vec3(0.0, 1.0, 0.0), 0.0 -. turn)
+  shader.of(fn(x: Float, y: Float) { seen(eye, geometry.normalize(geometry.turned(side, Vec3(x, y +. lift, -1.7))), sun) })
+}
+pub fn main() {
+  shader.run("Hills", 960, 540, 0.0, fn(t: Float, f: Frame) {
+    // Straight on until the mouse is somewhere.
+    let still = window.mouse_x(f) == 0 && window.mouse_y(f) == 0
+    let turn = if still { 0.0 } else { (float.of_int(window.mouse_x(f)) /. 960.0 -. 0.5) *. 1.6 }
+    let lift = if still { 0.05 } else { (0.5 -. float.of_int(window.mouse_y(f)) /. 540.0) *. 0.6 }
+    Shaded(hills(t, turn, lift), t +. window.seconds(f))
+  })
+}

@@ -71,7 +71,9 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   **`elya/chance`** (-chance), **`elya/quantum`** (-quantum), **`elya/json`, `elya/runs`** (-runs). **`elya/net`** (-net,
   `runtime/net.c`: also what `net.start` runs beside), **`elya/many`** (-many), **`elya/python` and `std/elya.py`** (-python),
   **`elya/imagine`** (-imagine, example 18), **`elya notebook`** (-notebook: `std/notebook.elya` serves `notebook.html`, `elya/shown`
-  is what cells import). Next in phase 7: shaders on web pages, the last of it.
+  is what cells import). **`elya/shader`** (-shader, example
+  19: `gpu.shader`, GLSL from `selfhost/kernel.elya`), and windows drawn by OpenGL (`runtime/opengl.c`) or WebGL. Phase 7 is done: next is v0.3.0
+  and what its testers find.
 - **Values passed through are not made** (`selfhost/flat.elya`, spec 2026-12-24-elya-flat-values): functions on
   vectors and such are written out where called.
 - **`elya/fail`** (spec 2026-12-24-elya-fail): `fail.stop`, `fail.unless`, for libraries too: say what was

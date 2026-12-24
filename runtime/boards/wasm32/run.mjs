@@ -23,6 +23,9 @@ if (isMainThread) {
     open() { if (!process.env.ELYA_HEADLESS) { process.stderr.write("elya: window: only on a page (web.mjs)\n"); throw new Exit(1); } },
     show() {},
     input() { return 0; },
+    card() { return 0; },
+    shade() { return 0; },
+    list() {},
   } };
   const { instance } = await WebAssembly.instantiate(bytes, imports);
   memory = instance.exports.memory;

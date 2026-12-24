@@ -32,7 +32,8 @@ type KnF { KnF(String, List(KnP)) }
 type KnP { KnPs(List(String)), KnPa(String) }
 type KnDone { KnDone(String, Int, Int) }
 // What does not change: whether OpenCL, the kernel's number, the types, the functions.
-type KnX { KnX(Bool, Int, List(CType), List(CGeneric), Names2(CFn)) }
+//   0 for LLVM's text, 1 for OpenCL C, 2 for GLSL (a shader; spec 2026-12-24-elya-shader).
+type KnX { KnX(Int, Int, List(CType), List(CGeneric), Names2(CFn)) }
 // The text, last first; the variables; a counter; the functions written,
 // their texts last first; those under way; why not; whether doubles are used.
 type KnS { KnS(List(String), List(String), Int, List(KnDone), List(String), List(String), String, Bool) }
@@ -51,7 +52,11 @@ fn kn_text(xs: List(String), acc: Buffer) -> Buffer { match xs { Nil -> acc  Con
 fn kn_joined(last_first: List(String)) -> String { buffer.finish(kn_text(kn_rev(last_first, Nil), buffer.new())) }
 fn kn_sep(xs: List(String), sep: String) -> String { match xs { Nil -> ""  Cons(x, Nil) -> x  Cons(x, r) -> x <> sep <> kn_sep(r, sep) } }
 fn is(n: Int) -> String { int.to_string(n) }
-fn kn_cl(x: KnX) -> Bool { match x { KnX(c, _, _, _, _) -> c } }
+fn kn_cl(x: KnX) -> Bool { match x { KnX(c, _, _, _, _) -> c > 0 } }
+fn kn_gl(x: KnX) -> Bool { match x { KnX(c, _, _, _, _) -> c == 2 } }
+// GLSL's words have 32 bits: an Int that needs more stops the element, and a Float is
+// a `float`. They are kept as `int`s, the other's bits.
+fn kn_int(x: KnX) -> String { if kn_gl(x) { "int" } else { "long" } }
 fn kn_fresh() -> KnS { KnS(Nil, Nil, 0, Nil, Nil, Nil, "", False) }
 
 fn no(s: KnS, why: String) -> KnS { match s { KnS(t, vs, n, d, fs, un, w, dbl) -> KnS(t, vs, n, d, fs, un, if w == "" { why } else { w }, dbl) } }
@@ -93,26 +98,30 @@ fn ctor_in(x: KnX, t: Ty, c: String) -> KnC { let cs = ctors_of(x, t)  let many 
 // ---- One operation in each language ------------------------------------------------------
 
 fn lit(x: KnX, n: Int) -> String {
-  if !kn_cl(x) { is(n) } else { if n >= 0 { is(n) <> "L" } else { if n == 0 - 9223372036854775807 - 1 { "LONG_MIN" } else { "(" <> is(n) <> "L)" } } }
+  if !kn_cl(x) { is(n) } else { if kn_gl(x) { if n >= 0 { is(n) } else { if n == -2147483648 { "(-2147483647 - 1)" } else { "(" <> is(n) <> ")" } } } else { if n >= 0 { is(n) <> "L" } else { if n == 0 - 9223372036854775807 - 1 { "LONG_MIN" } else { "(" <> is(n) <> "L)" } } } }
 }
+// A Float's bits as a `float`'s.
+fn gl_float(x: KnX, bits: Int) -> String { let b = float32.to_bits(float32.of_float(float.of_bits(bits)))  lit(x, if b >= 2147483648 { b - 4294967296 } else { b }) }
 fn tmp(x: KnX, s: KnS) -> KnO { match number(s) { KnI(n, s1) -> KnO((if kn_cl(x) { "t" } else { "%t" }) <> is(n), s1) } }
 // A word made by an instruction, or an expression of OpenCL's.
 fn one(x: KnX, s: KnS, ir: String, cl: String) -> KnO {
-  match tmp(x, s) { KnO(v, s1) -> KnO(v, put(s1, if kn_cl(x) { "  long " <> v <> " = " <> cl <> ";\n" } else { "  " <> v <> " = " <> ir <> "\n" })) }
+  match tmp(x, s) { KnO(v, s1) -> KnO(v, put(s1, if kn_cl(x) { "  " <> kn_int(x) <> " " <> v <> " = " <> cl <> ";\n" } else { "  " <> v <> " = " <> ir <> "\n" })) }
 }
+// GLSL makes no number of a truth by itself.
+fn gl_int(x: KnX, cl: String) -> String { if kn_gl(x) { "int(" <> cl <> ")" } else { cl } }
 // The same of a truth.
 fn truth(x: KnX, s: KnS, ir: String, cl: String) -> KnO {
-  match tmp(x, s) { KnO(v, s1) -> KnO(v, put(s1, if kn_cl(x) { "  long " <> v <> " = " <> cl <> ";\n" } else { "  " <> v <> ".b = " <> ir <> "\n  " <> v <> " = zext i1 " <> v <> ".b to i64\n" })) }
+  match tmp(x, s) { KnO(v, s1) -> KnO(v, put(s1, if kn_cl(x) { "  " <> kn_int(x) <> " " <> v <> " = " <> gl_int(x, cl) <> ";\n" } else { "  " <> v <> ".b = " <> ir <> "\n  " <> v <> " = zext i1 " <> v <> ".b to i64\n" })) }
 }
 fn compared(x: KnX, s: KnS, cc: String, op: String, a: String, b: String) -> KnO { truth(x, s, "icmp " <> cc <> " i64 " <> a <> ", " <> b, a <> " " <> op <> " " <> b) }
 // The element cannot be made where `c` holds.
 fn stop_if(x: KnX, s: KnS, c: String) -> KnS {
-  if kn_cl(x) { put(s, "  if (" <> c <> ") *e = 1;\n") } else {
+  if kn_cl(x) { put(s, if kn_gl(x) { "  if (" <> c <> " != 0) e = 1;\n" } else { "  if (" <> c <> ") *e = 1;\n" }) } else {
     match number(s) { KnI(n, s1) -> put(s1, "  %s" <> is(n) <> " = icmp ne i64 " <> c <> ", 0\n  br i1 %s" <> is(n) <> ", label %x" <> is(n) <> ", label %y" <> is(n) <> "\nx" <> is(n) <> ":\n  call void @elya_kernel_stop()\n  unreachable\ny" <> is(n) <> ":\n") }
   }
 }
 fn if_open(x: KnX, s: KnS, c: String) -> KnI {
-  match number(s) { KnI(n, s1) -> KnI(n, put(s1, if kn_cl(x) { "  if (" <> c <> ") {\n" } else { "  %c" <> is(n) <> " = icmp ne i64 " <> c <> ", 0\n  br i1 %c" <> is(n) <> ", label %a" <> is(n) <> ", label %b" <> is(n) <> "\na" <> is(n) <> ":\n" })) }
+  match number(s) { KnI(n, s1) -> KnI(n, put(s1, if kn_cl(x) { "  if (" <> c <> (if kn_gl(x) { " != 0" } else { "" }) <> ") {\n" } else { "  %c" <> is(n) <> " = icmp ne i64 " <> c <> ", 0\n  br i1 %c" <> is(n) <> ", label %a" <> is(n) <> ", label %b" <> is(n) <> "\na" <> is(n) <> ":\n" })) }
 }
 fn if_else(x: KnX, s: KnS, n: Int) -> KnS { put(s, if kn_cl(x) { "  } else {\n" } else { "  br label %z" <> is(n) <> "\nb" <> is(n) <> ":\n" }) }
 fn if_close(x: KnX, s: KnS, n: Int) -> KnS { put(s, if kn_cl(x) { "  }\n" } else { "  br label %z" <> is(n) <> "\nz" <> is(n) <> ":\n" }) }
@@ -120,7 +129,7 @@ fn if_close(x: KnX, s: KnS, n: Int) -> KnS { put(s, if kn_cl(x) { "  }\n" } else
 fn variable(x: KnX, s: KnS) -> KnO {
   match number(s) { KnI(n, KnS(t, vs, m, d, fs, un, w, dbl)) -> {
     let v = (if kn_cl(x) { "v" } else { "%v" }) <> is(n)
-    KnO(v, KnS(t, Cons(if kn_cl(x) { "  long " <> v <> " = 0;\n" } else { "  " <> v <> " = alloca i64\n" }, vs), m, d, fs, un, w, dbl))
+    KnO(v, KnS(t, Cons(if kn_cl(x) { "  " <> kn_int(x) <> " " <> v <> " = 0;\n" } else { "  " <> v <> " = alloca i64\n" }, vs), m, d, fs, un, w, dbl))
   } }
 }
 type KnVs { KnVs(List(String), KnS) }
@@ -131,11 +140,12 @@ fn store(x: KnX, s: KnS, vs: List(String), ws: List(String)) -> KnS {
 fn load(x: KnX, s: KnS, vs: List(String), acc: List(String)) -> KnVs {
   match vs { Nil -> KnVs(kn_rev(acc, Nil), s)  Cons(v, r) -> match one(x, s, "load i64, ptr " <> v, v) { KnO(t, s1) -> load(x, s1, r, Cons(t, acc)) } }
 }
-fn ret_type(x: KnX, n: Int) -> String { if n == 1 { if kn_cl(x) { "long" } else { "i64" } } else { if kn_cl(x) { "w" <> is(n) } else { "[" <> is(n) <> " x i64]" } } }
+fn ret_type(x: KnX, n: Int) -> String { if n == 1 { if kn_cl(x) { kn_int(x) } else { "i64" } } else { if kn_cl(x) { "w" <> is(n) } else { "[" <> is(n) <> " x i64]" } } }
+fn gl_words(ws: List(String)) -> String { let n = is(kn_len(ws, 0))  "w" <> n <> "(int[" <> n <> "](" <> kn_sep(ws, ", ") <> "))" }
 fn answer(x: KnX, s: KnS, ws: List(String)) -> KnS {
   let n = kn_len(ws, 0)
   match number(s) { KnI(k, s1) ->
-    if kn_cl(x) { put(s1, if n == 1 { "  return " <> kn_sep(ws, "") <> ";\n" } else { "  { w" <> is(n) <> " r = {{" <> kn_sep(ws, ", ") <> "}}; return r; }\n" }) } else {
+    if kn_cl(x) { put(s1, if n == 1 { "  return " <> kn_sep(ws, "") <> ";\n" } else { if kn_gl(x) { "  return " <> gl_words(ws) <> ";\n" } else { "  { w" <> is(n) <> " r = {{" <> kn_sep(ws, ", ") <> "}}; return r; }\n" } }) } else {
       let s2 = if n == 1 { put(s1, "  ret i64 " <> kn_sep(ws, "") <> "\n") } else { put(insert_all(s1, ws, n, k, 0, "undef"), "  ret [" <> is(n) <> " x i64] %r" <> is(k) <> "." <> is(n - 1) <> "\n") }
       put(s2, "d" <> is(k) <> ":\n")
     } }
@@ -149,6 +159,7 @@ fn deliver(x: KnX, s: KnS, d: KnD, v: KnV) -> KnS {
 
 // Float's operations, on bits.
 fn double2(x: KnX, s: KnS, op: String, c: String, a: String, b: String) -> KnO {
+  if kn_gl(x) { gl_two(x, s, op, c, a, b) } else {
   let cl = "as_double(" <> a <> ") " <> c <> " as_double(" <> b <> ")"
   match tmp(x, doubles(s)) { KnO(v, s1) -> {
     let bits = "  " <> v <> ".x = bitcast i64 " <> a <> " to double\n  " <> v <> ".y = bitcast i64 " <> b <> " to double\n"
@@ -157,10 +168,15 @@ fn double2(x: KnX, s: KnS, op: String, c: String, a: String, b: String) -> KnO {
     } else {
       if kn_cl(x) { "  long " <> v <> " = as_long(" <> cl <> ");\n" } else { bits <> "  " <> v <> ".r = " <> op <> " double " <> v <> ".x, " <> v <> ".y\n  " <> v <> " = bitcast double " <> v <> ".r to i64\n" }
     }))
-  } }
+  } } }
 }
+fn gl_two(x: KnX, s: KnS, op: String, c: String, a: String, b: String) -> KnO {
+  let e = "intBitsToFloat(" <> a <> ") " <> c <> " intBitsToFloat(" <> b <> ")"
+  one(x, s, "", if string.slice(op, 0, 4) == "fcmp" { "int(" <> e <> ")" } else { "floatBitsToInt(" <> e <> ")" })
+}
+fn gl_of(a: String) -> String { "intBitsToFloat(" <> a <> ")" }
 fn single2(x: KnX, s: KnS, op: String, cl: String, a: String, b: String) -> KnO {
-  match tmp(x, s) { KnO(v, s1) -> {
+  if kn_gl(x) { gl_two(x, s, op, cl, a, b) } else { match tmp(x, s) { KnO(v, s1) -> {
     let bits = "  " <> v <> ".i = trunc i64 " <> a <> " to i32\n  " <> v <> ".j = trunc i64 " <> b <> " to i32\n  " <> v <> ".x = bitcast i32 " <> v <> ".i to float\n  " <> v <> ".y = bitcast i32 " <> v <> ".j to float\n"
     let fa = "as_float((uint)" <> a <> ")"
     let fb = "as_float((uint)" <> b <> ")"
@@ -170,11 +186,16 @@ fn single2(x: KnX, s: KnS, op: String, cl: String, a: String, b: String) -> KnO 
     } else {
       if kn_cl(x) { "  long " <> v <> " = (long)as_uint(" <> e <> ");\n" } else { bits <> "  " <> v <> ".r = " <> op <> " float " <> v <> ".x, " <> v <> ".y\n  " <> v <> ".k = bitcast float " <> v <> ".r to i32\n  " <> v <> " = zext i32 " <> v <> ".k to i64\n" }
     }))
-  } }
+  } } }
 }
 // Int's, with their checks (spec: as `prim` of emit.elya).
 fn checked_op(x: KnX, s: KnS, op: String, a: String, b: String) -> KnO {
   match tmp(x, s) { KnO(v, s1) ->
+    if kn_gl(x) { KnO(v, put(s1,
+      if op == "Add" { "  int " <> v <> " = " <> a <> " + " <> b <> "; if (((" <> a <> " ^ " <> v <> ") & (" <> b <> " ^ " <> v <> ")) < 0) e = 1;\n" } else {
+      if op == "Sub" { "  int " <> v <> " = " <> a <> " - " <> b <> "; if (((" <> a <> " ^ " <> b <> ") & (" <> a <> " ^ " <> v <> ")) < 0) e = 1;\n" } else {
+        "  int " <> v <> " = " <> a <> " * " <> b <> "; if (abs(float(" <> a <> ") * float(" <> b <> ")) >= 2147483648.0) e = 1;\n" } }))
+    } else {
     if kn_cl(x) {
       if op == "Add" { KnO(v, put(s1, "  long " <> v <> " = (long)((ulong)" <> a <> " + (ulong)" <> b <> "); if (((" <> a <> " ^ " <> v <> ") & (" <> b <> " ^ " <> v <> ")) < 0) *e = 1;\n")) } else {
       if op == "Sub" { KnO(v, put(s1, "  long " <> v <> " = (long)((ulong)" <> a <> " - (ulong)" <> b <> "); if (((" <> a <> " ^ " <> b <> ") & (" <> a <> " ^ " <> v <> ")) < 0) *e = 1;\n")) } else {
@@ -183,9 +204,16 @@ fn checked_op(x: KnX, s: KnS, op: String, a: String, b: String) -> KnO {
       let f = if op == "Add" { "sadd" } else { if op == "Sub" { "ssub" } else { "smul" } }
       let s2 = put(s1, "  " <> v <> ".p = call { i64, i1 } @llvm." <> f <> ".with.overflow.i64(i64 " <> a <> ", i64 " <> b <> ")\n  " <> v <> " = extractvalue { i64, i1 } " <> v <> ".p, 0\n  " <> v <> ".o = extractvalue { i64, i1 } " <> v <> ".p, 1\n  " <> v <> ".w = zext i1 " <> v <> ".o to i64\n")
       KnO(v, stop_if(x, s2, v <> ".w"))
-    } }
+    } } }
 }
 fn divided(x: KnX, s: KnS, op: String, a: String, b: String) -> KnO {
+  if kn_gl(x) {
+    match tmp(x, s) { KnO(v, s1) -> KnO(v, put(s1, if op == "Div" {
+      "  int " <> v <> " = 0; if (" <> b <> " == 0 || (" <> b <> " == -1 && " <> a <> " == (-2147483647 - 1))) e = 1; else " <> v <> " = " <> a <> " / " <> b <> ";\n"
+    } else {
+      // GLSL ES says nothing of `%` below zero.
+      "  int " <> v <> " = 0; if (" <> b <> " == 0) e = 1; else if (" <> b <> " != -1) " <> v <> " = " <> a <> " - " <> b <> " * (" <> a <> " / " <> b <> ");\n" })) }
+  } else {
   if kn_cl(x) {
     match tmp(x, s) { KnO(v, s1) -> KnO(v, put(s1, if op == "Div" {
       "  long " <> v <> " = 0; if (" <> b <> " == 0 || (" <> b <> " == -1 && " <> a <> " == LONG_MIN)) *e = 1; else " <> v <> " = " <> a <> " / " <> b <> ";\n"
@@ -198,15 +226,22 @@ fn divided(x: KnX, s: KnS, op: String, a: String, b: String) -> KnO {
         KnO(v, put(stop_if(x, s3, v <> ".w"), "  " <> v <> " = sdiv i64 " <> a <> ", " <> b <> "\n"))
       } else { KnO(v, put(s2, "  " <> v <> ".n = icmp eq i64 " <> b <> ", -1\n  " <> v <> ".d = select i1 " <> v <> ".n, i64 1, i64 " <> b <> "\n  " <> v <> " = srem i64 " <> a <> ", " <> v <> ".d\n")) }
     } }
-  }
+  } }
 }
 fn shifted(x: KnX, s: KnS, ir: String, cl: String, a: String, b: String) -> KnO {
+  if kn_gl(x) { match tmp(x, s) { KnO(v, s1) -> KnO(v, put(s1, "  if (" <> b <> " < 0 || " <> b <> " > 63) e = 1;\n" <>
+    (if cl == "<<" { "  int " <> v <> " = " <> b <> " > 31 ? 0 : " <> a <> " << (" <> b <> " & 31); if (" <> a <> " != 0 && (" <> b <> " > 31 || (" <> v <> " >> (" <> b <> " & 31)) != " <> a <> ")) e = 1;\n" } else {
+      (if cl == "u" { "  if (" <> a <> " < 0 && " <> b <> " != 0) e = 1;\n" } else { "" }) <> "  int " <> v <> " = " <> a <> " >> (" <> b <> " > 31 ? 31 : " <> b <> " & 31);\n" }))) } } else {
   match truth(x, s, "icmp ugt i64 " <> b <> ", 63", "(ulong)" <> b <> " > 63UL") { KnO(z, s1) ->
-    one(x, stop_if(x, s1, z), ir <> " i64 " <> a <> ", " <> b, if cl == "u" { "(long)((ulong)" <> a <> " >> (" <> b <> " & 63))" } else { if cl == "<<" { "(long)((ulong)" <> a <> " << (" <> b <> " & 63))" } else { a <> " >> (" <> b <> " & 63)" } }) }
+    one(x, stop_if(x, s1, z), ir <> " i64 " <> a <> ", " <> b, if cl == "u" { "(long)((ulong)" <> a <> " >> (" <> b <> " & 63))" } else { if cl == "<<" { "(long)((ulong)" <> a <> " << (" <> b <> " & 63))" } else { a <> " >> (" <> b <> " & 63)" } }) } }
 }
 // `float.truncate`, `float.round`, as the runtime's `elya_float_to_int`.
 fn to_int(x: KnX, s0: KnS, a: String, round: Bool) -> KnO {
   let s = doubles(s0)
+  if kn_gl(x) {
+    match tmp(x, s) { KnO(v, s1) -> KnO(v, put(s1, "  int " <> v <> " = 0; { float d = " <> gl_of(a) <> "; if (!(d >= -2147483648.0 && d < 2147483648.0)) e = 1; else { " <> v <> " = int(d);" <>
+      (if round { " float f = d - float(" <> v <> "); if (f >= 0.5) " <> v <> "++; else if (f <= -0.5) " <> v <> "--;" } else { "" }) <> " } }\n")) }
+  } else {
   if kn_cl(x) {
     match tmp(x, s) { KnO(v, s1) -> KnO(v, put(s1, "  long " <> v <> " = 0; { double d = as_double(" <> a <> "); if (!(d >= -9223372036854775808.0 && d < 9223372036854775808.0)) *e = 1; else { " <> v <> " = (long)d;" <>
       (if round { " double f = d - (double)" <> v <> "; if (f >= 0.5) " <> v <> "++; else if (f <= -0.5) " <> v <> "--;" } else { "" }) <> " } }\n")) }
@@ -217,7 +252,7 @@ fn to_int(x: KnX, s0: KnS, a: String, round: Bool) -> KnO {
         KnO(v, put(s2, "  " <> v <> ".t = fptosi double " <> v <> ".x to i64\n  " <> v <> ".u = sitofp i64 " <> v <> ".t to double\n  " <> v <> ".f = fsub double " <> v <> ".x, " <> v <> ".u\n  " <> v <> ".up = fcmp oge double " <> v <> ".f, 0.5\n  " <> v <> ".dn = fcmp ole double " <> v <> ".f, -0.5\n  " <> v <> ".k = select i1 " <> v <> ".dn, i64 -1, i64 0\n  " <> v <> ".j = select i1 " <> v <> ".up, i64 1, i64 " <> v <> ".k\n  " <> v <> " = add i64 " <> v <> ".t, " <> v <> ".j\n"))
       }
     } }
-  }
+  } }
 }
 fn element(x: KnX, s: KnS, a: String, n: String, w: Int, i: String) -> KnO {
   match tmp(x, s) { KnO(v, s1) ->
@@ -244,11 +279,11 @@ fn val(x: KnX, f: KnF, env: List(KnB), e: CExpr, s: KnS) -> KnR {
   if why_not(s) != "" { KnR(KnW(Cons("0", Nil)), s) } else {
   match e { CExpr(_, _, t, k) -> match k {
     KLit(l) -> match l {
-      LInt(n) -> KnR(KnW(Cons(lit(x, n), Nil)), s)
+      LInt(n) -> if kn_gl(x) && (n > 2147483647 || n < -2147483648) { nov(s, "a whole number of more than 32 bits") } else { KnR(KnW(Cons(lit(x, n), Nil)), s) }
       LBool(b) -> KnR(KnW(Cons(lit(x, if b { 1 } else { 0 }), Nil)), s)
       LUnit -> KnR(KnW(Cons(lit(x, 0), Nil)), s)
-      LNegZero -> KnR(KnW(Cons(lit(x, 0 - 9223372036854775807 - 1), Nil)), s)
-      LFloat(n) -> KnR(KnW(Cons(lit(x, n), Nil)), s)
+      LNegZero -> KnR(KnW(Cons(if kn_gl(x) { lit(x, -2147483648) } else { lit(x, 0 - 9223372036854775807 - 1) }, Nil)), s)
+      LFloat(n) -> KnR(KnW(Cons(if kn_gl(x) { gl_float(x, n) } else { lit(x, n) }, Nil)), s)
       LStr(_) -> nov(s, "a String")
     }
     KVar(n) -> match var(env, n) { Yes(v) -> KnR(v, s)  No -> nov(s, "a function as a value: `" <> n <> "`") }
@@ -260,7 +295,7 @@ fn val(x: KnX, f: KnF, env: List(KnB), e: CExpr, s: KnS) -> KnR {
       KnRs(Cons(a, Cons(b, _)), s1) -> prim2(x, s1, op, match args { Cons(p, _) -> te(p)  _ -> t }, first_word(a), first_word(b))
       KnRs(_, s1) -> nov(s1, "an operator")
     }
-    KBuiltin(n, args) -> match folded(n, args) { Yes(w) -> KnR(KnW(Cons(lit(x, w), Nil)), s)  No -> match vals(x, f, env, args, s, Nil) { KnRs(vs, s1) -> built_in(x, s1, n, vs, match args { Cons(CExpr(_, _, _, KBuiltin("float.of_int", Cons(i, _))), _) -> True  _ -> False }) } }
+    KBuiltin(n, args) -> match if kn_gl(x) { No } else { folded(n, args) } { Yes(w) -> KnR(KnW(Cons(lit(x, w), Nil)), s)  No -> match vals(x, f, env, args, s, Nil) { KnRs(vs, s1) -> built_in(x, s1, n, vs, match args { Cons(CExpr(_, _, _, KBuiltin("float.of_int", Cons(i, _))), _) -> True  _ -> False }) } }
     KCtor(c, args) -> if words(x, t, 0) < 0 { nov(s, "a value on the heap: `" <> c <> "`") } else { match vals(x, f, env, args, s, Nil) { KnRs(vs, s1) -> match ctor_in(x, t, c) {
       KnC(i, at, _, many) -> { let mine = flat(vs)  let n = words(x, t, 0)
         KnR(KnW(if many { Cons(lit(x, i), kn_onto(zeros(x, at - 1), kn_onto(mine, zeros(x, n - at - kn_len(mine, 0))))) } else { mine }), s1) }
@@ -290,7 +325,7 @@ fn chosen(x: KnX, f: KnF, env: List(KnB), e: CExpr, t: Ty, s: KnS) -> KnR {
   }
 }
 fn prim2(x: KnX, s: KnS, op: String, t: Ty, a: String, b: String) -> KnR {
-  let fl = match t { TB(1) -> True  _ -> False }
+  let fl = match t { TB(1) -> True  TB(6) -> kn_gl(x)  _ -> False }
   if !kn_scalar(t) { nov(s, "comparing values of a declared type, or text") } else {
   if op == "Add" || op == "Sub" || op == "Mul" { word(checked_op(x, s, op, a, b)) } else {
   if op == "Div" || op == "Rem" { word(divided(x, s, op, a, b)) } else {
@@ -316,6 +351,7 @@ fn prim2(x: KnX, s: KnS, op: String, t: Ty, a: String, b: String) -> KnR {
 fn built_in(x: KnX, s: KnS, n: String, vs: List(KnV), of_int: Bool) -> KnR {
   let a = match vs { Cons(v, _) -> first_word(v)  _ -> "0" }
   let b = match vs { Cons(_, Cons(v, _)) -> first_word(v)  _ -> "0" }
+  if kn_gl(x) && n != "int.and" && n != "int.or" && n != "int.xor" && n != "int.shl" && n != "int.shr" && n != "int.ushr" && n != "float.truncate" && n != "float.round" { gl_built_in(x, s, n, a, b) } else {
   if n == "array.get" { match vs { Cons(KnA(p, len, w), _) -> if w == 0 { nov(s, "an array of values on the heap") } else { match number(s) { KnI(k, s1) -> if kn_cl(x) { word(element(x, s1, p, len, w, b)) } else { let q = "%l" <> is(k)  word(element(x, put(s1, "  " <> q <> " = getelementptr i64, ptr " <> p <> ", i64 1\n"), p, q, w, b)) } } }  _ -> nov(s, "an array made in the kernel") } } else {
   if n == "array.length" { match vs { Cons(KnA(p, len, _), _) -> if kn_cl(x) { KnR(KnW(Cons(len, Nil)), s) } else { match number(s) { KnI(k, s1) -> word(one(x, put(s1, "  %l" <> is(k) <> " = getelementptr i64, ptr " <> p <> ", i64 1\n"), "load i64, ptr %l" <> is(k), "")) } }  _ -> nov(s, "an array made in the kernel") } } else {
   if n == "int.wrapping_add" { word(one(x, s, "add i64 " <> a <> ", " <> b, "(long)((ulong)" <> a <> " + (ulong)" <> b <> ")")) } else {
@@ -348,7 +384,47 @@ fn built_in(x: KnX, s: KnS, n: String, vs: List(KnV), of_int: Bool) -> KnR {
   if n == "float32.sqrt" { match tmp(x, s) { KnO(v, s1) -> KnR(KnW(Cons(v, Nil)), if kn_cl(x) { put(s1, "  long " <> v <> " = (long)as_uint(FSQRT(as_float((uint)" <> a <> ")));\n") } else {
     put(s1, "  " <> v <> ".i = trunc i64 " <> a <> " to i32\n  " <> v <> ".f = bitcast i32 " <> v <> ".i to float\n  " <> v <> ".d = fpext float " <> v <> ".f to double\n  " <> v <> ".e = bitcast double " <> v <> ".d to i64\n  " <> v <> ".r = call i64 @elya_in_sqrt(i64 " <> v <> ".e)\n  " <> v <> ".s = bitcast i64 " <> v <> ".r to double\n  " <> v <> ".t = fptrunc double " <> v <> ".s to float\n  " <> v <> ".u = bitcast float " <> v <> ".t to i32\n  " <> v <> " = zext i32 " <> v <> ".u to i64\n") }) } } else {
   nov(s, "`" <> n <> "`")
-  } } } } } } } } } } } } } } } } } } } } } } } } } } } }
+  } } } } } } } } } } } } } } } } } } } } } } } } } } } } }
+}
+
+fn gl_built_in(x: KnX, s: KnS, n: String, a: String, b: String) -> KnR {
+  let say = fn(e: String) { word(one(x, s, "", "floatBitsToInt(" <> e <> ")")) }
+  if n == "float.of_int" { say("float(" <> a <> ")") } else {
+  if n == "float.sqrt" || n == "float32.sqrt" { say("sqrt(" <> gl_of(a) <> ")") } else {
+  if n == "float32.neg" { say("-" <> gl_of(a)) } else {
+  if n == "float32.of_float" || n == "float32.to_float" { KnR(KnW(Cons(a, Nil)), s) } else {
+  if n == "float32.add" { say(gl_of(a) <> " + " <> gl_of(b)) } else {
+  if n == "float32.sub" { say(gl_of(a) <> " - " <> gl_of(b)) } else {
+  if n == "float32.mul" { say(gl_of(a) <> " * " <> gl_of(b)) } else {
+  if n == "float32.div" { say(gl_of(a) <> " / " <> gl_of(b)) } else {
+  if n == "float32.lt" { word(gl_two(x, s, "fcmp", "<", a, b)) } else {
+  if n == "float32.le" { word(gl_two(x, s, "fcmp", "<=", a, b)) } else {
+  if n == "float32.eq" { word(gl_two(x, s, "fcmp", "==", a, b)) } else {
+  if n == "array.get" || n == "array.length" { nov(s, "an array read in a shader") } else { nov(s, "`" <> n <> "`, which needs 64 bits") } } } } } } } } } } } }
+}
+// What `elya/math` works out in 64 bits the card has of its own.
+fn gl_math(g: String, a: String, b: String) -> String {
+  if string.length(g) < 11 || string.slice(g, 0, 10) != "elya.math." { "" } else {
+    let n = string.slice(g, 10, string.length(g))
+    let x = gl_of(a)
+    let y = gl_of(b)
+    if n == "sin" || n == "cos" || n == "tan" || n == "asin" || n == "acos" || n == "exp" || n == "log" || n == "log2" || n == "exp2" || n == "floor" || n == "ceil" || n == "trunc" || n == "sinh" || n == "cosh" || n == "asinh" || n == "acosh" || n == "atanh" { n <> "(" <> x <> ")" } else {
+    if n == "fabs" { "abs(" <> x <> ")" } else {
+    if n == "atan" { "atan(" <> x <> ")" } else {
+    if n == "atan2" { "atan(" <> x <> ", " <> y <> ")" } else {
+    if n == "fmin" { "min(" <> x <> ", " <> y <> ")" } else {
+    if n == "fmax" { "max(" <> x <> ", " <> y <> ")" } else {
+    if n == "tanh" { "tanh(clamp(" <> x <> ", -20.0, 20.0))" } else {
+    if n == "log10" { "log(" <> x <> ") * 0.4342944819" } else {
+    if n == "expm1" { "exp(" <> x <> ") - 1.0" } else {
+    if n == "log1p" { "log(1.0 + " <> x <> ")" } else {
+    if n == "cbrt" { "sign(" <> x <> ") * pow(abs(" <> x <> "), 0.3333333333)" } else {
+    if n == "round" { "sign(" <> x <> ") * floor(abs(" <> x <> ") + 0.5)" } else {
+    if n == "hypot" { "length(vec2(" <> x <> ", " <> y <> "))" } else {
+    if n == "fmod" { x <> " - " <> y <> " * trunc(" <> x <> " / " <> y <> ")" } else {
+    if n == "copysign" { "(" <> y <> " < 0.0 ? -abs(" <> x <> ") : abs(" <> x <> "))" } else {
+    if n == "fpow" { "elya_pow(" <> x <> ", " <> y <> ")" } else { "" } } } } } } } } } } } } } } } }
+  }
 }
 
 // ---- Statements ------------------------------------------------------------------------------
@@ -415,6 +491,8 @@ fn fields(x: KnX, ps: List(CPat), fs: List(Ty), ws: List(String), env: List(KnB)
 
 fn done_at(ds: List(KnDone), g: String) -> KnDone { match ds { Nil -> KnDone("", 0 - 1, 0)  Cons(KnDone(h, i, n), r) -> if h == g { KnDone(h, i, n) } else { done_at(r, g) } } }
 fn called(x: KnX, s: KnS, g: String, vs: List(KnV)) -> KnR {
+  let own = if kn_gl(x) { gl_math(g, match vs { Cons(v, _) -> first_word(v)  _ -> "0" }, match vs { Cons(_, Cons(v, _)) -> first_word(v)  _ -> "0" }) } else { "" }
+  if own != "" { word(one(x, s, "", "floatBitsToInt(" <> own <> ")")) } else {
   match s { KnS(t, vars, n, ds, fs, un, w, dbl) -> match done_at(ds, g) {
     KnDone(_, i, k) -> if i >= 0 { call_text(x, s, i, k, vs) } else {
       if kn_has(un, g) { nov(s, "`" <> g <> "` calls itself other than last") } else {
@@ -427,12 +505,12 @@ fn called(x: KnX, s: KnS, g: String, vs: List(KnV)) -> KnR {
           }
         } }
       } }
-  } }
+  } } }
 }
 fn called_again(x: KnX, s: KnS, g: String, vs: List(KnV)) -> KnR {
   match s { KnS(_, _, _, ds, _, _, w, _) -> match done_at(ds, g) { KnDone(_, i, k) -> if w != "" { KnR(KnW(Cons("0", Nil)), s) } else { if i < 0 { nov(s, "a call of `" <> g <> "`") } else { call_text(x, s, i, k, vs) } } } }
 }
-fn fn_name(x: KnX, i: Int) -> String { match x { KnX(c, k, _, _, _) -> if c { "f" <> is(i) } else { "@elya_kf_" <> is(k) <> "_" <> is(i) } } }
+fn fn_name(x: KnX, i: Int) -> String { match x { KnX(c, k, _, _, _) -> if c > 0 { "f" <> is(i) } else { "@elya_kf_" <> is(k) <> "_" <> is(i) } } }
 fn arg_texts(x: KnX, vs: List(KnV)) -> List(String) {
   match vs { Nil -> Nil  Cons(v, r) -> match v {
     KnW(ws) -> kn_onto(if kn_cl(x) { ws } else { each_i64(ws) }, arg_texts(x, r))
@@ -444,8 +522,8 @@ fn each_i64(ws: List(String)) -> List(String) { match ws { Nil -> Nil  Cons(w, r
 fn call_text(x: KnX, s: KnS, i: Int, k: Int, vs: List(KnV)) -> KnR {
   if any_fn(vs) { nov(s, "a function given to a function") } else {
   let args = arg_texts(x, vs)
-  if k == 1 { word(one(x, s, "call i64 " <> fn_name(x, i) <> "(" <> kn_sep(args, ", ") <> ")", fn_name(x, i) <> "(" <> kn_sep(Cons("e", args), ", ") <> ")")) } else {
-    match tmp(x, s) { KnO(v, s1) -> split_ret(x, put(s1, if kn_cl(x) { "  w" <> is(k) <> " " <> v <> " = " <> fn_name(x, i) <> "(" <> kn_sep(Cons("e", args), ", ") <> ");\n" } else { "  " <> v <> " = call [" <> is(k) <> " x i64] " <> fn_name(x, i) <> "(" <> kn_sep(args, ", ") <> ")\n" }), v, k, 0, Nil) }
+  if k == 1 { word(one(x, s, "call i64 " <> fn_name(x, i) <> "(" <> kn_sep(args, ", ") <> ")", fn_name(x, i) <> "(" <> kn_sep(if kn_gl(x) { args } else { Cons("e", args) }, ", ") <> ")")) } else {
+    match tmp(x, s) { KnO(v, s1) -> split_ret(x, put(s1, if kn_cl(x) { "  w" <> is(k) <> " " <> v <> " = " <> fn_name(x, i) <> "(" <> kn_sep(if kn_gl(x) { args } else { Cons("e", args) }, ", ") <> ");\n" } else { "  " <> v <> " = call [" <> is(k) <> " x i64] " <> fn_name(x, i) <> "(" <> kn_sep(args, ", ") <> ")\n" }), v, k, 0, Nil) }
   } }
 }
 fn any_fn(vs: List(KnV)) -> Bool { match vs { Nil -> False  Cons(KnL(_, _, _), _) -> True  Cons(_, r) -> any_fn(r) } }
@@ -461,7 +539,7 @@ fn params(x: KnX, ps: List(CParam), i: Int, texts: List(String), env: List(KnB),
       let p = (if kn_cl(x) { "p" } else { "%p" }) <> is(i)
       if is_array(t) {
         let w = elem_size(t)
-        let s1 = if w == 0 { no(s, "an array of values on the heap") } else { s }
+        let s1 = if w == 0 { no(s, "an array of values on the heap") } else { if kn_gl(x) { no(s, "an array read in a shader") } else { s } }
         params(x, r, i + 1, if kn_cl(x) { Cons("long " <> p <> "n", Cons("__global const " <> (if w == 4 { "uint" } else { "long" }) <> " *" <> p, texts)) } else { Cons("ptr " <> p, texts) }, Cons(KnB(n, KnA(p, p <> "n", w)), env), Cons(KnPa(p), pv), s1)
       } else {
         let k = words(x, t, 0)
@@ -474,7 +552,7 @@ fn params(x: KnX, ps: List(CParam), i: Int, texts: List(String), env: List(KnB),
   }
 }
 fn param_words(p: String, k: Int, i: Int) -> List(String) { if i == k { Nil } else { Cons(p <> "_" <> is(i), param_words(p, k, i + 1)) } }
-fn onto_texts(x: KnX, ws: List(String), texts: List(String)) -> List(String) { match ws { Nil -> texts  Cons(w, r) -> onto_texts(x, r, Cons((if kn_cl(x) { "long " } else { "i64 " }) <> w, texts)) } }
+fn onto_texts(x: KnX, ws: List(String), texts: List(String)) -> List(String) { match ws { Nil -> texts  Cons(w, r) -> onto_texts(x, r, Cons((if kn_cl(x) { kn_int(x) <> " " } else { "i64 " }) <> w, texts)) } }
 // In a loop, the parameters are variables, read at each turn's start.
 type KnH { KnH(List(KnB), List(KnP), KnS) }
 fn loop_vars(x: KnX, pv: List(KnP), s: KnS, acc: List(KnP)) -> KnH {
@@ -493,14 +571,14 @@ fn function(x: KnX, g: String, ps: List(CParam), b: CExpr, s: KnS) -> KnS {
       let looped = names_it(b, g)
       let s2 = if !looped { into(x, KnF(g, pv), env, KnRet, b, s1) } else {
         match loop_vars(x, pv, s1, Nil) { KnH(_, pv2, s3) -> {
-          let zero = if k == 1 { "0" } else { "(w" <> is(k) <> "){{0}}" }
-          let s4 = put(s3, if kn_cl(x) { "  for (;;) {\n  if (*e) return " <> zero <> ";\n" } else { "  br label %head\nhead:\n" })
+          let zero = if k == 1 { "0" } else { if kn_gl(x) { gl_words(zeros(x, k)) } else { "(w" <> is(k) <> "){{0}}" } }
+          let s4 = put(s3, if kn_cl(x) { "  for (;;) {\n  if (" <> (if kn_gl(x) { "++turns > 2000000) e = 1;\n  if (e != 0" } else { "*e" }) <> ") return " <> zero <> ";\n" } else { "  br label %head\nhead:\n" })
           match loop_env(x, ps, pv2, env, s4) { KnH(env2, _, s5) -> { let s6 = into(x, KnF(g, pv2), env2, KnRet, b, s5)  if kn_cl(x) { put(s6, "  }\n") } else { s6 } } }
         } }
       }
       match s2 { KnS(t, vars, _, ds, fs, un, w, dbl) -> {
         let i = kn_len(ds, 0)
-        let text = if kn_cl(x) { ret_type(x, k) <> " f" <> is(i) <> "(" <> kn_sep(Cons("__global volatile int *e", texts), ", ") <> ") {\n" <> kn_joined(vars) <> kn_joined(t) <> "}\n" } else {
+        let text = if kn_cl(x) { ret_type(x, k) <> " f" <> is(i) <> "(" <> kn_sep(if kn_gl(x) { texts } else { Cons("__global volatile int *e", texts) }, ", ") <> ") {\n" <> kn_joined(vars) <> kn_joined(t) <> "}\n" } else {
           "define internal " <> ret_type(x, k) <> " " <> fn_name(x, i) <> "(" <> kn_sep(texts, ", ") <> ") {\nentry:\n" <> kn_joined(vars) <> kn_joined(t) <> "  unreachable\n}\n\n" }
         KnS(Nil, Nil, 0, Cons(KnDone(g, i, k), ds), Cons(text, fs), un, w, dbl)
       } }
@@ -717,12 +795,12 @@ fn args_with(ps: List(CParam), acc: String, x: CExpr) -> List(CExpr) { match ps 
 fn param_types(ps: List(CParam)) -> List(Ty) { match ps { Nil -> Nil  Cons(CParam(_, t), r) -> Cons(t, param_types(r)) } }
 type KnA2 { KnA2(List(CFn), KnN) }
 fn auto(m: KnM, fn1: CFn, k: KnN) -> KnA2 {
-  match m { KnM(ts, gs, fs, on) -> match fn1 { CFn(f, ps, body) -> if !on { KnA2(Cons(fn1, Nil), k) } else { match found_loop(f, ps, body) {
+  match m { KnM(ts, gs, fs, on) -> match fn1 { CFn(f, ps, body) -> if on != 1 { KnA2(Cons(fn1, Nil), k) } else { match found_loop(f, ps, body) {
     KnNoLoop -> KnA2(Cons(fn1, Nil), k)
     KnLoop(kind, i, limit, acc, e) -> match k { KnN(made, texts, num, bad) -> {
       let t = te(body)
-      match opened(KnX(False, num, ts, gs, fs), kn_rev(takes(e, Cons(i, Nil), kn_params(ps, Nil), Nil), Nil)) { KnOp(caps, ovs) -> {
-      match if !all_plain(caps) || kn_len(caps, 0) > 60 { KnWhy("") } else { written(KnX(False, num, ts, gs, fs), kn_onto(Cons(CParam(i, TB(0)), Nil), caps), put_together(ovs, e)) } {
+      match opened(KnX(0, num, ts, gs, fs), kn_rev(takes(e, Cons(i, Nil), kn_params(ps, Nil), Nil), Nil)) { KnOp(caps, ovs) -> {
+      match if !all_plain(caps) || kn_len(caps, 0) > 60 { KnWhy("") } else { written(KnX(0, num, ts, gs, fs), kn_onto(Cons(CParam(i, TB(0)), Nil), caps), put_together(ovs, e)) } {
         KnWhy(_) -> KnA2(Cons(fn1, Nil), k)
         KnMade(cn, ctexts, _) -> {
           let g = f <> "$turns"
@@ -750,7 +828,8 @@ fn auto(m: KnM, fn1: CFn, k: KnN) -> KnA2 {
 // ---- The module ----------------------------------------------------------------------------------
 
 // The types, the functions there are, whether there are kernels here at all.
-type KnM { KnM(List(CType), List(CGeneric), Names2(CFn), Bool) }
+// Last: with threads and cards, 1, or not, 0; or 2, only the shaders (`shaders`).
+type KnM { KnM(List(CType), List(CGeneric), Names2(CFn), Int) }
 // The loops made, the kernels' text (last first), how many, why `gpu.build`
 // cannot be done.
 type KnN { KnN(List(CFn), List(String), Int, String) }
@@ -775,7 +854,8 @@ fn build_loop(name: String, el: Ty, ft: Ty) -> CFn {
 }
 fn cap_vars(caps: List(CParam)) -> List(CExpr) { match caps { Nil -> Nil  Cons(CParam(n, t), r) -> Cons(at(0, 0, t, KVar(n)), cap_vars(r)) } }
 fn one_build(m: KnM, inside: List(String), gpu: Bool, a: Int, b: Int, t: Ty, n: CExpr, f: CExpr, k: KnN) -> KnE {
-  match m { KnM(ts, gs, fs, on) -> match k { KnN(made, texts, i, bad) -> {
+  match m { KnM(ts, gs, fs, how) -> match k { KnN(made, texts, i, bad) -> {
+    let on = how == 1
     let el = match t { TCon(_, Cons(e, _)) -> e  _ -> TB(0) }
     let name = "$build." <> is(i)
     let loop = build_loop(name, el, te(f))
@@ -783,13 +863,13 @@ fn one_build(m: KnM, inside: List(String), gpu: Bool, a: Int, b: Int, t: Ty, n: 
     let vn = at(a, b, TB(0), KVar("$bn"))
     let plain = at(a, b, t, KLet("$bf", f, at(a, b, t, KApp(at(a, b, lt, KVar(name)), Cons(at(a, b, TB(0), KLit(LInt(0))), Cons(vn, Cons(at(a, b, t, KBuiltin("array.new", Nil)), Cons(at(a, b, te(f), KVar("$bf")), Nil))))))))
     let fun = match f { CExpr(_, _, _, KLambda(ps, body)) -> Yes(CFn("", ps, body))  CExpr(_, _, _, KVar(g)) -> if kn_has(inside, g) { No } else { names.get(fs, g) }  _ -> No }
-    match opened(KnX(False, i, ts, gs, fs), match fun { Yes(CFn(_, ps, body)) -> kn_rev(takes(body, kn_params(ps, Nil), inside, Nil), Nil)  No -> Nil }) { KnOp(caps, ovs) -> {
+    match opened(KnX(0, i, ts, gs, fs), match fun { Yes(CFn(_, ps, body)) -> kn_rev(takes(body, kn_params(ps, Nil), inside, Nil), Nil)  No -> Nil }) { KnOp(caps, ovs) -> {
     let w = elem_size(t)
-    let cpu = match fun { No -> KnWhy("its function is not known where it is called")  Yes(CFn(_, ps, body)) -> if w == 0 { KnWhy("its elements are not numbers") } else { if !all_plain(caps) || kn_len(caps, 0) > 60 { KnWhy("what it reads from around it is not numbers and arrays of them") } else { written(KnX(False, i, ts, gs, fs), kn_onto(ps, caps), put_together(ovs, body)) } } }
+    let cpu = match fun { No -> KnWhy("its function is not known where it is called")  Yes(CFn(_, ps, body)) -> if w == 0 { KnWhy("its elements are not numbers") } else { if !all_plain(caps) || kn_len(caps, 0) > 60 { KnWhy("what it reads from around it is not numbers and arrays of them") } else { written(KnX(0, i, ts, gs, fs), kn_onto(ps, caps), put_together(ovs, body)) } } }
     match if on { cpu } else { KnWhy("") } {
       KnWhy(why) -> KnE(at(a, b, t, KLet("$bn", n, plain)), KnN(Cons(loop, made), texts, i + 1, if gpu && on && bad == "" { "`gpu.build`: " <> why } else { bad }))
       KnMade(cn, ctexts, _) -> {
-        let card = if !gpu { "" } else { match fun { Yes(CFn(_, ps, body)) -> match written(KnX(True, i, ts, gs, fs), kn_onto(ps, caps), put_together(ovs, body)) { KnMade(gn, gtexts, d) -> d <> is(w) <> signature(caps) <> "\n" <> cl_head(d == "D") <> kn_joined(kn_rev(gtexts, Nil)) <> cl_kernel(gn, caps, w)  _ -> "" }  _ -> "" } }
+        let card = if !gpu { "" } else { match fun { Yes(CFn(_, ps, body)) -> match written(KnX(1, i, ts, gs, fs), kn_onto(ps, caps), put_together(ovs, body)) { KnMade(gn, gtexts, d) -> d <> is(w) <> signature(caps) <> "\n" <> cl_head(d == "D") <> kn_joined(kn_rev(gtexts, Nil)) <> cl_kernel(gn, caps, w)  _ -> "" }  _ -> "" } }
         let source = if card == "" { "" } else { "@.kc." <> is(i) <> " = private unnamed_addr constant [" <> is(string.length(card) + 1) <> " x i8] c\"" <> quoted(card, 0, 0) <> "\\00\"\n" }
         let vo = at(a, b, t, KVar("$bo"))
         let run = at(a, b, TB(2), KBuiltin("$kernel.run." <> (if card == "" { "p" } else { "g" }) <> is(i) <> (if w == 4 { ".4" } else { ".8" }), Cons(vo, Cons(at(a, b, TB(0), KLit(LInt(0))), Cons(vn, cap_vars(caps))))))
@@ -809,9 +889,10 @@ fn quoted(s: String, i: Int, from: Int) -> String {
   }
 }
 
+fn only_shaders(m: KnM) -> Bool { match m { KnM(_, _, _, h) -> h == 2 } }
 fn ke(m: KnM, e: CExpr, inside: List(String), k: KnN) -> KnE {
   match e { CExpr(a, b, t, kind) -> match kind {
-    KBuiltin(n, xs) -> match k_all(m, xs, inside, k, Nil) { KnEs(ys, k1) -> if n == "array.build" || n == "gpu.build" { match ys { Cons(c, Cons(f, Nil)) -> one_build(m, inside, n == "gpu.build", a, b, t, c, f, k1)  _ -> KnE(e, k1) } } else { KnE(at(a, b, t, KBuiltin(n, ys)), k1) } }
+    KBuiltin(n, xs) -> match k_all(m, xs, inside, k, Nil) { KnEs(ys, k1) -> if only_shaders(m) { if n == "gpu.shader" { match ys { Cons(f, Cons(g, Nil)) -> one_shader(m, inside, a, b, t, f, g, k1)  _ -> KnE(e, k1) } } else { KnE(at(a, b, t, KBuiltin(n, ys)), k1) } } else { if n == "array.build" || n == "gpu.build" { match ys { Cons(c, Cons(f, Nil)) -> one_build(m, inside, n == "gpu.build", a, b, t, c, f, k1)  _ -> KnE(e, k1) } } else { KnE(at(a, b, t, KBuiltin(n, ys)), k1) } } }
     KApp(f, xs) -> match ke(m, f, inside, k) { KnE(g, k1) -> match k_all(m, xs, inside, k1, Nil) { KnEs(ys, k2) -> KnE(at(a, b, t, KApp(g, ys)), k2) } }
     KCtor(c, xs) -> match k_all(m, xs, inside, k, Nil) { KnEs(ys, k1) -> KnE(at(a, b, t, KCtor(c, ys)), k1) }
     KPrim(o, xs) -> match k_all(m, xs, inside, k, Nil) { KnEs(ys, k1) -> KnE(at(a, b, t, KPrim(o, ys)), k1) }
@@ -841,12 +922,104 @@ fn k_arms(m: KnM, xs: List(CArm), inside: List(String), k: KnN, acc: List(CArm))
 fn by_name(fs: List(CFn), acc: Names2(CFn)) -> Names2(CFn) { match fs { Nil -> acc  Cons(CFn(n, ps, b), r) -> by_name(r, names.put(acc, n, CFn(n, ps, b))) } }
 type KnFs { KnFs(List(CFn), KnN) }
 fn k_fns(m: KnM, fs: List(CFn), k: KnN, acc: List(CFn)) -> KnFs {
-  match fs { Nil -> KnFs(kn_rev(acc, Nil), k)  Cons(CFn(n, ps, b), r) -> match ke(m, b, kn_params(ps, Nil), k) { KnE(c, k1) -> match auto(m, CFn(n, ps, c), k1) { KnA2(made, k2) -> k_fns(m, r, k2, kn_rev(made, acc)) } } }
+  match fs { Nil -> KnFs(kn_rev(acc, Nil), k)  Cons(CFn(n, ps, b), r) -> match ke(m, b, kn_params(ps, Nil), k) { KnE(c, k1) -> match if only_shaders(m) { KnA2(Cons(CFn(n, ps, c), Nil), k1) } else { auto(m, CFn(n, ps, c), k1) } { KnA2(made, k2) -> k_fns(m, r, k2, kn_rev(made, acc)) } } }
 }
 // The module with each `array.build` and `gpu.build` made, and the kernels'
 // text. `on`: whether this program has threads and cards (not a board's).
 pub fn run(m: CModule, on: Bool) -> Kernels {
-  match m { CModule(ts, gs, fs) -> match k_fns(KnM(ts, gs, by_name(fs, names.empty()), on), fs, KnN(Nil, Nil, 0, ""), Nil) {
+  match m { CModule(ts, gs, fs) -> match k_fns(KnM(ts, gs, by_name(fs, names.empty()), if on { 1 } else { 0 }), fs, KnN(Nil, Nil, 0, ""), Nil) {
     KnFs(out, KnN(made, texts, _, bad)) -> if bad != "" { NoKernels(bad) } else { Kernels(CModule(ts, gs, kn_onto(out, kn_rev(made, Nil))), kn_joined(texts)) }
   } }
+}
+
+// ---- Shaders ------------------------------------------------------------------------------
+//
+// `gpu.shader(f, k)` is `k(text, words)`: `f`, a kernel of two Floats that gives three,
+// as a text of GLSL without its first lines, which differ between a page and a desktop;
+// and the numbers it reads from around it. The text's first line says what these are,
+// `f` a Float, `i` an Int or a Bool.
+
+type KnG2 { KnG2(String, List(CExpr)) }
+fn shader_words(caps: List(CParam), sig: String, acc: List(CExpr)) -> KnG2 {
+  match caps { Nil -> KnG2(sig, kn_rev(acc, Nil))  Cons(CParam(n, t), r) -> {
+    let v = at(0, 0, t, KVar(n))
+    let bits = fn(x: CExpr) { at(0, 0, TB(0), KBuiltin("float32.to_bits", Cons(x, Nil))) }
+    let whole = fn(i: Int) { at(0, 0, TB(0), KLit(LInt(i))) }
+    match t {
+      TB(1) -> shader_words(r, sig <> "f", Cons(bits(at(0, 0, TB(6), KBuiltin("float32.of_float", Cons(v, Nil)))), acc))
+      TB(6) -> shader_words(r, sig <> "f", Cons(bits(v), acc))
+      TB(2) -> shader_words(r, sig <> "i", Cons(at(0, 0, TB(0), KIf(v, whole(1), whole(0))), acc))
+      TB(0) -> shader_words(r, sig <> "i", Cons(v, acc))
+      _ -> shader_words(r, sig <> "i", Cons(whole(0), acc))
+    }
+  } }
+}
+fn pushed(xs: List(CExpr), acc: CExpr) -> CExpr { match xs { Nil -> acc  Cons(x, r) -> pushed(r, at(0, 0, te(acc), KBuiltin("array.push", two(acc, x)))) } }
+fn shader_args(i: Int, n: Int) -> String { if i == n { "" } else { ", u[" <> is(i) <> "]" <> shader_args(i + 1, n) } }
+fn all_floats(ts: List(Ty)) -> Bool { match ts { Nil -> True  Cons(t, r) -> (match t { TB(1) -> True  TB(6) -> True  _ -> False }) && all_floats(r) } }
+fn three_floats(x: KnX, t: Ty) -> Bool { words(x, t, 0) == 3 && (match ctors_of(x, t) { Cons(CCtor(_, fs), Nil) -> all_floats(fs) && kn_len(fs, 0) == 3  _ -> False }) }
+fn gl_structs(n: Int) -> String { if n > 16 { "" } else { "struct w" <> is(n) <> " { int a[" <> is(n) <> "]; };\n" <> gl_structs(n + 1) } }
+fn gl_text(sig: String, fs: String, name: String) -> String {
+  let n = string.length(sig)
+  sig <> "\n" <> (if n > 0 { "uniform int u[" <> is(n) <> "];\n" } else { "" }) <>
+  "uniform vec2 size;\nout vec4 colour;\nint e = 0, turns = 0;\n" <> gl_structs(2) <>
+  // GLSL has no power of a number below zero; Elya has when it is whole.
+  "float elya_pow(float x, float y) { if (y == 0.0) return 1.0; if (x >= 0.0) return pow(x, y); if (floor(y) != y) { e = 1; return 0.0; } return mod(y, 2.0) == 0.0 ? pow(-x, y) : -pow(-x, y); }\n" <> fs <>
+  "void main() {\n  vec2 at = (2.0 * gl_FragCoord.xy - size) / size.y;\n  w3 r = " <> name <> "(floatBitsToInt(at.x), floatBitsToInt(at.y)" <> shader_args(0, n) <> ");\n" <>
+  // A point that stops the program elsewhere is seen here.
+  "  colour = e != 0 ? vec4(1.0, 0.0, 1.0, 1.0) : vec4(clamp(vec3(intBitsToFloat(r.a[0]), intBitsToFloat(r.a[1]), intBitsToFloat(r.a[2])), 0.0, 1.0), 1.0);\n}\n"
+}
+fn one_shader(m: KnM, inside: List(String), a: Int, b: Int, t: Ty, f: CExpr, g: CExpr, k: KnN) -> KnE {
+  match m { KnM(ts, gs, fs, _) -> match k { KnN(made, texts, i, bad) -> {
+    let x = KnX(2, i, ts, gs, fs)
+    let cannot = fn(why: String) { KnE(at(a, b, t, KBuiltin("gpu.shader", two(f, g))), KnN(made, texts, i, if bad == "" { "`gpu.shader`: " <> why } else { bad })) }
+    match match f { CExpr(_, _, _, KLambda(ps, body)) -> Yes(CFn("", ps, body))  CExpr(_, _, _, KVar(n)) -> if kn_has(inside, n) { No } else { names.get(fs, n) }  _ -> No } {
+      No -> cannot("its function is not known where it is called")
+      Yes(CFn(_, ps, body)) -> match opened(x, kn_rev(takes(body, kn_params(ps, Nil), inside, Nil), Nil)) { KnOp(caps, ovs) ->
+        if !three_floats(x, te(body)) { cannot("it gives a colour, three Floats") } else {
+        if !scalars(caps) { cannot("what it reads from around it is not numbers") } else { if kn_len(caps, 0) > 200 { cannot("it reads more than 200 numbers from around it") } else {
+          match function(x, "$k", kn_onto(ps, caps), put_together(ovs, body), kn_fresh()) { KnS(_, _, _, ds, out, _, why, _) -> if why != "" { cannot(why) } else {
+            match shader_words(caps, "", Nil) { KnG2(sig, ws) -> {
+              let text = at(a, b, TB(3), KLit(LStr(gl_text(sig, kn_joined(out), fn_name(x, kn_len(ds, 0) - 1)))))
+              let ty = TCon("Array", Cons(TB(0), Nil))
+              let given = pushed(ws, at(a, b, ty, KBuiltin("array.new", Nil)))
+              let called = match g {
+                CExpr(_, _, _, KLambda(Cons(CParam(tn, _), Cons(CParam(wn, _), Nil)), gb)) -> at(a, b, t, KLet(wn, given, at(a, b, t, KLet(tn, text, gb))))
+                _ -> at(a, b, t, KApp(g, two(text, given)))
+              }
+              KnE(taken_apart(ovs, called), KnN(made, texts, i, bad))
+            } }
+          } }
+        } } }
+      }
+    }
+  } } }
+}
+fn asks(e: CExpr) -> Bool {
+  match e { CExpr(_, _, _, k) -> match k {
+    KBuiltin(n, xs) -> n == "gpu.shader" || any_asks(xs)
+    KApp(f, xs) -> asks(f) || any_asks(xs)
+    KCtor(_, xs) -> any_asks(xs)
+    KPrim(_, xs) -> any_asks(xs)
+    KPerform(_, _, _, xs) -> any_asks(xs)
+    KLambda(_, x) -> asks(x)
+    KLet(_, v, x) -> asks(v) || asks(x)
+    KIf(c, x, y) -> asks(c) || asks(x) || asks(y)
+    KMatch(x, arms) -> asks(x) || arms_ask(arms)
+    KResume(v) -> asks(v)
+    KHandle(x, _, cs, r) -> asks(x) || clauses_ask(cs) || (match r { No -> False  Yes(CRet(_, z)) -> asks(z) })
+    _ -> False
+  } }
+}
+fn any_asks(xs: List(CExpr)) -> Bool { match xs { Nil -> False  Cons(x, r) -> asks(x) || any_asks(r) } }
+fn arms_ask(xs: List(CArm)) -> Bool { match xs { Nil -> False  Cons(CArm(_, b), r) -> asks(b) || arms_ask(r) } }
+fn clauses_ask(xs: List(CClause)) -> Bool { match xs { Nil -> False  Cons(CClause(_, _, _, b), r) -> asks(b) || clauses_ask(r) } }
+fn any_shader(fs: List(CFn)) -> Bool { match fs { Nil -> False  Cons(CFn(_, _, b), r) -> asks(b) || any_shader(r) } }
+fn scalars(caps: List(CParam)) -> Bool { match caps { Nil -> True  Cons(CParam(_, t), r) -> kn_scalar(t) && scalars(r) } }
+// The module with each `gpu.shader` made. Before small functions are written out, so that
+// `elya/math`'s are still called by their names.
+pub fn shaders(m: CModule) -> Kernels {
+  match m { CModule(ts, gs, fs) -> if !any_shader(fs) { Kernels(m, "") } else { match k_fns(KnM(ts, gs, by_name(fs, names.empty()), 2), fs, KnN(Nil, Nil, 0, ""), Nil) {
+    KnFs(out, KnN(_, _, _, bad)) -> if bad != "" { NoKernels(bad) } else { Kernels(CModule(ts, gs, out), "") }
+  } } }
 }

@@ -16,6 +16,10 @@ __attribute__((import_module("elya"), import_name("now_ms"))) double elya_host_n
 __attribute__((import_module("elya"), import_name("open"))) void elya_host_open(const char *title, int w, int h);
 __attribute__((import_module("elya"), import_name("show"))) void elya_host_show(const int64_t *px, int w, int h);
 __attribute__((import_module("elya"), import_name("input"))) double elya_host_input(int k);
+/* The page's graphics card (spec 2026-12-24-elya-shader). */
+__attribute__((import_module("elya"), import_name("card"))) int elya_host_card(void);
+__attribute__((import_module("elya"), import_name("shade"))) int elya_host_shade(const char *text, const int32_t *words, int n);
+__attribute__((import_module("elya"), import_name("list"))) void elya_host_list(const float *xs, int n, const int64_t *runs, int m);
 
 void elya_heap_init(void *base, size_t bytes);
 /* The generated `main` takes the arguments; WebAssembly gives none. */
@@ -75,6 +79,33 @@ int64_t elya_window_next(void) { return 1; }
 int64_t elya_window_input(int64_t k) { return (int64_t)elya_host_input((int)k); }
 void elya_window_show(const int64_t *xs) { elya_host_show(xs, (int)page_w, (int)page_h); }
 void elya_window_close(void) {}
+int64_t elya_window_card(void) { return elya_host_card(); }
+void elya_window_list(const float *xs, const int64_t *runs, int64_t n) {
+    int64_t corners = 0;
+    for (int64_t i = 0; i + 1 < n; i += 2) {
+        corners += runs[i + 1];
+    }
+    elya_host_list(xs, (int)(corners * 7), runs, (int)n);
+}
+/* As `elya_window_shade` of runtime/opengl.c. */
+#define PAGE_WORDS 256
+static int64_t page_words[PAGE_WORDS];
+void elya_window_word(int64_t i, int64_t x) {
+    if (i >= 0 && i < PAGE_WORDS) {
+        page_words[i] = x;
+    }
+}
+int64_t elya_window_shade(const char *text) {
+    static int32_t words[PAGE_WORDS];
+    int n = 0;
+    for (; text[n] && text[n] != '\n'; n++) {
+        if (n >= PAGE_WORDS || (text[n] == 'i' && (page_words[n] > 2147483647 || page_words[n] < -2147483648LL))) {
+            return 0;
+        }
+        words[n] = (int32_t)(uint32_t)(uint64_t)page_words[n];
+    }
+    return elya_host_shade(text + n, words, n);
+}
 
 extern unsigned char __heap_base[];
 

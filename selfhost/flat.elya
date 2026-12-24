@@ -16,7 +16,8 @@ import names / {IO}
 // The functions to write out, with their size; every function's name; the
 // constructors that are alone in their type, with their fields; how deep in
 // written-out ones.
-type FlC { FlC(Names2(FlF), Names2(Bool), Names2(List(Ty)), Int) }
+// Last: whether functions given to one written out go into it too (`lent`).
+type FlC { FlC(Names2(FlF), Names2(Bool), Names2(List(Ty)), Int, Bool) }
 type FlF { FlF(List(CParam), CExpr, Int) }
 // The names taken; the next number; how much may still be written out; what a
 // name was made of.
@@ -34,13 +35,13 @@ type FlN { FlN(String, FlS) }
 fn fl_rev(xs: List(a), acc: List(a)) -> List(a) { match xs { Nil -> acc  Cons(x, r) -> fl_rev(r, Cons(x, acc)) } }
 fn fl_len(xs: List(a), n: Int) -> Int { match xs { Nil -> n  Cons(_, r) -> fl_len(r, n + 1) } }
 fn fl_ty(e: CExpr) -> Ty { match e { CExpr(_, _, t, _) -> t } }
-fn alone(c: FlC, k: String) -> Bool { match c { FlC(_, _, one, _) -> names.has(one, k) } }
+fn alone(c: FlC, k: String) -> Bool { match c { FlC(_, _, one, _, _) -> names.has(one, k) } }
 fn atom(e: CExpr) -> Bool { match e { CExpr(_, _, _, KVar(_)) -> True  CExpr(_, _, _, KLit(_)) -> True  _ -> False } }
 fn around(outer: CExpr, k: CKind, inner: CExpr) -> CExpr { match outer { CExpr(a, b, _, _) -> CExpr(a, b, fl_ty(inner), k) } }
 
 // A name nothing in the function has, `n` itself if it can be.
 fn fresh(c: FlC, n: String, s: FlS) -> FlN {
-  match s { FlS(seen, i, f, kn) -> match c { FlC(_, tops, _, _) ->
+  match s { FlS(seen, i, f, kn) -> match c { FlC(_, tops, _, _, _) ->
     if n != "$cont" && (names.has(seen, n) || names.has(tops, n)) { let m = n <> "$v" <> int.to_string(i)  FlN(m, FlS(names.put(seen, m, True), i + 1, f, kn)) }
     else { FlN(n, FlS(names.put(seen, n, True), i, f, kn)) }
   } }
@@ -80,14 +81,19 @@ fn all_held(c: FlC, xs: List(CExpr), s: FlS, acc: List(CExpr), k: fn(List(CExpr)
 
 fn go(c: FlC, env: Names2(CExpr), s: FlS, e: CExpr) -> FlR {
   match e { CExpr(a, b, t, k) -> match k {
-    KVar(n) -> FlR(match names.get(env, n) { Yes(CExpr(_, _, _, k1)) -> CExpr(a, b, t, k1)  No -> e }, s)
+    KVar(n) -> match names.get(env, n) {
+      // A function that was given: its own names anew, for each place it is in.
+      Yes(CExpr(a1, b1, t1, KLambda(ps, body))) -> go(c, names.empty(), s, CExpr(a1, b1, t1, KLambda(ps, body)))
+      Yes(CExpr(_, _, _, k1)) -> FlR(CExpr(a, b, t, k1), s)
+      No -> FlR(e, s)
+    }
     KApp(f, xs) -> match go(c, env, s, f) { FlR(f1, s1) -> match go_all(c, env, s1, xs, Nil) { FlRs(ys, s2) -> call(c, a, b, t, f1, ys, s2) } }
     KBuiltin(n, xs) -> match go_all(c, env, s, xs, Nil) { FlRs(ys, s1) -> FlR(CExpr(a, b, t, KBuiltin(n, ys)), s1) }
     KCtor(n, xs) -> match go_all(c, env, s, xs, Nil) { FlRs(ys, s1) -> FlR(CExpr(a, b, t, KCtor(n, ys)), s1) }
     KPrim(n, xs) -> match go_all(c, env, s, xs, Nil) { FlRs(ys, s1) -> FlR(CExpr(a, b, t, folded(n, ys)), s1) }
     KPerform(x, o, ot, xs) -> match go_all(c, env, s, xs, Nil) { FlRs(ys, s1) -> FlR(CExpr(a, b, t, KPerform(x, o, ot, ys)), s1) }
     KLambda(ps, body) -> match params(c, env, s, ps, Nil) { FlPs(qs, env1, s1) -> match go(c, env1, s1, body) { FlR(r, s2) -> FlR(CExpr(a, b, t, KLambda(qs, r)), s2) } }
-    KLet(n, v, body) -> match go(c, env, s, v) { FlR(w, s1) -> held(c, n, w, s1, fn(x: CExpr, s2: FlS) { go(c, names.over(env, n, x), s2, body) }) }
+    KLet(n, v, body) -> match go(c, env, s, v) { FlR(w, s1) -> if lent_fn(c, w) { go(c, names.over(env, n, w), s1, body) } else { held(c, n, w, s1, fn(x: CExpr, s2: FlS) { go(c, names.over(env, n, x), s2, body) }) } }
     KIf(x, y, z) -> match go(c, env, s, x) { FlR(w, s1) -> match w {
       CExpr(_, _, _, KLit(LBool(v))) -> go(c, env, s1, if v { y } else { z })
       _ -> match go(c, env, s1, y) { FlR(y1, s2) -> match go(c, env, s2, z) { FlR(z1, s3) -> FlR(CExpr(a, b, t, KIf(w, y1, z1)), s3) } }
@@ -122,17 +128,19 @@ fn folded(n: String, xs: List(CExpr)) -> CKind {
   }
 }
 
+fn lent_fn(c: FlC, e: CExpr) -> Bool { match c { FlC(_, _, _, _, lends) -> lends && (match e { CExpr(_, _, _, KLambda(_, _)) -> True  _ -> False }) } }
 fn call(c: FlC, a: Int, b: Int, t: Ty, f: CExpr, xs: List(CExpr), s: FlS) -> FlR {
   let plain = FlR(CExpr(a, b, t, KApp(f, xs)), s)
-  match f { CExpr(_, _, _, KVar(g)) -> match c { FlC(fs, tops, one, deep) -> if deep > 6 { plain } else { match names.get(fs, g) {
+  match f { CExpr(_, _, _, KLambda(ps, body)) -> if lent_fn(c, f) && fl_len(ps, 0) == fl_len(xs, 0) { written(c, ps, xs, names.empty(), s, body) } else { plain }
+  CExpr(_, _, _, KVar(g)) -> match c { FlC(fs, tops, one, deep, lends) -> if deep > 6 { plain } else { match names.get(fs, g) {
     No -> plain
     Yes(FlF(ps, body, size)) -> match s { FlS(seen, i, fuel, kn) ->
-      if fuel < size || fl_len(ps, 0) != fl_len(xs, 0) { plain } else { written(FlC(fs, tops, one, deep + 1), ps, xs, names.empty(), FlS(seen, i, fuel - size, kn), body) } }
+      if fuel < size || fl_len(ps, 0) != fl_len(xs, 0) { plain } else { written(FlC(fs, tops, one, deep + 1, lends), ps, xs, names.empty(), FlS(seen, i, fuel - size, kn), body) } }
   } } }  _ -> plain }
 }
 fn written(c: FlC, ps: List(CParam), xs: List(CExpr), env: Names2(CExpr), s: FlS, body: CExpr) -> FlR {
-  match ps { Nil -> go(c, env, s, body)  Cons(CParam(p, _), pr) -> match xs { Nil -> go(c, env, s, body)  Cons(x, xr) ->
-    held(c, p, x, s, fn(y: CExpr, s1: FlS) { written(c, pr, xr, names.over(env, p, y), s1, body) }) } }
+  match ps { Nil -> go(c, env, s, body)  Cons(CParam(p, _), pr) -> match xs { Nil -> go(c, env, s, body)  Cons(x, xr) -> if lent_fn(c, x) { written(c, pr, xr, names.over(env, p, x), s, body) } else {
+    held(c, p, x, s, fn(y: CExpr, s1: FlS) { written(c, pr, xr, names.over(env, p, y), s1, body) }) } } }
 }
 
 // A pattern that always fits.
@@ -167,7 +175,7 @@ fn parts(c: FlC, env: Names2(CExpr), ps: List(CPat), ys: List(CExpr), s: FlS, k:
 }
 // Taken apart into names, all of it: the next `match` on it needs no reading.
 fn noted(c: FlC, s: FlS, v: CExpr, q: CPat) -> FlS {
-  match v { CExpr(_, _, TCon(_, args), KVar(n)) -> match q { QCtor(d, ps) -> match c { FlC(_, _, one, _) -> match names.get(one, d) { No -> s  Yes(fs) -> match core.ctor_at(args, fs) { CNever -> s  CFields(ts) ->
+  match v { CExpr(_, _, TCon(_, args), KVar(n)) -> match q { QCtor(d, ps) -> match c { FlC(_, _, one, _, _) -> match names.get(one, d) { No -> s  Yes(fs) -> match core.ctor_at(args, fs) { CNever -> s  CFields(ts) ->
     if vars(ps) { made_of(s, n, FlK(d, var_exprs(ps, ts))) } else { s } } } }  _ -> s }  _ -> s }
 }
 // The names are the arm's: past it they mean nothing.
@@ -288,6 +296,59 @@ fn each(c: FlC, fs: List(CFn), acc: List(CFn)) -> List(CFn) { match fs { Nil -> 
 pub fn run(m: CModule) -> CModule {
   match m { CModule(ts, gs, fs) -> match of_generics(gs, of_types(ts, FlT(names.empty(), names.empty()))) { FlT(by, one) -> {
     let tops = all_tops(fs, names.empty())
-    CModule(ts, gs, each(FlC(chosen(by, tops, fs, names.empty()), tops, one, 0), fs, Nil))
+    CModule(ts, gs, each(FlC(chosen(by, tops, fs, names.empty()), tops, one, 0, False), fs, Nil))
   } } }
+}
+
+// ---- Functions that hand one on to the card ------------------------------------------------
+//
+// `shader.of(f)` gives its `f` to `gpu.shader`, which has to know it. So such a
+// function, which gives a function it was given to `gpu.build` or `gpu.shader`, or to
+// another that does, is written out where it is called, and `f` in it (spec
+// 2026-12-24-elya-shader, S2).
+fn takes_fn(ps: List(CParam)) -> Bool { match ps { Nil -> False  Cons(CParam(_, TFn(_, _, _)), _) -> True  Cons(_, r) -> takes_fn(r) } }
+fn own_fn(ps: List(CParam), n: String) -> Bool { match ps { Nil -> False  Cons(CParam(m, TFn(_, _, _)), r) -> m == n || own_fn(r, n)  Cons(_, r) -> own_fn(r, n) } }
+// Whether `e` calls one of `fs` or, inside such a call or a `gpu` builtin's, names one of `ps`.
+fn hands(ps: List(CParam), fs: Names2(FlF), e: CExpr, inside: Bool) -> Bool {
+  match e { CExpr(_, _, _, k) -> match k {
+    KVar(n) -> inside && own_fn(ps, n)
+    KApp(CExpr(_, _, _, KVar(g)), xs) -> inside && own_fn(ps, g) || any_hands(ps, fs, xs, inside || names.has(fs, g))
+    KApp(f, xs) -> hands(ps, fs, f, inside) || any_hands(ps, fs, xs, inside)
+    KBuiltin(n, xs) -> any_hands(ps, fs, xs, inside || n == "gpu.build" || n == "gpu.shader")
+    KCtor(_, xs) -> any_hands(ps, fs, xs, inside)
+    KPrim(_, xs) -> any_hands(ps, fs, xs, inside)
+    KPerform(_, _, _, xs) -> any_hands(ps, fs, xs, inside)
+    KLambda(_, b) -> hands(ps, fs, b, inside)
+    KLet(_, v, b) -> hands(ps, fs, v, inside) || hands(ps, fs, b, inside)
+    KIf(x, y, z) -> hands(ps, fs, x, inside) || hands(ps, fs, y, inside) || hands(ps, fs, z, inside)
+    KMatch(x, arms) -> hands(ps, fs, x, inside) || arms_hand(ps, fs, arms, inside)
+    KResume(v) -> hands(ps, fs, v, inside)
+    KHandle(b, _, cls, ret) -> hands(ps, fs, b, inside) || clauses_hand(ps, fs, cls, inside) || (match ret { Yes(CRet(_, x)) -> hands(ps, fs, x, inside)  No -> False })
+    _ -> False
+  } }
+}
+fn any_hands(ps: List(CParam), fs: Names2(FlF), xs: List(CExpr), inside: Bool) -> Bool { match xs { Nil -> False  Cons(x, r) -> hands(ps, fs, x, inside) || any_hands(ps, fs, r, inside) } }
+fn arms_hand(ps: List(CParam), fs: Names2(FlF), xs: List(CArm), inside: Bool) -> Bool { match xs { Nil -> False  Cons(CArm(_, b), r) -> hands(ps, fs, b, inside) || arms_hand(ps, fs, r, inside) } }
+fn clauses_hand(ps: List(CParam), fs: Names2(FlF), xs: List(CClause), inside: Bool) -> Bool { match xs { Nil -> False  Cons(CClause(_, _, _, b), r) -> hands(ps, fs, b, inside) || clauses_hand(ps, fs, r, inside) } }
+// Whether `e` names one of `fs` at all.
+fn names_one(fs: Names2(FlF), e: CExpr) -> Bool { match pr(e, names.empty()) { PrR(_, used) -> any_used(names.keys(fs, Nil), used) } }
+fn any_used(ns: List(String), used: Names2(Bool)) -> Bool { match ns { Nil -> False  Cons(n, r) -> names.has(used, n) || any_used(r, used) } }
+fn lenders(fs: List(CFn), t: Names2(FlF)) -> Names2(FlF) {
+  match fs { Nil -> t  Cons(CFn(n, ps, b), r) -> lenders(r, if n != "main" && !names.has(t, n) && takes_fn(ps) && hands(ps, t, b, False) { names.put(t, n, FlF(ps, b, 1)) } else { t }) }
+}
+fn all_lenders(fs: List(CFn), t: Names2(FlF), n: Int) -> Names2(FlF) { let u = lenders(fs, t)  let m = fl_len(names.keys(u, Nil), 0)  if m == n { t } else { all_lenders(fs, u, m) } }
+fn with_lent(c: FlC, lent: Names2(FlF), fs: List(CFn), acc: List(CFn)) -> List(CFn) {
+  match fs { Nil -> fl_rev(acc, Nil)  Cons(CFn(n, ps, b), r) -> with_lent(c, lent, r, if names.has(lent, n) { acc } else { Cons(if names_one(lent, b) { one_fn(c, CFn(n, ps, b)) } else { CFn(n, ps, b) }, acc) }) }
+}
+fn some_name(t: Names2(FlF), fs: List(CFn)) -> Bool { match fs { Nil -> False  Cons(CFn(_, _, b), r) -> names_one(t, b) || some_name(t, r) } }
+fn only_lent(t: Names2(FlF), fs: List(CFn), acc: List(CFn)) -> List(CFn) { match fs { Nil -> acc  Cons(CFn(n, ps, b), r) -> only_lent(t, r, if names.has(t, n) { Cons(CFn(n, ps, b), acc) } else { acc }) } }
+pub fn lent(m: CModule) -> CModule {
+  match m { CModule(ts, gs, fs) -> {
+    let t = all_lenders(fs, names.empty(), 0)
+    if fl_len(names.keys(t, Nil), 0) == 0 { m } else { 
+      let out = with_lent(FlC(t, all_tops(fs, names.empty()), names.empty(), 0, True), t, fs, Nil)
+      // One that is still named, as a value say, stays, and is refused if it is no kernel.
+      CModule(ts, gs, if some_name(t, out) { only_lent(t, fs, out) } else { out })
+    }
+  } }
 }

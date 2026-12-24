@@ -52,7 +52,7 @@
     },
     "type": { "name": "entity.name.type.elya", "match": "\\b[A-Z][A-Za-z0-9_]*\\b" },
     "builtin": {
-      "match": "\\b(io|int|float|float32|float16|bfloat16|float128|string|array|vector|buffer|time|mmio|irq|op|any|arena)\\.([a-z_][A-Za-z0-9_]*)",
+      "match": "\\b(io|int|float|float32|float16|bfloat16|float128|string|array|vector|buffer|time|mmio|irq|op|any|arena|region|gpu|code|frozen)\\.([a-z_][A-Za-z0-9_]*)",
       "captures": { "1": { "name": "support.namespace.elya" }, "2": { "name": "support.function.builtin.elya" } }
     },
     "call": { "match": "\\b([a-z_][A-Za-z0-9_]*)\\s*(?=\\()", "captures": { "1": { "name": "entity.name.function.call.elya" } } },

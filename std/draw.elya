@@ -56,6 +56,38 @@ fn onto(width: Int, height: Int, top: Int, body: fn() / {Draw | e} -> a) / {| e}
   run(blank(width, height))
 }
 
+// ---- As a list -------------------------------------------------------------------------------
+//
+// What `body` draws, for the graphics card: seven numbers a corner, x, y, z, w, red, green
+// and blue; and for each run of the same what it is, 0 a clear, 1 triangles, 2 lines,
+// 3 points, and how many corners. `width` and `height` are those of `pixel`'s image.
+linear type DrawList { DrawList(Array(Float32), Array(Int)) }
+type Listed(a) { Listed(Array(Float32), Array(Int), a) }
+pub fn listed(width: Int, height: Int, body: fn() / {Draw | e} -> a) / {| e} -> Listed(a) {
+  let kx = 2.0 /. float.of_int(width)
+  let ky = 2.0 /. float.of_int(height)
+  let run = handle { body() } with {
+    Draw.clear(c) -> fn(s: DrawList) { resume(Unit)(one_more(corner(s, Corner(Vec4(0.0, 0.0, 0.0, 1.0), c)), 0, 1)) }
+    Draw.triangle(a, b, c) -> fn(s: DrawList) { resume(Unit)(one_more(corner(corner(corner(s, a), b), c), 1, 3)) }
+    Draw.line(a, b) -> fn(s: DrawList) { resume(Unit)(one_more(corner(corner(s, a), b), 2, 2)) }
+    Draw.pixel(x, y, c) -> fn(s: DrawList) { resume(Unit)(one_more(corner(s, Corner(Vec4((float.of_int(x) +. 0.5) *. kx -. 1.0, 1.0 -. (float.of_int(y) +. 0.5) *. ky, 0.0, 1.0), c)), 3, 1)) }
+    return(x) -> fn(s: DrawList) { match s { DrawList(xs, runs) -> Listed(xs, runs, x) } }
+  }
+  run(DrawList(array.new(), array.new()))
+}
+fn corner(s: DrawList, c: Corner) -> DrawList {
+  match s { DrawList(xs, runs) -> match c { Corner(Vec4(x, y, z, w), Rgb(r, g, b)) -> {
+    let xs = array.push(array.push(array.push(array.push(xs, float32.of_float(x)), float32.of_float(y)), float32.of_float(z)), float32.of_float(w))
+    DrawList(array.push(array.push(array.push(xs, float32.of_float(r)), float32.of_float(g)), float32.of_float(b)), runs)
+  } } }
+}
+fn one_more(s: DrawList, kind: Int, n: Int) -> DrawList {
+  match s { DrawList(xs, runs) -> {
+    let k = array.length(runs)
+    if k > 0 && array.get(runs, if k > 0 { k - 2 } else { 0 }) == kind { let m = array.get(runs, k - 1)  DrawList(xs, array.set(runs, k - 1, m + n)) } else { DrawList(xs, array.push(array.push(runs, kind), n)) }
+  } }
+}
+
 pub fn width(borrow s: Image) -> Int { match s { Image(w, _, _, _) -> w } }
 pub fn height(borrow s: Image) -> Int { match s { Image(_, h, _, _) -> h } }
 // red * 65536 + green * 256 + blue.
@@ -67,6 +99,8 @@ pub fn colour_at(borrow s: Image, x: Int, y: Int) -> Int {
 // 1048575; and the three in one.
 fn level(x: Float, top: Int) -> Int { if x >. 0.0 { if x <. 1.0 { float.truncate(x *. float.of_int(top) +. 0.5) } else { top } } else { 0 } }
 fn three_in_one(r: Float, g: Float, b: Float, top: Int) -> Int { (level(r, top) * (top + 1) + level(g, top)) * (top + 1) + level(b, top) }
+// A colour as `colour_at` gives it.
+pub fn as_int(c: Colour) -> Int { match c { Rgb(r, g, b) -> three_in_one(r, g, b, 255) } }
 fn packed(c: Colour, top: Int) -> Int { match c { Rgb(r, g, b) -> three_in_one(r, g, b, top) } }
 // a at t = 0, b at t = 1.
 pub fn mix(a: Colour, b: Colour, t: Float) -> Colour {

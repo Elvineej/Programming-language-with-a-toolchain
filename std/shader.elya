@@ -1,0 +1,50 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/shader: a picture given as the colour of each point, worked out by the
+// graphics card, sixty times a second (spec 2026-12-24-elya-shader).
+//
+// `f(x, y)` is the colour at a place: (0, 0) in the middle, y from -1 at the bottom to 1
+// at the top, x as long. It can read numbers from around it, and those of values it
+// knows, such as a vector or a camera. Where there is no card for it, every core works on
+// it, and the picture is the same but for the last digits.
+
+import elya/draw / {Draw}
+import elya/window / {Draw, IO}
+
+extern "elya_window_word" fn c_word(i: Int, x: Int)
+extern "elya_window_shade" fn c_shade(text: String) -> Int
+
+// The card's text, the numbers read, and the same picture made here.
+type Shader { Shader(String, Frozen(Int), fn(Int, Int) -> Array(Int)) }
+
+pub fn of(f: fn(Float, Float) -> Colour) -> Shader {
+  gpu.shader(f, fn(text: String, words: Frozen(Int)) {
+    Shader(text, words, fn(w: Int, h: Int) {
+      let k = 1.0 /. float.of_int(h)
+      array.build(w * h, fn(i: Int) { draw.as_int(f(float.of_int(2 * (i % w) + 1 - w) *. k, float.of_int(h - 1 - 2 * (i / w)) *. k)) })
+    })
+  })
+}
+
+// What a frame shows, and what the next is given.
+type Shaded(a) { Shaded(Shader, a) }
+
+// A window, as `window.run`, with a shader for each frame.
+pub fn run(title: String, width: Int, height: Int, start: a, step: fn(a, Frame) / {IO} -> Shaded(a)) / {IO} -> Unit {
+  window.each(title, width, height, start, fn(s: a, f: Frame) { match step(s, f) { Shaded(p, next) -> { shown(width, height, p)  next } } })
+}
+// The same for a picture that only the time changes, in seconds.
+pub fn play(title: String, width: Int, height: Int, at: fn(Float) -> Shader) / {IO} -> Unit {
+  run(title, width, height, 0.0, fn(t: Float, f: Frame) { Shaded(at(t), t +. window.seconds(f)) })
+}
+fn shown(width: Int, height: Int, p: Shader) / {IO} -> Unit {
+  match p { Shader(text, words, here) -> { told(words, 0)  if c_shade(text) == 1 { Unit } else { window.colours_shown(here(width, height)) } } }
+}
+fn told(words: Frozen(Int), i: Int) / {IO} -> Unit { if i == frozen.length(words) { Unit } else { c_word(i, frozen.get(words, i))  told(words, i + 1) } }
+
+// The picture in a file or for something else, made here.
+pub fn picture(width: Int, height: Int, p: Shader) -> Image {
+  match p { Shader(_, _, here) -> Image(width, height, here(width, height), array.build(width * height, fn(i: Int) { 1.0 })) }
+}
+// The card's text, for a page or a tool of your own: GLSL without its first lines.
+pub fn text(p: Shader) -> String { match p { Shader(t, _, _) -> t } }

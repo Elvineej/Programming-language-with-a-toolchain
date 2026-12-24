@@ -1,0 +1,77 @@
+// elya/shader (spec 2026-12-24-elya-shader): twenty small pictures in one, made
+// here, and the text a graphics card would be given; and a drawing as a list for it.
+import elya/draw / {Draw}
+import elya/geometry
+import elya/math
+import elya/shader / {IO, Draw}
+type Kind { Flat(Float), Wavy(Float, Int), Plain }
+type Set { Set(Vec3, Float32, Int, Bool, Float) }
+fn grey(x: Float) -> Colour { Rgb(x, x, x) }
+fn wrap(x: Float) -> Colour { let y = x -. math.floor(x)  Rgb(y, math.fabs(y -. 0.5), if x <. 0.0 { 1.0 } else { 0.0 }) }
+fn gcd(a: Int, b: Int) -> Int { if b == 0 { a } else { gcd(b, a % b) } }
+fn escape(cx: Float, cy: Float, x: Float, y: Float, n: Int) -> Int { if n == 60 || x *. x +. y *. y >. 4.0 { n } else { escape(cx, cy, x *. x -. y *. y +. cx, 2.0 *. x *. y +. cy, n + 1) } }
+fn of_kind(k: Kind, x: Float, y: Float) -> Float { match k { Flat(a) -> a *. x  Wavy(a, n) -> math.sin(a *. x) *. float.of_int(n) *. y  Plain -> 0.4 } }
+fn cell(k: Int, x: Float, y: Float, s: Set) -> Colour {
+  let i = float.truncate(x *. 40.0)
+  let j = float.truncate(y *. 40.0)
+  match s { Set(v, f, n, b, g) ->
+  if k == 0 { wrap(math.sin(x *. 9.0) +. math.cos(y *. 9.0)) } else {
+  if k == 1 { wrap(math.exp(x) *. 1.7) } else {
+  if k == 2 { wrap(math.log(math.fabs(x) +. 0.01)) } else {
+  if k == 3 { wrap(math.atan2(y, x)) } else {
+  if k == 4 { wrap(math.fpow(x, 2.0) +. math.fpow(math.fabs(y), 0.7) +. math.fpow(x, 3.0)) } else {
+  if k == 5 { grey(float.of_int(gcd(math.abs(i) + 1, math.abs(j) + 1)) /. 9.0) } else {
+  if k == 6 { grey(float.of_int(escape(x *. 1.5 -. 0.5, y *. 1.5, 0.0, 0.0, 0)) /. 60.0) } else {
+  if k == 7 { grey(of_kind(if i % 3 == 0 { Flat(x) } else { if i % 3 == 1 { Wavy(3.0, 2) } else { Plain } }, x, y)) } else {
+  if k == 8 { grey(float.of_int(int.and(int.xor(i, j), 31)) /. 31.0) } else {
+  if k == 9 { grey(float.of_int(int.or(int.shl(int.and(i, 3), 2), int.shr(j, 3))) /. 16.0) } else {
+  if k == 10 { Rgb(geometry.dot(v, geometry.normalize(Vec3(x, y, 0.5))), float32.to_float(f), if b { g } else { 0.0 }) } else {
+  if k == 11 { grey(float.of_int((i * n) % 17 + 17) /. 34.0) } else {
+  if k == 12 { grey(float.of_int(i / 7 - j / 5 + 10) /. 20.0) } else {
+  if k == 13 { wrap(math.tan(x) +. math.sinh(y) +. math.tanh(x *. y)) } else {
+  if k == 14 { wrap(math.hypot(x, y) *. 3.0 +. math.round(x *. 3.0) *. 0.1 +. math.fmod(y *. 4.0, 1.5)) } else {
+  if k == 15 { grey(float32.to_float(float32.sqrt(float32.of_float(math.fabs(x))) *. float32.of_float(y))) } else {
+  if k == 16 { wrap(math.asin(math.fmax(-1.0, math.fmin(1.0, x))) +. math.acos(math.fmax(-1.0, math.fmin(1.0, y)))) } else {
+  if k == 17 { wrap(math.cbrt(x) +. math.log2(math.fabs(y) +. 1.0) +. math.ceil(x) *. 0.3) } else {
+  if k == 18 { grey(if float.round(x *. 6.0) == j / 7 { 1.0 } else { 0.2 }) } else {
+  wrap(x *. y *. 4.0 +. math.atan(x) +. math.trunc(y *. 3.0) *. 0.2) } } } } } } } } } } } } } } } } } } } }
+}
+fn hash(borrow xs: Array(Int), i: Int, h: Int) -> Int { if i == array.length(xs) { h } else { hash(xs, i + 1, int.wrapping_mul(int.xor(h, array.get(xs, i)), 1099511628211)) } }
+fn text_hash(s: String, i: Int, h: Int) -> Int { if i == string.length(s) { h } else { text_hash(s, i + 1, int.wrapping_mul(int.xor(h, string.byte_at(s, i)), 1099511628211)) } }
+fn line_end(s: String, i: Int) -> Int { if string.byte_at(s, i) == 10 { i } else { line_end(s, i + 1) } }
+fn said(what: String, p: Shader) / {IO} -> Unit {
+  let t = shader.text(p)
+  let bytes = draw.png(shader.picture(250, 200, p))
+  io.println(what <> ": reads `" <> string.slice(t, 0, line_end(t, 0)) <> "`, text " <> int.to_string(text_hash(t, 0, -3750763034362895579)) <> ", picture " <> int.to_string(hash(bytes, 0, -3750763034362895579)))
+}
+// One that hands its function on, changed.
+fn half(f: fn(Float, Float) -> Colour) -> Shader { shader.of(fn(x: Float, y: Float) { draw.shade(f(y, x), 0.5) }) }
+fn plain(x: Float, y: Float) -> Colour { Rgb(x, y, 0.5) }
+fn numbers(borrow xs: Array(Float32), i: Int) / {IO} -> Unit { if i == array.length(xs) { Unit } else { io.println(float32.to_string(array.get(xs, i)))  numbers(xs, i + 1) } }
+fn runs(borrow xs: Array(Int), i: Int, s: String) -> String { if i == array.length(xs) { s } else { runs(xs, i + 1, s <> " " <> int.to_string(array.get(xs, i))) } }
+pub fn main() {
+  let s = Set(Vec3(0.6, 0.0, 0.8), float32.of_float(0.25), 5, True, 0.75)
+  said("many", shader.of(fn(x: Float, y: Float) {
+    let a = float.truncate(math.floor((x +. 1.25) *. 2.0))
+    let b = float.truncate(math.floor((y +. 1.0) *. 2.0))
+    cell(math.min(19, b * 5 + a), (x +. 1.25) *. 4.0 -. float.of_int(2 * a + 1), (y +. 1.0) *. 4.0 -. float.of_int(2 * b + 1), s)
+  }))
+  said("named", shader.of(plain))
+  said("handed on", half(plain))
+  let k = 0.3
+  let g = fn(x: Float, y: Float) { Rgb(x *. k, y, k) }
+  said("a local one", half(g))
+  match draw.listed(4, 2, fn() {
+    clear(Rgb(0.25, 0.5, 1.0))
+    pixel(0, 0, Rgb(1.0, 0.0, 0.0))
+    pixel(3, 1, Rgb(0.0, 1.0, 0.0))
+    let c = Corner(Vec4(0.5, 0.25, 0.125, 1.0), Rgb(0.0, 0.0, 1.0))
+    triangle(c, c, c)
+    triangle(c, c, c)
+    line(c, c)
+    7
+  }) { Listed(xs, rs, n) -> {
+    io.println(int.to_string(n) <> ", " <> int.to_string(array.length(xs)) <> " numbers, runs" <> runs(rs, 0, ""))
+    numbers(array.build(28, fn(i: Int) { array.get(xs, i) }), 0)
+  } }
+}

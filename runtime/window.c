@@ -118,6 +118,7 @@ static void wn_make(const char *title) {
         name[0] = 0;
     }
     WNDCLASSW c = {0};
+    c.style = 0x20; /* a drawing place of its own, as OpenGL wants */
     c.lpfnWndProc = wn_message;
     c.hInstance = GetModuleHandleW(NULL);
     c.lpszClassName = L"Elya";
@@ -281,6 +282,8 @@ static void wn_unmake(void) {
 }
 #endif
 
+#include "opengl.c"
+
 /* Whether frames are the program's to ask for (1) or the page's to give (0). */
 int64_t elya_window_open(const char *title, int64_t w, int64_t h) {
     if (wn.open) {
@@ -328,10 +331,15 @@ void elya_window_show(const int64_t *xs) {
         for (int64_t i = 0; i < wn.w * wn.h; i++) {
             wn.px[i] = (uint32_t)xs[i];
         }
-        wn_put();
+        if (gx.on) {
+            gx_put();
+        } else {
+            wn_put();
+        }
     }
 }
 void elya_window_close(void) {
+    gx_end();
     if (!wn.headless) {
         wn_unmake();
         free(wn.px);

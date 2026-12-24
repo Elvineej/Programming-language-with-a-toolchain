@@ -3368,6 +3368,15 @@ fn array_build(s: St, args: List(Sp(Expr)), cs: Int, ce: Int, start: Int, end: I
     match call_with(record(s1, cs, ce, want), want, args, start, end, env, amb) { R(t, s3) -> R(match t { TErr -> TErr  _ -> xs }, s3) }
   } }
 }
+// `gpu.shader(f, k)` gives `k` the shader `f` makes, as a text, and the numbers it reads
+// from around it (spec 2026-12-24-elya-shader).
+fn gpu_shader(s: St, args: List(Sp(Expr)), cs: Int, ce: Int, start: Int, end: Int, env: List(Entry), amb: Int) -> R(Ty) {
+  match fresh(s) { R(a, s0) -> match fresh(s0) { R(b, s1) -> {
+    let made = TFn(Cons(TB(1), Cons(TB(1), Nil)), pure_row(), a)
+    let want = TFn(Cons(made, Cons(TFn(Cons(TB(3), Cons(TCon("Frozen", Cons(TB(0), Nil)), Nil)), pure_row(), b), Nil)), pure_row(), b)
+    match call_with(record(s1, cs, ce, want), want, args, start, end, env, amb) { R(t, s3) -> R(match t { TErr -> TErr  _ -> b }, s3) }
+  } } }
+}
 // `code.of(e)`, given as `fn() { e }`, pure: `Code(a)`; `code.splice(c)`: `a`
 // (spec 2026-12-24-elya-stages).
 fn code_call(s: St, n: String, args: List(Sp(Expr)), cs: Int, ce: Int, start: Int, end: Int, env: List(Entry), amb: Int) -> R(Ty) {
@@ -3554,6 +3563,7 @@ fn infer_call(s: St, callee: Sp(Expr), args: List(Sp(Expr)), start: Int, end: In
       }
       _ -> R(TB(0), diag_l(s, "E0400", "`int.of_size` takes a size of the function's signature by its name, `int.of_size(n)`", start, end, "not a size's name"))
     }
+    Sp(EQualified("gpu", "shader"), cs, ce) -> gpu_shader(s, args, cs, ce, start, end, env, amb)
     Sp(EQualified("code", n), cs, ce) -> code_call(s, n, args, cs, ce, start, end, env, amb)
     Sp(EQualified(m, n), cs, ce) -> if (m == "array" || m == "gpu") && n == "build" { array_build(s, args, cs, ce, start, end, env, amb) } else { if m == "array" && n == "update" { array_update(s, args, cs, ce, start, end, env, amb) } else { if m == "array" && n == "freeze" || m == "frozen" { frozen_call(s, m, n, args, cs, ce, start, end, env, amb) } else { if m == "array" && (n == "new" || n == "push" || n == "set" || n == "get" || n == "length") { array_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "region" && (n == "begin" || n == "finish" || n == "pin" || n == "unpin") { arena_call(s, n, args, cs, ce, start, end, env, amb) } else { if m == "buffer" && (n == "new" || n == "push" || n == "finish" || n == "length") { buffer_call(s, n, args, cs, ce, start, end, env, amb) } else { match host_signature(m, n) {
       // The host's builtins perform `IO` (`type_builtin_call`).

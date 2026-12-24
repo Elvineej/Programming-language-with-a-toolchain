@@ -199,7 +199,7 @@ fn made(o: Opts, quiet: Bool, dump: Bool, check: Bool) -> Made {
 // runtime, and is told the names of the functions the back end calls by a
 // header of them. The status, 0 when it is there.
 fn jit_file(ir: String, runtime: String) -> String {
-  let key = "-w -O2 jit " <> io.os() <> "\n" <> jit_names(ir, 0, "") <> files_text(runtime, Cons("jit.c", Cons("runtime.c", Cons("gc.c", Cons("float_fmt.c", Cons("float_parse.c", Cons("float128.c", Cons("kernel.c", Cons("window.c", Cons("net.c", Cons("disk.c", Cons("platform_hosted.c", Nil))))))))))))
+  let key = "-w -O2 jit " <> io.os() <> "\n" <> jit_names(ir, 0, "") <> files_text(runtime, Cons("jit.c", Cons("runtime.c", Cons("gc.c", Cons("float_fmt.c", Cons("float_parse.c", Cons("float128.c", Cons("kernel.c", Cons("window.c", Cons("opengl.c", Cons("net.c", Cons("disk.c", Cons("platform_hosted.c", Nil)))))))))))))
   runtime <> "/jit-" <> hex16(fnv(key, 0, 0 - 3750763034362895579)) <> (if io.os() == "windows" { ".exe" } else { "" })
 }
 fn jit_host(ir: String, runtime: String, out: String) -> Int {
@@ -304,7 +304,7 @@ fn has_line(s: String, i: Int, l: String) -> Bool { if i >= string.length(s) { F
 // IR and a link (1.7 s to 0.2 s for hello). Where the folder will not take
 // it, "" and the runtime's source as before.
 fn runtime_object(runtime: String) -> String {
-  let key = "-w -O2 -c " <> io.os() <> "\n" <> files_text(runtime, Cons("runtime.c", Cons("gc.c", Cons("float_fmt.c", Cons("float_parse.c", Cons("float128.c", Cons("kernel.c", Cons("window.c", Cons("net.c", Cons("disk.c", Cons("platform_hosted.c", Nil)))))))))))
+  let key = "-w -O2 -c " <> io.os() <> "\n" <> files_text(runtime, Cons("runtime.c", Cons("gc.c", Cons("float_fmt.c", Cons("float_parse.c", Cons("float128.c", Cons("kernel.c", Cons("window.c", Cons("opengl.c", Cons("net.c", Cons("disk.c", Cons("platform_hosted.c", Nil))))))))))))
   let o = runtime <> "/runtime-" <> hex16(fnv(key, 0, 0 - 3750763034362895579)) <> ".o"
   if io.file_exists(o) { o } else {
     // Made under another name first: another `elya` may be looking for it.

@@ -100,7 +100,9 @@ Keys: `a` to `z`, `0` to `9`, `left`, `right`, `up`, `down`, `space`, `enter`, `
 
 There, what comes after `window.run` in your program is done before the first frame, so put `run` last.
 
-The processor draws, not the graphics card: 640 by 360 is quick, a whole large screen is not.
+The graphics card draws it where there is one that can (OpenGL 3.3, or WebGL 2 on a page), at the window's own size. Without
+one, or with `ELYA_GPU=0`, the program does, at the size you gave: 640 by 360 is quick, a whole large screen is not.
+For a picture that the card also works out, see [shaders](shaders.md).
 
 ## Scenes, lights and shadows
 

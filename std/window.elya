@@ -10,6 +10,8 @@ extern "elya_window_open" fn c_open(title: String, width: Int, height: Int) -> I
 extern "elya_window_next" fn c_next() -> Int
 extern "elya_window_input" fn c_input(k: Int) -> Int
 extern "elya_window_show" fn c_show(xs: Array(Int)) -> Array(Int)
+extern "elya_window_card" fn c_card() -> Int
+extern "elya_window_list" fn c_list(borrow xs: Array(Float32), borrow runs: Array(Int), n: Int)
 extern "elya_window_close" fn c_close()
 
 // What there is to know for one frame: seconds since the last, where the mouse
@@ -22,10 +24,20 @@ type Frame { Frame(Float, Int, Int, Int, Int, Int) }
 // the window is closed. On a page it does not wait: what comes after `run` is
 // done before the first frame, so put it last.
 pub fn run(title: String, width: Int, height: Int, start: a, step: fn(a, Frame) / {Draw, IO} -> a) / {IO} -> Unit {
-  images(title, width, height, start, fn(s: a, f: Frame) { draw.drawn(width, height, fn() { step(s, f) }) })
+  each(title, width, height, start, fn(s: a, f: Frame) {
+    // The graphics card does it where there is one: sharper in a larger window, and far faster.
+    if c_card() == 1 { match draw.listed(width, height, fn() { step(s, f) }) { Listed(xs, runs, next) -> { c_list(xs, runs, array.length(runs))  next } } } else {
+      match draw.drawn(width, height, fn() { step(s, f) }) { Drawn(i, next) -> { image_shown(width, height, i)  next } }
+    }
+  })
 }
 // The same for a `step` that makes the image itself, as `scene.render` does.
 pub fn images(title: String, width: Int, height: Int, start: a, step: fn(a, Frame) / {IO} -> Drawn(a)) / {IO} -> Unit {
+  each(title, width, height, start, fn(s: a, f: Frame) { match step(s, f) { Drawn(i, next) -> { image_shown(width, height, i)  next } } })
+}
+// The same for a `step` that shows what it makes itself, by `image_shown` or as
+// `elya/shader` does.
+pub fn each(title: String, width: Int, height: Int, start: a, step: fn(a, Frame) / {IO} -> a) / {IO} -> Unit {
   fail.unless(width > 0 && height > 0, "window: an image of " <> int.to_string(width) <> " by " <> int.to_string(height))
   if c_open(title, width, height) == 1 { frames(width, height, start, step, time.now_ms(), 0) } else {
     let now = time.now_ms()
@@ -39,25 +51,24 @@ fn frame(before: Int, now: Int, held: Int) / {IO} -> Frame {
   Frame(float.of_int(ms) /. 1000.0, c_input(0), c_input(1), c_input(2), c_input(3), held)
 }
 fn keys(f: Frame) -> Int { match f { Frame(_, _, _, _, k, _) -> k } }
-fn one(width: Int, height: Int, s: a, step: fn(a, Frame) / {IO} -> Drawn(a), f: Frame) / {IO} -> a {
-  match step(s, f) { Drawn(i, next) -> {
-    let n = draw.width(i) * draw.height(i)
-    fail.unless(n == width * height, "window: the image is not as large as the window's")
-    let ys = c_show(match i { Image(_, _, px, _) -> px })
-    if array.length(ys) == 0 { next } else { next }
-  } }
+pub fn image_shown(width: Int, height: Int, i: Image) / {IO} -> Unit {
+  let n = draw.width(i) * draw.height(i)
+  fail.unless(n == width * height, "window: the image is not as large as the window's")
+  colours_shown(match i { Image(_, _, px, _) -> px })
 }
-fn frames(width: Int, height: Int, s: a, step: fn(a, Frame) / {IO} -> Drawn(a), before: Int, held: Int) / {IO} -> Unit {
+// The same of its colours alone, row after row, each as `draw.as_int` gives it.
+pub fn colours_shown(xs: Array(Int)) / {IO} -> Unit { let ys = c_show(xs)  if array.length(ys) == 0 { Unit } else { Unit } }
+fn frames(width: Int, height: Int, s: a, step: fn(a, Frame) / {IO} -> a, before: Int, held: Int) / {IO} -> Unit {
   if c_next() == 0 { c_close() } else {
     let now = time.now_ms()
     let f = frame(before, now, held)
-    frames(width, height, one(width, height, s, step, f), step, now, keys(f))
+    frames(width, height, step(s, f), step, now, keys(f))
   }
 }
-fn page(width: Int, height: Int, s: a, step: fn(a, Frame) / {IO} -> Drawn(a), before: Int, held: Int) / {IO} -> Unit {
+fn page(width: Int, height: Int, s: a, step: fn(a, Frame) / {IO} -> a, before: Int, held: Int) / {IO} -> Unit {
   let now = time.now_ms()
   let f = frame(before, now, held)
-  let next = one(width, height, s, step, f)
+  let next = step(s, f)
   time.later(fn() { page(width, height, next, step, now, keys(f)) })
 }
 
