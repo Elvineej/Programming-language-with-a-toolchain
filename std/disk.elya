@@ -1,0 +1,95 @@
+// Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
+// SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
+// elya/disk: arrays that stay in a file (spec 2026-12-24-elya-out-of-core), so
+// they may be larger than the memory there is. The file is the elements, one
+// after another, nothing else. The system brings in the parts that are used
+// and puts them back; `change`, `fold` and `load` take a part at a time as an
+// ordinary array, which every core or the graphics card can work on.
+//
+// A `Disk` must be closed: then what was written is in the file.
+
+must type Disk(a) { Disk(Int, Int) }
+
+// What a file can hold: an `Int`, a `Float`, a `Float32`.
+pub class Stored(a) {
+  fn disk_bytes(x: a) -> Int
+  fn disk_word(x: a) -> Int
+  fn of_disk_word(w: Int) -> a
+  fn disk_loads(x: a) -> fn(Array(a), Int, Int, Int) / {IO} -> Array(a)
+  fn disk_stores(x: a) -> fn(Array(a), Int, Int, Int) / {IO} -> Array(a)
+}
+extern "elya_disk_open" fn c_open(path: String, n: Int, bytes: Int) -> Int
+extern "elya_disk_length" fn c_length(h: Int) -> Int
+extern "elya_disk_close" fn c_close(h: Int)
+extern "elya_disk_get" fn c_get(h: Int, i: Int) -> Int
+extern "elya_disk_set" fn c_set(h: Int, i: Int, w: Int)
+extern "elya_disk_load" fn load_int(xs: Array(Int), h: Int, at: Int, n: Int) -> Array(Int)
+extern "elya_disk_load" fn load_float(xs: Array(Float), h: Int, at: Int, n: Int) -> Array(Float)
+extern "elya_disk_load" fn load_float32(xs: Array(Float32), h: Int, at: Int, n: Int) -> Array(Float32)
+extern "elya_disk_store" fn store_int(xs: Array(Int), h: Int, at: Int, n: Int) -> Array(Int)
+extern "elya_disk_store" fn store_float(xs: Array(Float), h: Int, at: Int, n: Int) -> Array(Float)
+extern "elya_disk_store" fn store_float32(xs: Array(Float32), h: Int, at: Int, n: Int) -> Array(Float32)
+instance Stored(Int) {
+  fn disk_bytes(x) { 8 }
+  fn disk_word(x) { x }
+  fn of_disk_word(w) { w }
+  fn disk_loads(x) { load_int }
+  fn disk_stores(x) { store_int }
+}
+instance Stored(Float) {
+  fn disk_bytes(x) { 8 }
+  fn disk_word(x) { float.to_bits(x) }
+  fn of_disk_word(w) { float.of_bits(w) }
+  fn disk_loads(x) { load_float }
+  fn disk_stores(x) { store_float }
+}
+instance Stored(Float32) {
+  fn disk_bytes(x) { 4 }
+  fn disk_word(x) { float32.to_bits(x) }
+  fn of_disk_word(w) { float32.of_bits(w) }
+  fn disk_loads(x) { load_float32 }
+  fn disk_stores(x) { store_float32 }
+}
+
+fn opened(path: String, n: Int, zero: a) / {IO} -> Disk(a) {
+  let h = c_open(path, n, disk_bytes(zero))
+  Disk(h, c_length(h))
+}
+// A new file of `n` elements, each 0; one that is there is written over.
+pub fn create(path: String, n: Int) / {IO} -> Disk(a) { opened(path, if n < 0 { 0 } else { n }, of_disk_word(0)) }
+// The file as it is.
+pub fn open(path: String) / {IO} -> Disk(a) { opened(path, 0 - 1, of_disk_word(0)) }
+// Everything written is in the file, and the file is let go.
+pub fn close(d: Disk(a)) / {IO} -> Unit { match d { Disk(h, _) -> c_close(h) } }
+
+pub fn length(borrow d: Disk(a)) -> Int { match d { Disk(_, n) -> n } }
+pub fn get(borrow d: Disk(a), i: Int) / {IO} -> a { match d { Disk(h, _) -> of_disk_word(c_get(h, i)) } }
+pub fn set(borrow d: Disk(a), i: Int, x: a) / {IO} -> Unit { match d { Disk(h, _) -> c_set(h, i, disk_word(x)) } }
+
+// `n` elements from `at` on, as an array; an array put there.
+pub fn load(borrow d: Disk(a), at: Int, n: Int) / {IO} -> Array(a) {
+  match d { Disk(h, _) -> { let zero = of_disk_word(0)  disk_loads(zero)(array.build(n, fn(i) { zero }), h, at, n) } }
+}
+pub fn store(borrow d: Disk(a), at: Int, xs: Array(a)) / {IO} -> Array(a) { match d { Disk(h, _) -> { let n = array.length(xs)  disk_stores(zero_of(d))(xs, h, at, n) } } }
+fn zero_of(borrow d: Disk(a)) -> a { match d { Disk(_, _) -> of_disk_word(0) } }
+
+// The elements a part has: 8 MB of the largest.
+fn part() -> Int { 1048576 }
+fn least(a: Int, b: Int) -> Int { if a < b { a } else { b } }
+// Each part given to `f` with the place of its first element; what it answers,
+// as long, is put back.
+pub fn change(borrow d: Disk(a), f: fn(Int, Array(a)) / {| e} -> Array(a)) / {IO | e} -> Unit { changed(d, f, 0) }
+fn changed(borrow d: Disk(a), f: fn(Int, Array(a)) / {| e} -> Array(a), at: Int) / {IO | e} -> Unit {
+  if at >= length(d) { Unit } else {
+    let xs = store(d, at, f(at, load(d, at, least(part(), length(d) - at))))
+    changed(d, f, at + array.length(xs))
+  }
+}
+// A value taken through every part, in order.
+pub fn fold(borrow d: Disk(a), start: b, f: fn(b, Array(a)) / {| e} -> b) / {IO | e} -> b { folded(d, start, f, 0) }
+fn folded(borrow d: Disk(a), acc: b, f: fn(b, Array(a)) / {| e} -> b, at: Int) / {IO | e} -> b {
+  if at >= length(d) { acc } else {
+    let n = least(part(), length(d) - at)
+    folded(d, f(acc, load(d, at, n)), f, at + n)
+  }
+}

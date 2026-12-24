@@ -3054,6 +3054,7 @@ void elya_mmio_write(int64_t width, int64_t addr, int64_t value) {
 #ifndef ELYA_FREESTANDING
 #include "platform_hosted.c"
 #include "kernel.c"
+#include "disk.c"
 #else
 /* ---- freestanding (D3): a board gives `elya_platform_write` and
  * `elya_platform_exit` (and the collector's region, `elya_heap_init`); what

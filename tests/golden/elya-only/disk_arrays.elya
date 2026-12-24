@@ -1,0 +1,37 @@
+// Arrays that stay in a file (elya/disk, spec 2026-12-24-elya-out-of-core).
+import elya/disk / {IO}
+effect Log { fn log(n: Int) -> Unit }
+fn total(borrow xs: Array(Float), i: Int, t: Float) -> Float { if i == array.length(xs) { t } else { total(xs, i + 1, t +. array.get(xs, i)) } }
+fn largest(borrow xs: Array(Int), i: Int, m: Int) -> Int { if i == array.length(xs) { m } else { let x = array.get(xs, i)  largest(xs, i + 1, if x > m { x } else { m }) } }
+fn halved(at: Int, xs: Array(Float)) -> Array(Float) { array.build(array.length(xs), fn(i) { array.get(xs, i) *. 0.5 +. float.of_int(at + i) }) }
+fn show(borrow d: Disk(a), i: Int, f: fn(a) -> String) / {IO} -> String { if i == disk.length(d) { "" } else { f(disk.get(d, i)) <> " " <> show(d, i + 1, f) } }
+pub fn main() / {IO} {
+  // More than two parts.
+  let d = disk.create("big.f64", 2100000)
+  disk.set(d, 7, 100.0)
+  disk.change(d, halved)
+  io.println(float.to_string(disk.get(d, 7)) <> " " <> float.to_string(disk.get(d, 2099999)))
+  io.println(float.to_string(disk.fold(d, 0.0, fn(t: Float, xs: Array(Float)) { total(xs, 0, t) })))
+  let xs = disk.store(d, 1048570, disk.load(d, 0, 12))
+  io.println(int.to_string(array.length(xs)) <> " " <> float.to_string(disk.get(d, 1048577)))
+  disk.close(d)
+  let e: Disk(Float32) = disk.create("small.f32", 5)
+  disk.set(e, 4, float32.of_float(2.5))
+  disk.close(e)
+  let e: Disk(Float32) = disk.open("small.f32")
+  io.println(show(e, 0, fn(x) { float32.to_string(x) }))
+  disk.close(e)
+  let k = disk.create("counts", 9)
+  disk.change(k, fn(at: Int, xs: Array(Int)) { array.build(array.length(xs), fn(i) { (at + i) * 7 % 10 - 3 }) })
+  io.println(show(k, 0, fn(x) { int.to_string(x) }) <> int.to_string(disk.fold(k, 0, fn(m: Int, xs: Array(Int)) { largest(xs, 0, m) })))
+  // Another effect in what is done with each part.
+  let n = handle { disk.fold(k, 0, fn(m: Int, xs: Array(Int)) { log(array.length(xs))  m + 1 }) } with { Log.log(n) -> { io.println("part of " <> int.to_string(n))  resume(Unit) } }
+  io.println(int.to_string(n))
+  disk.close(k)
+  let none: Disk(Int) = disk.create("none", 0)
+  io.println(int.to_string(disk.length(none)))
+  disk.close(none)
+  let last: Disk(Float) = disk.open("counts")
+  disk.set(last, 9, 1.0)
+  disk.close(last)
+}

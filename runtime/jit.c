@@ -208,8 +208,9 @@ static int jx_find(JxText t) {
         }
     }
 }
-static JxText jx_name_at(const char *p) { /* past an `@` */
-    JxText t = {p, 0};
+static JxText jx_name_at(const char *p) { /* past an `@`; a C function's is in quotes */
+    JxText t = {*p == '"' ? p + 1 : p, 0};
+    p = t.at;
     while (jx_name_char(p[t.n])) {
         t.n++;
     }
@@ -322,7 +323,7 @@ static void jx_know_refs(int i) {
         const char *p = x->text.at, *e = p + x->text.n;
         while ((p = (const char *)memchr(p, '@', (size_t)(e - p))) != NULL) {
             JxText t = jx_name_at(p + 1);
-            p += 1 + t.n;
+            p = t.at + t.n;
             int k = jx_find(t), seen = k < 0;
             for (int j = 0; j < x->n_refs && !seen; j++) {
                 seen = x->refs[j] == k;

@@ -57,6 +57,7 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   the program's IR as text and compiles through LLVM's C interface, loaded when it runs. It reads
   the shapes `emit.elya` writes (`define tailcc`, helpers `define internal` without `tailcc`, private
   constants): a new kind of line there needs `jx_read`. `ELYA_JIT_OFTEN=2`, `ELYA_JIT_STATS=1`.
+- **Arrays in files** (spec 2026-12-24-elya-out-of-core): `std/disk.elya`, `runtime/disk.c`; a library only.
 - **Regions** (spec 2026-12-24-elya-regions): `selfhost/region.elya`, last of the Core passes before CPS;
   `elya_region_open`/`shut` in `runtime/gc.c`. A builtin that leaves a heap value anywhere but in its
   result must be named in `asks` there. `ELYA_REGIONS=1` forces them; `ELY_GC_STATS=1` counts them.

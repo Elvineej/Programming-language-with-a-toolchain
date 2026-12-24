@@ -1,0 +1,6 @@
+// A file that is not closed: what was written might not be in it.
+import elya/disk / {IO}
+pub fn main() / {IO} {
+  let d: Disk(Int) = disk.create("a", 3)
+  disk.set(d, 0, 1)
+}
