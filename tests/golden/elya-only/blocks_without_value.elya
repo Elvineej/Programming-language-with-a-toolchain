@@ -1,0 +1,17 @@
+// A block that ends at a `let`, or is empty, has the value `Unit`.
+fn show(n: Int) / {IO} -> Unit {
+  if n > 1 { io.println("big") } else { }
+  let m = n * 2
+}
+fn each(f: fn(Int) / {IO} -> Unit) / {IO} -> Unit { f(1)  f(2) }
+fn nothing() { }
+pub fn main() {
+  show(5)
+  show(0)
+  each(fn(i) { io.println(int.to_string(i))  let q = i })
+  let u = { let z = 1 }
+  match u { Unit -> io.println("unit") }
+  match 3 { 3 -> { }  _ -> { io.println("no") } }
+  nothing()
+  let last = string.length("the last line")
+}

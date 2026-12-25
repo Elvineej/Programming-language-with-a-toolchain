@@ -174,8 +174,8 @@ fn parse_px(src: String, code: String, a: Int, b: Int, message: String) -> PX {
       if code == "E0102" { PLab(a, b, "more than 1024 levels deep here", PHelp("bind an inner part with `let`, or move it into a function", PXEnd)) } else {
         if code == "E0002" { PLab(a, b, "does not fit in `Int`", PHelp("`Int` is 64-bit: from -9223372036854775808 to 9223372036854775807", PXEnd)) } else {
           if code == "E0103" {
-            if message == "a block has no value" { PLab(a, b, "an empty block", PHelp("write the value it has, `Unit` for none", PXEnd)) } else {
-              PLab(a, b, "the block's last statement", PHelp("end the block with its value: the bound name, another expression, or `Unit`", PXEnd))
+            if message == "a block has no value" { PLab(a, b, "an empty block", PHelp("write what the function gives", PXEnd)) } else {
+              PLab(a, b, "the block's last statement", PHelp("end the function with what it gives: the bound name, or another expression", PXEnd))
             }
           } else { PXEnd }
         }
@@ -858,9 +858,7 @@ fn parse_block_items(borrow ts: Array(Token), src: String, s: State, start: Int,
   let k = peek(ts, src, s)
   if k == -1 || k == 62 || (starts_decl(ts, src, state_pos(s)) && newline_before(ts, src, state_pos(s))) {
     let end = end_at(ts, src, s)
-    let s = if k == 62 && state_stop(s) == -1 {
-      match tail { Yes(_) -> s No -> check_block_value(src, s, start, end, stmts) }
-    } else { s }
+    let tail = if k == 62 && state_stop(s) == -1 { block_value(stmts, tail, end) } else { tail }
     match close_brace(ts, src, s) {
       Read(_, s) -> Read(Sp(Block(rev(stmts), tail), start, end), s)
       Failed(s) -> Read(Sp(Block(rev(stmts), tail), start, end), s)
@@ -901,22 +899,45 @@ fn parse_block_items(borrow ts: Array(Token), src: String, s: State, start: Int,
     } }
   }
 }
-fn check_block_value(src: String, s: State, start: Int, end: Int, stmts: List(Sp(Stmt))) -> State {
-  match stmts {
-    Nil -> push_diag(s, src, "E0103", start, end, "a block has no value")
-    Cons(last, _) -> {
-      match sp_node(last) {
-        SLet(_, _, value) -> {
-          match sp_node(value) {
-            EError -> s
-            _ -> push_diag(s, src, "E0103", sp_start(last), sp_end(last), "a block cannot end with `let`")
-          }
-        }
-        _ -> s
-      }
-    }
+// A block that ends without a value (at a `let`, or empty) has none: its value is `Unit`,
+// written at its `}` (spec 2026-12-25-elya-blocks-without-a-value). A `let` that did not parse is
+// already reported.
+fn block_value(stmts: List(Sp(Stmt)), tail: Maybe(Sp(Expr)), end: Int) -> Maybe(Sp(Expr)) {
+  match tail {
+    Yes(_) -> tail
+    No -> match stmts { Cons(Sp(SLet(_, _, Sp(EError, _, _)), _, _), _) -> No  _ -> Yes(Sp(EUnit, end - 1, end)) }
   }
 }
+// A function that says it gives something has to end with it, in every branch it ends with:
+// E0103 says so at the `let`, better than a mismatch with `Unit` would.
+fn owes_value(src: String, s: State, ret: Maybe(Sp(TypeAnn)), body: Sp(Block)) -> State {
+  match ret { No -> s  Yes(Sp(TypeAnn("Unit", _, _), _, _)) -> s  Yes(_) -> owes_block(src, s, body) }
+}
+fn owes_block(src: String, s: State, body: Sp(Block)) -> State {
+  match body {
+    Sp(Block(stmts, Yes(Sp(EUnit, a, b))), start, end) -> if a == end - 1 && b == end {
+      match last_stmt(stmts) {
+        No -> push_diag(s, src, "E0103", start, end, "a block has no value")
+        Yes(Sp(SLet(_, _, _), x, y)) -> push_diag(s, src, "E0103", x, y, "a block cannot end with `let`")
+        _ -> s
+      }
+    } else { s }
+    Sp(Block(_, Yes(e)), _, _) -> owes_expr(src, s, e)
+    _ -> s
+  }
+}
+fn owes_expr(src: String, s: State, e: Sp(Expr)) -> State {
+  match e {
+    Sp(EIf(_, x, y), _, _) -> owes_block(src, owes_block(src, s, x), y)
+    Sp(EBlock(b), start, end) -> owes_block(src, s, Sp(b, start, end))
+    Sp(EMatch(_, arms), _, _) -> owes_arms(src, s, arms)
+    _ -> s
+  }
+}
+fn owes_arms(src: String, s: State, arms: List(Sp(MatchArm))) -> State {
+  match arms { Nil -> s  Cons(Sp(MatchArm(_, e), _, _), rest) -> owes_arms(src, owes_expr(src, s, e), rest) }
+}
+fn last_stmt(stmts: List(Sp(Stmt))) -> Maybe(Sp(Stmt)) { match stmts { Nil -> No  Cons(x, Nil) -> Yes(x)  Cons(_, rest) -> last_stmt(rest) } }
 // `borrow`, and then a name.
 fn is_lent(borrow ts: Array(Token), src: String, s: State, at: Int) -> Bool { let i = state_pos(s) + at  tk(ts, src, i) == 24 && payload(ts, src, i) == "borrow" && tk(ts, src, i + 1) == 24 }
 // `borrow m` or `borrow array.get(m, i)`, a unary that is only at a `match`.
@@ -1713,7 +1734,7 @@ fn parse_fn(borrow ts: Array(Token), src: String, s: State, is_pub: Bool) -> Rea
                     Failed(s) -> Failed(s)
                     Read(cs, s) -> match parse_block(ts, src, s) {
                       Failed(s) -> Failed(s)
-                      Read(body, s) -> Read(Sp(DFn(is_pub, sp_node(name), params, row, ret, with_where(cs, body)), start, sp_end(body)), s)
+                      Read(body, s) -> Read(Sp(DFn(is_pub, sp_node(name), params, row, ret, with_where(cs, body)), start, sp_end(body)), owes_value(src, s, ret, body))
                     }
                   }
                 }
@@ -2003,7 +2024,7 @@ fn class_members(borrow ts: Array(Token), src: String, s: State, cname: String, 
             match parse_block(ts, src, s) {
               Failed(s) -> Failed(s)
               // The default's span is its block's, apart from the method's.
-          Read(body, s) -> class_members(ts, src, s, cname, v, is_pub, Cons(Sp(DFn(True, "default$" <> cname <> "$" <> m, typed_params(ps, tys), pure_row(), Yes(ret), body), sp_start(body), sp_end(body)), Cons(d, acc)))
+          Read(body, s) -> class_members(ts, src, owes_value(src, s, Yes(ret), body), cname, v, is_pub, Cons(Sp(DFn(True, "default$" <> cname <> "$" <> m, typed_params(ps, tys), pure_row(), Yes(ret), body), sp_start(body), sp_end(body)), Cons(d, acc)))
             }
           }
         }

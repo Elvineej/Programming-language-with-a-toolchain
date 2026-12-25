@@ -18,6 +18,8 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   `editors/vscode/debugger.js` is VS Code's side.
 - **`elya fmt`** (spec 2026-12-24-elya-format, `selfhost/format.elya`): the writer's lines, regular blanks and indents; it
   leaves a file alone rather than change a word. The repository itself is not reformatted at one go.
+- **A block that ends at a `let`, or is empty, is `Unit`** (spec 2026-12-25-elya-blocks-without-a-value); E0103 is left
+  for a function that declares a result and does not end with one.
 - **`elya/input`**: what the person types, asked for (`line`, `whole`, `number`, `yes`); the testers' first program uses it.
 - **The editor** (spec 2026-12-24-elya-editor; the maintainer, 2026-12-24: "In vs code should work exactly like u install
   python"): `editors/vscode`, its knowledge of programs in `language.js` (`test.js`), types and errors from `check --dump-full`,
@@ -784,7 +786,7 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
 - **Block tails and float exponents** (2026-10-24, branch `auto/elya`, a
   scheduled run, 3ccab88): spec
   `docs/superpowers/specs/2026-10-24-elya-block-tails-and-exponents-design.md`.
-  A block ending in `let`, or empty, is E0103 (it was `Unit` in the evaluator
+  A block ending in `let`, or empty, is E0103 (no longer: 2026-12-25; it was `Unit` in the evaluator
   and refused natively); float literals take an exponent (`1.0e19`), `1e19` is
   E0003, out of range is E0002. `float.to_string` unchanged.
 

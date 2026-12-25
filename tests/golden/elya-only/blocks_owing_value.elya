@@ -1,0 +1,5 @@
+// A function that says it gives something is told where it does not, in every branch it ends with.
+fn a(n: Int) -> Int { if n == 1 { let z = 3 } else { 0 } }
+fn b(n: Int) -> Int { match n { 1 -> { let z = 3 }  2 -> { }  _ -> 0 } }
+fn c() -> String { { let s = "x" } }
+pub fn main() { io.println(int.to_string(a(1) + b(1))) }
