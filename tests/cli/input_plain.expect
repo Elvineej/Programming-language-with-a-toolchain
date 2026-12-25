@@ -1,0 +1,47 @@
+status 0 stdout 190 stderr 2633
+Name?
+How many?
+Type a whole number, please, such as 7.
+How many?
+Last?
+Sam 4 bye "input(
+status 0
+status 1
+Your password?
+ax
+status 0
+mine x 25
+status 0
+A?
+B?
+12
+status 0
+status 1
+status 1
+[31m[E0606] Error:[0m module `quiet` can perform `IO`, which this import does not grant
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0muses.elya:1:1[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m [31mi[0m[31mm[0m[31mp[0m[31mo[0m[31mr[0m[31mt[0m[31m [0m[31mq[0m[31mu[0m[31mi[0m[31me[0m[31mt[0m
+ [38;5;240m  │[0m [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
+ [38;5;240m  │[0m       [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m grants no `IO`
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: `quiet.add` performs it, or hands it out; grant it with `/ {IO}` after the path if this module may
+[38;5;246m───╯[0m
+[31m[E0104] Error:[0m `name = ...` needs a `let`
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mnolet.elya:2:3[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m2 │[0m [38;5;249m [0m[38;5;249m [0m[31mn[0m[31ma[0m[31mm[0m[31me[0m[38;5;249m [0m[38;5;249m=[0m[38;5;249m [0m[38;5;249mi[0m[38;5;249mn[0m[38;5;249mp[0m[38;5;249mu[0m[38;5;249mt[0m[38;5;249m([0m[38;5;249m"[0m[38;5;249mN[0m[38;5;249ma[0m[38;5;249mm[0m[38;5;249me[0m[38;5;249m?[0m[38;5;249m"[0m[38;5;249m)[0m
+ [38;5;240m  │[0m   [31m─[0m[31m─[0m[31m┬[0m[31m─[0m  
+ [38;5;240m  │[0m     [31m╰[0m[31m─[0m[31m─[0m[31m─[0m a new name starts with `let`
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: write `let name = ...`; if there is a `name` already, this makes a new one from here on
+[38;5;246m───╯[0m
+[31m[E0100] Error:[0m expected `import`, `fn`, `pub fn`, `effect`, or `type`
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0moutside.elya:1:1[38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m [31ml[0m[31me[0m[31mt[0m[38;5;249m [0m[38;5;249mn[0m[38;5;249ma[0m[38;5;249mm[0m[38;5;249me[0m[38;5;249m [0m[38;5;249m=[0m[38;5;249m [0m[38;5;249mi[0m[38;5;249mn[0m[38;5;249mp[0m[38;5;249mu[0m[38;5;249mt[0m[38;5;249m([0m[38;5;249m"[0m[38;5;249mN[0m[38;5;249ma[0m[38;5;249mm[0m[38;5;249me[0m[38;5;249m?[0m[38;5;249m"[0m[38;5;249m)[0m
+ [38;5;240m  │[0m [31m─[0m[31m┬[0m[31m─[0m  
+ [38;5;240m  │[0m  [31m╰[0m[31m─[0m[31m─[0m[31m─[0m here
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: put it inside a function: `pub fn main() { ... }` is where the program starts
+[38;5;246m───╯[0m
