@@ -80,7 +80,9 @@ command line:
 stops the run by name (`elya: cannot read `a.txt`: no such file or directory`).
 `io.read_line()` reads one line of input at a time, as Python's `input`
 does but with its newline kept, and answers `""` at the end of the input, so
-a program can prompt and answer interactively.
+a program can prompt and answer interactively. `input("Name?")` does both and
+gives the line without its end; `input.whole("Age?")` gives an `Int`, and asks
+again until there is one.
 `io.run(command)` runs a program (the command's lines are the program and its
 arguments) and answers its exit status; `io.exit(status)` ends the program
 with a status of its own, 0 to 255; `io.os()` names the platform (`linux`,

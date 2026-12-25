@@ -19,7 +19,7 @@ result was promised.
   checker and the back end cannot disagree (the fault D1 was made for).
 - **V2.** A function that declares a result other than `Unit` still gets E0103, at the `let` or
   the empty block, in every branch it ends with (`if`, `match`, `{ }`): `owes_value`. The helps no
-  longer offer `Unit`, which would be wrong there.
+  longer offer `Unit`, which would be wrong there. (Its words: spec 2026-12-25-elya-input.)
 - **V3.** Elsewhere a missing value is an ordinary E0400 (a handler's clause, a lambda whose type
   says otherwise).
 - **V4.** The debugger stops at the `}`, where the last `let`'s value can be seen.

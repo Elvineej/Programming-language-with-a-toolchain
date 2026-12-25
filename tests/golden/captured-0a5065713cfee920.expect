@@ -1,10 +1,10 @@
-status 1 stdout 0 diagnostics 1056
-[31m[E0103] Error:[0m a block cannot end with `let`
+status 1 stdout 0 diagnostics 1098
+[31m[E0103] Error:[0m the function has to give a value, but ends without one
    [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0mcaptured-0a5065713cfee920.elya:1:17[38;5;246m][0m
    [38;5;246m│[0m
  [38;5;246m1 │[0m [38;5;249mf[0m[38;5;249mn[0m[38;5;249m [0m[38;5;249mf[0m[38;5;249m([0m[38;5;249m)[0m[38;5;249m [0m[38;5;249m-[0m[38;5;249m>[0m[38;5;249m [0m[38;5;249mI[0m[38;5;249mn[0m[38;5;249mt[0m[38;5;249m [0m[38;5;249m{[0m[38;5;249m [0m[31ml[0m[31me[0m[31mt[0m[31m [0m[31my[0m[31m [0m[31m=[0m[31m [0m[31m2[0m[38;5;249m [0m[38;5;249m}[0m
  [38;5;240m  │[0m                 [31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m┬[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m  
- [38;5;240m  │[0m                     [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m the block's last statement
+ [38;5;240m  │[0m                     [31m╰[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m[31m─[0m the last line only makes a name
  [38;5;240m  │[0m 
- [38;5;240m  │[0m [38;5;115mHelp[0m: end the function with what it gives: the bound name, or another expression
+ [38;5;240m  │[0m [38;5;115mHelp[0m: add a line after it with the value to give, or take the `-> ...` away if there is none
 [38;5;246m───╯[0m

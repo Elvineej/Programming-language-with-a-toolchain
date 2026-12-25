@@ -37,7 +37,7 @@ type Opts { Opts(String, String, String, String) }
 
 // The version, as the workspace's Cargo.toml has it (the release workflow
 // checks the two agree, and that a tag `v<version>` names this one).
-fn version() -> String { "0.3.0" }
+fn version() -> String { "0.3.1" }
 fn usage() -> String {
   "usage: elya <command> [options]\n\nCommands:\n" <>
     "  elya run <file.elya> [-- <args>...]   Build a program and run it.\n" <>

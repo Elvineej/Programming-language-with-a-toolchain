@@ -2,7 +2,7 @@
   "name": "elya",
   "displayName": "Elya",
   "description": "The Elya language: installs Elya for you, shows errors as you type, suggestions, types and definitions, and runs programs with a click or F5.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": "elvineej",
   "license": "SEE LICENSE IN LICENSE.md",
   "repository": {

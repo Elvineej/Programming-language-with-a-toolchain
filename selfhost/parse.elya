@@ -169,19 +169,25 @@ fn bump(borrow ts: Array(Token), src: String, s: State) -> State {
 }
 // A parse diagnostic's labels and helps, as `src/parse.rs` writes them.
 fn parse_px(src: String, code: String, a: Int, b: Int, message: String) -> PX {
-  if code == "E0100" { PLab(a, b, if message == "unexpected end of file" { "the file ends here" } else { "here" }, PXEnd) } else {
+  if code == "E0100" {
+    let code_outside = string.slice(src, a, b) == "let" && message == "expected `import`, `fn`, `pub fn`, `effect`, or `type`"
+    PLab(a, b, if message == "unexpected end of file" { "the file ends here" } else { "here" }, if code_outside { PHelp("put it inside a function: `pub fn main() { ... }` is where the program starts", PXEnd) } else { PXEnd })
+  } else { if code == "E0104" {
+    let name = string.slice(src, a, b)
+    PLab(a, b, "a new name starts with `let`", PHelp("write `let " <> name <> " = ...`; if there is a `" <> name <> "` already, this makes a new one from here on", PXEnd))
+  } else {
     if code == "E0101" { PLab(a, b, "starts a line", PHelp("end the line before with `" <> string.slice(src, a, b) <> "`, or put the whole expression in parentheses", PXEnd)) } else {
       if code == "E0102" { PLab(a, b, "more than 1024 levels deep here", PHelp("bind an inner part with `let`, or move it into a function", PXEnd)) } else {
         if code == "E0002" { PLab(a, b, "does not fit in `Int`", PHelp("`Int` is 64-bit: from -9223372036854775808 to 9223372036854775807", PXEnd)) } else {
           if code == "E0103" {
-            if message == "a block has no value" { PLab(a, b, "an empty block", PHelp("write what the function gives", PXEnd)) } else {
-              PLab(a, b, "the block's last statement", PHelp("end the function with what it gives: the bound name, or another expression", PXEnd))
+            if string.byte_at(src, a) == 123 { PLab(a, b, "nothing in here", PHelp("write the value to give, or take the `-> ...` away if there is none", PXEnd)) } else {
+              PLab(a, b, "the last line only makes a name", PHelp("add a line after it with the value to give, or take the `-> ...` away if there is none", PXEnd))
             }
           } else { PXEnd }
         }
       }
     }
-  }
+  } }
 }
 // A lexical diagnostic's (`src/lex.rs`); E0003's fix-it moves the exponent
 // after a `.0`, the mantissa's trailing `_`s dropped.
@@ -868,9 +874,10 @@ fn parse_block_items(borrow ts: Array(Token), src: String, s: State, start: Int,
     let first_start = start_at(ts, src, s)
     let first_end = end_at(ts, src, s)
     let reported = state_raised(s)
-    if k == 5 && is_lent(ts, src, s, 1) { parse_let_lent(ts, src, s, start, stmts) } else { if k == 5 {
-      let name = if tk(ts, src, at + 1) == 24 { Yes(payload(ts, src, at + 1)) } else { No }
-      match parse_let(ts, src, s) {
+    let bare = k == 24 && tk(ts, src, at + 1) == 51
+    if k == 5 && is_lent(ts, src, s, 1) { parse_let_lent(ts, src, s, start, stmts) } else { if k == 5 || bare {
+      let name = if bare { Yes(payload(ts, src, at)) } else { if tk(ts, src, at + 1) == 24 { Yes(payload(ts, src, at + 1)) } else { No } }
+      match (if bare { parse_bare_let(ts, src, s) } else { parse_let(ts, src, s) }) {
         Read(st, s) -> parse_block_items(ts, src, s, start, Cons(st, stmts), tail)
         Failed(s) -> {
           match recover_statement(ts, src, s, at, reported, first_start, first_end) {
@@ -917,8 +924,8 @@ fn owes_block(src: String, s: State, body: Sp(Block)) -> State {
   match body {
     Sp(Block(stmts, Yes(Sp(EUnit, a, b))), start, end) -> if a == end - 1 && b == end {
       match last_stmt(stmts) {
-        No -> push_diag(s, src, "E0103", start, end, "a block has no value")
-        Yes(Sp(SLet(_, _, _), x, y)) -> push_diag(s, src, "E0103", x, y, "a block cannot end with `let`")
+        No -> push_diag(s, src, "E0103", start, end, "the function has to give a value, but ends without one")
+        Yes(Sp(SLet(_, _, _), x, y)) -> push_diag(s, src, "E0103", x, y, "the function has to give a value, but ends without one")
         _ -> s
       }
     } else { s }
@@ -989,6 +996,13 @@ fn parse_let(borrow ts: Array(Token), src: String, s: State) -> Read(Sp(Stmt)) {
       } else { parse_let_value(ts, src, s, start, name, No) }
     }
   }
+}
+// `x = e` without its `let`: E0104, and read as the `let` it was meant to be.
+fn parse_bare_let(borrow ts: Array(Token), src: String, s: State) -> Read(Sp(Stmt)) {
+  let start = start_at(ts, src, s)
+  let name = text_at(ts, src, s)
+  let s = push_diag(s, src, "E0104", start, end_at(ts, src, s), "`" <> name <> " = ...` needs a `let`")
+  parse_let_value(ts, src, bump(ts, src, s), start, name, No)
 }
 fn parse_let_value(borrow ts: Array(Token), src: String, s: State, start: Int, name: String, ann: Maybe(Sp(TypeAnn))) -> Read(Sp(Stmt)) {
   if peek(ts, src, s) != 51 { err(ts, src, s, "expected `=` in let binding") } else {

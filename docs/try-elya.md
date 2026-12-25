@@ -36,10 +36,8 @@ Elya. Then errors are underlined as you type, `io.` shows what there is, ▷ run
 Save this as `hello.elya` and run `elya run hello.elya`:
 
 ```elya
-import elya/input / {IO}
-
 pub fn main() {
-  let name = input.line("What is your name?")
+  let name = input("What is your name?")
   io.println("Hello, " <> name <> "!")
 }
 ```
@@ -112,8 +110,6 @@ you write it.
 repeats things.
 
 ```elya
-import elya/input / {IO}
-
 fn play(secret: Int, tries: Int) / {IO} -> Unit {
   let guess = input.whole("Your guess, 1 to 100?")
   if guess == secret {

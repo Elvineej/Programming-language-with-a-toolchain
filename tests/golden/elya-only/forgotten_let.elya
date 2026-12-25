@@ -1,0 +1,7 @@
+// E0104: a name made without `let`, and read as if it had it, so nothing else is reported.
+pub fn main() {
+  total = 1
+  total = total + 1
+  let f = fn(n) { m = n * 2  m }
+  io.println(int.to_string(f(total)))
+}

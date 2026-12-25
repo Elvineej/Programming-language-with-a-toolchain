@@ -20,6 +20,7 @@ then `PARKED.md`. The newest spec in `docs/superpowers/specs/` shows the house s
   leaves a file alone rather than change a word. The repository itself is not reformatted at one go.
 - **A block that ends at a `let`, or is empty, is `Unit`** (spec 2026-12-25-elya-blocks-without-a-value); E0103 is left
   for a function that declares a result and does not end with one.
+- **`input("...")`** needs no import (spec 2026-12-25-elya-input): `resolve.elya`'s `asking` adds it. E0104 is a forgotten `let`.
 - **`elya/input`**: what the person types, asked for (`line`, `whole`, `number`, `yes`); the testers' first program uses it.
 - **The editor** (spec 2026-12-24-elya-editor; the maintainer, 2026-12-24: "In vs code should work exactly like u install
   python"): `editors/vscode`, its knowledge of programs in `language.js` (`test.js`), types and errors from `check --dump-full`,

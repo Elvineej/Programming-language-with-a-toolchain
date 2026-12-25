@@ -442,6 +442,40 @@ fn load_unit(ls: RvLS, path: String, m: Module) -> RvLS {
   }
 }
 
+// `input("...")` and `input.whole("...")` need no import (spec 2026-12-25-elya-input): a file that
+// writes one gets `import elya/input / {IO}`, unless it names something `input` itself.
+fn asking(text: String, base: Int, m: Module) -> Module {
+  match m { Module(imps, ds) -> {
+    let at = if names_input(imps) || declares_input(ds) { -1 } else { asks(text, 0) }
+    if at < 0 { m } else { Module(Cons(Sp(Import(Cons("elya", Cons("input", Nil)), No, Yes(Cons(Sp("IO", base + at, base + at + 5), Nil))), base + at, base + at + 5), imps), ds) }
+  } }
+}
+fn names_input(imps: List(Sp(Import))) -> Bool {
+  match imps { Nil -> False  Cons(Sp(Import(path, alias, _), _, _), rest) -> (match alias { Yes(n) -> n  No -> last_str(path, "") }) == "input" || names_input(rest) }
+}
+fn declares_input(ds: List(Sp(Decl))) -> Bool {
+  match ds { Nil -> False  Cons(Sp(DFn(_, "input", _, _, _, _), _, _), _) -> True  Cons(_, rest) -> declares_input(rest) }
+}
+// Where `text` has the word `input` before a `(` or a `.`, outside comments and strings; -1 for nowhere.
+fn asks(text: String, i: Int) -> Int {
+  if i + 5 >= string.length(text) { -1 } else {
+    let c = string.byte_at(text, i)
+    if c == 34 { asks(text, past_string(text, i + 1)) } else {
+      if c == 47 && string.byte_at(text, i + 1) == 47 { asks(text, past_line(text, i)) } else {
+        if c == 105 && string.slice(text, i, i + 5) == "input" && (i == 0 || !goes_on(string.byte_at(text, i - 1))) && opens(text, i + 5) { i } else { asks(text, i + 1) }
+      }
+    }
+  }
+}
+fn past_string(text: String, i: Int) -> Int {
+  if i >= string.length(text) { i } else { let c = string.byte_at(text, i)  if c == 34 { i + 1 } else { past_string(text, if c == 92 { i + 2 } else { i + 1 }) } }
+}
+fn past_line(text: String, i: Int) -> Int { if i >= string.length(text) || string.byte_at(text, i) == 10 { i } else { past_line(text, i + 1) } }
+fn goes_on(c: Int) -> Bool { c == 46 || c == 47 || c == 95 || (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) }
+fn opens(text: String, i: Int) -> Bool {
+  if i >= string.length(text) { False } else { let c = string.byte_at(text, i)  c == 40 || c == 46 || ((c == 32 || c == 9) && opens(text, i + 1)) }
+}
+
 fn load_imports(ls: RvLS, imps: List(Sp(Import)), binds: List(RBind), imports: List(String), failed: List(String)) -> LI {
   match imps {
     Nil -> LI(ls, binds, imports, failed)
@@ -487,7 +521,7 @@ fn load_imports(ls: RvLS, imps: List(Sp(Import)), binds: List(RBind), imports: L
                     ParsedSource(m, pds, _) -> {
                       let ds = reverse_into(sh_diags(pds, base), ds)
                       let ls = RvLS(RvF(file_name(dir, target), text, t), base + string.length(text) + 1, us, ld, st, ds, dir, std)
-                      let ls = load_unit(ls, target, sh_module(m, base))
+                      let ls = load_unit(ls, target, if has_str(std_modules(), target) { sh_module(m, base) } else { asking(text, base, sh_module(m, base)) })
                       let ls = match ls { RvLS(t, nb, us, ld, st, ds, dir, std) -> RvLS(t, nb, us, Cons(target, ld), st, ds, dir, std) }
                       load_imports(ls, rest, Cons(RBind(name, target), binds), Cons(target, imports), failed)
                     }
@@ -796,15 +830,17 @@ fn rw_exprs(borrow tab: Array(MapSlot(RV)), cx: RCx, xs: List(Sp(Expr)), rw: RW,
 }
 fn rw_var(borrow tab: Array(MapSlot(RV)), cx: RCx, n: String, a: Int, b: Int, rw: RW) -> RR(Expr) {
   if rw_local(rw, n) { RR(EVar(n), rw) } else {
-    if map.has(tab, "f" <> its(cx_me(cx)) <> ":" <> n) { RR(EVar(own(cx, n)), rw) } else {
+    if map.has(tab, "f" <> its(cx_me(cx)) <> ":" <> n) { RR(EVar(own(cx, n)), rw) } else { if is_input(cx, n) && !map.has(tab, "oOinput") { rw_qualified(tab, cx, "input", "line", a, b, rw) } else {
       let kind = if is_upper(n) { "C" } else { "O" }
       let program_name = map.has(tab, "o" <> kind <> n)
       if !cx_root(cx) && !program_name && map.has(tab, "f" <> its(cx_root_index(cx)) <> ":" <> n) {
         RR(EVar(n), rw_diag(rw, ParseDiag("E0200", a, b, "unresolved name `" <> n <> "`", PLab(a, b, "not found in this scope", PXEnd))))
       } else { RR(EVar(n), visible(tab, cx, kind, n, a, b, rw)) }
-    }
+    } }
   }
 }
+// `input` alone is `input.line`, where `input` is the library's.
+fn is_input(cx: RCx, n: String) -> Bool { n == "input" && (match bind_get(cx_binds(cx), n) { Yes("elya/input") -> True  _ -> False }) }
 fn rw_qualified(borrow tab: Array(MapSlot(RV)), cx: RCx, md: String, n: String, a: Int, b: Int, rw: RW) -> RR(Expr) {
   let rw = if has_str(cx_failed(cx), md) { rw_refuse(rw, a, b) } else { rw }
   match bind_get(cx_binds(cx), md) {
@@ -1353,7 +1389,7 @@ pub fn resolve_dump_full(file: String, std: String, full: Bool) -> String {
   match parse.parse_full(text) {
     ParsedSource(root, pds, _) -> {
       let ls = RvLS(RvF(file, text, RvFEnd), string.length(text) + 1, Nil, Nil, Nil, rev(pds), root_dir(file), std)
-      match load_unit(ls, root_path(file), root) {
+      match load_unit(ls, root_path(file), asking(text, 0, root)) {
         RvLS(texts, _, us, _, _, ds, _, _) -> {
           let us = rev(us)
           let ds = grants(us, us, 0, ds)
@@ -1446,7 +1482,7 @@ pub fn resolved_full(file: String, std: String, full: Bool) -> Resolved {
   match parse.parse_full(text) {
     ParsedSource(root, pds, _) -> {
       let ls = RvLS(RvF(file, text, RvFEnd), string.length(text) + 1, Nil, Nil, Nil, rev(pds), root_dir(file), std)
-      match load_unit(ls, root_path(file), root) {
+      match load_unit(ls, root_path(file), asking(text, 0, root)) {
         RvLS(texts, _, us, _, _, ds, _, _) -> {
           let us = rev(us)
           let ds = grants(us, us, 0, ds)

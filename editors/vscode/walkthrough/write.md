@@ -2,9 +2,8 @@
 
 ```elya
 pub fn main() {
-  io.println("What is your name?")
-  let name = io.read_line()
-  io.println("Hello " <> name)
+  let name = input("What is your name?")
+  io.println("Hello, " <> name <> "!")
 }
 ```
 

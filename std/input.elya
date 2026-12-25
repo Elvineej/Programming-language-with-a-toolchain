@@ -1,7 +1,8 @@
 // Elya. Copyright (c) 2026 Elvin Elakkattu (https://github.com/Elvineej).
 // SPDX-License-Identifier: PolyForm-Strict-1.0.0 (see LICENSE.md)
 // elya/input: asks the user something, and gives what was typed. Each prints its question
-// first; what does not answer it is asked again.
+// first; what does not answer it is asked again. A program needs no import for it, and
+// `input("Name?")` is `input.line("Name?")`.
 
 import elya/fail
 

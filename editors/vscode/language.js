@@ -137,7 +137,9 @@ function read(text) {
     symbols.push(s);
     decl.lastIndex = Math.max(decl.lastIndex, kind === "instance" || kind === "effect" || kind === "class" ? s.end : m.index + 1);
   }
-  return { text, bare: b, symbols, imports };
+  // What it may name: what it imports, and `input`, which needs no import.
+  const known = imports.some((x) => x.name === "input") || symbols.some((s) => s.kind === "fn" && s.name === "input") || !/(?<![\w./])input[ \t]*[(.]/.test(b) ? imports : [...imports, { path: "elya/input", name: "input", at: 0, end: 0, grants: ["IO"] }];
+  return { text, bare: b, symbols, imports, known };
 }
 // A constructor's fields: types with no names.
 function fields(b, i) {
@@ -255,7 +257,7 @@ function locals(r, i) {
 // What `name` (after `of.` when that is there) means at `i` of the file `r`: { kind, name, head, doc, path, at }.
 function meaning(files, r, dir, w) {
   if (w.of) {
-    const im = r.imports.find((x) => x.name === w.of);
+    const im = r.known.find((x) => x.name === w.of);
     if (im) {
       const mod = files.module(im.path, dir);
       const s = mod && mod.symbols.find((x) => x.name === w.word && x.kind !== "instance");
@@ -271,12 +273,14 @@ function meaning(files, r, dir, w) {
   }
   const near = locals(r, w.at + 1).find((x) => x.name === w.word);
   if (near) return { ...near, head: near.name + (near.type ? ": " + near.type : ""), path: r.path, doc: "" };
-  const im = r.imports.find((x) => x.name === w.word);
+  const im = r.known.find((x) => x.name === w.word);
   if (im && r.text[w.end] === ".") {
     const mod = files.module(im.path, dir);
     return { name: im.path, kind: "module", head: "import " + im.path, doc: mod ? about(mod.text) : "", path: mod ? mod.path : null, at: 0 };
   }
-  for (const f of [r, ...r.imports.map((x) => files.module(x.path, dir)).filter(Boolean)]) {
+  // `input` alone is the library's `input.line`.
+  if (im && im.path === "elya/input" && w.word === "input") return meaning(files, r, dir, { ...w, of: "input", word: "line" });
+  for (const f of [r, ...r.known.map((x) => files.module(x.path, dir)).filter(Boolean)]) {
     const s = f.symbols.find((x) => x.name === w.word && x.kind !== "instance" && (f === r || x.kind !== "fn"));
     if (s) return { ...s, path: f.path };
     const c = member(f, w.word);

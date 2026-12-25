@@ -93,6 +93,17 @@ for (const m of files.library()) {
 is(L.importOf("elya/mesh", []), ["import elya/draw / {Draw}", "import elya/mesh / {Draw}"]);
 is(L.importOf("elya/mesh", ["elya/draw"]), ["import elya/mesh / {Draw}"]);
 is(L.importOf("elya/math", []), ["import elya/math"]);
+// `input` needs no import, unless the file has an `input` of its own.
+{
+  const t = 'pub fn main() {\n  let a = input("A?")\n  let b = input.whole("B?")\n}\n';
+  const q = L.read(t);
+  is([q.imports.length, q.known.map((x) => x.path)], [0, ["elya/input"]]);
+  const of = (s, r2) => { const m = L.meaning(files, r2, root, L.wordAt(r2.text, r2.text.indexOf(s))); return m && m.name; };
+  is([of("input(", q), of("whole(", q)], ["line", "whole"]);
+  const own = L.read("fn input(s: String) -> String { s }\npub fn main() { io.println(input(\"x\")) }\n");
+  is([own.known.length, of("input(\"", own)], [0, "input"]);
+  is(L.read("// input.\npub fn main() { io.println(\"input(\") }\n").known.length, 0);
+}
 
 // Places are bytes there and UTF-16 here.
 const odd = 'pub fn main() { io.println("é😀") io.println(1) }\n';
@@ -114,6 +125,9 @@ if (elya) {
   assert(/^unknown builtin `math\.hypot`$/.test(run(good.replace("import elya/math\n", "")).wrong[0].text));
   assert(/can perform `Draw`/.test(run("import elya/draw / {Draw}\nimport elya/mesh\npub fn main() { Unit }\n").wrong[0].text));
   assert(/^unresolved name `Rgb`$/.test(run("pub fn main() { let c = Rgb(1.0, 0.0, 0.0)  Unit }\n").wrong[0].text));
+  is(run('pub fn main() {\n  let a = input("A?")\n}\n').wrong, []);
+  is(run('pub fn main() {\n  a = 1\n  io.println(int.to_string(a))\n}\n').wrong.map((e) => e.code), ["E0104"]);
+
   // Every import that is offered is right.
   for (const m of files.library()) { const x = run(L.importOf("elya/" + m, []).join("\n") + "\npub fn main() { Unit }\n"); is(x.wrong.map((e) => e.text), [], "import elya/" + m); }
   fs.rmSync(dir, { recursive: true });

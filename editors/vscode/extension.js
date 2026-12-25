@@ -244,7 +244,7 @@ const hover = {
     if (!w || L.KEYWORDS.includes(w.word)) return null;
     const types = typesOf(doc);
     const from = w.of && w.at > 0 ? w.at - w.of.length - 1 : w.at;
-    const im = w.of && r.imports.some((x) => x.name === w.of);
+    const im = w.of && r.known.some((x) => x.name === w.of);
     let t = L.typeOf(types, from, w.end) || (im ? "" : L.typeOf(types, w.at, w.end));
     const m = L.meaning(files, r, dirOf(doc), w);
     const md = new vscode.MarkdownString();
@@ -341,7 +341,7 @@ const completion = {
     m = /([A-Za-z_]\w*)\.\w*$/.exec(line);
     if (m) {
       const name = m[1];
-      const im = r.imports.find((x) => x.name === name);
+      const im = r.known.find((x) => x.name === name);
       const own = L.locals(r, i).some((x) => x.name === name);
       const out = [];
       const from = im ? im.path : !own && files.library().includes(name) ? "elya/" + name : null;
@@ -369,7 +369,8 @@ const completion = {
       if (s.kind === "type" || s.kind === "effect" || (s.kind === "class")) for (const o of s.members) put(called(item(o.name, KIND[o.kind], (o.kind === "constructor" ? o.of + ": " : "") + o.head, o.doc), o.name, o.kind === "constructor" && !o.params.length ? null : o.params.length));
     } };
     of(r, true);
-    for (const x of r.imports) { const f = files.module(x.path, dir); if (f) of(f, false); put(item(x.name, K.Module, x.path, f ? L.about(f.text) : "")); }
+    if (!inType && !r.symbols.some((s) => s.name === "input")) put(called(item("input", K.Function, "input(say: String) / {IO} -> String", "Asks, and gives the line that was typed. `input.whole` and `input.number` give a number."), "input", 1));
+    for (const x of r.known) { const f = files.module(x.path, dir); if (f) of(f, false); put(item(x.name, K.Module, x.path, f ? L.about(f.text) : "")); }
     for (const t of L.TYPES) put(item(t, K.Struct));
     if (!inType) {
       for (const n of new Set(Object.keys(L.DATA.builtins).map((x) => x.split(".")[0]))) put(item(n, K.Module, "built in"));
@@ -410,6 +411,8 @@ const fixes = {
         const owner = L.OWNERS[m[1]];
         if (owner && im.path !== "elya/" + owner && !r.imports.some((x) => x.path === "elya/" + owner)) edits.push(vscode.TextEdit.insert(doc.positionAt(im.at), "import elya/" + owner + " / {" + m[1] + "}\n"));
         fix("Let `" + im.path + "` perform `" + m[1] + "`", d, edits);
+      } else if (d.code === "E0104") {
+        fix("Write `let " + doc.getText(d.range) + "`", d, [vscode.TextEdit.insert(d.range.start, "let ")]);
       } else if (d.code === "E0201" && (m = /unknown builtin `(\w+)\.(\w+)`/.exec(d.message)) && files.library().includes(m[1]) && !r.imports.some((x) => x.name === m[1])) {
         fix("Import `elya/" + m[1] + "`", d, [importEdit(doc, r, "elya/" + m[1])]);
       } else if (d.code === "E0200" && (m = /unresolved name `(\w+)`/.exec(d.message))) {
